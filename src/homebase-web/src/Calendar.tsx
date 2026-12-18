@@ -573,7 +573,6 @@ export default function Calendar({
           first={first}
           revision={changed}
           onOpen={openBooking}
-          onNotice={say}
           onError={fail}
         />
         {sheets}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
 import BookPage from "./BookPage";
 import { bookingRoute, dayIn, lengthWords, whenIn } from "./bookingApi";
@@ -543,9 +543,16 @@ describe("the person's own", () => {
   it("duplicates a link from its menu, just after it and off, and opens the copy as it is now from what's said", async () => {
     types = [type(), type({ id: "t3", name: "Lunch", path: "lunch", link: "https://home.example/book/sam/lunch" })];
     const usual = answer;
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { release = resolve; });
+    let switching = true;
     answer = (method, path, body) => {
       if (method === "PATCH" && path === "/calendar/meeting-types/t2") {
         types = types.map((each) => (each.id === "t2" ? { ...each, ...(body as Partial<MeetingType>) } : each));
+        if (switching) {
+          switching = false;
+          return pending;
+        }
         return json(types.find((each) => each.id === "t2"));
       }
       if (method !== "POST" || path !== "/calendar/meeting-types/t1/duplicate") return usual(method, path, body);
@@ -563,16 +570,110 @@ describe("the person's own", () => {
     expect(screen.getByRole("switch", { name: "Coffee copy" })).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByRole("button", { name: "Copy the link to Coffee copy" })).toBeNull();
 
-    // Turned on since it was made, it's opened on, and saving it doesn't turn it off again.
+    // Even if clicked while the switch waits, Open uses the saved value, and saving it doesn't turn it off again.
     fireEvent.click(screen.getByRole("switch", { name: "Coffee copy" }));
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Coffee copy" })).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByRole("switch", { name: "Coffee copy" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => release(json(types.find((each) => each.id === "t2"))));
     expect(await screen.findByRole("heading", { name: "Coffee copy" })).toBeInTheDocument();
     expect(sheet().getByLabelText("Name")).toHaveValue("Coffee copy");
     expect(screen.queryByText("Coffee copy is made.")).toBeNull();
     fireEvent.click(sheet().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(asked("PATCH", "/calendar/meeting-types/t2")).toHaveLength(2));
     expect(asked("PATCH", "/calendar/meeting-types/t2")[1].body).toMatchObject({ name: "Coffee copy", on: true });
+  });
+
+  it("keeps a committed copy and deletion visible if list refreshes fail", async () => {
+    const copy = type({ id: "t2", name: "Coffee copy", path: "coffee-copy", on: false });
+    const later = type({ id: "t3", name: "Coffee copy 2", path: "coffee-copy-2", on: false });
+    types = [types[0], later];
+    const usual = answer;
+    let fail = false;
+    answer = (method, path, body) => {
+      if (method === "POST" && path === "/calendar/meeting-types/t1/duplicate") {
+        fail = true;
+        types = [...types, copy];
+        return json({ ...copy, insertAfter: later.id });
+      }
+      if (method === "DELETE" && path === "/calendar/meeting-types/t1") return json({ deleted: true });
+      if (fail && method === "GET" && path === "/calendar/meeting-types") return json({ detail: "List unavailable" }, 500);
+      return usual(method, path, body);
+    };
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "More for Coffee" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    expect(await screen.findByText("Coffee copy is made.")).toBeInTheDocument();
+    expect(await screen.findByText("List unavailable")).toBeInTheDocument();
+    expect(screen.getAllByRole("switch").map((each) => each.getAttribute("aria-label"))).toEqual(["Coffee", "Coffee copy 2", "Coffee copy"]);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("heading", { name: "Coffee copy" })).toBeInTheDocument();
+    fireEvent.click(sheet().getByRole("button", { name: "Cancel" }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "More for Coffee" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(await screen.findByText("Coffee is deleted.")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Coffee" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Coffee copy" })).toBeInTheDocument();
+  });
+
+  it.each([false, true])("keeps the copy and latest switch when an older list read finishes last (fails: %s)", async (fails) => {
+    const lunch = type({ id: "t3", name: "Lunch", path: "lunch" });
+    const copy = type({ id: "t2", name: "Coffee copy", path: "coffee-copy", on: false });
+    types = [types[0], lunch];
+    const usual = answer;
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { release = resolve; });
+    let delay = false;
+    answer = (method, path, body) => {
+      if (method === "POST" && path === "/calendar/meeting-types/t1/duplicate") {
+        types = [types[0], copy, lunch];
+        delay = true;
+        return json({ ...copy, insertAfter: "t1" });
+      }
+      if (method === "GET" && path === "/calendar/meeting-types" && delay) {
+        delay = false;
+        return pending;
+      }
+      if (method === "PATCH" && path === "/calendar/meeting-types/t3") {
+        const saved = { ...lunch, on: false };
+        types = [types[0], copy, saved];
+        return json(saved);
+      }
+      return usual(method, path, body);
+    };
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "More for Coffee" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    expect(await screen.findByText("Coffee copy is made.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Lunch" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Lunch" })).toHaveAttribute("aria-checked", "false"));
+    await act(async () => release(fails ? json({ detail: "Outdated read failed" }, 500) : json([types[0], copy, lunch])));
+    expect(screen.queryByText("Outdated read failed")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Lunch" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("heading", { name: "Coffee copy" })).toBeInTheDocument();
+  });
+
+  it("dismisses a copy's Open action when leaving Booking links", async () => {
+    const usual = answer;
+    answer = (method, path, body) => {
+      if (method === "POST" && path === "/calendar/meeting-types/t1/duplicate") {
+        const copy = type({ id: "t2", name: "Coffee copy", path: "coffee-copy", on: false });
+        types = [...types, copy];
+        return json(copy);
+      }
+      return usual(method, path, body);
+    };
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "More for Coffee" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Booking links" }));
+    expect(await screen.findByRole("switch", { name: "Coffee copy" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
   });
 
   it("deletes a link from its menu only once that's said to be what's wanted", async () => {

@@ -9,7 +9,7 @@ import { dateOf, dayOf, timeWords, today } from "./calendarTime";
 import CalendarSheet from "./CalendarSheet";
 import Menu, { MenuItem } from "./Menu";
 import MeetingTypeForm, { deleteQuestion } from "./MeetingTypeForm";
-import type { NoticeAction } from "./Notice";
+import Notice from "./Notice";
 
 function CopyButton({ text, label, words = "Copy link", className }: { text: string; label: string; words?: string; className: string }) {
   const [copied, setCopied] = useState(false);
@@ -64,7 +64,6 @@ export default function BookingLinksPage({
   first,
   revision,
   onOpen,
-  onNotice,
   onError,
 }: {
   accounts: CalendarAccount[] | null;
@@ -76,7 +75,6 @@ export default function BookingLinksPage({
   revision: number;
   /** Opens a booking's event, as the schedule does. */
   onOpen: (booking: Booking) => void;
-  onNotice: (said: string, action?: NoticeAction) => void;
   onError: (failure: unknown) => void;
 }) {
   const [name, setName] = useState<BookingName | null>(null);
@@ -87,26 +85,42 @@ export default function BookingLinksPage({
   const [naming, setNaming] = useState<"first" | "change" | null>(null);
   // A copy just made, shown for a moment where it's come in the list.
   const [fresh, setFresh] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; copy?: string } | null>(null);
+  const [openingCopy, setOpeningCopy] = useState<string | null>(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
+
+  useEffect(() => {
+    // A copy may be turning on or off when Open is clicked. Wait for its latest saved settings.
+    if (!openingCopy || turning.has(openingCopy)) return;
+    setEditing(types?.find((each) => each.id === openingCopy) ?? null);
+    setOpeningCopy(null);
+  }, [openingCopy, turning, types]);
 
   const failed = useRef(onError);
   failed.current = onError;
-  // What's in the list now, for what's done later with one of them, such as opening a copy from what was said of it.
-  const listed = useRef(types);
-  listed.current = types;
   // One read earlier can answer after something has been changed since.
   const epoch = useRef(0);
+  const listEpoch = useRef(0);
+  const loadTypes = useCallback(async () => {
+    const mine = ++listEpoch.current;
+    try {
+      const list = await api<MeetingType[]>("/calendar/meeting-types");
+      if (mine === listEpoch.current) setTypes(list);
+    } catch (failure) {
+      if (mine === listEpoch.current) throw failure;
+    }
+  }, []);
   const load = useCallback(async () => {
     const mine = ++epoch.current;
-    const [named, list, booked] = await Promise.all([
+    const [named, booked] = await Promise.all([
       api<BookingName>("/calendar/name"),
-      api<MeetingType[]>("/calendar/meeting-types"),
       api<Booking[]>("/calendar/bookings"),
+      loadTypes(),
     ]);
     if (mine !== epoch.current) return;
     setName(named);
-    setTypes(list);
     setBookings(booked);
-  }, []);
+  }, [loadTypes]);
   useEffect(() => {
     void load().catch((failure: unknown) => failed.current(failure));
   }, [load, revision]);
@@ -131,37 +145,45 @@ export default function BookingLinksPage({
   const turn = (type: MeetingType) =>
     busyWith(type, async () => {
       const saved = await api<MeetingType>(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body: JSON.stringify({ on: !type.on }) });
-      epoch.current += 1;
       setTypes((current) => current && current.map((each) => (each.id === saved.id ? saved : each)));
+      void loadTypes().catch(failed.current);
     });
 
   // The copy comes just after it, turned off, to be changed before it's turned on.
   const duplicate = (type: MeetingType) =>
     busyWith(type, async () => {
-      const copy = await api<MeetingType>(`/calendar/meeting-types/${type.id}/duplicate`, { method: "POST" });
-      await load();
+      const copy = await api<MeetingType & { insertAfter?: string }>(`/calendar/meeting-types/${type.id}/duplicate`, { method: "POST" });
+      // The server has made it even if reading the list again fails or another row changes meanwhile.
+      setTypes((current) => {
+        if (!current || current.some((each) => each.id === copy.id)) return current;
+        const after = current.findIndex((each) => each.id === (copy.insertAfter ?? type.id));
+        const at = after === -1 ? current.length : after + 1;
+        return [...current.slice(0, at), copy, ...current.slice(at)];
+      });
       setFresh(copy.id);
-      // As it is when it's opened, which can have been turned on or changed since it was made, or deleted.
-      onNotice(`${copy.name} is made.`, { label: "Open", run: () => setEditing(listed.current?.find((each) => each.id === copy.id) ?? null) });
+      setNotice({ text: `${copy.name} is made.`, copy: copy.id });
+      void loadTypes().catch(failed.current);
     });
 
   const remove = (type: MeetingType) => {
     if (!window.confirm(deleteQuestion(type.name))) return;
     void busyWith(type, async () => {
       await api(`/calendar/meeting-types/${type.id}`, { method: "DELETE" });
-      onNotice(`${type.name} is deleted.`);
-      await load();
+      setTypes((current) => current && current.filter((each) => each.id !== type.id));
+      setNotice({ text: `${type.name} is deleted.` });
+      void loadTypes().catch(failed.current);
     });
   };
 
   const start = () => (name?.name ? setEditing("new") : setNaming("first"));
   const empty = types !== null && types.length === 0 && (bookings ?? []).length === 0;
   const address = name?.name ? name.at + name.name : null;
+  const noticeCopy = notice?.copy;
   return (
     <div className="booking-links">
       <div className="page-heading">
         <h1>Booking links</h1>
-        {types !== null && !empty && (
+        {types !== null && name !== null && accounts !== null && !empty && (
           <button type="button" className="button primary" onClick={start}>
             <Plus size={18} aria-hidden="true" />
             New link
@@ -291,12 +313,28 @@ export default function BookingLinksPage({
           groups={groups}
           first={first}
           onClose={() => setEditing(null)}
-          onDone={(said) => {
+          onDone={(result) => {
             setEditing(null);
-            if (said) onNotice(said);
-            void load().catch((failure: unknown) => failed.current(failure));
+            if ("saved" in result) {
+              const { saved } = result;
+              setTypes((current) => current && (current.some((each) => each.id === saved.id)
+                ? current.map((each) => each.id === saved.id ? saved : each)
+                : [...current, saved]));
+            } else {
+              const { removed } = result;
+              setTypes((current) => current && current.filter((each) => each.id !== removed.id));
+              setNotice({ text: `${removed.name} is deleted.` });
+            }
+            void loadTypes().catch(failed.current);
           }}
           onSignedOut={(failure) => onError(failure)}
+        />
+      )}
+      {notice && (
+        <Notice
+          text={notice.text}
+          onDismiss={dismissNotice}
+          action={noticeCopy ? { label: "Open", run: () => setOpeningCopy(noticeCopy) } : undefined}
         />
       )}
     </div>
