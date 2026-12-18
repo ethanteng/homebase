@@ -126,8 +126,21 @@ final class PhoneReminders {
         // Not allowed: whatever iOS had waiting went unsaid, so none of it has been seen here.
         guard status == .authorized || status == .provisional || status == .ephemeral else { return defaults.removeObject(forKey: Self.madeKey) }
         let zone = TimeZone.current
-        // The host out of reach: what iOS has stays as it is, which is the point of their being on the phone.
-        guard let due = try? await client.calendarReminders(days: Self.days, in: zone), isStill(client) else { return }
+        let due: CalendarRemindersDue
+        do {
+            due = try await client.calendarReminders(days: Self.days, in: zone)
+        } catch UncloudError.signedOut, UncloudError.refused(status: 403, message: _) {
+            // The host has refused access to these events: their names and places must no longer be shown here.
+            guard isStill(client) else { return }
+            opened = nil
+            await Self.clear(keeping: [])
+            defaults.removeObject(forKey: Self.madeKey)
+            return
+        } catch {
+            // The host out of reach: what iOS has stays as it is, which is the point of their being on the phone.
+            return
+        }
+        guard isStill(client) else { return }
         let now = Date()
         // The last of an event's that's come, and what's still to come, soonest first.
         var shown: [String: CalendarReminder] = [:]
