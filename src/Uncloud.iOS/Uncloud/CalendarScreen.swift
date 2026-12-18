@@ -71,14 +71,9 @@ struct CalendarScreen: View {
             sheet = nil
             calendar.showingLinks = true
         }
-        // A reminder tapped: its event, over the schedule.
-        .onChange(of: PhoneReminders.shared.opened, initial: true) { _, event in
-            guard let event else { return }
-            PhoneReminders.shared.opened = nil
-            sheet = nil
-            calendar.making = nil
-            calendar.showingLinks = false
-            calendar.opened = .init(id: event)
+        // A reminder tapped: its event, over the schedule, once any form already open is finished with.
+        .onChange(of: PhoneReminders.shared.opened, initial: true) { _, _ in
+            openReminder()
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
@@ -97,15 +92,15 @@ struct CalendarScreen: View {
             }
             .padding(.bottom, 4)
         }
-        .sheet(item: $calendar.opened) { opened in
+        .sheet(item: $calendar.opened, onDismiss: openReminder) { opened in
             CalendarEventSheet(opened: opened)
                 .environment(calendar)
         }
-        .sheet(item: $calendar.making) { making in
+        .sheet(item: $calendar.making, onDismiss: openReminder) { making in
             CalendarEventForm(editing: nil, draft: making.draft)
                 .environment(calendar)
         }
-        .sheet(item: $sheet) { shown in
+        .sheet(item: $sheet, onDismiss: openReminder) { shown in
             switch shown {
             case .calendars: CalendarTicksSheet().environment(calendar)
             case .connect(let account): AddCalendarSheet(again: account).environment(calendar)
@@ -116,6 +111,19 @@ struct CalendarScreen: View {
         } message: { failure in
             Text(failure)
         }
+    }
+
+    /// Leave a reminder waiting while a sheet is open: a new event, or an edit inside an event's details, may be unsaved.
+    private func openReminder() {
+        guard let event = PhoneReminders.shared.opened else { return }
+        if calendar.opened?.id == event {
+            PhoneReminders.shared.opened = nil
+            return
+        }
+        guard calendar.making == nil, calendar.opened == nil, sheet == nil else { return }
+        PhoneReminders.shared.opened = nil
+        calendar.showingLinks = false
+        calendar.opened = .init(id: event)
     }
 
     /// What's being looked at, to read it when it changes.
