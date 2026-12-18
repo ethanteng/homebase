@@ -59,6 +59,19 @@ final class CalendarModel {
         var event: CalendarEvent?
     }
 
+    /// An event of Uncloud's own being made, over the schedule.
+    var making: Making?
+
+    struct Making: Identifiable {
+        let id = UUID()
+        let draft: EventDraft
+    }
+
+    /// A new event on the day being looked at, with the reminders new ones usually have.
+    func makeEvent() {
+        making = Making(draft: EventDraft(on: day, in: zone, reminders: usualReminders))
+    }
+
     static let listDays = 30
     /// The furthest ahead the list goes: as on the web.
     private static let listMost = 390
@@ -69,6 +82,10 @@ final class CalendarModel {
     private var groupsRead: [CalendarGroup]?
     /// 0 for Sunday; nil until the host has said, for somebody who has chosen.
     private var weekStart: Int?
+    /// How many minutes before a new event the person is reminded of it: none for not at all, nil from a host that doesn't remind.
+    private(set) var usualReminders: [Int]?
+    /// An account just connected, for what becomes of its events to be asked.
+    var keeping: CalendarAccount?
     /// Everything read, where it falls here, in the host's order.
     private(set) var placed: [PlacedEvent] = []
     private(set) var types: [MeetingType]?
@@ -139,8 +156,14 @@ final class CalendarModel {
 
     func color(of event: CalendarEvent) -> Color { CalendarColors.color(calendar(event.calendar)?.color) }
 
-    /// No account connected, as the host says: what's shown is how to connect one.
-    var empty: Bool { accounts?.isEmpty == true }
+    /// Uncloud's own calendar, which everybody with Calendar has, from a host that has one.
+    var own: CalendarView? { groups?.first { $0.id == Self.ownAccount }?.calendars.first }
+
+    /// The pseudo-account Uncloud's own calendar is in.
+    static let ownAccount = "uncloud"
+
+    /// No account connected, and no calendar of Uncloud's own from an older host: what's shown is how to connect one.
+    var empty: Bool { accounts?.isEmpty == true && groupsRead != nil && own == nil }
 
     /// The first day of weeks: what the person chose on the web, or else what this iPhone is set to.
     var firstWeekday: Int { weekStart ?? (Calendar.current.firstWeekday + 6) % 7 }
@@ -266,6 +289,8 @@ final class CalendarModel {
             case "monday": 1
             default: nil
             }
+            usualReminders = read.2.reminders
+            usualKept = read.2.reminders
             unreachable = false
             loadFailure = nil
             return true
@@ -323,6 +348,8 @@ final class CalendarModel {
     func refresh(_ look: Look) async -> Bool {
         months.changed()
         revision += 1
+        // What's to be reminded of may have changed too.
+        PhoneReminders.shared.refresh()
         let loaded = await load()
         let read = await self.look(look)
         if types != nil { await loadLinks() }
@@ -396,6 +423,59 @@ final class CalendarModel {
         return answered
     }
 
+    /// A new event in Uncloud's own calendar. The id is the form's own, the same each time it's sent, so one sent twice is made once.
+    func add(_ draft: EventDraft, id: String) async throws -> CalendarEventWhole {
+        let zone = zone
+        let made = try await ask { try await $0.addCalendarEvent(draft.body(id: id), in: zone) }
+        changed()
+        return made
+    }
+
+    func change(_ id: String, _ body: EventBody) async throws -> CalendarEventWhole {
+        let zone = zone
+        let changed = try await ask { try await $0.changeCalendarEvent(id, body, in: zone) }
+        self.changed()
+        return changed
+    }
+
+    func delete(_ id: String, which: EventWhich?, version: String?) async throws {
+        let zone = zone
+        try await ask { try await $0.deleteCalendarEvent(id, which: which, version: version, in: zone) }
+        changed()
+    }
+
+    func guestOffers(_ typed: String) async throws -> [GuestOffer] { try await ask { try await $0.guestOffers(typed) } }
+
+    func senders() async throws -> [GuestSender] { try await ask { try await $0.guestSenders() } }
+
+    /// How many minutes before a new event the person is reminded of it, shown at once and sent one at a time, so the host
+    /// ends with the newest and what's shown is what it last kept.
+    func setUsualReminders(_ reminders: [Int]) async {
+        usualReminders = reminders
+        usualEpoch += 1
+        let mine = usualEpoch
+        let previous = usualSaving
+        let saving = Task {
+            await previous?.value
+            do {
+                let kept = try await ask { try await $0.setUsualReminders(reminders) }.reminders ?? reminders
+                usualKept = kept
+                if mine == usualEpoch { usualReminders = kept }
+            } catch is CancellationError {
+            } catch {
+                if mine == usualEpoch { usualReminders = usualKept }
+                failure = Self.words(error)
+            }
+        }
+        usualSaving = saving
+        await saving.value
+    }
+
+    @ObservationIgnored private var usualSaving: Task<Void, Never>?
+    @ObservationIgnored private var usualEpoch = 0
+    /// What the host last said of them.
+    @ObservationIgnored private var usualKept: [Int]?
+
     func cancel(_ booking: CalendarBooking) async throws {
         try await ask { try await $0.cancelBooking(booking.id) }
         notice = "Your meeting with \(booking.name) is cancelled."
@@ -404,6 +484,7 @@ final class CalendarModel {
 
     /// Something was done here: what's on screen is read again without waiting to be told.
     private func changed() {
+        PhoneReminders.shared.refresh()
         Task {
             await again()
             if types != nil { await loadLinks() }
@@ -453,9 +534,10 @@ final class CalendarModel {
         try await ask { try await $0.calendarProviders() }
     }
 
-    func connect(_ connection: CalendarConnection) async throws -> CalendarAccount {
+    /// Connects an account, or connects one again (`again`), which has had what becomes of its events said already.
+    func connect(_ connection: CalendarConnection, again: Bool = false) async throws -> CalendarAccount {
         let account = try await ask { try await $0.connectCalendar(connection) }
-        await connected(account)
+        await connected(account, again: again)
         return account
     }
 
@@ -463,16 +545,35 @@ final class CalendarModel {
         try await ask { try await $0.startGoogleCalendar() }
     }
 
-    func finishGoogle(_ started: CalendarSignIn, address: URL) async throws -> CalendarAccount {
+    func finishGoogle(_ started: CalendarSignIn, address: URL, again: Bool = false) async throws -> CalendarAccount {
         let account = try await ask { try await $0.finishGoogleCalendar(address: address.absoluteString, state: started.state) }
-        await connected(account)
+        await connected(account, again: again)
         return account
     }
 
-    private func connected(_ account: CalendarAccount) async {
+    private func connected(_ account: CalendarAccount, again: Bool) async {
         months.changed()
         await load()
-        notice = "\(account.title(calendars(of: account.id))) is connected."
+        // What becomes of its events is asked next, of a host that keeps them; otherwise it's said to be connected.
+        if !again, account.keeping != nil {
+            keeping = accounts?.first { $0.id == account.id } ?? account
+        } else {
+            notice = "\(account.title(calendars(of: account.id))) is connected."
+        }
+    }
+
+    /// What becomes of an account's events: added to Uncloud's own calendar or not, and past ones deleted at the provider.
+    @discardableResult
+    func keep(_ account: CalendarAccount, adding: Bool? = nil, deleting: CalendarDeleting? = nil, lose: Bool = false) async throws -> CalendarAccount {
+        let kept = try await ask { try await $0.keepCalendarAccount(account.id, adding: adding, deleting: deleting, lose: lose) }
+        listEpoch += 1
+        accounts = accounts?.map { $0.id == kept.id ? kept : $0 }
+        return kept
+    }
+
+    /// How many past events deleting would delete now.
+    func past(_ account: CalendarAccount, deleting: CalendarDeleting) async throws -> Int64 {
+        try await ask { try await $0.pastCalendarEvents(account.id, deleting: deleting) }
     }
 
     func disconnect(_ account: CalendarAccount) async throws {

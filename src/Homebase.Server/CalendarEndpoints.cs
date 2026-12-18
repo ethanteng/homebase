@@ -165,7 +165,9 @@ internal static class CalendarEndpoints
 
         // What to remind the person of, of events of their own calendar: those whose time has come and that haven't been seen,
         // and those coming within the hour, which whatever's open shows on time by now, the host's clock.
-        app.MapGet("/api/calendar/reminders", (string? zone, CurrentUser user, CalendarEngine engine) => Results.Ok(engine.ReaderFor(user.Id).Reminders(zone)));
+        // Days ahead too, for a phone to have its system remind of them while the app is closed.
+        app.MapGet("/api/calendar/reminders", (string? zone, int? days, CurrentUser user, CalendarEngine engine) =>
+            Results.Ok(engine.ReaderFor(user.Id).Reminders(zone, days)));
 
         // One has been seen, and any before it of the same event, so nothing else shows it again.
         app.MapPost("/api/calendar/reminders/seen", (SeenReminder request, string? zone, CurrentUser user, CalendarEngine engine) =>

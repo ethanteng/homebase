@@ -73,7 +73,10 @@ struct SettingsView: View {
                         } else {
                             if model.mail != nil { NotificationSwitch(title: "Mail", notifications: .mail) }
                             if model.chat != nil { NotificationSwitch(title: "Chat", notifications: .chat) }
-                            if model.calendar != nil { NotificationSwitch(title: "Bookings", notifications: .calendar) }
+                            if model.calendar != nil {
+                                NotificationSwitch(title: "Bookings", notifications: .calendar)
+                                Toggle("Reminders", isOn: Binding(get: { PhoneReminders.shared.wanted }, set: { PhoneReminders.shared.want($0) }))
+                            }
                         }
                     } header: {
                         Text("Notifications")
@@ -125,7 +128,8 @@ struct SettingsView: View {
     private var notificationWords: String {
         let words = [model.mail != nil ? "“New mail”" : nil, model.chat != nil ? "“New message”" : nil,
                      model.calendar != nil ? "“New booking”" : nil].compactMap(\.self)
-        return "They only say \(words.formatted(.list(type: .or)))."
+        let reminders = model.calendar != nil ? " Reminders say what they’re of." : ""
+        return "They only say \(words.formatted(.list(type: .or))).\(reminders)"
     }
 
     private static var version: String {

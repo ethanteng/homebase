@@ -106,6 +106,12 @@ public sealed class CalendarPost(UserStore users, CalendarPeople people, Calenda
         foreach (var letter in due)
         {
             if (_stopping.IsCancellationRequested) return next;
+            // Calendar turned off, or the account disabled, since these were read: what's left waits, as Mail turned off's does.
+            if (users.Find(userId) is not { IsActive: true } || !people.IsOn(userId))
+            {
+                paused = true;
+                break;
+            }
             string? why = null;
             Instant? again = null;
             try

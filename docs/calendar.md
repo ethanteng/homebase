@@ -49,7 +49,7 @@ Uncloud's app comes last.
 | What it is | A calendar of Uncloud's own, and one schedule of it and the calendars people already have, with a copy of those kept at home, and booking links that book into any of them. Not a calendar server. |
 | Uncloud's own calendar | One for each person, there without connecting anything ([Uncloud's own calendar](#unclouds-own-calendar)). A click on the schedule makes an event in a small card where it was clicked (1B), and **More options** opens the rest in the panel at the side. Decided December 2026. |
 | Events from connected calendars | Connecting one asks, as a step after signing in with the real numbers on it (2A), whether to add its events to Uncloud's own (on to start with) and whether to delete past ones from the provider (off), and says what would be lost when the second is on without the first. One choice for each account, under **Accounts** (3A). Both go on being done. Never deleted: what the person invited others to, and what repeats and hasn't ended ([Keeping events](#keeping-events)). Decided December 2026. |
-| Reminders | An event of Uncloud's own reminds its person of it, as many times as they say, with a usual one for new events. On a computer that's in the web app while it's open, and on the iPhone it's a notification ([Reminders](#reminders)). Decided December 2026. The iPhone's isn't built yet. |
+| Reminders | An event of Uncloud's own reminds its person of it, as many times as they say, with a usual one for new events. On a computer that's in the web app while it's open, and on the iPhone it's a notification ([Reminders](#reminders)). Decided December 2026. Built for both. |
 | Guests | An event of Uncloud's own asks guests: people at home have it in their own calendar to answer there, and anybody else is emailed from the person's own Mail account, as bookers are when a meeting is booked into it (4B) ([Guests](#guests)). Decided December 2026. Built for the web. |
 | Whose calendars | Each person's own. Every Uncloud account connects its own calendars, and nobody else can see them, as with Mail. |
 | Which calendars, first | Google, signed in to through Google. iCloud, Fastmail and Zoho over CalDAV, with app passwords. Proton through its share link, read only. Outlook and Microsoft 365 later. Decided December 2026. |
@@ -505,7 +505,8 @@ the user chose from drawn options in December 2026.
   may. The browser asks them the first time they save an event with a reminder. With Uncloud open in several tabs, one that's in front
   is the one that says it, and the rest don't. It's between the page and their
   own computer: nothing is sent to Apple, Google or anybody else. A browser allows it only over HTTPS or on the host itself.
-- **With no Uncloud open, nothing comes.** A browser may also put a tab that's been left for long to sleep. The iPhone app will remind on its own.
+- **With no Uncloud open, nothing comes** on a computer. A browser may also put a tab that's been left for long to sleep. The iPhone app
+  reminds on its own ([The iPhone app](#the-iphone-app)).
 - **None for what had gone by** when the event was made, or when it was last moved or its reminders changed: whoever did that knows of it.
   A new name, place or note, or a change to another time of a repeating one, doesn't take away one that hasn't been seen. A meeting somebody
   books or moves is when they said, so that's told of however late.
@@ -959,7 +960,7 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET /senders` | The addresses invitations can go from: those of the person's mail accounts and their aliases. Empty without Mail. Built. |
 | `POST /events?zone=` | `{ id, title, allDay, start, end, zone, repeat, location, notes, busy, reminders, guests, from }`: a new event in Uncloud's own calendar. `start` and `end` are on the clock in `zone` (`2026-12-16T14:00`), or days, the end the day after the last. `repeat` is a rule as a to-do has (`FREQ=WEEKLY;BYDAY=WE`), of days on that clock. `id` is 32 hex digits of the page's own, the same each time it's sent. Answers with the event. `reminders` are minutes before it starts, the person's usual when left out. `guests` are `{ user }` for somebody at home or `{ email, name }`, and `from` the address to invite them from, the first of `/senders` when left out. Built. |
 | `PATCH`, `DELETE /events/{id}?zone=` | Change one, with only what's changing: empty text is none, and an empty `repeat` is once. `allDay`, `start` and `end` go together. For one that repeats, `which` is `one`, `later` (it and every one after it) or `all`. One that repeats stays in its own time zone (`timeZone`), which `start` and `end` are taken to and `repeat` is about. `version` is the one it was read with: 412 when it has changed since. Deleting takes `which` and `version` in the address. `guests` are everybody invited, and `tell` whether those who were are told what's changed, true when left out. Built. |
-| `GET /reminders?zone=` | What to remind the person of, of events of their own calendar: `{ now, reminders }`, each with its `event` as the schedule has it, how many `minutes` before it that is, and when (`at`). Those whose time has come, that they haven't seen and whose event isn't over, and those coming within the hour, to show on time by `now`, the host's clock. Built. |
+| `GET /reminders?zone=` | What to remind the person of, of events of their own calendar: `{ now, reminders }`, each with its `event` as the schedule has it, how many `minutes` before it that is, and when (`at`). Those whose time has come, that they haven't seen and whose event isn't over, and those coming within the hour, to show on time by `now`, the host's clock. With `days`, up to 8, those coming that many days ahead, for the iPhone to have iOS say them. Built. |
 | `POST /reminders/seen?zone=` | `{ event, at }`: one has been seen, and any before it of the same event, so nothing shows it again. Built. |
 | `POST /events/{id}/answer?zone=` | `{ answer, all, start, end }`: `accepted`, `tentative` or `declined`, for that one time or `all` of a repeating event. `start` and `end` are when it was as the person saw it: 412 when it has moved since. Answers with the event as it is now. Built. |
 | `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Starting or ceasing to have a `problem` is a change; still having it isn't. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
@@ -1007,9 +1008,29 @@ And for bookers, needing no session, under `/api/book`, all built:
 ## The iPhone app
 
 Built, as the user chose from drawn options in December 2026. **Calendar** is a tab between Mail and Chat for whoever
-has it on. [Uncloud's own calendar](#unclouds-own-calendar) is in its schedule for whoever has connected another, to look at.
-Making and changing events there, seeing it with nothing connected, and choosing what becomes of an account's events are [still to come](#phases):
-one connected there has them added, and none deleted.
+has it on. [Uncloud's own calendar](#unclouds-own-calendar) is made and changed there as on the web, the fifth part of it.
+
+- **A new event** is the **+** on the schedule, on the day looked at: its name and place, when, all day or not, how it repeats,
+  who's invited, its reminders, whether it counts as busy, and notes, as the user chose from drawn ones. **Save and Invite** when
+  somebody's invited. One of the person's own opens with **Edit** and **Delete Event**, which ask what the web app asks: of one that
+  repeats, which times; of one with guests, whether to tell them what's changed, and that they're told it's off.
+- **Guests** are chosen on a page of their own: typing offers people at home who have Calendar, **At home**, and people from the
+  person's mail, **From your mail**, each ticked to invite; a whole address can be typed. **Send invitations from** is in the form when
+  there's more than one address. Somebody whose invitation couldn't be emailed says **Not sent**, and why. An invitation from somebody at
+  home is answered with **Accept**, **Maybe** or **Decline**, for all of it.
+- **With nothing connected**, the schedule is there with Uncloud's own calendar, and **Add Account** is under **Calendars**.
+- **Uncloud's own calendar** is first under **Calendar Accounts** in **Settings**: its color, whether it's shown and counts as busy, and
+  the reminder new events start with.
+- **What becomes of an account's events** is asked after connecting it, with the real numbers on it, as on the web: **Add events to
+  Uncloud**, **Delete past events from** its service, and when, warning when they'd be lost. The account's page in **Settings** has the same
+  two, each kept as it's made, and asks before deleting.
+- **Reminders** are said by iOS on the phone, as the user chose: the event's name, when it is and where, on the lock screen
+  (`PhoneReminders`). The app asks the host what's coming over the next week (`/reminders?days=7`) and has iOS say each at its time,
+  the app open or not, the soonest 56 at most. Nothing about them goes through the relay: they're made on the phone, from the host.
+  It asks again whenever it comes to the front, when something changes while it's open, and when iOS lets it look in the background
+  (`BGAppRefreshTask`), which iOS does as it sees fit: a reminder made or moved elsewhere while the app hasn't been opened since may
+  come late, or as it was. One opened, or cleared from Notification Center, has been seen everywhere; one seen elsewhere is taken back.
+  They have a switch of their own, **Reminders**, under **Notifications**, and go with the sign-in or with Calendar turned off.
 
 - **The schedule** opens on the day, hour by hour, with the week across the top, each day marked for what's on it.
   The list and the month are a tap away, and the phone remembers which was last used. A week side by side has no
@@ -1030,7 +1051,7 @@ one connected there has them added, and none deleted.
   with Google ([Signing in through Google](#signing-in-through-google)). It ends with an address only this app is
   given, which goes to the host to finish with: nothing is pasted, and the app never sees the person's password. A host
   built without that app doesn't offer Google here.
-- **It's read a month at a time** as it's looked at, and kept in memory only: nothing of anybody's calendars is kept on
+- **It's read a month at a time** as it's looked at, and kept in memory only, but for the week's reminders iOS keeps to say: nothing else of anybody's calendars is kept on
   the phone. While the tab is open it stays current by `/changes`. While the host can't be reached it says so, over
   what was already shown; opened then, it has nothing to show until the host is back.
 - **New booking** is sent through the relay Mail and Chat use, which gets the phone's push address and
@@ -1105,9 +1126,9 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
       ([Uncloud's own calendar](#unclouds-own-calendar)).
    2. **Connecting**: keeping connected calendars' events in it, and deleting past ones from the provider. Built
       ([Keeping events](#keeping-events)). Deleting has been tried only with the stand-ins ([What's left to try](#whats-left-to-try)).
-   3. **Reminders**, in the browser. Built ([Reminders](#reminders)). On the iPhone they come with the fifth part.
+   3. **Reminders**, in the browser. Built ([Reminders](#reminders)). On the iPhone they came with the fifth part.
    4. **Guests**: inviting people to an event, at home or through the person's Mail account, and hearing what they answer; and emailing
       whoever books a meeting into it. Built ([Guests](#guests)).
-   5. **The iPhone app**: all of it, with reminders as notifications there.
+   5. **The iPhone app**: all of it, with reminders as notifications there. Built ([The iPhone app](#the-iphone-app)).
 9. **Later**: changing events of connected calendars, Outlook and Microsoft 365, bookings with several people,
    reminder emails, paid bookings, and hearing from Google at once.

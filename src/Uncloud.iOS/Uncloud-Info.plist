@@ -12,5 +12,15 @@
 	<!-- Quick Look's share sheet offers Save Image and Save Video, which crash without this. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Uncloud saves the photos and videos you choose to your photo library.</string>
+	<!-- Calendar reminders are said by iOS from what the app last heard is coming; now and then it looks again
+	     while the app isn't open, for what's been made or changed elsewhere (docs/calendar.md, Reminders). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>life.uncloud.ios.reminders</string>
+	</array>
 </dict>
 </plist>

@@ -50,15 +50,19 @@ struct CalendarScreen: View {
         }
         // What's looked at now, read if it hasn't been.
         .task(id: Looking(look: look, day: calendar.day, listed: calendar.listed,
-                          firstWeekday: calendar.firstWeekday, connected: calendar.accounts?.isEmpty == false)) {
-            guard calendar.accounts?.isEmpty == false else { return }
+                          firstWeekday: calendar.firstWeekday, connected: calendar.accounts != nil && !calendar.empty)) {
+            guard calendar.accounts != nil, !calendar.empty else { return }
             while !Task.isCancelled, !(await calendar.look(look)) { try? await Task.sleep(for: .seconds(3)) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             MainActor.assumeIsolated { calendar.wake() }
         }
-        // The first time Calendar opens, iOS asks whether the app may say when somebody books a time, unless it has already.
-        .task { await PhoneNotifications.calendar.askFirstTime() }
+        // The first time Calendar opens, iOS asks whether the app may say when somebody books a time, and remind of events,
+        // unless it has already. Allowed, reminders are made at once.
+        .task {
+            await PhoneNotifications.calendar.askFirstTime()
+            await PhoneReminders.shared.askFirstTime()
+        }
         // One tapped: what's been booked, from wherever Calendar was.
         .onChange(of: PhoneNotifications.calendar.opened, initial: true) { _, show in
             guard show else { return }
@@ -66,6 +70,15 @@ struct CalendarScreen: View {
             calendar.opened = nil
             sheet = nil
             calendar.showingLinks = true
+        }
+        // A reminder tapped: its event, over the schedule.
+        .onChange(of: PhoneReminders.shared.opened, initial: true) { _, event in
+            guard let event else { return }
+            PhoneReminders.shared.opened = nil
+            sheet = nil
+            calendar.making = nil
+            calendar.showingLinks = false
+            calendar.opened = .init(id: event)
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
@@ -77,7 +90,7 @@ struct CalendarScreen: View {
                         .background(.regularMaterial, in: .capsule)
                 }
                 // How the schedule is being read is for the schedule alone, not for the booking links opened over it.
-                if calendar.accounts?.isEmpty == false, !calendar.showingLinks { scheduleStatus }
+                if calendar.accounts != nil, !calendar.empty, !calendar.showingLinks { scheduleStatus }
                 if let notice = calendar.notice {
                     Notice(words: notice) { calendar.notice = nil }
                 }
@@ -86,6 +99,10 @@ struct CalendarScreen: View {
         }
         .sheet(item: $calendar.opened) { opened in
             CalendarEventSheet(opened: opened)
+                .environment(calendar)
+        }
+        .sheet(item: $calendar.making) { making in
+            CalendarEventForm(editing: nil, draft: making.draft)
                 .environment(calendar)
         }
         .sheet(item: $sheet) { shown in
@@ -229,6 +246,9 @@ struct CalendarScreen: View {
             }
             Button("Calendars", systemImage: "checklist") { sheet = .calendars }
             Button("Booking Links", systemImage: "link") { calendar.showingLinks = true }
+            if calendar.own != nil {
+                Button("New Event", systemImage: "plus") { calendar.makeEvent() }
+            }
         }
     }
 }

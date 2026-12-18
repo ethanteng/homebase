@@ -6,6 +6,7 @@ import UncloudKit
 struct CalendarTicksSheet: View {
     @Environment(CalendarModel.self) private var calendar
     @Environment(\.dismiss) private var dismiss
+    @State private var adding = false
 
     var body: some View {
         let all = (calendar.groups ?? []).flatMap(\.calendars)
@@ -33,7 +34,12 @@ struct CalendarTicksSheet: View {
                         }
                     }
                 }
+                // With Uncloud's own and nothing else, the way to the rest.
+                if calendar.accounts?.isEmpty == true {
+                    Section { Button { adding = true } label: { Label("Add Account", systemImage: "plus") } }
+                }
             }
+            .sheet(isPresented: $adding) { AddCalendarSheet(again: nil).environment(calendar) }
             .navigationTitle("Calendars")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -61,6 +67,10 @@ struct CalendarAccountsSection: View {
     var body: some View {
         if let accounts = calendar.accounts {
             Section("Calendar Accounts") {
+                // Uncloud's own, which is nobody's account and is always there, first.
+                if calendar.own != nil {
+                    NavigationLink { OwnCalendarView() } label: { Label("Uncloud", systemImage: "calendar") }
+                }
                 ForEach(accounts) { account in
                     NavigationLink {
                         CalendarAccountView(id: account.id)
@@ -114,6 +124,7 @@ struct CalendarAccountView: View {
                     if account.needsSignIn { Button("Connect Again") { connecting = true } }
                 }
                 ForEach(calendar.calendars(of: id)) { CalendarChoices(view: $0, calendar: calendar) }
+                if let keeping = account.keeping { KeepingSection(account: account, keeping: keeping, calendar: calendar) }
                 Section {
                     Button(role: .destructive) { confirming = true } label: {
                         Text(disconnecting ? "Disconnecting…" : "Disconnect").frame(maxWidth: .infinity)
@@ -122,8 +133,7 @@ struct CalendarAccountView: View {
                     .confirmationDialog("Disconnect \(account.title(calendar.calendars(of: id)))?", isPresented: $confirming, titleVisibility: .visible) {
                         Button("Disconnect", role: .destructive) { disconnect(account, calendar) }
                     } message: {
-                        let stay = account.keeping?.adding == true ? "Its events stay in Uncloud." : "Its calendars are taken out of Uncloud."
-                        Text("\(stay) Nothing is deleted from \(account.providerName).")
+                        Text(Self.disconnecting(account))
                     }
                 } footer: {
                     if let failure { Text(failure).foregroundStyle(.red) }
@@ -158,6 +168,17 @@ struct CalendarAccountView: View {
         }
     }
 
+    /// What disconnecting does, in the web app's words: what stays in Uncloud, and that nothing more is deleted.
+    static func disconnecting(_ account: CalendarAccount) -> String {
+        let (adding, count, kept) = (account.keeping?.adding ?? false, account.keeping?.events ?? 0, account.keeping?.kept ?? 0)
+        let stay = adding && count + kept > 0 ? "Its \(KeepingWords.events(count + kept)) \(count + kept == 1 ? "stays" : "stay") in Uncloud."
+            : kept > 0 ? "\(KeepingWords.events(kept)) already only in Uncloud \(kept == 1 ? "stays" : "stay"). The rest go from Uncloud."
+            : "Its calendars go from Uncloud."
+        let deleting = account.keeping?.deleting.isNever == false
+        let there = account.kind == "feed" ? "" : " Nothing \(deleting ? "more " : "")is deleted from \(KeepingWords.service(account))."
+        return stay + there
+    }
+
     /// What an account's copy is doing, in the web app's words.
     static func copyState(_ copy: CalendarAccount.Copy) -> String {
         switch copy.state {
@@ -171,7 +192,7 @@ struct CalendarAccountView: View {
     }
 }
 
-private struct CalendarChoices: View {
+struct CalendarChoices: View {
     let view: CalendarView
     let calendar: CalendarModel
     @State private var choosing = false
@@ -249,7 +270,13 @@ struct AddCalendarSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if let again, again.kind != "google", let provider = providers?.first(where: { $0.id == again.provider }) {
+                // Connected: what becomes of its events is asked next.
+                if let keeping = calendar.keeping {
+                    KeepingStep(id: keeping.id) {
+                        calendar.keeping = nil
+                        dismiss()
+                    }
+                } else if let again, again.kind != "google", let provider = providers?.first(where: { $0.id == again.provider }) {
                     ConnectForm(provider: provider, again: again) { dismiss() }
                 } else {
                     list
@@ -263,13 +290,15 @@ struct AddCalendarSheet: View {
                 }
             }
             .navigationDestination(for: CalendarProvider.self) { provider in
-                ConnectForm(provider: provider, again: nil) { dismiss() }
+                ConnectForm(provider: provider, again: nil) { if calendar.keeping == nil { dismiss() } else { path = [] } }
                     .navigationTitle(Self.name(provider))
                     .navigationBarTitleDisplayMode(.inline)
             }
         }
         .task { await load() }
-        .interactiveDismissDisabled(signingIn)
+        .interactiveDismissDisabled(signingIn || calendar.keeping != nil)
+        // Closed some other way, it's as it started: what becomes of its events can be changed in Settings.
+        .onDisappear { calendar.keeping = nil }
     }
 
     private var list: some View {
@@ -337,8 +366,8 @@ struct AddCalendarSheet: View {
             let started = try await calendar.startGoogle()
             guard let page = CalendarEventSheet.web(started.url), let scheme = started.scheme else { throw UncloudError.notUncloud }
             let address = try await web.authenticate(using: page, callbackURLScheme: scheme, preferredBrowserSession: .shared)
-            _ = try await calendar.finishGoogle(started, address: address)
-            dismiss()
+            _ = try await calendar.finishGoogle(started, address: address, again: again != nil)
+            if calendar.keeping == nil { dismiss() }
         } catch is CancellationError {
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             // Closed by the person: nothing was connected, and they know.
@@ -450,7 +479,7 @@ private struct ConnectForm: View {
         Task {
             defer { connecting = false }
             do {
-                _ = try await calendar.connect(connection)
+                _ = try await calendar.connect(connection, again: again != nil)
                 done()
             } catch is CancellationError {
             } catch {

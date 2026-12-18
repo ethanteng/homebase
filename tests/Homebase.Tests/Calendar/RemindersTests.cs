@@ -77,6 +77,24 @@ public sealed class RemindersTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_phone_is_told_of_those_days_ahead_for_its_system_to_remind_of_while_it_is_closed()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await AddAsync(owner, Timed("Dentist", "2027-03-01T08:30", "2027-03-01T09:30", [30]));
+        await AddAsync(owner, Timed("Lesson", "2027-03-02T09:00", "2027-03-02T10:00", [60], repeat: "FREQ=WEEKLY;BYDAY=TU"));
+        await AddAsync(owner, Timed("Far off", "2027-03-20T09:00", "2027-03-20T10:00", [10]));
+        // The web's are those whose time has come, and those within the hour: none, four hours before the first.
+        Assert.Empty(await DueAsync(owner));
+        string[] ahead = [.. (await GetAsync(owner, $"reminders?zone={Here}&days=8")).GetProperty("reminders").EnumerateArray()
+            .Select(each => $"{Text(each, "at")} {Text(each.GetProperty("event"), "title")}")];
+        // The next week's lesson is reminded of four hours after eight days from now.
+        Assert.Equal(["2027-03-01T16:00:00Z Dentist", "2027-03-02T16:00:00Z Lesson"], ahead);
+        await ProblemAsync(await owner.GetAsync($"/api/calendar/reminders?zone={Here}&days=9"), HttpStatusCode.BadRequest);
+        await ProblemAsync(await owner.GetAsync($"/api/calendar/reminders?zone={Here}&days=0"), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task One_is_told_of_from_its_time_until_it_is_seen_or_the_event_is_over()
     {
         await using var host = _home.Host();
