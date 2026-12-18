@@ -108,6 +108,7 @@ export function QuickEvent({
   creation,
   draft,
   onChange,
+  onOpenChange,
   onMore,
   onClose,
   onSaved,
@@ -116,6 +117,7 @@ export function QuickEvent({
   creation: EventCreation;
   draft: Draft;
   onChange: (draft: Draft) => void;
+  onOpenChange?: (open: boolean) => void;
   onMore: () => void;
   onClose: () => void;
   onSaved: () => void;
@@ -126,6 +128,10 @@ export function QuickEvent({
   const title = useRef<HTMLInputElement>(null);
   const latest = useRef({ draft, onClose });
   latest.current = { draft, onClose };
+  useLayoutEffect(() => {
+    onOpenChange?.(true);
+    return () => onOpenChange?.(false);
+  }, [onOpenChange]);
   // Where it was clicked again is somewhere else to put the same event. A time typed here moves it too, and is still being typed.
   useLayoutEffect(() => {
     if (box.current?.contains(document.activeElement)) return;

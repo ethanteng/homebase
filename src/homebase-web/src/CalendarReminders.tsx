@@ -54,6 +54,7 @@ function useTopDialog(showing: boolean) {
 export default function CalendarReminders({
   who,
   revision,
+  quickEventOpen,
   onOpen,
   onSignedOut,
 }: {
@@ -61,6 +62,7 @@ export default function CalendarReminders({
   who: string;
   /** Goes up when an event may have changed, to ask again now. */
   revision: number;
+  quickEventOpen: boolean;
   onOpen: (event: CalendarEvent) => void;
   onSignedOut: () => void;
 }) {
@@ -70,8 +72,8 @@ export default function CalendarReminders({
   const [now, setNow] = useState(() => Date.now());
   /** Seen in this browser, by event and when it is (timeOf): every one up to a moment, whether or not the host has heard yet. */
   const seen = useRef(new Map<string, number>());
-  const latest = useRef({ onOpen, onSignedOut });
-  latest.current = { onOpen, onSignedOut };
+  const latest = useRef({ quickEventOpen, onOpen, onSignedOut });
+  latest.current = { quickEventOpen, onOpen, onSignedOut };
 
   const isSeen = (reminder: Reminder) => Date.parse(reminder.at) <= (seen.current.get(timeOf(reminder.event)) ?? -Infinity);
   const take = useCallback((time: string, at: number) => {
@@ -168,6 +170,7 @@ export default function CalendarReminders({
   );
   const open = useCallback(
     (reminder: Reminder) => {
+      if (latest.current.quickEventOpen) return;
       hide(reminder);
       latest.current.onOpen(reminder.event);
     },
@@ -236,7 +239,7 @@ export default function CalendarReminders({
             {reminder.event.location && <span className="muted">{whereWords(reminder.event)}</span>}
             <div className="reminder-actions">
               {/* Opening it would take away what's open now, and what's been typed there. It can be once that's done. */}
-              {!top && (
+              {!top && !quickEventOpen && (
                 <button type="button" className="button secondary" onClick={() => open(reminder)}>
                   Open
                 </button>
