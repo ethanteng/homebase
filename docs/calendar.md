@@ -1030,7 +1030,9 @@ has it on. [Uncloud's own calendar](#unclouds-own-calendar) is made and changed 
   It asks again whenever it comes to the front, when something changes while it's open, and when iOS lets it look in the background
   (`BGAppRefreshTask`), which iOS does as it sees fit: a reminder made or moved elsewhere while the app hasn't been opened since may
   come late, or as it was. One opened, or cleared from Notification Center, has been seen everywhere; one seen elsewhere is taken back.
-  They have a switch of their own, **Reminders**, under **Notifications**, and go with the sign-in or with Calendar turned off.
+  Tapping one opens its event, once whatever form is open over Calendar is closed, so nothing unsaved is lost. They have a switch
+  of their own, **Reminders**, under **Notifications**, and go with the sign-in or with Calendar turned off, including when the
+  host first says so while the app looks in the background.
 
 - **The schedule** opens on the day, hour by hour, with the week across the top, each day marked for what's on it.
   The list and the month are a tap away, and the phone remembers which was last used. A week side by side has no
@@ -1057,8 +1059,8 @@ has it on. [Uncloud's own calendar](#unclouds-own-calendar) is made and changed 
 - **New booking** is sent through the relay Mail and Chat use, which gets the phone's push address and
   `kind: "booking"`, with no booking details. The host groups bookings that arrive within its notification gap
   (30 seconds by default), and Apple can also combine pending booking notifications on the same phone. Tapping a
-  notification opens the booking list. It has a switch of its own under **Notifications**, and goes with the sign-in
-  (`calendar_devices`). If the provider's answer was lost, the host queues a notification when a retry finds the
+  notification opens the booking list, once whatever form is open over Calendar is closed. It has a switch of its own
+  under **Notifications**, and goes with the sign-in (`calendar_devices`). If the provider's answer was lost, the host queues a notification when a retry finds the
   booking. Moves and cancellations do not trigger notifications.
 
 ## Licences

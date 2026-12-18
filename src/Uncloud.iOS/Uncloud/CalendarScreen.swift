@@ -63,17 +63,16 @@ struct CalendarScreen: View {
             await PhoneNotifications.calendar.askFirstTime()
             await PhoneReminders.shared.askFirstTime()
         }
-        // One tapped: what's been booked, from wherever Calendar was.
+        // One tapped: what's been booked, from wherever Calendar was, once any form already open is finished with. The
+        // latest tap is the one opened.
         .onChange(of: PhoneNotifications.calendar.opened, initial: true) { _, show in
-            guard show else { return }
-            PhoneNotifications.calendar.opened = false
-            calendar.opened = nil
-            sheet = nil
-            calendar.showingLinks = true
+            if show { PhoneReminders.shared.opened = nil }
+            openTapped()
         }
-        // A reminder tapped: its event, over the schedule, once any form already open is finished with.
-        .onChange(of: PhoneReminders.shared.opened, initial: true) { _, _ in
-            openReminder()
+        // A reminder tapped: its event, over the schedule, likewise.
+        .onChange(of: PhoneReminders.shared.opened, initial: true) { _, event in
+            if event != nil { PhoneNotifications.calendar.opened = false }
+            openTapped()
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
@@ -92,15 +91,15 @@ struct CalendarScreen: View {
             }
             .padding(.bottom, 4)
         }
-        .sheet(item: $calendar.opened, onDismiss: openReminder) { opened in
+        .sheet(item: $calendar.opened, onDismiss: openTapped) { opened in
             CalendarEventSheet(opened: opened)
                 .environment(calendar)
         }
-        .sheet(item: $calendar.making, onDismiss: openReminder) { making in
+        .sheet(item: $calendar.making, onDismiss: openTapped) { making in
             CalendarEventForm(editing: nil, draft: making.draft)
                 .environment(calendar)
         }
-        .sheet(item: $sheet, onDismiss: openReminder) { shown in
+        .sheet(item: $sheet, onDismiss: openTapped) { shown in
             switch shown {
             case .calendars: CalendarTicksSheet().environment(calendar)
             case .connect(let account): AddCalendarSheet(again: account).environment(calendar)
@@ -113,17 +112,21 @@ struct CalendarScreen: View {
         }
     }
 
-    /// Leave a reminder waiting while a sheet is open: a new event, or an edit inside an event's details, may be unsaved.
-    private func openReminder() {
-        guard let event = PhoneReminders.shared.opened else { return }
-        if calendar.opened?.id == event {
+    /// Leave a tapped notification waiting while a sheet is open: a new event, an edit inside an event's details, or an
+    /// account being connected may be unsaved.
+    private func openTapped() {
+        if let event = PhoneReminders.shared.opened, calendar.opened?.id == event {
             PhoneReminders.shared.opened = nil
-            return
         }
         guard calendar.making == nil, calendar.opened == nil, sheet == nil else { return }
-        PhoneReminders.shared.opened = nil
-        calendar.showingLinks = false
-        calendar.opened = .init(id: event)
+        if PhoneNotifications.calendar.opened {
+            PhoneNotifications.calendar.opened = false
+            calendar.showingLinks = true
+        } else if let event = PhoneReminders.shared.opened {
+            PhoneReminders.shared.opened = nil
+            calendar.showingLinks = false
+            calendar.opened = .init(id: event)
+        }
     }
 
     /// What's being looked at, to read it when it changes.
