@@ -133,6 +133,8 @@ export interface CalendarEventWhole extends CalendarEvent {
   version?: string | null;
   /** The calendar one that's only in Uncloud was in before, and its service; null for one made here. */
   from?: { calendar: string; provider: string } | null;
+  /** How many minutes before it starts the person is reminded of one of their own (reminding.ts). Missing from an older host. */
+  reminders?: number[];
 }
 
 export interface CalendarSchedule {

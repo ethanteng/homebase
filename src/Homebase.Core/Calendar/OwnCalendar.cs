@@ -13,17 +13,18 @@ namespace Homebase.Core.Calendar;
 /// <param name="End">When it ends, or the day after its last, as events are read.</param>
 /// <param name="Zone">Whose clock it is, by its IANA name. A repeating event stays at its time there when the clocks change.</param>
 /// <param name="Repeat">FREQ=WEEKLY;BYDAY=WE, as a to-do's, or empty for not at all.</param>
+/// <param name="Reminders">How many minutes before it starts to remind the person of it; none for not at all. Left out of a new one, it's what they usually have.</param>
 /// <param name="Which">For one that repeats, what's changing: <c>one</c>, <c>later</c> for it and every one after it, or <c>all</c>.</param>
 /// <param name="Version">The event as it was when it was opened: one that has been changed since isn't written over.</param>
 public sealed record EventDraft(string? Id = null, string? Title = null, bool? AllDay = null, string? Start = null, string? End = null, string? Zone = null,
-    string? Repeat = null, string? Location = null, string? Notes = null, bool? Busy = null, string? Which = null, string? Version = null);
+    string? Repeat = null, string? Location = null, string? Notes = null, bool? Busy = null, IReadOnlyList<int>? Reminders = null, string? Which = null, string? Version = null);
 
 /// <summary>
 /// The person's own calendar (docs/calendar.md, Uncloud's own calendar): its events are made, changed and deleted here,
 /// and kept nowhere else. They're in the same database as the copies of their other calendars, so the schedule, free times
 /// and bookings read them as they do any.
 /// </summary>
-public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, BookingService bookings, StorageAllotment? allotment = null)
+public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, BookingService bookings, CalendarPreferences preferences, StorageAllotment? allotment = null)
 {
     private const int LongestTitle = 500, LongestLocation = 1000, LongestNotes = 20_000;
 
@@ -54,6 +55,8 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
                 Start = start,
                 End = end,
                 Rules = edit.Repeat is { } repeat ? [repeat.Text] : [],
+                Reminders = edit.Reminders ?? Reminding.For(start.Day, false, preferences.Reminders(userId)),
+                Saved = edit.Now,
             };
             Keep(index, calendar, remote, new ReadSeries(made, []));
             return Shown(userId, index, calendar, remote, null, viewer);
@@ -82,12 +85,17 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
             if (before is null)
             {
                 Keep(index, own, row.Remote, now);
+                Renamed(index, row.Id, series, now);
                 return Shown(userId, index, own, row.Remote, which == Which.One ? seen.Original : null, viewer);
             }
             // What was before it stays the event it was, and the rest is another.
             Keep(index, own, row.Remote, before);
             var rest = Guid.NewGuid().ToString("N");
             Keep(index, own, rest, now);
+            // What's been seen of those times has been, whichever event they're part of.
+            var other = index.Event(own.Id, rest)!.Id;
+            index.RemindedToo(row.Id, other);
+            Renamed(index, other, series, now);
             return Shown(userId, index, own, rest, null, viewer);
         });
         engine.Changed(userId);
@@ -123,6 +131,22 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
         return (calendar, row, series, seen);
     }
 
+    /// <summary>
+    /// Keeps what's been seen of a changed time of it whose name has changed, though it hasn't: when the rest of it moves, a
+    /// time that stays where it was is known by when it would have been now.
+    /// </summary>
+    private static void Renamed(CalendarIndex index, long id, ReadSeries was, ReadSeries now)
+    {
+        static bool Same(EventTime one, EventTime other) => one.Day == other.Day
+            && (one.Day ? one.At.Date == other.At.Date : one.ToInstant(DateTimeZone.Utc) == other.ToInstant(DateTimeZone.Utc));
+        var renamed = new List<(string From, string To)>();
+        foreach (var part in now.Changed)
+            if (part.Original is { } to && was.Changed.FirstOrDefault(old => old.Saved == part.Saved && Same(old.Start, part.Start) && old.Original is { } from && !Same(from, to))
+                    is { Original: { } from })
+                renamed.Add((CalendarReader.Name(from), CalendarReader.Name(to)));
+        index.RemapReminded(id, renamed);
+    }
+
     private static Which Asked(Happening seen, string? which) => which switch
     {
         // There's only the one.
@@ -135,6 +159,7 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
 
     private void Keep(CalendarIndex index, StoredCalendar calendar, string remote, ReadSeries series)
     {
+        foreach (var each in series.All) Reminding.Read(each.Reminders, each.Start.Day);
         index.Keep(calendar.Id, new RemoteEvent(remote, OwnWriting.NewTag(), CalendarReading.Ics, CalendarIcs.Own(remote, series, options.Clock.GetUtcNow())));
         // Never kept unseen: what couldn't be read back would be in the calendar with nothing to show it was.
         if (index.Event(calendar.Id, remote) is null) throw Invalid("Uncloud can’t keep an event then. Choose another time.");
@@ -147,14 +172,15 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
         return engine.ReaderFor(userId).Event(index, CalendarReader.IdOf(row, at, viewer), viewer);
     }
 
-    private static EventEdit Read(EventDraft draft)
+    private EventEdit Read(EventDraft draft)
     {
         var (start, end) = Times(draft);
         RepeatRule? repeat = null;
         if (draft.Repeat is { Length: > 0 } rule) repeat = RepeatRule.Of(rule) ?? throw Invalid("Uncloud doesn’t know how to repeat something like that.");
         if (repeat?.Until is { } last && start is not null && last < DateOnly.FromDateTime(start.At)) throw Invalid("It can’t stop repeating before it starts.");
         return new EventEdit(Line(draft.Title, LongestTitle, "title"), Line(draft.Location, LongestLocation, "location"), Lines(draft.Notes), draft.Busy,
-            start, end, draft.Repeat is not null, repeat);
+            start, end, draft.Repeat is not null, repeat, draft.Reminders is { } reminders ? Reminding.Read(reminders, draft.AllDay) : null,
+            options.Clock.GetUtcNow().ToUnixTimeSeconds());
     }
 
     private static (EventTime? Start, EventTime? End) Times(EventDraft draft)

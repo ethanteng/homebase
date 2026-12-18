@@ -130,6 +130,7 @@ internal static partial class CalendarReading
         var also = each.RecurrenceDates.GetAllDates().Concat(periods.Select(period => period.StartTime)).Select(zones.Time).ToList();
         var shown = string.Equals(each.Transparency, "OPAQUE", StringComparison.OrdinalIgnoreCase);
         var free = string.Equals(each.Transparency, "TRANSPARENT", StringComparison.OrdinalIgnoreCase);
+        var reminders = each.Alarms.Select(Before).OfType<int>().Distinct().Order().ToList();
         return new ReadEvent
         {
             Title = Blank(each.Summary),
@@ -153,7 +154,20 @@ internal static partial class CalendarReading
             Unclear = periods.Count > 0 || also.Any(time => time?.Day != start.Day),
             Except = [.. each.ExceptionDates.GetAllDates().Select(zones.Time).OfType<EventTime>()],
             Original = zones.Time(each.RecurrenceIdentifier?.StartTime),
+            Reminders = reminders,
+            Saved = reminders.Count > 0 && DateTimeOffset.TryParseExact(Extra(CalendarIcs.Since), "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var since)
+                ? since.ToUnixTimeSeconds() : 0,
         };
+    }
+
+    /// <summary>How many minutes before its event an alarm is, or null for one that isn't so long before it.</summary>
+    private static int? Before(Alarm alarm)
+    {
+        if (alarm.Trigger is not { IsRelative: true, Duration: { } lasts } trigger || !string.Equals(alarm.Action, "DISPLAY", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase)) return null;
+        // Each part of it has the sign of the whole.
+        var minutes = -((((lasts.Weeks ?? 0) * 7L + (lasts.Days ?? 0)) * 24 + (lasts.Hours ?? 0)) * 60 + (lasts.Minutes ?? 0));
+        return minutes is >= int.MinValue and <= int.MaxValue ? (int)minutes : null;
     }
 
     private static ReadSeries? FromGoogle(string body, string? zone)

@@ -59,10 +59,25 @@ internal static class CalendarIcs
         .. each.Except.Select(time => Timed("EXDATE", time)),
         each.Cancelled ? "STATUS:CANCELLED" : each.Tentative ? "STATUS:TENTATIVE" : "STATUS:CONFIRMED",
         each.Busy ? "TRANSP:OPAQUE" : "TRANSP:TRANSPARENT",
+        .. each.Reminders.Count > 0 ? [$"{Since}:{Utc(Instant.FromUnixTimeSeconds(each.Saved))}"] : (string[])[],
+        .. Alarms(each.Reminders, each.Title),
     ])]);
+
+    /// <summary>An event's reminders, each an alarm inside it, as every calendar has them.</summary>
+    private static IEnumerable<string> Alarms(IReadOnlyList<int> reminders, string? title) => reminders.SelectMany(minutes => (string[])
+    [
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        $"DESCRIPTION:{Escape(title ?? "Reminder")}",
+        FormattableString.Invariant($"TRIGGER:{(minutes > 0 ? "-" : "")}PT{Math.Abs(minutes)}M"),
+        "END:VALARM",
+    ]);
 
     /// <summary>What says which guest is the person, in an event of their own calendar that had guests where it was before.</summary>
     internal const string Self = "X-UNCLOUD-SELF";
+
+    /// <summary>What says since when an event of the person's own calendar has reminded them as it does (<see cref="ReadEvent.Saved"/>).</summary>
+    internal const string Since = "X-UNCLOUD-REMINDS-SINCE";
 
     /// <summary>A guest's address, or for one whose calendar didn't say, that there's none.</summary>
     private static string Who(CalendarGuest guest) =>
@@ -79,7 +94,8 @@ internal static class CalendarIcs
     /// <param name="organizer">
     /// The person's address at their provider, or null in their own calendar, which asks nobody: whoever booked it is coming.
     /// </param>
-    public static string Meeting(NewMeeting meeting, string? organizer, DateTimeOffset now) => File(null,
+    /// <param name="reminders">How long before it the person is reminded of it, in their own calendar. Another's provider has its own way.</param>
+    public static string Meeting(NewMeeting meeting, string? organizer, DateTimeOffset now, IReadOnlyList<int>? reminders = null) => File(null,
     [
         $"UID:{meeting.Id}",
         $"DTSTAMP:{Utc(now)}",
@@ -102,6 +118,7 @@ internal static class CalendarIcs
             $"ATTENDEE{Named(meeting.GuestName)};CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;{(organizer is null ? "PARTSTAT=ACCEPTED" : "PARTSTAT=NEEDS-ACTION;RSVP=TRUE")}:mailto:{meeting.GuestEmail}",
             .. meeting.Others.Select(email => $"ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{email}"),
         ],
+        .. meeting.IsBlock ? [] : Alarms(reminders ?? [], meeting.Title),
     ]);
 
     /// <summary>A meeting as a file for the booker to open in whatever calendar they use: theirs alone, with nobody to answer.</summary>

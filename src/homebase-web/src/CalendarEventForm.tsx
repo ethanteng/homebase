@@ -3,11 +3,13 @@ import type { FormEvent, ReactNode } from "react";
 import { X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import type { CalendarEventWhole } from "./calendarApi";
+import { askToNotify, remindersFor } from "./reminding";
 import { draftBody, draftChanges, draftOf, draftPlace, draftProblem, repeatsOtherwise, retryDraftChanges, startingAt, UNSAID } from "./calendarDraft";
 import type { Draft, Which } from "./calendarDraft";
 import { addDays, dayWords, zoneHere } from "./calendarTime";
 import CalendarSheet from "./CalendarSheet";
 import { OwnSchedule } from "./DayPicker";
+import { RemindersField } from "./ReminderFields";
 import { kindOf, readRepeat, repeatFrom, repeatOf, repeatWords, writeRepeat } from "./repeats";
 import type { Kind } from "./repeats";
 
@@ -65,6 +67,7 @@ function useAdding(creation: EventCreation | undefined, onSaved: () => void, onS
     const problem = draftProblem(draft);
     setError(problem ?? "");
     if (problem) return;
+    askToNotify(draft.reminders);
     creation.saving = true;
     setBusy(true);
     const first = creation.submitted === undefined;
@@ -105,6 +108,7 @@ export function QuickEvent({
   creation,
   draft,
   onChange,
+  onOpenChange,
   onMore,
   onClose,
   onSaved,
@@ -113,6 +117,7 @@ export function QuickEvent({
   creation: EventCreation;
   draft: Draft;
   onChange: (draft: Draft) => void;
+  onOpenChange?: (open: boolean) => void;
   onMore: () => void;
   onClose: () => void;
   onSaved: () => void;
@@ -123,6 +128,10 @@ export function QuickEvent({
   const title = useRef<HTMLInputElement>(null);
   const latest = useRef({ draft, onClose });
   latest.current = { draft, onClose };
+  useLayoutEffect(() => {
+    onOpenChange?.(true);
+    return () => onOpenChange?.(false);
+  }, [onOpenChange]);
   // Where it was clicked again is somewhere else to put the same event. A time typed here moves it too, and is still being typed.
   useLayoutEffect(() => {
     if (box.current?.contains(document.activeElement)) return;
@@ -314,9 +323,19 @@ export default function CalendarEventForm({
     const wrong = draftProblem(now);
     setProblem(wrong ?? "");
     if (wrong) return;
+    if (draftChanges(now, was).reminders) askToNotify(now.reminders);
     if (Object.keys(draftChanges(now, was)).length === 0) onClose();
     else if (event.repeating) setAsking(true);
     else void change("all");
+  }
+
+  /** Back as it was, it has the reminders it had, rather than what's nearest to those it was given. */
+  const turned = useRef<{ from: readonly number[]; to: readonly number[] } | null>(null);
+  function turn(allDay: boolean) {
+    if (!now.reminders) return set({ ...now, allDay });
+    const reminders = turned.current?.to === now.reminders ? turned.current.from : remindersFor(allDay, now.reminders);
+    turned.current = { from: now.reminders, to: reminders };
+    set({ ...now, allDay, reminders });
   }
 
   const place = draftPlace(now, event);
@@ -345,7 +364,7 @@ export default function CalendarEventForm({
             {moment("end", "Ends", now.endDay, now.endTime, (endDay) => set({ ...now, endDay }), (endTime) => set({ ...now, endTime }))}
             {place && <p className="field-help">{place} time</p>}
             <label className="booking-listed">
-              <input type="checkbox" checked={now.allDay} onChange={(changed) => set({ ...now, allDay: changed.target.checked })} />
+              <input type="checkbox" checked={now.allDay} onChange={(changed) => turn(changed.target.checked)} />
               All day
             </label>
           </div>
@@ -355,6 +374,7 @@ export default function CalendarEventForm({
             "Location",
             <input id={`${id}-location`} className="path-input" maxLength={1000} placeholder="A place, or a call’s link" autoComplete="off" value={now.location} onChange={(changed) => set({ ...now, location: changed.target.value })} />,
           )}
+          <RemindersField key={String(now.allDay)} reminders={now.reminders} allDay={now.allDay} onChange={(reminders) => set({ ...now, reminders })} />
           {field("notes", "Notes", <textarea id={`${id}-notes`} className="path-input" rows={2} maxLength={20000} value={now.notes} onChange={(changed) => set({ ...now, notes: changed.target.value })} />)}
           <label className="booking-listed">
             <input type="checkbox" checked={now.busy} onChange={(changed) => set({ ...now, busy: changed.target.checked })} />

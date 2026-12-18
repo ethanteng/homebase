@@ -9129,6 +9129,122 @@ dialog.side-sheet.mail-compose {
   flex: 1;
   min-width: 0;
 }
+.calendar-reminders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Being reminded of an event: a choice for each, in the form; and what's said when it comes, over whatever page is open. */
+.reminder-fields > span:first-child {
+  font-weight: 700;
+}
+.reminder-field {
+  display: flex;
+  gap: 4px;
+}
+.reminder-field .calendar-after {
+  flex: 1;
+  min-width: 0;
+}
+.reminder-field .icon-button {
+  margin-top: 2px;
+}
+.reminder-add {
+  align-self: flex-start;
+  min-height: 44px;
+  font-weight: 700;
+}
+.reminder-own {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+.reminder-own input[type="number"] {
+  width: 84px;
+}
+.reminder-own select,
+.reminder-own input[type="time"] {
+  flex: 1;
+  min-width: 0;
+}
+.reminders {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(416px, 100%);
+  max-height: 100dvh;
+  overflow-y: auto;
+  padding: 28px 28px calc(28px + env(safe-area-inset-bottom));
+  /* What's around the cards isn't in the way of what's behind. */
+  pointer-events: none;
+}
+/* Over a panel at the side, clear of it, whose buttons are at its foot: beside it where there's room, and otherwise over its top. */
+dialog.side-sheet .reminders {
+  right: auto;
+  left: 0;
+}
+@media (max-width: 1000px) {
+  dialog.side-sheet .reminders {
+    top: 0;
+    bottom: auto;
+    right: 0;
+    left: auto;
+  }
+}
+.reminder {
+  display: flex;
+  flex-shrink: 0;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 16px 40px var(--shadow-strong);
+  font-size: 16px;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: reminder-in 0.18s ease-out;
+}
+@keyframes reminder-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.reminder-bell {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+.reminder > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reminder strong {
+  font-size: 17px;
+}
+.reminder-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.reminder-actions .button {
+  min-height: 40px;
+  padding: 7px 16px;
+}
 .calendar-lost {
   display: flex;
   gap: 10px;
@@ -9307,6 +9423,9 @@ dialog.side-sheet.mail-compose {
   }
   .calendar-keep-row .calendar-after > select {
     width: 100%;
+  }
+  .reminders {
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
   }
   /* The account on a line of its own, above what its columns are and the way to disconnect it. Other tables drop
      their second column here, which this one needs. */

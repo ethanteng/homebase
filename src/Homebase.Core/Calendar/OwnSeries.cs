@@ -16,9 +16,11 @@ internal enum Which
 /// <summary>What's changing in an event of the person's own calendar. What's null stays as it is.</summary>
 /// <param name="Title">Empty for none, as the location and notes are.</param>
 /// <param name="Start">When the one being looked at is to start, with <paramref name="End"/> beside it.</param>
+/// <param name="Reminders">As the one being looked at has them, which for an all-day event aren't what they are for another.</param>
+/// <param name="Now">When it's being changed, in seconds since 1970.</param>
 /// <param name="Repeats">Whether how it repeats is changing: to <paramref name="Repeat"/>, which is null for not at all.</param>
 internal sealed record EventEdit(string? Title = null, string? Location = null, string? Notes = null, bool? Busy = null,
-    EventTime? Start = null, EventTime? End = null, bool Repeats = false, RepeatRule? Repeat = null);
+    EventTime? Start = null, EventTime? End = null, bool Repeats = false, RepeatRule? Repeat = null, IReadOnlyList<int>? Reminders = null, long Now = 0);
 
 /// <summary>
 /// Changing events of the person's own calendar, repeating ones among them (docs/calendar.md, Uncloud's own calendar).
@@ -54,6 +56,7 @@ internal static class OwnSeries
         {
             Start = edit.Start ?? seen.Start, End = edit.End ?? seen.End, Original = original, Rules = [], Also = [], Except = [],
         };
+        one = one with { Saved = Since(one, seen.Event, seen.Start, edit) };
         return series with { Changed = [.. series.Changed.Where(each => !Same(each.Original!, original)), one] };
     }
 
@@ -62,10 +65,13 @@ internal static class OwnSeries
         var main = series.Main!;
         // Once, or no longer more than that: it's when the person was looking at it, or when they've said.
         if (seen.Original is not { } original || edit is { Repeats: true, Repeat: null })
-            return new ReadSeries(Words(seen.Event, edit) with
+        {
+            var once = Words(seen.Event, edit) with
             {
                 Start = edit.Start ?? seen.Start, End = edit.End ?? seen.End, Original = null, Rules = edit.Repeat is { } often ? [often.Text] : [], Also = [], Except = [],
-            }, []);
+            };
+            return new ReadSeries(once with { Saved = edit.Repeats ? edit.Now : Since(once, seen.Event, seen.Start, edit) }, []);
+        }
 
         var rule = main.Rules is [var only] ? CalendarRepeats.Plain(only, main.Start) : null;
         var moving = new Moving(rule, main, On(seen.Start, main.Start), edit.Start, edit.End);
@@ -73,7 +79,12 @@ internal static class OwnSeries
         // Times changed or left out are of the days it was on: on others, they're nothing to it.
         var same = after is null || moving.Rule?.Pattern == after.Pattern;
         var start = same ? moving.Begins() : moving.Begins(after!);
-        var now = Words(main, edit) with { Start = start, End = same && edit.Start is null ? main.End : moving.End(start), Rules = after is null ? main.Rules : [after.Text] };
+        // What was said of one that's all day is something else of the rest when they aren't, and the other way round.
+        var looking = (edit.Start ?? seen.Start).Day;
+        var had = Reminding.For(start.Day, main.Start.Day, main.Reminders);
+        var now = Words(main, edit with { Reminders = edit.Reminders is { } asked ? Reminding.Toward(start.Day, looking, asked, had) : null }) with { Start = start, End = same && edit.Start is null ? main.End : moving.End(start), Rules = after is null ? main.Rules : [after.Text] };
+        // Changing only when the same pattern ends leaves existing reminders as they were.
+        now = now with { Saved = same ? Since(now, main, main.Start, edit) : edit.Now };
         if (!same) return new ReadSeries(now with { Also = [], Except = [] }, []);
 
         bool Is(EventTime time) => after?.Until is not { } last || Date(time) <= last;
@@ -94,11 +105,17 @@ internal static class OwnSeries
             };
             if (edit.Start is not null && looked) one = one with { Start = edit.Start, End = edit.End! };
             else if (edit.Start is not null && asItWas) one = one with { Start = put, End = moving.End(put) };
-            changed.Add(one);
+            one = one with
+            {
+                Reminders = looked && edit.Reminders is { } said ? Reminding.For(one.Start.Day, looking, said)
+                    : each.Reminders.SequenceEqual(Reminding.For(each.Start.Day, main.Start.Day, main.Reminders)) ? Reminding.For(one.Start.Day, start.Day, now.Reminders)
+                    : Reminding.For(one.Start.Day, each.Start.Day, each.Reminders),
+            };
+            changed.Add(one with { Saved = Since(one, each, each.Start, edit) });
         }
         // Sent to a day the rest don't follow it to, such as a weekday's to a Saturday, it's there on its own.
-        if (edit.Start is { } said && !series.Changed.Any(each => Same(original, each.Original!)) && moving.Start(original) is { } its && !Same(its, said))
-            changed.Add(now with { Original = its, Start = said, End = edit.End!, Rules = [], Also = [], Except = [] });
+        if (edit.Start is { } wanted && !series.Changed.Any(each => Same(original, each.Original!)) && moving.Start(original) is { } its && !Same(its, wanted))
+            changed.Add(now with { Saved = edit.Now, Original = its, Start = wanted, End = edit.End!, Rules = [], Also = [], Except = [] });
         return new ReadSeries(now with
         {
             Also = [.. main.Also.Select(moving.Start).OfType<EventTime>()],
@@ -150,7 +167,15 @@ internal static class OwnSeries
         Location = Said(edit.Location, read.Location),
         Notes = Said(edit.Notes, read.Notes),
         Busy = edit.Busy ?? read.Busy,
+        Reminders = edit.Reminders ?? Reminding.For((edit.Start ?? read.Start).Day, read.Start.Day, read.Reminders),
     };
+
+    /// <summary>
+    /// Since when it reminds as it does: now, when when it is or what reminds of it has changed, and otherwise as it was. A
+    /// new name or place, or something about another time of it, doesn't make a reminder that hasn't been seen go.
+    /// </summary>
+    private static long Since(ReadEvent now, ReadEvent was, EventTime start, EventEdit edit) =>
+        now.Start.Day == start.Day && Same(now.Start, start) && now.Reminders.SequenceEqual(was.Reminders) ? was.Saved : edit.Now;
 
     private static string? Said(string? now, string? before) => now is null ? before : now.Length == 0 ? null : now;
 

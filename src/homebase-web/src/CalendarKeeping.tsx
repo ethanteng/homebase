@@ -167,9 +167,13 @@ function After({
   const started = value.unit !== "never" && value.amount > 0 ? value : { unit: "months" as const, amount: 3 };
   const [amount, setAmount] = useState(String(started.amount));
   const [unit, setUnit] = useState<(typeof UNITS)[number]>(started.unit as (typeof UNITS)[number]);
-  // Changed from elsewhere, or put back, it's as it is.
+  // Changed from elsewhere, or put back, it's as it is: as it's drawn, so a choice made the moment it's first there isn't undone after.
   const now = nameOf(value);
-  useEffect(() => setOwn(now === "own"), [now]);
+  const [told, setTold] = useState(now);
+  if (told !== now) {
+    setTold(now);
+    setOwn(now === "own");
+  }
 
   function set(submitted: FormEvent) {
     submitted.preventDefault();

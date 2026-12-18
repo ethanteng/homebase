@@ -6,6 +6,7 @@ import { accountTitle, CALENDAR_COLORS, calendarMark, COLORS_IN_ORDER, copyWords
 import type { CalendarAccount, CalendarColor, CalendarGroup, CalendarProvider, CalendarView, GoogleStart, WeekStart } from "./calendarApi";
 import { AskDisconnect, KeepRows } from "./CalendarKeeping";
 import CalendarSheet from "./CalendarSheet";
+import { ReminderChoice } from "./ReminderFields";
 import type { MailAccount } from "./mailApi";
 
 type Choice = Partial<Pick<CalendarView, "shown" | "busy" | "color">>;
@@ -85,7 +86,7 @@ function ColorChoice({ calendar, onChoose }: { calendar: CalendarView; onChoose:
 /**
  * Calendar › Accounts (docs/calendar.md, The web app): the person's own Uncloud calendar, then every account they've
  * connected, each with how its copy is getting on and its calendars: their colors, whether they're shown, and whether
- * they count as busy. Under them, the day the person's weeks start on.
+ * they count as busy. With their own is how long before a new event they're reminded of it. Under them all, the day the person's weeks start on.
  */
 export function CalendarAccountsPage({
   accounts,
@@ -95,6 +96,8 @@ export function CalendarAccountsPage({
   onConnect,
   first,
   onWeekStart,
+  reminders,
+  onReminders,
   onKept,
   onDisconnected,
   onError,
@@ -107,6 +110,9 @@ export function CalendarAccountsPage({
   /** The day weeks start on now, 0 for Sunday, whether chosen or as the browser's language has it. */
   first: number;
   onWeekStart: (day: Exclude<WeekStart, null>) => void;
+  /** How many minutes before a new event they're reminded of it; none for not at all. Undefined while the host can't say. */
+  reminders: readonly number[] | undefined;
+  onReminders: (reminders: number[]) => void;
   /** What becomes of an account's events has been changed. */
   onKept: (account: CalendarAccount) => void;
   onDisconnected: (said: string) => void;
@@ -173,6 +179,14 @@ export function CalendarAccountsPage({
               </tr>
             </tbody>
           </table>
+          {reminders && (
+            <div className="calendar-keep-row">
+              <div>
+                <span>Remind me about new events</span>
+              </div>
+              <ReminderChoice label="Remind me about new events" minutes={reminders[0] ?? null} onChange={(minutes) => onReminders(minutes === null ? [] : [minutes])} />
+            </div>
+          )}
         </section>
       )}
       {accounts?.map((account) => {

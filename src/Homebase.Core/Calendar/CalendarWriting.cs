@@ -234,7 +234,8 @@ internal sealed class CalDavWriting(CalDav dav, string organizer, TimeProvider c
 /// In the person's own calendar, which is here: what's written is kept at once, by the same rules as at a provider, and
 /// nobody is told of it.
 /// </summary>
-internal sealed class OwnWriting(CalendarIndex index, TimeProvider clock) : CalendarWriting
+/// <param name="reminders">How long before a meeting booked into it the person is reminded of it, as of any new event.</param>
+internal sealed class OwnWriting(CalendarIndex index, TimeProvider clock, IReadOnlyList<int> reminders) : CalendarWriting
 {
     private readonly StoredCalendar _own = index.Own();
 
@@ -249,7 +250,7 @@ internal sealed class OwnWriting(CalendarIndex index, TimeProvider clock) : Cale
     public override Task<RemoteEvent> AddAsync(string calendar, NewMeeting meeting, CancellationToken cancellationToken) => Task.FromResult(index.Together(() =>
     {
         if (index.Raw(_own.Id, meeting.Id) is { } there) return there;
-        var added = new RemoteEvent(meeting.Id, NewTag(), CalendarReading.Ics, CalendarIcs.Meeting(meeting, null, clock.GetUtcNow()));
+        var added = new RemoteEvent(meeting.Id, NewTag(), CalendarReading.Ics, CalendarIcs.Meeting(meeting, null, clock.GetUtcNow(), reminders));
         index.Keep(_own.Id, added);
         return added;
     }));
@@ -262,6 +263,8 @@ internal sealed class OwnWriting(CalendarIndex index, TimeProvider clock) : Cale
                 ?? throw new LibraryException("This meeting repeats now, so it can’t be moved from here.", "calendar_refused");
             var moved = now with { Tag = NewTag(), Body = body };
             index.Keep(_own.Id, moved);
+            // It's whoever booked it that moved it, so what its person had seen was of another time.
+            index.NotReminded(_own.Id, moved.Remote);
             return moved;
         }));
 
@@ -277,7 +280,7 @@ internal sealed class OwnWriting(CalendarIndex index, TimeProvider clock) : Cale
 }
 
 /// <summary>Opens an account to write to, and puts into words what goes wrong while it's written to.</summary>
-public sealed class CalendarWriter(CalendarAccountStore accounts, GoogleSignIn google, HostService host, CalendarOptions options) : IDisposable
+public sealed class CalendarWriter(CalendarAccountStore accounts, GoogleSignIn google, HostService host, CalendarOptions options, CalendarPreferences preferences) : IDisposable
 {
     private readonly CalendarHttp _http = new(options);
 
@@ -293,7 +296,7 @@ public sealed class CalendarWriter(CalendarAccountStore accounts, GoogleSignIn g
         if (account.Kind == CalendarKind.Own)
         {
             using var index = new CalendarStore(UserPaths.RootFor(host.RequireRoot(), account.UserId)).Open();
-            return await work(new OwnWriting(index, options.Clock), CancellationToken.None);
+            return await work(new OwnWriting(index, options.Clock, preferences.Reminders(account.UserId)), CancellationToken.None);
         }
         if (account.NeedsSignIn || accounts.Secret(account) is not { } secret)
             throw new LibraryException($"{account.Provider.Name} has to be connected again.", "calendar_refused");

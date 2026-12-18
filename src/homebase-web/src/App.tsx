@@ -54,6 +54,8 @@ import { useChatAttention } from "./chatAttention";
 import { useUnseenComments } from "./comments";
 import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
+import type { CalendarEvent } from "./calendarApi";
+import CalendarReminders from "./CalendarReminders";
 import { useTheme } from "./theme";
 import PageDrafts from "./pages/PageDrafts";
 import { unsavedWork } from "./unsaved";
@@ -453,6 +455,9 @@ export default function App() {
     [bringHome],
   );
 
+  // An event somebody has just been reminded of, on its way to being opened; and how often theirs may have changed, to ask again.
+  const [reminded, setReminded] = useState<CalendarEvent | null>(null);
+
   // A session that ends while the app is open returns everyone to the sign-in screen rather
   // than to a page of errors nobody can act on.
   const signedOut = useCallback((keepAsking = false) => {
@@ -461,6 +466,7 @@ export default function App() {
     );
     setLibrary(undefined);
     setStorage(null);
+    setReminded(null);
     forgetOutgoing();
     // A computer asking to be added was asking whoever opened its code. Left unanswered, it isn't
     // put to whoever signs in next on this browser, who would be adding somebody else's computer
@@ -471,6 +477,10 @@ export default function App() {
 
   const calendarOpen = (view === "calendar" || view === "calendarBooking" || view === "calendarAccounts") && library?.rootPath != null;
   const calendarSettings = useCalendarSettings(signedIn, calendarOpen, signedOut);
+  const remindedOpened = useCallback(() => setReminded(null), []);
+  const [quickEventOpen, setQuickEventOpen] = useState(false);
+  const [eventsChanged, setEventsChanged] = useState(0);
+  const onEvents = useCallback(() => setEventsChanged((value) => value + 1), []);
 
   // Unread in the inboxes, beside Mail in the sidebar. Mail says it itself while it's open.
   const mailOpen = (view === "mail" || view === "mailAccounts") && library?.rootPath != null;
@@ -1038,7 +1048,13 @@ export default function App() {
                   onSignedOut={signedOut}
                   weekStart={calendarSettings.weekStart}
                   weekStartError={calendarSettings.error}
-                  onWeekStart={calendarSettings.choose}
+                  onWeekStart={(weekStart) => calendarSettings.choose({ weekStart })}
+                  reminders={calendarSettings.reminders}
+                  onReminders={(reminders) => calendarSettings.choose({ reminders })}
+                  opening={reminded}
+                  onOpened={remindedOpened}
+                  onQuickEventOpen={setQuickEventOpen}
+                  onEvents={onEvents}
                 />
               </Suspense>
             ) : hasFolder && view === "chat" ? (
@@ -1176,6 +1192,19 @@ export default function App() {
           </div>
         </main>
       </div>
+      {calendarOn && hasFolder && (
+        <CalendarReminders
+          key={me.id}
+          who={me.id}
+          revision={eventsChanged}
+          quickEventOpen={quickEventOpen}
+          onOpen={(event) => {
+            setReminded(event);
+            show("calendar");
+          }}
+          onSignedOut={signedOut}
+        />
+      )}
       <dialog
         ref={setDialogElement}
         className="settings-dialog add-dialog"

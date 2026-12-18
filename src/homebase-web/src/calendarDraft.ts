@@ -1,4 +1,5 @@
 import type { CalendarEventWhole } from "./calendarApi";
+import { inOrder, sameReminders } from "./reminding";
 import { addDays, dayOf, daysBetween, elsewhereWords, zoneHere, zoneWords } from "./calendarTime";
 import { followDay } from "./repeats";
 
@@ -21,6 +22,8 @@ export interface Draft {
   location: string;
   notes: string;
   busy: boolean;
+  /** How many minutes before it starts to be reminded of it (reminding.ts): none for not at all, and null for as new events usually are, which the host knows. */
+  reminders: readonly number[] | null;
 }
 
 /** How an event from another calendar repeats, when there are no words for it here: it's left as it is, or said afresh. */
@@ -39,16 +42,16 @@ function from(day: string, minutes: number) {
   return { day: addDays(day, days), time: timeAt(minutes - days * DAY) };
 }
 
-/** A new event, an hour long, so many minutes into a day. */
-export function draftAt(day: string, minutes: number): Draft {
+/** A new event, an hour long, so many minutes into a day, with the reminders new ones usually have. */
+export function draftAt(day: string, minutes: number, reminders: Draft["reminders"] = []): Draft {
   const end = from(day, minutes + 60);
-  return { title: "", allDay: false, day, time: timeAt(minutes), endDay: end.day, endTime: end.time, zone: zoneHere(), repeat: null, location: "", notes: "", busy: true };
+  return { title: "", allDay: false, day, time: timeAt(minutes), endDay: end.day, endTime: end.time, zone: zoneHere(), repeat: null, location: "", notes: "", busy: true, reminders };
 }
 
 /** A new event on the day being looked at: at the next hour if that's today, or else in the morning. */
-export function draftOn(day: string, now = new Date()): Draft {
-  if (day !== dayOf(now)) return draftAt(day, 9 * 60);
-  return draftAt(day, Math.min(now.getHours() + 1, 23) * 60);
+export function draftOn(day: string, now = new Date(), reminders: Draft["reminders"] = []): Draft {
+  if (day !== dayOf(now)) return draftAt(day, 9 * 60, reminders);
+  return draftAt(day, Math.min(now.getHours() + 1, 23) * 60, reminders);
 }
 
 const clockHere = (moment: string) => {
@@ -86,6 +89,7 @@ export function draftOf(event: CalendarEventWhole): Draft {
     location: event.location ?? "",
     notes: event.notes?.text ?? "",
     busy: event.busy,
+    reminders: event.reminders ?? [],
   };
   if (event.allDay) {
     const morning = draftAt(event.start, 9 * 60);
@@ -130,6 +134,7 @@ export const draftBody = (id: string, draft: Draft) => ({
   notes: draft.notes,
   busy: draft.busy,
   repeat: draft.repeat ?? "",
+  ...(draft.reminders && { reminders: inOrder(draft.reminders) }),
   ...when(draft),
 });
 
@@ -150,6 +155,8 @@ export function draftChanges(draft: Draft, was: Draft) {
     ...(changed("location") && { location: draft.location }),
     ...(changed("notes") && { notes: draft.notes }),
     ...(changed("busy") && { busy: draft.busy }),
+    // All day, or no longer, the same minutes mean something else.
+    ...(draft.reminders && (changed("allDay") || !sameReminders(draft.reminders, was.reminders)) && { reminders: inOrder(draft.reminders) }),
     ...(often && { repeat: draft.repeat ?? "" }),
     ...(moved && when(draft)),
   };
@@ -160,10 +167,12 @@ export function retryDraftChanges(draft: Draft, submitted: Draft, current: Draft
   const changes: Partial<ReturnType<typeof draftBody>> = draftChanges(draft, submitted);
   const line = (value: string) => value.replace(/\p{Cc}/gu, " ").split(" ").filter(Boolean).join(" ");
   const notes = (value: string) => value.replace(/\r\n?/g, "\n").replace(/\p{Cc}/gu, (char) => char === "\n" || char === "\t" ? char : "").trim();
-  for (const key of ["title", "location", "notes", "busy"] as const) {
+  for (const key of ["title", "location", "notes", "busy", "reminders"] as const) {
     if (!(key in changes)) continue;
-    const value = (of: Draft) => key === "busy" ? of.busy : (key === "notes" ? notes : line)(of[key]);
+    const value = (of: Draft) => key === "busy" ? of.busy : key === "reminders" ? `${of.allDay} ${inOrder(of.reminders ?? []).join()}` : (key === "notes" ? notes : line)(of[key]);
     if (value(current) === value(draft)) delete changes[key];
+    // Sent as new events usually are, whatever it has is the host's doing and nobody's change.
+    else if (key === "reminders" && submitted.reminders === null) continue;
     else if (value(current) !== value(submitted)) return null;
   }
   if ("start" in changes || "repeat" in changes) {
