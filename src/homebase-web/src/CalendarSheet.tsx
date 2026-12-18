@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 
@@ -21,7 +21,8 @@ export default function CalendarSheet({
 }) {
   const element = useRef<HTMLDialogElement>(null);
   const titled = useId();
-  useEffect(() => {
+  // Open as it's first drawn, not a moment after, when what's in it is there already but it isn't.
+  useLayoutEffect(() => {
     const dialog = element.current;
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
