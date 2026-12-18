@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { CalendarPlus, Check, Copy, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
+import { CalendarPlus, Check, Copy, CopyPlus, Ellipsis, LoaderCircle, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { api } from "./api";
 import { lengthWords } from "./bookingApi";
 import type { Booking, BookingName, MeetingType } from "./bookingApi";
 import type { CalendarAccount, CalendarGroup } from "./calendarApi";
 import { dateOf, dayOf, timeWords, today } from "./calendarTime";
 import CalendarSheet from "./CalendarSheet";
-import MeetingTypeForm from "./MeetingTypeForm";
+import Menu, { MenuItem } from "./Menu";
+import MeetingTypeForm, { deleteQuestion } from "./MeetingTypeForm";
+import type { NoticeAction } from "./Notice";
 
 function CopyButton({ text, label, words = "Copy link", className }: { text: string; label: string; words?: string; className: string }) {
   const [copied, setCopied] = useState(false);
@@ -52,7 +54,8 @@ function bookingWords(start: string) {
 
 /**
  * Calendar › Booking links (docs/calendar.md, The web app): the person's name in their links, each thing they can be
- * booked for with its link to copy and its switch, and what's coming up that's been booked.
+ * booked for with its link to copy, its switch and a menu to duplicate or delete it, and what's coming up that's been
+ * booked.
  */
 export default function BookingLinksPage({
   accounts,
@@ -73,7 +76,7 @@ export default function BookingLinksPage({
   revision: number;
   /** Opens a booking's event, as the schedule does. */
   onOpen: (booking: Booking) => void;
-  onNotice: (said: string) => void;
+  onNotice: (said: string, action?: NoticeAction) => void;
   onError: (failure: unknown) => void;
 }) {
   const [name, setName] = useState<BookingName | null>(null);
@@ -82,6 +85,8 @@ export default function BookingLinksPage({
   const [turning, setTurning] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<MeetingType | "new" | null>(null);
   const [naming, setNaming] = useState<"first" | "change" | null>(null);
+  // A copy just made, shown for a moment where it's come in the list.
+  const [fresh, setFresh] = useState<string | null>(null);
 
   const failed = useRef(onError);
   failed.current = onError;
@@ -103,13 +108,12 @@ export default function BookingLinksPage({
     void load().catch((failure: unknown) => failed.current(failure));
   }, [load, revision]);
 
-  async function turn(type: MeetingType) {
+  /** Does something to one of them, which waits until it's done before anything else can be done to it. */
+  async function busyWith(type: MeetingType, work: () => Promise<void>) {
     if (turning.has(type.id)) return;
     setTurning((current) => new Set(current).add(type.id));
     try {
-      const saved = await api<MeetingType>(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body: JSON.stringify({ on: !type.on }) });
-      epoch.current += 1;
-      setTypes((current) => current && current.map((each) => (each.id === saved.id ? saved : each)));
+      await work();
     } catch (failure) {
       onError(failure);
     } finally {
@@ -120,6 +124,31 @@ export default function BookingLinksPage({
       });
     }
   }
+
+  const turn = (type: MeetingType) =>
+    busyWith(type, async () => {
+      const saved = await api<MeetingType>(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body: JSON.stringify({ on: !type.on }) });
+      epoch.current += 1;
+      setTypes((current) => current && current.map((each) => (each.id === saved.id ? saved : each)));
+    });
+
+  // The copy comes just after it, turned off, to be changed before it's turned on.
+  const duplicate = (type: MeetingType) =>
+    busyWith(type, async () => {
+      const copy = await api<MeetingType>(`/calendar/meeting-types/${type.id}/duplicate`, { method: "POST" });
+      await load();
+      setFresh(copy.id);
+      onNotice(`${copy.name} is made.`, { label: "Open", run: () => setEditing(copy) });
+    });
+
+  const remove = (type: MeetingType) => {
+    if (!window.confirm(deleteQuestion(type.name))) return;
+    void busyWith(type, async () => {
+      await api(`/calendar/meeting-types/${type.id}`, { method: "DELETE" });
+      onNotice(`${type.name} is deleted.`);
+      await load();
+    });
+  };
 
   const start = () => (name?.name ? setEditing("new") : setNaming("first"));
   const empty = types !== null && types.length === 0 && (bookings ?? []).length === 0;
@@ -173,9 +202,9 @@ export default function BookingLinksPage({
                 </p>
               )}
               {types.length > 0 && (
-                <ul className="booking-types">
+                <ul className="booking-types booking-type-rows">
                   {types.map((type) => (
-                    <li key={type.id}>
+                    <li key={type.id} className={fresh === type.id ? "booking-new" : undefined} onAnimationEnd={() => setFresh(null)}>
                       <button type="button" className={`booking-type${type.on ? "" : " off"}`} disabled={turning.has(type.id)} onClick={() => setEditing(type)}>
                         <strong>{type.name}</strong>
                         <span>
@@ -185,6 +214,15 @@ export default function BookingLinksPage({
                       </button>
                       {type.on && type.link && <CopyButton text={type.link} label={`the link to ${type.name}`} className="button secondary" />}
                       <button type="button" role="switch" className="switch" aria-checked={type.on} aria-label={type.name} disabled={turning.has(type.id)} onClick={() => void turn(type)} />
+                      <Menu label={`More for ${type.name}`} trigger={<Ellipsis size={18} />} className="menu-right" disabled={turning.has(type.id)}>
+                        <MenuItem icon={<CopyPlus size={18} />} onClick={() => void duplicate(type)}>
+                          Duplicate
+                        </MenuItem>
+                        <hr />
+                        <MenuItem icon={<Trash2 size={18} />} look="danger" onClick={() => remove(type)}>
+                          Delete…
+                        </MenuItem>
+                      </Menu>
                     </li>
                   ))}
                 </ul>

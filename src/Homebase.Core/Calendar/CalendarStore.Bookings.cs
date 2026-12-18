@@ -111,6 +111,19 @@ internal sealed partial class CalendarIndex
         return true;
     });
 
+    /// <summary>
+    /// The first moment after a meeting type was made that no other was made at: they're listed in the order they were
+    /// made, so one made then comes after it, and after any made next to it like that before.
+    /// </summary>
+    public DateTimeOffset? JustAfter(string id)
+    {
+        if (Word("SELECT created_at FROM meeting_types WHERE id = $id", ("$id", id)) is not { } made) return null;
+        var at = DateTimeOffset.Parse(made, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        do at = at.AddTicks(1);
+        while (Word("SELECT id FROM meeting_types WHERE created_at = $at", ("$at", at.ToString("O"))) is not null);
+        return at;
+    }
+
     public void SetMeetRefused(string type, bool refused) =>
         Execute("UPDATE meeting_types SET meet_refused = $refused WHERE id = $id AND meet_refused <> $refused", ("$refused", refused), ("$id", type));
 

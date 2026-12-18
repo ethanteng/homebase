@@ -17,6 +17,7 @@ import type { Draft } from "./calendarDraft";
 import { addDays, addMonths, daysFrom, dayTitle, firstWeekday, monthPage, monthWords, place, today, weekOf, zoneHere } from "./calendarTime";
 import { newId } from "./ids";
 import Notice from "./Notice";
+import type { NoticeAction } from "./Notice";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -152,8 +153,9 @@ export default function Calendar({
   const [making, setMaking] = useState<{ creation: EventCreation; draft: Draft; whole: boolean } | null>(null);
   const [editing, setEditing] = useState<CalendarEventWhole | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const dismissNotice = useCallback(() => setNotice(""), []);
+  const [notice, setNotice] = useState<{ text: string; action?: NoticeAction } | null>(null);
+  const say = useCallback((text: string, action?: NoticeAction) => setNotice({ text, action }), []);
+  const dismissNotice = useCallback(() => setNotice(null), []);
 
   const fail = useCallback(
     (failure: unknown) => {
@@ -166,11 +168,11 @@ export default function Calendar({
   useEffect(() => {
     if (!outcome) return;
     if (outcome.result === "connected") {
-      setNotice(OUTCOMES.connected);
+      say(OUTCOMES.connected);
       setArrived(outcome.newAccount);
     } else setError(OUTCOMES[outcome.result]);
     onOutcome?.();
-  }, [outcome, onOutcome]);
+  }, [outcome, onOutcome, say]);
 
   // Accounts and their calendars, read together. One read earlier can answer after a later one, which stands.
   const epoch = useRef(0);
@@ -412,12 +414,12 @@ export default function Calendar({
       setConnecting((current) => (current === form ? null : current));
       setError("");
       // One connected again is as it was. The step says that the rest are connected.
-      if (form.again || !account.keeping) setNotice(`${account.kind === "feed" ? (account.name ?? account.providerName) : account.address} is connected.`);
+      if (form.again || !account.keeping) say(`${account.kind === "feed" ? (account.name ?? account.providerName) : account.address} is connected.`);
       else setKeeping(account);
       void load().catch(fail);
       void refresh();
     },
-    [load, refresh, fail],
+    [load, refresh, fail, say],
   );
 
   /** Opens a booking's event from its list, with what the list knows of it until the rest comes. */
@@ -445,7 +447,7 @@ export default function Calendar({
 
   /** An event of the person's own is made or changed. One made in a calendar that's hidden would seem to have come to nothing. */
   const kept = () => {
-    if (own && !own.shown) setNotice(`It’s in ${own.name}, which isn’t shown in the schedule.`);
+    if (own && !own.shown) say(`It’s in ${own.name}, which isn’t shown in the schedule.`);
     setChanged((value) => value + 1);
     void refresh();
   };
@@ -501,7 +503,7 @@ export default function Calendar({
           accounts={accounts ?? []}
           revision={revision}
           onChanged={(said) => {
-            if (said) setNotice(said);
+            if (said) say(said);
             setChanged((value) => value + 1);
             void refresh();
           }}
@@ -529,7 +531,7 @@ export default function Calendar({
       {editing && (
         <CalendarEventForm key={editing.id} event={editing} onClose={() => setEditing(null)} onSaved={edited} onSignedOut={onSignedOut} onConnectMail={onConnectMail} />
       )}
-      {notice && <Notice text={notice} onDismiss={dismissNotice} />}
+      {notice && <Notice text={notice.text} action={notice.action} onDismiss={dismissNotice} />}
     </>
   );
 
@@ -551,7 +553,7 @@ export default function Calendar({
             setAccounts((current) => current && current.map((each) => (each.id === account.id ? account : each)));
           }}
           onDisconnected={(said) => {
-            setNotice(said);
+            say(said);
             void load().catch(fail);
             void refresh();
           }}
@@ -571,7 +573,7 @@ export default function Calendar({
           first={first}
           revision={changed}
           onOpen={openBooking}
-          onNotice={setNotice}
+          onNotice={say}
           onError={fail}
         />
         {sheets}

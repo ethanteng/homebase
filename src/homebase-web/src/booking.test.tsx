@@ -540,6 +540,46 @@ describe("the person's own", () => {
     expect(asked("PATCH", "/calendar/meeting-types/t1").map((request) => request.body)).toEqual([{ on: false }, { on: true }]);
   });
 
+  it("duplicates a link from its menu, just after it and off, and opens the copy from what's said", async () => {
+    types = [type(), type({ id: "t3", name: "Lunch", path: "lunch", link: "https://home.example/book/sam/lunch" })];
+    const usual = answer;
+    answer = (method, path, body) => {
+      if (method !== "POST" || path !== "/calendar/meeting-types/t1/duplicate") return usual(method, path, body);
+      const copy = type({ id: "t2", name: "Coffee copy", path: "coffee-copy", link: "https://home.example/book/sam/coffee-copy", on: false });
+      types = [types[0], copy, ...types.slice(1)];
+      return json(copy);
+    };
+
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "More for Coffee" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    expect(await screen.findByText("Coffee copy is made.")).toBeInTheDocument();
+    expect(asked("POST", "/calendar/meeting-types/t1/duplicate")).toHaveLength(1);
+    expect(screen.getAllByRole("switch").map((each) => each.getAttribute("aria-label"))).toEqual(["Coffee", "Coffee copy", "Lunch"]);
+    expect(screen.getByRole("switch", { name: "Coffee copy" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByRole("button", { name: "Copy the link to Coffee copy" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("heading", { name: "Coffee copy" })).toBeInTheDocument();
+    expect(sheet().getByLabelText("Name")).toHaveValue("Coffee copy");
+    expect(screen.queryByText("Coffee copy is made.")).toBeNull();
+  });
+
+  it("deletes a link from its menu only once that's said to be what's wanted", async () => {
+    const asking = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "More for Coffee" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(asking).toHaveBeenCalledWith("Delete Coffee? Its link stops working. Meetings already booked stay.");
+    expect(asked("DELETE", "/calendar/meeting-types/t1")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "More for Coffee" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(await screen.findByText("Coffee is deleted.")).toBeInTheDocument();
+    expect(asked("DELETE", "/calendar/meeting-types/t1")).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole("switch", { name: "Coffee" })).toBeNull());
+  });
+
   it("changes one with everything it had, and keeps midnight midnight", async () => {
     types = [type({ minutes: 25, busy: [2], questions: [{ id: "why", label: "Why?", long: true, required: true }] })];
     await arrive("Booking links");

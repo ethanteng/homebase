@@ -169,6 +169,60 @@ public sealed class BookingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_duplicate_is_everything_its_link_is_but_its_name_and_address_just_after_it_and_off()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        var coffee = await TypeAsync(owner, new
+        {
+            about = "Somewhere quiet.", invitees = 3, listed = false, before = 15,
+            questions = new[] { new { id = "q1", label = "What about?", @long = true, required = true } },
+        });
+        _home.Clock.Advance(TimeSpan.FromMinutes(1));
+        await TypeAsync(owner, new { name = "Lunch" });
+        var url = $"/api/calendar/meeting-types/{Text(coffee, "id")}/duplicate";
+
+        var copy = await Ok(await owner.PostAsync(url, null));
+        Assert.Equal(("Coffee copy", "coffee-copy", false), (Text(copy, "name"), Text(copy, "path"), copy.GetProperty("on").GetBoolean()));
+        Assert.NotEqual(Text(coffee, "id"), Text(copy, "id"));
+        foreach (var same in new[] { "about", "minutes", "where", "address", "zone", "hours", "days", "busy", "block", "calendar", "before", "after", "notice", "ahead", "most", "every", "invitees", "questions", "listed" })
+            Assert.Equal(coffee.GetProperty(same).GetRawText(), copy.GetProperty(same).GetRawText());
+        // Off, it's nobody's to book until it's turned on.
+        var booker = host.Anonymous();
+        await ProblemAsync(await booker.GetAsync("/api/book/sam/coffee-copy"), HttpStatusCode.NotFound);
+
+        // Again, of it or of its copy, each comes after the copies made before, and before what was made after it.
+        var again = await Ok(await owner.PostAsync(url, null));
+        var third = await Ok(await owner.PostAsync($"/api/calendar/meeting-types/{Text(copy, "id")}/duplicate", null));
+        Assert.Equal(("Coffee copy 2", "coffee-copy-2", "Coffee copy 3"), (Text(again, "name"), Text(again, "path"), Text(third, "name")));
+        Assert.Equal(["Coffee", "Coffee copy", "Coffee copy 2", "Coffee copy 3", "Lunch"],
+            (await GetAsync(owner, "meeting-types")).EnumerateArray().Select(type => Text(type, "name")));
+
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/meeting-types/{Text(copy, "id")}", new { on = true }));
+        Assert.Equal("coffee-copy", Text(await Ok(await booker.GetAsync("/api/book/sam/coffee-copy")), "path"));
+
+        // Nobody else's to duplicate, and nothing that isn't there.
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        await ProblemAsync(await member.PostAsync(url, null), HttpStatusCode.NotFound);
+        await ProblemAsync(await owner.PostAsync("/api/calendar/meeting-types/nothing/duplicate", null), HttpStatusCode.NotFound);
+        Assert.Equal(0, (await GetAsync(member, "meeting-types")).GetArrayLength());
+    }
+
+    [Fact]
+    public void A_copys_name_counts_on_from_the_copies_there_are_and_is_never_longer_than_a_name_can_be()
+    {
+        Assert.Equal("Coffee copy", BookingWords.Copy("Coffee", ["Coffee"]));
+        Assert.Equal("Coffee copy 2", BookingWords.Copy("Coffee", ["Coffee", "coffee COPY"]));
+        Assert.Equal("Coffee copy 3", BookingWords.Copy("Coffee copy 2", ["Coffee", "Coffee copy", "Coffee copy 2"]));
+        var longest = new string('a', MeetingSettings.MostName);
+        Assert.Equal(MeetingSettings.MostName, BookingWords.Copy(longest, [longest]).Length);
+        Assert.EndsWith("a copy", BookingWords.Copy(longest, [longest]), StringComparison.Ordinal);
+        // A letter that takes two characters is kept whole or left out, never halved.
+        var emoji = new string('a', MeetingSettings.MostName - 6) + "😀";
+        Assert.Equal(new string('a', MeetingSettings.MostName - 6) + " copy", BookingWords.Copy(emoji, [emoji]));
+    }
+
+    [Fact]
     public async Task A_page_says_what_can_be_booked_and_nothing_else_and_one_turned_off_is_as_one_that_never_was()
     {
         _me.Put("secret", TestGoogle.At("2027-03-01T09:00:00-08:00"), TestGoogle.At("2027-03-01T10:00:00-08:00"), "Secret meeting");

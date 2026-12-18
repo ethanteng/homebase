@@ -1000,8 +1000,12 @@ And for bookers, needing no session, under `/api/book`, all built:
   (`CalendarKeeping`). The day weeks start on is chosen here too. Built.
 - **Back from Google on the host's own computer**, at `/?calendar=…`, it opens on **Accounts** and says how it
   went, after signing in to Uncloud if that's needed. Built.
-- **Booking links**, beside **Accounts**: the person's address, the meeting types, each with its link to copy and its
-  switch, and what's coming up that's been booked. One is made and changed in a panel from the side, in one form. Built.
+- **Booking links**, beside **Accounts**: the person's address, the meeting types, each with its link to copy, its
+  switch and a **⋯** menu to **Duplicate** or **Delete** it, and what's coming up that's been booked. One is made and
+  changed in a panel from the side, in one form. A duplicate (`POST /api/calendar/meeting-types/{id}/duplicate`) is
+  everything its link is but its name, "Coffee copy" then "Coffee copy 2", and its address, made from that; it comes just
+  after the one it's a copy of, turned off until it's been changed. The user chose this from drawn options in December
+  2026, and kept it to the web. Built.
 - **The booking page and the booker's own page** (`BookPage`) are pages of their own, as `SharedPage` and
   `ChatGuestPage` are, drawn without the rest of the app. Built.
 

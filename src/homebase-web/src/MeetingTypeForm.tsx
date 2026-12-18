@@ -16,6 +16,9 @@ const SUNDAY = "2026-12-13";
 const MOST_QUESTIONS = 5;
 const MOST_INVITEES = 10;
 
+/** What's asked before one is deleted, from its form or its menu. */
+export const deleteQuestion = (name: string) => `Delete ${name}? Its link stops working. Meetings already booked stay.`;
+
 const within = (minutes: number): string => {
   if (minutes === 0) return "None";
   if (minutes % 1440 === 0) return minutes === 1440 ? "1 day" : `${minutes / 1440} days`;
@@ -214,7 +217,7 @@ export default function MeetingTypeForm({
   }
 
   function remove() {
-    if (!type || !window.confirm(`Delete ${type.name}? Its link stops working. Meetings already booked stay.`)) return;
+    if (!type || !window.confirm(deleteQuestion(type.name))) return;
     void act(async () => {
       await api(`/calendar/meeting-types/${type.id}`, { method: "DELETE" });
       return `${type.name} is deleted.`;

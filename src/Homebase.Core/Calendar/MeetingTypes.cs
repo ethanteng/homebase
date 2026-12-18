@@ -35,6 +35,8 @@ public static class MeetingPlaces
 /// </summary>
 public sealed record MeetingSettings
 {
+    /// <summary>The most a name can be, in characters.</summary>
+    public const int MostName = 100;
     public const int MostQuestions = 5;
     public const int MostInvitees = 10;
     /// <summary>The furthest ahead one can be booked, in days.</summary>
@@ -103,7 +105,7 @@ public sealed record MeetingSettings
         static LibraryException Invalid(string why) => new(why, "invalid");
         static string One(string? text) => string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         var name = One(Name);
-        if (name.Length is 0 or > 100) throw Invalid("Give it a name of at most 100 characters.");
+        if (name.Length is 0 or > MostName) throw Invalid($"Give it a name of at most {MostName} characters.");
         if (About is null || About.Length > 2000) throw Invalid("Use at most 2,000 characters to say what it’s for.");
         if (Minutes is < 5 or > 720) throw Invalid("Make it between 5 minutes and 12 hours long.");
         if (Where is not (MeetingPlaces.Meet or MeetingPlaces.Address or MeetingPlaces.Phone)) throw Invalid("Choose where it is.");
@@ -192,6 +194,24 @@ internal static partial class BookingWords
         return (path.Length > most ? path[..most] : path).Trim('-');
     }
 
+    /// <summary>
+    /// What a copy of something called this is called: "Coffee copy", then "Coffee copy 2" and on while those are taken,
+    /// whether it's Coffee or a copy of it that's copied. Never more than a name can be.
+    /// </summary>
+    public static string Copy(string name, IReadOnlyCollection<string> taken)
+    {
+        var plain = Copied().Match(name) is { Success: true } copied ? copied.Groups[1].Value : name;
+        for (var number = 1; ; number++)
+        {
+            var end = number == 1 ? " copy" : $" copy {number}";
+            var start = plain.Length + end.Length <= MeetingSettings.MostName ? plain : plain[..(MeetingSettings.MostName - end.Length)];
+            // Not half of a letter that takes two.
+            if (start.Length > 0 && char.IsHighSurrogate(start[^1])) start = start[..^1];
+            var copy = start.TrimEnd() + end;
+            if (!taken.Contains(copy, StringComparer.OrdinalIgnoreCase)) return copy;
+        }
+    }
+
     /// <summary>Whether this is nothing but a link, without what it starts with: zoom.us/j/123.</summary>
     public static bool IsBareLink(string address) => BareLink().IsMatch(address);
 
@@ -206,4 +226,7 @@ internal static partial class BookingWords
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex Word();
+
+    [GeneratedRegex(@"^(.+) copy( \d+)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex Copied();
 }

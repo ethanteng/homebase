@@ -57,6 +57,9 @@ internal static class BookingEndpoints
         // What's said is changed, null included, and the rest stays.
         app.MapPatch("/api/calendar/meeting-types/{id}", (string id, JsonObject request, HttpContext context, CurrentUser user, BookingService bookings) =>
             Results.Ok(bookings.ChangeType(user.Id, id, request, linkBase(context.Request))));
+        // Another like it, just after it and turned off, with a name and an address of its own.
+        app.MapPost("/api/calendar/meeting-types/{id}/duplicate", (string id, HttpContext context, CurrentUser user, BookingService bookings) =>
+            Results.Ok(bookings.CopyType(user.Id, id, linkBase(context.Request))));
         // Its link stops at once. What's been booked through it stays.
         app.MapDelete("/api/calendar/meeting-types/{id}", (string id, CurrentUser user, BookingService bookings) =>
         {
