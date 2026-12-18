@@ -83,7 +83,8 @@ internal static class OwnSeries
         var looking = (edit.Start ?? seen.Start).Day;
         var had = Reminding.For(start.Day, main.Start.Day, main.Reminders);
         var now = Words(main, edit with { Reminders = edit.Reminders is { } asked ? Reminding.Toward(start.Day, looking, asked, had) : null }) with { Start = start, End = same && edit.Start is null ? main.End : moving.End(start), Rules = after is null ? main.Rules : [after.Text] };
-        now = now with { Saved = edit.Repeats ? edit.Now : Since(now, main, main.Start, edit) };
+        // Changing only when the same pattern ends leaves existing reminders as they were.
+        now = now with { Saved = same ? Since(now, main, main.Start, edit) : edit.Now };
         if (!same) return new ReadSeries(now with { Also = [], Except = [] }, []);
 
         bool Is(EventTime time) => after?.Until is not { } last || Date(time) <= last;

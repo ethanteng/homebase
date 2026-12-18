@@ -269,6 +269,26 @@ public sealed class RemindersTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Pending_reminders_survive_a_change_to_the_series_end_date()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await AddAsync(owner, Timed("Stand-up", "2027-03-08T09:00", "2027-03-08T09:15", [10], "FREQ=DAILY;UNTIL=20270312"));
+        At("2027-03-09T16:55:00Z");
+        string[] due = ["2027-03-09T16:50:00Z Stand-up"];
+        Assert.Equal(due, await DueAsync(owner));
+
+        await Ok(await ChangeAsync(owner, await OnAsync(owner, 9), new { which = "all", repeat = "FREQ=DAILY;UNTIL=20270319" }));
+        Assert.Equal(due, await DueAsync(owner));
+        await Ok(await ChangeAsync(owner, await OnAsync(owner, 9), new { which = "all", repeat = "FREQ=DAILY;UNTIL=20270310" }));
+        Assert.Equal(due, await DueAsync(owner));
+
+        // Changing how it reminds still drops a reminder whose time went by.
+        await Ok(await ChangeAsync(owner, await OnAsync(owner, 9), new { which = "all", reminders = new[] { 15 } }));
+        Assert.Empty(await DueAsync(owner));
+    }
+
+    [Fact]
     public async Task One_seen_of_a_time_that_stays_where_it_was_stays_seen_when_the_rest_move()
     {
         await using var host = _home.Host();
