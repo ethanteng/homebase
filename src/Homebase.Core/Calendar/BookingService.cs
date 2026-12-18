@@ -141,14 +141,21 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     public JsonObject CopyType(string userId, string id, string at)
     {
         using var index = engine.StoreFor(userId).Open();
-        var types = index.MeetingTypes();
-        var from = types.FirstOrDefault(type => type.Id == id) ?? throw NoType();
-        var made = from.Settings with { Name = BookingWords.Copy(from.Settings.Name, [.. types.Select(type => type.Settings.Name)]), On = false };
-        var copy = Guid.NewGuid().ToString("N");
-        var path = BookingWords.From(made.Name, 50) is { Length: > 0 } words ? words : "meeting";
-        var after = index.JustAfter(id) ?? Now;
-        for (var number = 1; !index.SetMeetingType(copy, made, number == 1 ? path : $"{path}-{number}", after); number++) { }
-        return Describe(index, userId, names.NameOf(userId), at, index.MeetingTypes().First(type => type.Id == copy));
+        return index.Together(() =>
+        {
+            var types = index.MeetingTypes();
+            var from = types.FirstOrDefault(type => type.Id == id) ?? throw NoType();
+            var last = types.Last(type => type.Family == from.Family);
+            var stem = from.CopyStem ?? BookingWords.CopyStem(from.Settings.Name);
+            var made = from.Settings with { Name = BookingWords.Copy(from.Settings.Name, [.. types.Select(type => type.Settings.Name)], stem), On = false };
+            var copy = Guid.NewGuid().ToString("N");
+            var path = BookingWords.From(made.Name, 50) is { Length: > 0 } words ? words : "meeting";
+            for (var number = 1; !index.SetMeetingType(copy, made, number == 1 ? path : $"{path}-{number}", from.CreatedAt); number++) { }
+            index.SetMeetingCopy(copy, last, stem, made.Name);
+            var view = Describe(index, userId, names.NameOf(userId), at, index.MeetingTypes().First(type => type.Id == copy));
+            view["insertAfter"] = last.Id;
+            return view;
+        });
     }
 
     private void Place(CalendarIndex index, string id, MeetingSettings settings, string path)

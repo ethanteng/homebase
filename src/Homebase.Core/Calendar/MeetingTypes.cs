@@ -194,13 +194,15 @@ internal static partial class BookingWords
         return (path.Length > most ? path[..most] : path).Trim('-');
     }
 
+    public static string CopyStem(string name) => Copied().Match(name) is { Success: true } copied ? copied.Groups[1].Value : name;
+
     /// <summary>
     /// What a copy of something called this is called: "Coffee copy", then "Coffee copy 2" and on while those are taken,
     /// whether it's Coffee or a copy of it that's copied. Never more than a name can be.
     /// </summary>
-    public static string Copy(string name, IReadOnlyCollection<string> taken)
+    public static string Copy(string name, IReadOnlyCollection<string> taken, string? stem = null)
     {
-        var plain = Copied().Match(name) is { Success: true } copied ? copied.Groups[1].Value : name;
+        var plain = stem ?? CopyStem(name);
         for (var number = 1; ; number++)
         {
             var end = number == 1 ? " copy" : $" copy {number}";

@@ -223,6 +223,54 @@ public sealed class BookingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Concurrent_copies_are_numbered_and_ordered_even_after_earlier_copies_are_deleted()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        var coffee = await TypeAsync(owner, new { name = "Coffee" });
+        _home.Clock.Advance(TimeSpan.FromMinutes(1));
+        var lunch = await TypeAsync(owner, new { name = "Lunch" });
+        var url = $"/api/calendar/meeting-types/{Text(coffee, "id")}/duplicate";
+
+        var copies = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(async () => await Ok(await owner.PostAsync(url, null)))));
+        Assert.Equal(4, copies.Select(copy => Text(copy, "name")).Distinct().Count());
+        var listed = (await GetAsync(owner, "meeting-types")).EnumerateArray().ToArray();
+        Assert.Equal(["Coffee", "Coffee copy", "Coffee copy 2", "Coffee copy 3", "Coffee copy 4", "Lunch"], listed.Select(type => Text(type, "name")));
+        Assert.True((await owner.DeleteAsync($"/api/calendar/meeting-types/{Text(listed[1], "id")}")).IsSuccessStatusCode);
+
+        var again = await Ok(await owner.PostAsync(url, null));
+        Assert.Equal(Text(listed[4], "id"), Text(again, "insertAfter"));
+        Assert.Equal([Text(coffee, "id"), Text(listed[2], "id"), Text(listed[3], "id"), Text(listed[4], "id"), Text(again, "id"), Text(lunch, "id")],
+            (await GetAsync(owner, "meeting-types")).EnumerateArray().Select(type => Text(type, "id")));
+
+        // The family also survives removal of its original.
+        Assert.True((await owner.DeleteAsync($"/api/calendar/meeting-types/{Text(coffee, "id")}")).IsSuccessStatusCode);
+        var later = await Ok(await owner.PostAsync($"/api/calendar/meeting-types/{Text(again, "id")}/duplicate", null));
+        Assert.Equal(Text(again, "id"), Text(later, "insertAfter"));
+    }
+
+    [Fact]
+    public async Task A_numbered_copy_remembers_its_full_name_even_when_truncated()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        var longest = new string('a', MeetingSettings.MostName);
+        var original = await TypeAsync(owner, new { name = longest });
+        var url = $"/api/calendar/meeting-types/{Text(original, "id")}/duplicate";
+        var first = await Ok(await owner.PostAsync(url, null));
+        var second = await Ok(await owner.PostAsync(url, null));
+        Assert.Equal(longest[..95] + " copy", Text(first, "name"));
+        Assert.Equal(longest[..93] + " copy 2", Text(second, "name"));
+        var third = await Ok(await owner.PostAsync($"/api/calendar/meeting-types/{Text(second, "id")}/duplicate", null));
+        Assert.Equal(longest[..93] + " copy 3", Text(third, "name"));
+
+        // A deliberate rename uses the new stem.
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/meeting-types/{Text(second, "id")}", new { name = "Tea" }));
+        var renamed = await Ok(await owner.PostAsync($"/api/calendar/meeting-types/{Text(second, "id")}/duplicate", null));
+        Assert.Equal("Tea copy", Text(renamed, "name"));
+    }
+
+    [Fact]
     public async Task A_page_says_what_can_be_booked_and_nothing_else_and_one_turned_off_is_as_one_that_never_was()
     {
         _me.Put("secret", TestGoogle.At("2027-03-01T09:00:00-08:00"), TestGoogle.At("2027-03-01T10:00:00-08:00"), "Secret meeting");
