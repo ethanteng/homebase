@@ -478,6 +478,7 @@ export default function App() {
   const calendarOpen = (view === "calendar" || view === "calendarBooking" || view === "calendarAccounts") && library?.rootPath != null;
   const calendarSettings = useCalendarSettings(signedIn, calendarOpen, signedOut);
   const remindedOpened = useCallback(() => setReminded(null), []);
+  const [quickEventOpen, setQuickEventOpen] = useState(false);
   const [eventsChanged, setEventsChanged] = useState(0);
   const onEvents = useCallback(() => setEventsChanged((value) => value + 1), []);
 
@@ -1052,6 +1053,7 @@ export default function App() {
                   onReminders={(reminders) => calendarSettings.choose({ reminders })}
                   opening={reminded}
                   onOpened={remindedOpened}
+                  onQuickEventOpen={setQuickEventOpen}
                   onEvents={onEvents}
                   onConnectMail={mailOn ? () => show("mailAccounts") : undefined}
                 />
@@ -1196,6 +1198,7 @@ export default function App() {
           key={me.id}
           who={me.id}
           revision={eventsChanged}
+          quickEventOpen={quickEventOpen}
           onOpen={(event) => {
             setReminded(event);
             show("calendar");

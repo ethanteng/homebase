@@ -184,10 +184,12 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
     {
         static bool Same(EventTime one, EventTime other) => one.Day == other.Day
             && (one.Day ? one.At.Date == other.At.Date : one.ToInstant(DateTimeZone.Utc) == other.ToInstant(DateTimeZone.Utc));
+        var renamed = new List<(string From, string To)>();
         foreach (var part in now.Changed)
             if (part.Original is { } to && was.Changed.FirstOrDefault(old => old.Saved == part.Saved && Same(old.Start, part.Start) && old.Original is { } from && !Same(from, to))
                     is { Original: { } from })
-                index.RemindedAs(id, CalendarReader.Name(from), CalendarReader.Name(to));
+                renamed.Add((CalendarReader.Name(from), CalendarReader.Name(to)));
+        index.RemapReminded(id, renamed);
     }
 
     private static Which Asked(Happening seen, string? which) => which switch

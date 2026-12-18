@@ -300,6 +300,33 @@ describe("a reminder that has come", () => {
     expect(await within(await card()).findByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 
+  it("keeps a quick-event draft when a reminder arrives or its notification is clicked", async () => {
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.spyOn(window, "focus").mockImplementation(() => {});
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    await open("Calendar");
+    const day = await screen.findByRole("group", { name: "Wednesday, December 16" });
+    fireEvent.click(day, { clientY: 14 * 48 + 3 });
+    const draft = within(screen.getByRole("form", { name: "New event" }));
+    type(draft.getByLabelText("Title"), "Half typed");
+    type(draft.getByLabelText("Starts"), "15:30");
+
+    focused.mockReturnValue(false);
+    reminders = [reminder("2026-12-15T16:00:00Z")];
+    await back();
+    expect(within(await card()).queryByRole("button", { name: "Open" })).toBeNull();
+    await waitFor(() => expect(FakeNotification.all).toHaveLength(1));
+    act(() => FakeNotification.all[0].onclick!());
+    expect(window.focus).toHaveBeenCalled();
+    expect(draft.getByLabelText("Title")).toHaveValue("Half typed");
+    expect(draft.getByLabelText("Starts")).toHaveValue("15:30");
+    expect(asked("/calendar/reminders/seen")).toHaveLength(0);
+
+    fireEvent.click(draft.getByRole("button", { name: "Close" }));
+    fireEvent.click(await within(await card()).findByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("heading", { name: "Dentist" })).toBeInTheDocument();
+  });
+
   it("comes after a sleep though the host is out of reach", async () => {
     reminders = [reminder("2026-12-15T16:55:00Z", { start: "2026-12-15T17:00:00Z", end: "2026-12-15T18:00:00Z" })];
     await open();
@@ -469,6 +496,27 @@ describe("what's chosen at once", () => {
     fireEvent.click(screen.getByRole("button", { name: "Monday" }));
     await waitFor(() => expect(asked("/calendar/settings")).toEqual([{ reminders: [60] }, { reminders: [60], weekStart: "monday" }]));
     expect(settings).toEqual({ reminders: [60], weekStart: "monday" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([200, 503])("keeps a failed choice when another arrives during a recovery read (%i)", async (status) => {
+    await open("Accounts");
+    const usual = await screen.findByLabelText("Remind me about new events");
+    let answer!: (response: Response) => void;
+    const reading = new Promise<Response>((resolve) => { answer = resolve; });
+    const fetch = vi.mocked(globalThis.fetch);
+    fetch.mockImplementation((input, init) =>
+      String(input) === "/api/calendar/settings" && (init?.method ?? "GET") === "GET" ? reading : serve(input, init));
+    const before = fetch.mock.calls.length;
+    losing = 1;
+    type(usual, "60");
+    await waitFor(() => expect(fetch.mock.calls.slice(before).some(([input, init]) =>
+      String(input) === "/api/calendar/settings" && (init?.method ?? "GET") === "GET")).toBe(true));
+
+    fireEvent.click(screen.getByRole("button", { name: "Monday" }));
+    await act(async () => answer(json(settings, status)));
+    await waitFor(() => expect(settings).toEqual({ reminders: [60], weekStart: "monday" }));
+    expect(asked("/calendar/settings")).toEqual([{ reminders: [60] }, { reminders: [60], weekStart: "monday" }]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

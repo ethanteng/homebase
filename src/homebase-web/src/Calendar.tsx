@@ -98,6 +98,7 @@ export default function Calendar({
   onReminders,
   opening = null,
   onOpened,
+  onQuickEventOpen,
   onEvents,
   onConnectMail,
 }: {
@@ -120,6 +121,8 @@ export default function Calendar({
   opening?: CalendarEvent | null;
   /** It has been. */
   onOpened?: () => void;
+  /** Whether a quick-event draft is open in the grid. */
+  onQuickEventOpen?: (open: boolean) => void;
   /** Events may have changed, and what there is to remind somebody of with them. */
   onEvents?: () => void;
 }) {
@@ -695,6 +698,7 @@ export default function Calendar({
                       creation={making.creation}
                       draft={making.draft}
                       onChange={updateDraft}
+                      onOpenChange={onQuickEventOpen}
                       onMore={() => setMaking((current) => current && !current.creation.saving ? { ...current, whole: true } : current)}
                       onClose={closeMaking}
                       onSaved={made}

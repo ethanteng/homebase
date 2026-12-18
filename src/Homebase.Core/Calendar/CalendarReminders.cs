@@ -170,9 +170,16 @@ internal sealed partial class CalendarIndex
     public void RemindedToo(long id, long other) =>
         Execute("INSERT OR IGNORE INTO reminded(event, time, until, ends) SELECT $other, time, until, ends FROM reminded WHERE event = $event", ("$event", id), ("$other", other));
 
-    /// <summary>Says what was seen of a time of an event of what it's called now.</summary>
-    public void RemindedAs(long id, string time, string now) =>
-        Execute("UPDATE OR REPLACE reminded SET time = $now WHERE event = $event AND time = $time", ("$event", id), ("$time", time), ("$now", now));
+    /// <summary>Moves dismissals to their new recurrence IDs inside the caller's calendar transaction.</summary>
+    public void RemapReminded(long id, IReadOnlyList<(string From, string To)> renamed)
+    {
+        // Recurrence IDs start with a digit. Move all source rows aside before writing any destination,
+        // since one occurrence's new ID can be another occurrence's old ID.
+        foreach (var (from, _) in renamed)
+            Execute("UPDATE reminded SET time = '!' || time WHERE event = $event AND time = $from", ("$event", id), ("$from", from));
+        foreach (var (from, to) in renamed)
+            Execute("UPDATE OR REPLACE reminded SET time = $to WHERE event = $event AND time = '!' || $from", ("$event", id), ("$from", from), ("$to", to));
+    }
 
     /// <summary>Takes back that any reminder of an event has been seen.</summary>
     public void NotReminded(long calendar, string remote) =>
