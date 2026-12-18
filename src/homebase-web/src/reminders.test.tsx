@@ -499,6 +499,27 @@ describe("what's chosen at once", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it.each([200, 503])("keeps a failed choice when another arrives during a recovery read (%i)", async (status) => {
+    await open("Accounts");
+    const usual = await screen.findByLabelText("Remind me about new events");
+    let answer!: (response: Response) => void;
+    const reading = new Promise<Response>((resolve) => { answer = resolve; });
+    const fetch = vi.mocked(globalThis.fetch);
+    fetch.mockImplementation((input, init) =>
+      String(input) === "/api/calendar/settings" && (init?.method ?? "GET") === "GET" ? reading : serve(input, init));
+    const before = fetch.mock.calls.length;
+    losing = 1;
+    type(usual, "60");
+    await waitFor(() => expect(fetch.mock.calls.slice(before).some(([input, init]) =>
+      String(input) === "/api/calendar/settings" && (init?.method ?? "GET") === "GET")).toBe(true));
+
+    fireEvent.click(screen.getByRole("button", { name: "Monday" }));
+    await act(async () => answer(json(settings, status)));
+    await waitFor(() => expect(settings).toEqual({ reminders: [60], weekStart: "monday" }));
+    expect(asked("/calendar/settings")).toEqual([{ reminders: [60] }, { reminders: [60], weekStart: "monday" }]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("is put back, and said, when the host can't be reached to keep it, and nothing else with it", async () => {
     settings = { weekStart: "monday", reminders: [10] };
     await open("Accounts");

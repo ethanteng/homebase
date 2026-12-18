@@ -147,19 +147,27 @@ export function useCalendarSettings(userId: string | undefined, open: boolean, o
         // The host may already have kept the choice if only its answer was lost.
         try {
           const answer = await api<Settings>(SETTINGS, current.request);
-          if (!isLatest()) return;
-          setWeekStart(answer.weekStart ?? null);
+          if (stopped()) return;
           current.reminders = answer.reminders;
+          const unkept: Choice = {};
+          if (sent.weekStart !== undefined && answer.weekStart !== sent.weekStart) unkept.weekStart = sent.weekStart;
+          if (sent.reminders !== undefined && !sameReminders(answer.reminders ?? null, sent.reminders)) unkept.reminders = sent.reminders;
+          if (!isLatest()) {
+            current.unkept = unkept;
+            return;
+          }
+          setWeekStart(answer.weekStart ?? null);
           setReminders(answer.reminders);
-          const kept = (sent.weekStart === undefined || answer.weekStart === sent.weekStart)
-            && (sent.reminders === undefined || sameReminders(answer.reminders ?? null, sent.reminders));
-          if (!kept) setError(failure instanceof Error ? failure.message : "Couldn’t save that.");
+          if (unkept.weekStart !== undefined || unkept.reminders !== undefined)
+            setError(failure instanceof Error ? failure.message : "Couldn’t save that.");
         } catch (readFailure) {
           if (stopped()) return;
           if (readFailure instanceof SignedOutError) {
             current.controller.abort();
             onSignedOut();
-          } else if (isLatest()) {
+          } else if (!isLatest()) {
+            current.unkept = sent;
+          } else {
             if (sent.reminders) {
               current.unsure = sent.reminders;
               setReminders(current.reminders);
