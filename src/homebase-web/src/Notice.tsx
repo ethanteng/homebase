@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 
+/** A button beside what's said, that lets it go too. */
+export type NoticeAction = { label: string; run: () => void };
+
 /** How long what's been done is said for: a few seconds, and longer for more words. */
 export const noticeFor = (text: string) => Math.max(5000, text.length * 60);
 
@@ -11,8 +14,10 @@ export const noticeFor = (text: string) => Math.max(5000, text.length * 60);
  * and stays. Inside an open dialog it's drawn above the dialog, as the dialog is above the page.
  *
  * @param onUndo Puts back what was done, where that's one thing.
+ * @param action Something else to do next with what was done, such as opening what was just made.
  */
-export default function Notice({ text, onDismiss, onUndo }: { text: string; onDismiss: () => void; onUndo?: () => void }) {
+export default function Notice({ text, onDismiss, onUndo, action }: { text: string; onDismiss: () => void; onUndo?: () => void; action?: NoticeAction }) {
+  const next = action ?? (onUndo && { label: "Undo", run: onUndo });
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held) return;
@@ -29,16 +34,16 @@ export default function Notice({ text, onDismiss, onUndo }: { text: string; onDi
       onBlur={() => setHeld(false)}
     >
       <span>{text}</span>
-      {onUndo && (
+      {next && (
         <button
           type="button"
           className="notice-undo"
           onClick={() => {
             onDismiss();
-            onUndo();
+            next.run();
           }}
         >
-          Undo
+          {next.label}
         </button>
       )}
       <button type="button" className="notice-close" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>

@@ -16,6 +16,9 @@ const SUNDAY = "2026-12-13";
 const MOST_QUESTIONS = 5;
 const MOST_INVITEES = 10;
 
+/** What's asked before one is deleted, from its form or its menu. */
+export const deleteQuestion = (name: string) => `Delete ${name}? Its link stops working. Meetings already booked stay.`;
+
 const within = (minutes: number): string => {
   if (minutes === 0) return "None";
   if (minutes % 1440 === 0) return minutes === 1440 ? "1 day" : `${minutes / 1440} days`;
@@ -107,7 +110,7 @@ export default function MeetingTypeForm({
   /** The day weeks start on, 0 for Sunday. */
   first: number;
   onClose: () => void;
-  onDone: (said: string) => void;
+  onDone: (result: { saved: MeetingType } | { removed: MeetingType }) => void;
   onSignedOut: (failure: SignedOutError) => void;
 }) {
   const id = useId();
@@ -185,7 +188,7 @@ export default function MeetingTypeForm({
   const setQuestion = (index: number, change: Partial<BookingQuestion>) =>
     set({ questions: settings.questions.map((each, place) => (place === index ? { ...each, ...change } : each)) });
 
-  async function act(work: () => Promise<string>) {
+  async function act(work: () => Promise<{ saved: MeetingType } | { removed: MeetingType }>) {
     setBusy(true);
     setError("");
     try {
@@ -207,17 +210,18 @@ export default function MeetingTypeForm({
       ...(wanted ? { path: wanted } : {}),
     });
     void act(async () => {
-      if (type) await api(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body });
-      else await api("/calendar/meeting-types", { method: "POST", body });
-      return "";
+      const saved = type
+        ? await api<MeetingType>(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body })
+        : await api<MeetingType>("/calendar/meeting-types", { method: "POST", body });
+      return { saved };
     });
   }
 
   function remove() {
-    if (!type || !window.confirm(`Delete ${type.name}? Its link stops working. Meetings already booked stay.`)) return;
+    if (!type || !window.confirm(deleteQuestion(type.name))) return;
     void act(async () => {
       await api(`/calendar/meeting-types/${type.id}`, { method: "DELETE" });
-      return `${type.name} is deleted.`;
+      return { removed: type };
     });
   }
 

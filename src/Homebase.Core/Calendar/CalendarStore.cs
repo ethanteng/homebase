@@ -130,7 +130,7 @@ internal sealed partial class CalendarIndex : IDisposable
         }
     }
 
-    private const int Layout = 8;
+    private const int Layout = 9;
 
     private void Upgrade()
     {
@@ -143,8 +143,19 @@ internal sealed partial class CalendarIndex : IDisposable
             if (Number("PRAGMA user_version") is < 6) Execute(KeepEvents);
             if (Number("PRAGMA user_version") is < 7) Execute(KeepReminded);
             if (Number("PRAGMA user_version") is < 8) Execute(KeepLetters);
+            if (Number("PRAGMA user_version") is < 9) Execute(KeepMeetingCopies);
         });
     }
+
+    private const string KeepMeetingCopies = """
+        -- Copies share the original's created_at. Their family survives its original and each copy keeps its position.
+        -- Keep the name they were given beside the full stem in case it was shortened.
+        CREATE TABLE IF NOT EXISTS meeting_copies (
+            type TEXT PRIMARY KEY REFERENCES meeting_types(id) ON DELETE CASCADE,
+            family TEXT NOT NULL, position INTEGER NOT NULL, stem TEXT NOT NULL, name TEXT NOT NULL
+        );
+        PRAGMA user_version = 9;
+        """;
 
     private const string Schema = """
         -- What a look at each account found out about it: the person's addresses there, which say which guest is them,

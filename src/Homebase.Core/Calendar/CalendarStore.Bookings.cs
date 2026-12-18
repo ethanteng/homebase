@@ -6,7 +6,8 @@ namespace Homebase.Core.Calendar;
 /// <summary>A meeting type, as it's kept.</summary>
 /// <param name="Path">Its part of its address now.</param>
 /// <param name="MeetRefused">Whether Google wouldn't make a Meet for the last booking of it.</param>
-internal sealed record StoredMeetingType(string Id, string Path, MeetingSettings Settings, bool MeetRefused);
+internal sealed record StoredMeetingType(string Id, string Path, MeetingSettings Settings, bool MeetRefused,
+    DateTimeOffset CreatedAt, string Family, long Position, string? CopyStem);
 
 /// <summary>An answer a booker gave, beside what was asked, which can have changed since.</summary>
 public sealed record BookingAnswer(string Question, string Answer);
@@ -75,17 +76,27 @@ internal sealed record StoredBlock(string Id, string Booking, long Calendar, str
 
 internal sealed partial class CalendarIndex
 {
-    /// <summary>Every meeting type, in the order they were made.</summary>
+    /// <summary>Every meeting type, in the order they were made, with each family's copies together.</summary>
     public IReadOnlyList<StoredMeetingType> MeetingTypes()
     {
         using var command = Command("""
-            SELECT t.id, p.path, t.settings, t.meet_refused FROM meeting_types t JOIN meeting_paths p ON p.type = t.id AND p.current = 1
-            ORDER BY t.created_at, t.id
+            SELECT t.id, p.path, t.settings, t.meet_refused, t.created_at,
+                COALESCE(c.family, t.id), COALESCE(c.position, 0), c.stem, c.name
+            FROM meeting_types t JOIN meeting_paths p ON p.type = t.id AND p.current = 1
+            LEFT JOIN meeting_copies c ON c.type = t.id
+            ORDER BY t.created_at, COALESCE(c.family, t.id), COALESCE(c.position, 0), t.id
             """);
         using var reader = command.ExecuteReader();
         var types = new List<StoredMeetingType>();
         while (reader.Read())
-            types.Add(new StoredMeetingType(reader.GetString(0), reader.GetString(1), MeetingSettings.Read(reader.GetString(2)), reader.GetBoolean(3)));
+        {
+            var settings = MeetingSettings.Read(reader.GetString(2));
+            // A renamed copy is copied under its new name. Otherwise remember the stem even if it had to be shortened.
+            var stem = !reader.IsDBNull(8) && settings.Name == reader.GetString(8) ? reader.GetString(7) : null;
+            types.Add(new StoredMeetingType(reader.GetString(0), reader.GetString(1), settings, reader.GetBoolean(3),
+                DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                reader.GetString(5), reader.GetInt64(6), stem));
+        }
         return types;
     }
 
@@ -110,6 +121,11 @@ internal sealed partial class CalendarIndex
             ("$path", path), ("$id", id));
         return true;
     });
+
+    /// <summary>Remembers the copy's place in its family even if the original or an earlier copy goes away.</summary>
+    public void SetMeetingCopy(string id, StoredMeetingType last, string stem, string name) => Execute("""
+        INSERT INTO meeting_copies(type, family, position, stem, name) VALUES ($id, $family, $position, $stem, $name)
+        """, ("$id", id), ("$family", last.Family), ("$position", last.Position + 1), ("$stem", stem), ("$name", name));
 
     public void SetMeetRefused(string type, bool refused) =>
         Execute("UPDATE meeting_types SET meet_refused = $refused WHERE id = $id AND meet_refused <> $refused", ("$refused", refused), ("$id", type));

@@ -9114,8 +9114,10 @@ dialog.side-sheet.mail-compose {
   align-items: stretch;
   gap: 8px;
 }
+/* As wide as its longest choice, whatever the font: "As soon as they're over" was cut off at a fixed width. */
 .calendar-keep-row .calendar-after > select {
-  width: 184px;
+  width: auto;
+  max-width: 100%;
   align-self: flex-end;
 }
 .calendar-after-own {
@@ -9713,6 +9715,37 @@ dialog.side-sheet .reminders {
   min-height: 42px;
   padding: 8px 14px;
   font-size: 15px;
+}
+/* Each link's menu opens over the rows under it, so the list can't cut it off, and the menu button ends the row. */
+.booking-type-rows {
+  overflow: visible;
+}
+.booking-type-rows li {
+  padding-right: 10px;
+}
+.booking-type-rows li:first-child {
+  border-radius: 13px 13px 0 0;
+}
+.booking-type-rows li:last-child {
+  border-radius: 0 0 13px 13px;
+}
+.booking-type-rows li:only-child {
+  border-radius: 13px;
+}
+/* A copy just made, where it's come in the list. */
+.booking-type-rows li.booking-new {
+  animation: booking-new 2.4s ease-out;
+}
+@keyframes booking-new {
+  from,
+  40% {
+    background: var(--nav-active-bg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .booking-type-rows li.booking-new {
+    animation: none;
+  }
 }
 .booking-coming li {
   padding: 0;
