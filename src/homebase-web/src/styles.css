@@ -9114,8 +9114,10 @@ dialog.side-sheet.mail-compose {
   align-items: stretch;
   gap: 8px;
 }
+/* As wide as its longest choice, whatever the font: "As soon as they're over" was cut off at a fixed width. */
 .calendar-keep-row .calendar-after > select {
-  width: 184px;
+  width: auto;
+  max-width: 100%;
   align-self: flex-end;
 }
 .calendar-after-own {
