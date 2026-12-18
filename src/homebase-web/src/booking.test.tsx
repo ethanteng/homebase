@@ -540,10 +540,14 @@ describe("the person's own", () => {
     expect(asked("PATCH", "/calendar/meeting-types/t1").map((request) => request.body)).toEqual([{ on: false }, { on: true }]);
   });
 
-  it("duplicates a link from its menu, just after it and off, and opens the copy from what's said", async () => {
+  it("duplicates a link from its menu, just after it and off, and opens the copy as it is now from what's said", async () => {
     types = [type(), type({ id: "t3", name: "Lunch", path: "lunch", link: "https://home.example/book/sam/lunch" })];
     const usual = answer;
     answer = (method, path, body) => {
+      if (method === "PATCH" && path === "/calendar/meeting-types/t2") {
+        types = types.map((each) => (each.id === "t2" ? { ...each, ...(body as Partial<MeetingType>) } : each));
+        return json(types.find((each) => each.id === "t2"));
+      }
       if (method !== "POST" || path !== "/calendar/meeting-types/t1/duplicate") return usual(method, path, body);
       const copy = type({ id: "t2", name: "Coffee copy", path: "coffee-copy", link: "https://home.example/book/sam/coffee-copy", on: false });
       types = [types[0], copy, ...types.slice(1)];
@@ -559,10 +563,16 @@ describe("the person's own", () => {
     expect(screen.getByRole("switch", { name: "Coffee copy" })).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByRole("button", { name: "Copy the link to Coffee copy" })).toBeNull();
 
+    // Turned on since it was made, it's opened on, and saving it doesn't turn it off again.
+    fireEvent.click(screen.getByRole("switch", { name: "Coffee copy" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Coffee copy" })).toHaveAttribute("aria-checked", "true"));
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByRole("heading", { name: "Coffee copy" })).toBeInTheDocument();
     expect(sheet().getByLabelText("Name")).toHaveValue("Coffee copy");
     expect(screen.queryByText("Coffee copy is made.")).toBeNull();
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("PATCH", "/calendar/meeting-types/t2")).toHaveLength(2));
+    expect(asked("PATCH", "/calendar/meeting-types/t2")[1].body).toMatchObject({ name: "Coffee copy", on: true });
   });
 
   it("deletes a link from its menu only once that's said to be what's wanted", async () => {

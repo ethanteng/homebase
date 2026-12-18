@@ -90,6 +90,9 @@ export default function BookingLinksPage({
 
   const failed = useRef(onError);
   failed.current = onError;
+  // What's in the list now, for what's done later with one of them, such as opening a copy from what was said of it.
+  const listed = useRef(types);
+  listed.current = types;
   // One read earlier can answer after something has been changed since.
   const epoch = useRef(0);
   const load = useCallback(async () => {
@@ -138,7 +141,8 @@ export default function BookingLinksPage({
       const copy = await api<MeetingType>(`/calendar/meeting-types/${type.id}/duplicate`, { method: "POST" });
       await load();
       setFresh(copy.id);
-      onNotice(`${copy.name} is made.`, { label: "Open", run: () => setEditing(copy) });
+      // As it is when it's opened, which can have been turned on or changed since it was made, or deleted.
+      onNotice(`${copy.name} is made.`, { label: "Open", run: () => setEditing(listed.current?.find((each) => each.id === copy.id) ?? null) });
     });
 
   const remove = (type: MeetingType) => {
