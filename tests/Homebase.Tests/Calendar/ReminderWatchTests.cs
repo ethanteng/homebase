@@ -59,9 +59,10 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         }
     }
 
-    private TestHost Host(TimeProvider? clock = null) => _home.Host(push: _relay, reminders: new ReminderOptions
+    /// <param name="settle">How long after a change it's looked at: never, for a test that does the looking itself.</param>
+    private TestHost Host(TimeProvider? clock = null, TimeSpan settle = default) => _home.Host(push: _relay, reminders: new ReminderOptions
     {
-        Settle = TimeSpan.Zero, PushGap = TimeSpan.Zero, Every = Timeout.InfiniteTimeSpan, Clock = clock ?? TimeProvider.System
+        Settle = settle, PushGap = TimeSpan.Zero, Every = Timeout.InfiniteTimeSpan, Clock = clock ?? TimeProvider.System
     });
 
     private static readonly string[] Woken = [$"{Phone} reminders"];
@@ -183,7 +184,9 @@ public sealed class ReminderWatchTests : IAsyncDisposable
     {
         var clock = new TestClock();
         clock.Advance(DateTimeOffset.UtcNow - clock.GetUtcNow());
-        await using var host = Host(clock);
+        // Every look is the test's own. Turning reminders on has one made as well, and that one, coming after the to-do was
+        // written, would be the next look for a phone the to-do's own hadn't reached.
+        await using var host = Host(clock, settle: Timeout.InfiniteTimeSpan);
         var watch = host.Services.GetRequiredService<ReminderWatch>();
         var owner = await _home.OwnerAsync(host);
         await Ok(await owner.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
@@ -191,6 +194,7 @@ public sealed class ReminderWatchTests : IAsyncDisposable
 
         _relay.Answer = HttpStatusCode.BadGateway;
         await AddTodoAsync(owner, "Renew the passport", DateTime.UtcNow.AddDays(5).ToString("yyyy-MM-dd"), "15:00");
+        await watch.LookAsync(me);
         Assert.Equal(Woken, await _relay.ToldAsync(1));
         _relay.Answer = HttpStatusCode.OK;
         await watch.LookAsync(me);
@@ -202,14 +206,17 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         var passport = (await Ok(await owner.GetAsync("/api/notes/todos"))).GetProperty("todos")[0].GetProperty("id").GetString()!;
         _relay.Answer = HttpStatusCode.BadGateway;
         await Ok(await owner.DeleteAsync($"/api/notes/todos/{passport}"));
+        await watch.LookAsync(me);
         Assert.Equal(Woken, await _relay.ToldAsync(1));
         _relay.Answer = HttpStatusCode.OK;
         await watch.LookAsync(me);
         Assert.Equal(Woken, await _relay.ToldAsync(1));
         await AddTodoAsync(owner, "Renew the passport", DateTime.UtcNow.AddDays(5).ToString("yyyy-MM-dd"), "15:00");
+        await watch.LookAsync(me);
         Assert.Equal(Woken, await _relay.ToldAsync(1));
         // One at the end of time is no trouble to anybody's.
         await AddTodoAsync(owner, "Retire", "9999-12-31", "23:00");
+        await watch.LookAsync(me);
         Assert.Empty(await _relay.ToldAsync(0));
 
         // Nothing has changed, and whoever hasn't opened the app since still has it coming.
