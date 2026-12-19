@@ -33,6 +33,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly Homebase.Core.Calendar.CalendarOptions? _calendar;
     private readonly HttpMessageHandler? _mailPush;
     private readonly Homebase.Core.Reminders.ReminderOptions? _reminders;
+    private readonly Homebase.Core.Apps.AppOptions? _apps;
 
     static TestHost() =>
         // A real host hashes once a month; this suite signs in hundreds of times a run.
@@ -47,6 +48,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// <param name="calendar">The calendar engine's options, in place of those read from configuration.</param>
     /// <param name="reminders">How phones that remind people are kept up, in place of how they usually are.</param>
     /// <param name="mailPush">Answers in place of the new-mail notification relay, at https://push.test/api/mail-push.</param>
+    /// <param name="apps">How connected apps behave, with what stands in for the sites they're described on.</param>
     /// <param name="images">
     /// What makes JPEGs of photos browsers can't draw. None unless a test brings one, so the suite
     /// answers the same on a Mac, which has sips, as on Linux, which doesn't.
@@ -63,7 +65,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         Homebase.Core.Mail.MailOptions? mail = null,
         HttpMessageHandler? mailPush = null,
         Homebase.Core.Calendar.CalendarOptions? calendar = null,
-        Homebase.Core.Reminders.ReminderOptions? reminders = null)
+        Homebase.Core.Reminders.ReminderOptions? reminders = null,
+        Homebase.Core.Apps.AppOptions? apps = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -85,6 +88,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _vault = vault;
         _mail = mail;
         _calendar = calendar;
+        _apps = apps;
         _mailPush = mailPush;
         _reminders = reminders;
     }
@@ -114,6 +118,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
         // How the calendar engine behaves: what stands in for Google and everybody else, and how long it waits.
         if (_calendar is not null)
             builder.ConfigureTestServices(services => services.AddSingleton(_calendar));
+        // How connected apps behave: what stands in for their sites, and what time it is.
+        if (_apps is not null)
+            builder.ConfigureTestServices(services => services.AddSingleton(_apps));
         // Never Uncloud's own relay: a test that registers a phone says where its notifications go.
         builder.ConfigureTestServices(services => services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
             provider.GetRequiredService<Homebase.Core.Mail.MailDevices>(),

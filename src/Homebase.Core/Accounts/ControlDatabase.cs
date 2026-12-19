@@ -5,7 +5,7 @@ namespace Homebase.Core.Accounts;
 
 /// <summary>
 /// The host's own database: who has an account, which sessions are live, which provider
-/// connections, mail and calendar accounts and synced computers belong to whom, what each account has set for itself,
+/// connections, mail and calendar accounts, connected apps and synced computers belong to whom, what each account has set for itself,
 /// where the host keeps everyone's files, and which folders on this computer files may be
 /// brought in from. It lives beside the host's preferences rather than under the storage root,
 /// so it is outside the reach of the per-user boundary it helps define, and nothing in it
@@ -323,7 +323,53 @@ public sealed class ControlDatabase(string directory)
                     section TEXT NOT NULL, looked_at INTEGER NOT NULL,
                     PRIMARY KEY (user_id, section)
                 );
-                PRAGMA user_version = 17;
+                -- Apps each person has let read their mail, Claude and others like it (docs/connected-apps.md): which app it
+                -- is (client_id, the address of the document that describes it), what it's called, and whose site it's from.
+                CREATE TABLE IF NOT EXISTS connected_apps (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    client_id TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL,
+                    connected_at TEXT NOT NULL, used_at TEXT,
+                    UNIQUE (user_id, client_id)
+                );
+                -- The mail accounts each may read. One that's disconnected goes from here too, its kept copy with it.
+                CREATE TABLE IF NOT EXISTS connected_app_mail (
+                    app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
+                    account_id TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+                    PRIMARY KEY (app_id, account_id)
+                );
+                -- Each place an app is connected from (two computers with Claude Code are two), by the key it renews with,
+                -- which changes every time it's used; the one before it is kept to tell a lost answer from a stolen key.
+                -- Only hashes are kept.
+                CREATE TABLE IF NOT EXISTS connected_app_keys (
+                    id TEXT PRIMARY KEY,
+                    app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
+                    renew_hash TEXT NOT NULL UNIQUE, before_hash TEXT,
+                    renewed_at TEXT NOT NULL, expires_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_connected_app_keys_app ON connected_app_keys(app_id);
+                CREATE INDEX IF NOT EXISTS ix_connected_app_keys_before ON connected_app_keys(before_hash);
+                -- Every spent renewing key stays recognizable until its connection is gone, including superseded answers.
+                CREATE TABLE IF NOT EXISTS connected_app_spent (
+                    token_hash TEXT PRIMARY KEY,
+                    key_id TEXT NOT NULL REFERENCES connected_app_keys(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS ix_connected_app_spent_key ON connected_app_spent(key_id);
+                -- What an app reads with, for an hour at a time.
+                CREATE TABLE IF NOT EXISTS connected_app_access (
+                    token_hash TEXT PRIMARY KEY,
+                    key_id TEXT NOT NULL REFERENCES connected_app_keys(id) ON DELETE CASCADE,
+                    expires_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_connected_app_access_key ON connected_app_access(key_id);
+                -- What each app has looked for and read, for the person whose mail it is, for 30 days.
+                CREATE TABLE IF NOT EXISTS connected_app_activity (
+                    id INTEGER PRIMARY KEY,
+                    app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
+                    at TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_connected_app_activity_app ON connected_app_activity(app_id, id);
+                PRAGMA user_version = 18;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

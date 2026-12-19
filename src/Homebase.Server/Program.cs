@@ -213,6 +213,8 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Reminders.ReminderPu
 builder.Services.AddSingleton<Homebase.Core.Reminders.ReminderWatch>();
 builder.Services.AddSingleton<Homebase.Core.Reminders.Badge>();
 builder.Services.AddHostedService<ReminderHost>();
+// Claude, and others like it, reading what somebody lets them (docs/connected-apps.md).
+builder.Services.AddApps();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
 builder.Services.AddSingleton<IImageConverter, SipsImageConverter>();
@@ -749,6 +751,9 @@ app.Use(async (context, next) =>
             reminders.Poke(owner);
     }
 });
+
+// Connected apps come in by a door of their own, with a key that opens nothing else (docs/connected-apps.md).
+app.UseApps();
 
 static void IssueSession(HttpContext context, AuthSession session) =>
     context.Response.Cookies.Append(SessionCookie, session.Token, new CookieOptions
@@ -2538,6 +2543,9 @@ app.MapBooking(LinkBase, () => Reachable() is not null);
 
 // The household's chat (docs/chat.md).
 app.MapChat(LinkBase, () => Reachable() is not null);
+
+// Apps people here have connected, Claude and others like it (docs/connected-apps.md).
+app.MapApps(Reachable);
 
 app.Map("/api/{**path}", () => Results.Problem("This endpoint doesn’t exist.", statusCode: 404));
 app.UseDefaultFiles();
