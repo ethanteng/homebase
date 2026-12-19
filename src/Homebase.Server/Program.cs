@@ -940,7 +940,8 @@ app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext 
     var workspace = workspaces.For(user.Account);
     var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", context.Request.Headers.IfMatch.ToString(),
         request.Sitting, request.Number, cancellationToken, today: Homebase.Core.Notes.NotesService.Day(request.Today),
-        supportsTaskPlans: request.SupportsTaskPlans);
+        supportsTaskPlans: request.SupportsTaskPlans,
+        supportsTaskTurns: request.SupportsTaskTurns);
     usage.Invalidate(workspace.Root);
     context.Response.Headers.ETag = saved.Tag;
     return Results.Ok(new { etag = saved.Tag, saved.Merged });
@@ -1276,7 +1277,8 @@ app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePa
     // Editors can send what they opened (a shared representation tag) or the content tag from a prior save.
     var expected = PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString());
     var saved = await library.SavePageAsync(inside, request.Content ?? "", expected, request.Sitting, request.Number, cancellationToken,
-        today: Homebase.Core.Notes.NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans);
+        today: Homebase.Core.Notes.NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans,
+        supportsTaskTurns: request.SupportsTaskTurns);
     usage.Invalidate(workspaces.For(owner).Root);
     // The version as GET names it, so an editor left open can ask whether it's still that.
     var tag = PageAnswers.SharedTag(saved.Tag, editable: true);
@@ -2543,7 +2545,8 @@ public sealed record NewFolder(string? Path, string? Name);
 /// <param name="Number">Which of its saves this is, each more than the last.</param>
 /// <param name="Today">The day it is where the editor is, as 2026-12-18, for what repeats and was ticked to come back after.</param>
 public sealed record SavePage(
-    string? Content, string? Sitting = null, long Number = 0, string? Today = null, bool SupportsTaskPlans = false);
+    string? Content, string? Sitting = null, long Number = 0, string? Today = null, bool SupportsTaskPlans = false,
+    bool SupportsTaskTurns = false);
 /// <param name="Destination">The folder in My files the upload goes into. Empty is the top of My files.</param>
 /// <param name="Bytes">What the browser is about to send, all of it together, so a drive without room says so first.</param>
 /// <param name="Merge">Whether it's to bring what's there up to date when it's finished.</param>

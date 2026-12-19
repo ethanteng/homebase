@@ -520,6 +520,47 @@ public sealed class NoteSharesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_of_a_repeating_to_do_in_a_shared_list_is_moved_by_itself()
+    {
+        var house = await List(_sam, "House");
+        await Read(await _sam.PostAsJsonAsync("/api/notes/todos", new { text = "Bins", list = house, day = "2026-12-16", repeat = "FREQ=WEEKLY;BYDAY=WE" }));
+        await List(_priya, "Mine", "Paint");
+        await Read(await Share(_sam, house, "priya", "edit"));
+        var page = await Todos(_priya, "&today=2026-12-16");
+        Assert.True(page.GetProperty("turns").GetBoolean());
+
+        // Dragged to the Friday by Priya, it's only this one that's then, for both of them.
+        var moved = await Read(await _priya.PostAsJsonAsync($"/api/notes/todos/{Text(One(page, "Bins"), "id")}/place", new { day = "2026-12-18", today = "2026-12-16" }));
+        Assert.Equal(("2026-12-18", "2026-12-16", "2026-12-23"), (Text(moved, "day"), Text(moved, "turn"), Text(moved, "next")));
+        var his = One(await Todos(_sam, "&today=2026-12-16"), "Bins");
+        Assert.Equal(("2026-12-18", "2026-12-16"), (Text(his, "day"), Text(his, "turn")));
+
+        // In another person's list it's still that one's turn, and it comes back when it would have.
+        moved = await Read(await _priya.PatchAsJsonAsync($"/api/notes/todos/{Text(moved, "id")}", new { list = "To-dos/Mine.html", today = "2026-12-16" }));
+        Assert.Equal(("2026-12-18", "2026-12-16", "To-dos/Mine.html"), (Text(moved, "day"), Text(moved, "turn"), Text(moved, "path")));
+        moved = await Read(await _priya.PatchAsJsonAsync($"/api/notes/todos/{Text(moved, "id")}", new { list = Text(page.GetProperty("lists")[0], "path"), today = "2026-12-16" }));
+        await Read(await _priya.PatchAsJsonAsync($"/api/notes/todos/{Text(moved, "id")}", new { done = true, today = "2026-12-18" }));
+        Assert.Equal("2026-12-23", Text(One(await Todos(_sam, "&today=2026-12-18"), "Bins"), "day"));
+    }
+
+    [Fact]
+    public async Task An_older_editor_of_a_shared_note_keeps_whose_turn_a_to_do_is()
+    {
+        const string line = "<ul><li data-checked=\"false\" data-day=\"2026-12-18\" data-repeat=\"FREQ=WEEKLY;BYDAY=WE\"{0}><p>Bins</p></li></ul>";
+        var path = (await Read(await _sam.PostAsJsonAsync("/api/notes", new
+            { content = "<h1>House</h1>" + string.Format(line, " data-turn=\"2026-12-16\""), supportsTaskPlans = true, supportsTaskTurns = true }))).GetProperty("path").GetString()!;
+        await Read(await Share(_sam, path, "priya", "edit"));
+        var address = Text((await Notes(_priya))[0], "path");
+        var (html, tag, _) = await Open(_priya, address);
+        Assert.Contains("data-turn=\"2026-12-16\"", html);
+        // It doesn't say it knows of them, and what it sends has lost it.
+        await Read(await Save(_priya, $"/api/notes/shared/page?path={Query(address)}", "<h1>House</h1>" + string.Format(line, "") + "<p>More</p>", tag));
+        var now = await _sam.GetStringAsync($"/api/files/page?path={Query(path)}");
+        Assert.Contains("More", now);
+        Assert.Contains("data-turn", now);
+    }
+
+    [Fact]
     public async Task Lists_are_put_away_and_in_order_by_each_for_themselves()
     {
         var food = await List(_sam, "Food", "Milk");

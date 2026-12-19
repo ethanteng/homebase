@@ -369,6 +369,8 @@ Your lists are beside them: click one to see everything in it, with its day if i
   as every Wednesday or every 2 weeks on Tuesday and Friday. One that repeats comes back on its next day when you
   tick it. However many you missed, there's one. **Skip to…** under **⋯** leaves one out. A time is only shown:
   nothing reminds you of it.
+- **To move one that repeats**, give it another day. That's for **Just this one**, and the next is still when it
+  would have been. Choose **All of them** under the month to move the rest too. Dragging one moves only that one.
 - **Put them in order** by dragging the handle that appears when you point at one, up and down, to another day or
   to another list. On a phone, use **Move up** and **Move down** under **⋯**.
 - Tick one when it's done. It stays where it is until you leave the page, in case that was a mistake. To see

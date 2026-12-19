@@ -504,11 +504,11 @@ export function PageEditor({
     const line = editor && at !== undefined ? editor.state.doc.nodeAt(at) : null;
     if (!editor || !shown || at === undefined || line?.type !== nodes.list_item || line.attrs.checked === null) return;
     const now = whenOf(line);
-    const { day, time, repeat } = chosenOver(now, shown, chosen);
-    const same = now.day === day && now.time === time && now.repeat === repeat;
+    const { day, time, repeat, turn } = chosenOver(now, shown, chosen);
+    const same = now.day === day && now.time === time && now.repeat === repeat && now.turn === turn;
     // Where it was among one day's says nothing of where it is among another's.
     const order = line.attrs.day === day ? (line.attrs.order as string | null) : null;
-    if (!same) editor.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day, time, repeat, order }));
+    if (!same) editor.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day, time, repeat, turn, order }));
     editor.focus();
   };
   finish.current = pickDay;

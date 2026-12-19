@@ -63,7 +63,8 @@ internal static class NotesEndpoints
             var person = everybody.For(user.Account);
             var (workspace, notebook) = theirs ? person.NotebookToWriteIn(request.Notebook!) : (workspaces.For(user.Account), request.Notebook);
             var made = await workspace.Notes.CreateAsync(notebook, request.Content, request.Sitting, request.Number,
-                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans, onlyThere: theirs);
+                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans, supportsTaskTurns: request.SupportsTaskTurns,
+                onlyThere: theirs);
             usage.Invalidate(workspace.Root);
             var tag = theirs ? PageAnswers.SharedTag(made.Tag, editable: true) : made.Tag;
             context.Response.Headers.ETag = tag;
@@ -175,7 +176,15 @@ internal static class NotesEndpoints
                 withPeople = one.Owner is null && withPeople(one.List.Path), one.List.Open, one.List.NoList,
                 one.Owner, access = Access(one.Access), isNew = one.New
             };
-            return Results.Ok(new { page.Todos, lists = page.Lists.Select(Said), archived = page.Archived.Select(Said), page.Reading });
+            return Results.Ok(new
+            {
+                page.Todos,
+                lists = page.Lists.Select(Said),
+                archived = page.Archived.Select(Said),
+                // That one can be moved by itself, for an app that can't be sure its host isn't an older one.
+                turns = true,
+                page.Reading
+            });
         });
 
         // All of it, or only what was in one list, or only what had a day, for showing each where it would be.
@@ -326,7 +335,7 @@ internal static class NotesEndpoints
             var page = everybody.For(user.Account).Reach(path, ShareAccess.Edit);
             var saved = await page.Workspace.Library.SavePageAsync(page.Path, request.Content ?? "",
                 PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()), request.Sitting, request.Number, cancellationToken,
-                today: NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans);
+                today: NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans, supportsTaskTurns: request.SupportsTaskTurns);
             usage.Invalidate(page.Workspace.Root);
             var tag = PageAnswers.SharedTag(saved.Tag, editable: true);
             context.Response.Headers.ETag = tag;
@@ -479,9 +488,9 @@ internal static class NotesEndpoints
         if (request.ValueKind != JsonValueKind.Object) throw Unclear();
         bool? done = null;
         string? text = null, list = null;
-        DateOnly? day = null, today = null;
+        DateOnly? day = null, today = null, turn = null;
         string? time = null, repeat = null;
-        bool changesDay = false, changesTime = false, changesRepeat = false;
+        bool changesDay = false, changesTime = false, changesRepeat = false, changesTurn = false;
         foreach (var said in request.EnumerateObject())
             switch (said.Name)
             {
@@ -500,15 +509,20 @@ internal static class NotesEndpoints
                     changesRepeat = true;
                     repeat = Repeat(said.Value.GetString());
                     break;
+                case "turn" when said.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null:
+                    changesTurn = true;
+                    turn = Day(said.Value.GetString());
+                    break;
                 case "today" when said.Value.ValueKind == JsonValueKind.String: today = Day(said.Value.GetString()); break;
                 default: throw Unclear();
             }
         return new TodoChange(done, changesDay, day, text, list)
         {
-            ChangesTime = changesTime, Time = time, ChangesRepeat = changesRepeat, Repeat = repeat, Today = today
+            ChangesTime = changesTime, Time = time, ChangesRepeat = changesRepeat, Repeat = repeat,
+            ChangesTurn = changesTurn, Turn = turn, Today = today
         };
 
-        static LibraryException Unclear() => new("Say what to change: done, day, time, repeat, text or list.");
+        static LibraryException Unclear() => new("Say what to change: done, day, time, repeat, turn, text or list.");
     }
 }
 
@@ -516,7 +530,8 @@ internal static class NotesEndpoints
 /// <param name="Content">What's typed so far, as a page is saved.</param>
 /// <param name="Sitting">The editor it's open in, which goes on to save it.</param>
 public sealed record NewNote(
-    string? Notebook, string? Content, string? Sitting = null, long Number = 0, bool SupportsTaskPlans = false);
+    string? Notebook, string? Content, string? Sitting = null, long Number = 0, bool SupportsTaskPlans = false,
+    bool SupportsTaskTurns = false);
 public sealed record MoveNote(string? Notebook);
 public sealed record NameIt(string? Name);
 /// <param name="Day">A day, as 2026-12-18, or nothing.</param>

@@ -52,7 +52,7 @@ function remembered(): Record<string, boolean> {
   }
 }
 
-const NONE: When = { day: null, time: null, repeat: null };
+const NONE: When = { day: null, time: null, repeat: null, turn: null };
 /** What's said of one that's in no list, where lists are named. */
 const NO_LIST_NAME = "No list";
 const nameOf = (list: TodoList) => (list.noList ? NO_LIST_NAME : list.name);
@@ -513,11 +513,12 @@ function SharedHow({ list }: { list: TodoList }) {
 const byFinger = () => window.matchMedia?.("(hover: none)").matches ?? false;
 
 /** How tall the panel for choosing when can be. */
-const TALLEST = 500;
+const TALLEST = 550;
 
 /** A button that opens the panel for choosing when under it. Something else can open it too. */
 function WhenButton({
   when,
+  adding,
   onChange,
   onClose,
   className,
@@ -527,6 +528,8 @@ function WhenButton({
   setOpen,
 }: {
   when: When;
+  /** Whether it's for one that isn't there yet. */
+  adding?: boolean;
   onChange?: (when: When) => void;
   /** Told what it's come to once that's everything. */
   onClose?: (when: When, initial: When) => void;
@@ -574,6 +577,7 @@ function WhenButton({
       {open && (
         <DayPicker
           when={when}
+          adding={adding}
           onChange={(chosen) => {
             latest.current = chosen;
             onChange?.(chosen);
@@ -635,6 +639,7 @@ function AddLine({ store }: { store: TodoStore }) {
       <span className="todos-choices">
         <WhenButton
           when={when}
+          adding
           onChange={setWhen}
           className="day-chip todos-choice"
           label={`Day: ${said}${repeat ? `, ${repeatWords(repeat).toLowerCase()}` : ""}`}
@@ -736,11 +741,14 @@ function TodoRow({
   const change = (what: TodoChange) => store.change(row.key, what);
   const late = row.day !== null && overdue(row.day) && !row.done;
   // Its own line has gone by the time it's shut, if it's for another day.
-  const given = ({ day, time, repeat }: When, initial: When) => {
+  const given = ({ day, time, repeat, turn }: When, initial: When) => {
+    const moved = day !== initial.day || repeat !== initial.repeat || turn !== initial.turn;
     const what: TodoChange = {
       ...(day !== initial.day && { day }),
       ...(day !== null && time !== initial.time && { time }),
       ...(day !== null && repeat !== initial.repeat && { repeat }),
+      // Said whenever it could be another, since a day by itself moves only this one.
+      ...(day !== null && repeat !== null && moved && { turn }),
     };
     if (Object.keys(what).length > 0) change(what);
   };
@@ -847,7 +855,7 @@ function TodoRow({
       {!row.adding && !fixed && (
         <span className="todos-tools">
           <WhenButton
-            when={{ day: row.day, time: row.time, repeat: row.repeat }}
+            when={{ day: row.day, time: row.time, repeat: row.repeat, turn: row.turn }}
             onClose={given}
             className="icon-button"
             label={row.day === null ? "Add a day" : "Change the day"}
@@ -862,7 +870,7 @@ function TodoRow({
               Day, time, repeat…
             </MenuItem>
             {row.next !== null && !row.done && (
-              <MenuItem icon={<SkipForward size={18} />} onClick={() => change({ day: row.next })}>
+              <MenuItem icon={<SkipForward size={18} />} onClick={() => change({ day: row.next, turn: null })}>
                 Skip to {dayName(row.next)}
               </MenuItem>
             )}

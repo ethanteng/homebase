@@ -4865,6 +4865,25 @@ button.day-chip.overdue:hover {
   width: 100%;
   margin-top: 8px;
 }
+/* Whether another day is for this one or for all of them. */
+.day-which {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 8px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.day-which button {
+  min-height: 34px;
+  border-radius: 8px;
+}
+.day-which button[aria-pressed="true"] {
+  background: var(--paper);
+  font-weight: 700;
+  box-shadow: 0 1px 3px var(--shadow);
+}
 /* The time and how it comes back, a line each under the month. */
 .day-more {
   margin-top: 8px;
@@ -4891,7 +4910,7 @@ button.day-chip.overdue:hover {
   flex: 1;
   min-width: 0;
   min-height: 36px;
-  padding: 0 24px 0 6px;
+  padding: 0 24px 0 0;
   border: 0;
   appearance: none;
   background: none;

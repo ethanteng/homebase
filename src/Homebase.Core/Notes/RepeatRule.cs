@@ -57,6 +57,10 @@ internal sealed partial class RepeatRule
         ? new(_unit, _every, _days.Length > 0 ? [Weekday(to)] : [], _month > 0 ? to.Month : 0, _date > 0 ? to.Day : 0, _until)
         : this;
 
+    /// <summary>Whether another is on the same days of its weeks, months or years, however many of them apart and whenever it ends.</summary>
+    public bool SameDays(RepeatRule other) =>
+        _unit == other._unit && _month == other._month && _date == other._date && _days.SequenceEqual(other._days);
+
     /// <summary>
     /// Whether something that began on one day is on another, whenever it ends, as calendars have it: a month without its
     /// date is skipped.

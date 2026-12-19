@@ -214,7 +214,7 @@ final class NoteEditor: NSObject {
     func tryAgain() { tell("again") }
     func edit() { tell("edit") }
     func run(_ tool: String) { tell("run", tool) }
-    func setWhen(_ when: TodoWhen) { tell("when", when.day?.description ?? NSNull(), when.time ?? NSNull(), when.repeats ?? NSNull()) }
+    func setWhen(_ when: TodoWhen) { tell("when", when.day?.description ?? NSNull(), when.time ?? NSNull(), when.repeats ?? NSNull(), when.turn?.description ?? NSNull()) }
     func mark(_ path: String, favorite: Bool) { tell("favorite", path, favorite) }
 
     /// Links what's picked, or takes its link off. Says whether the address is one a link can have.
@@ -325,6 +325,7 @@ final class NoteEditor: NSObject {
         let day: CalendarDay?
         let time: String?
         let `repeat`: String?
+        let turn: CalendarDay?
         let target: Place?
 
         struct Place: Decodable {
@@ -369,7 +370,7 @@ final class NoteEditor: NSObject {
             happened(.moved(from: from, to: to))
         case "pickDay":
             view.endEditing(true)
-            picking = Picking(when: TodoWhen(day: said.day, time: said.time, repeats: said.repeat))
+            picking = Picking(when: TodoWhen(day: said.day, time: said.time, repeats: said.repeat, turn: said.turn))
         case "follow":
             if said.target?.kind == "web", let href = said.target?.href, let url = URL(string: href) {
                 follow(.web(url))

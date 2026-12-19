@@ -354,9 +354,9 @@ describe("the app's buttons", () => {
     const line = 'data-day="2026-12-18" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=FR" data-order="2026-12-18/1024"';
     const { sitting } = await editing(`<ul><li data-checked="false" ${line}><p>Bins</p></li><li><p>Rest</p></li></ul>`, "Bins");
     const attrs = () => sitting.state!.doc.nodeAt(1)!.attrs;
-    const shown = () => ({ day: attrs().day as string | null, time: attrs().time as string | null, repeat: attrs().repeat as string | null });
-    const set = (at: number, day: string | null, time: string | null = null, repeat: string | null = null, from = shown()) =>
-      setWhen(at, from, { day, time, repeat })(sitting.state!, (tr) => sitting.dispatch(tr));
+    const shown = () => ({ day: attrs().day as string | null, time: attrs().time as string | null, repeat: attrs().repeat as string | null, turn: attrs().turn as string | null });
+    const set = (at: number, day: string | null, time: string | null = null, repeat: string | null = null, from = shown(), turn: string | null = null) =>
+      setWhen(at, from, { day, time, repeat, turn })(sitting.state!, (tr) => sitting.dispatch(tr));
     // It has its place among a day's for as long as it's for that day.
     expect(set(1, "2026-12-18", "20:00", "FREQ=DAILY")).toBe(true);
     expect(attrs()).toMatchObject({ day: "2026-12-18", time: "20:00", repeat: "FREQ=DAILY", order: "2026-12-18/1024" });
@@ -364,11 +364,14 @@ describe("the app's buttons", () => {
     expect(attrs()).toMatchObject({ day: "2026-12-25", time: "20:00", repeat: null, order: null });
     expect(said(sitting)).toContain('data-time="20:00"');
     // What's been changed about it since the sheet was opened stays, but for what was chosen there.
-    set(1, "2026-12-26", "09:00", null, { day: "2026-12-25", time: "09:00", repeat: null });
+    set(1, "2026-12-26", "09:00", null, { day: "2026-12-25", time: "09:00", repeat: null, turn: null });
     expect(attrs()).toMatchObject({ day: "2026-12-26", time: "20:00", repeat: null });
+    // Only this one of those that repeat.
+    set(1, "2026-12-21", "20:00", "FREQ=MONTHLY;BYMONTHDAY=26", shown(), "2026-12-26");
+    expect(said(sitting)).toContain('data-day="2026-12-21" data-time="20:00" data-repeat="FREQ=MONTHLY;BYMONTHDAY=26" data-turn="2026-12-26"');
     // With no day there's nothing for a time to be on.
     set(1, null, "20:00", "FREQ=DAILY");
-    expect(attrs()).toMatchObject({ checked: false, day: null, time: null, repeat: null, order: null });
+    expect(attrs()).toMatchObject({ checked: false, day: null, time: null, repeat: null, turn: null, order: null });
     const second = 1 + sitting.state!.doc.nodeAt(1)!.nodeSize;
     expect(set(second, "2026-12-18")).toBe(false);
   });

@@ -1,4 +1,4 @@
-import { api, SignedOutError } from "./api";
+import { api, sending, SignedOutError } from "./api";
 
 /**
  * Mail (docs/mail.md, The API): what /api/mail answers, and the few things the Mail page works out
@@ -478,13 +478,15 @@ export interface MailUpload {
 
 /** Sends a file to the host to attach, as it is: the request's body is the file. */
 export async function uploadAttachment(file: File, signal?: AbortSignal): Promise<MailUpload> {
-  const response = await fetch(`/api/mail/uploads?${new URLSearchParams({ name: file.name })}`, {
-    method: "POST",
-    body: file,
-    signal,
-    credentials: "same-origin",
-    headers: { "Content-Type": file.type || "application/octet-stream", "X-Homebase-Request": "1" },
-  });
+  const response = await sending(
+    fetch(`/api/mail/uploads?${new URLSearchParams({ name: file.name })}`, {
+      method: "POST",
+      body: file,
+      signal,
+      credentials: "same-origin",
+      headers: { "Content-Type": file.type || "application/octet-stream", "X-Homebase-Request": "1" },
+    }),
+  );
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     const detail = problem?.detail ?? `Couldn’t upload ${file.name} (error ${response.status}).`;
@@ -591,13 +593,15 @@ export const PICTURE_SIZES = { small: 100, medium: 200, large: 300 } as const;
  */
 export async function uploadPicture(file: File, signal?: AbortSignal): Promise<{ id: string; url: string }> {
   const body = await shrunk(file);
-  const response = await fetch("/api/mail/pictures", {
-    method: "POST",
-    body,
-    signal,
-    credentials: "same-origin",
-    headers: { "Content-Type": body.type || "application/octet-stream", "X-Homebase-Request": "1" },
-  });
+  const response = await sending(
+    fetch("/api/mail/pictures", {
+      method: "POST",
+      body,
+      signal,
+      credentials: "same-origin",
+      headers: { "Content-Type": body.type || "application/octet-stream", "X-Homebase-Request": "1" },
+    }),
+  );
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     const detail = problem?.detail ?? `Couldn’t add that picture (error ${response.status}).`;

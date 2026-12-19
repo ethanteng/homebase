@@ -179,26 +179,61 @@ public struct TodoWhen: Hashable, Sendable {
     public var time: String?
     /// How it comes back, as a page says it (`Repeat`), or nil when it doesn't.
     public var repeats: String?
+    /// The day its repeat has it on, when only this one has been moved to another; nil when that's the day it's for.
+    public var turn: CalendarDay?
 
-    public init(day: CalendarDay? = nil, time: String? = nil, repeats: String? = nil) {
+    public init(day: CalendarDay? = nil, time: String? = nil, repeats: String? = nil, turn: CalendarDay? = nil) {
         self.day = day
         self.time = time
         self.repeats = repeats
+        self.turn = turn
     }
+
+    /// The day its repeat goes by.
+    public var by: CalendarDay? { turn ?? day }
+    /// The same for one that repeats, which can be moved away from it by itself; nil for any other.
+    public var home: CalendarDay? { repeats == nil ? nil : by }
 
     /// What it is once somebody has chosen: only what they've chosen that's different from what they were shown, over what
     /// this is by now. The rest of it can have been changed somewhere else while they were choosing.
     public func choosing(_ chosen: TodoWhen, shown: TodoWhen) -> TodoWhen {
         let day = chosen.day == shown.day ? self.day : chosen.day
         guard day != nil else { return TodoWhen() }
-        return TodoWhen(day: day, time: chosen.time == shown.time ? time : chosen.time,
-                        repeats: chosen.repeats == shown.repeats ? repeats : chosen.repeats)
+        let repeats = chosen.repeats == shown.repeats ? self.repeats : chosen.repeats
+        // Whose turn it is goes with the day and the repeat it was chosen with.
+        let same = chosen.day == shown.day && chosen.repeats == shown.repeats && chosen.turn == shown.turn
+        let turn = same ? self.turn : chosen.turn
+        return TodoWhen(day: day, time: chosen.time == shown.time ? time : chosen.time, repeats: repeats,
+                        turn: repeats == nil || turn == day ? nil : turn)
     }
 
-    /// The same on another day, or on none, which has no time and nothing to come back after.
+    /// The same on another day, or on none, which has no time and nothing to come back after. All that come after it go by
+    /// that day too.
     public func on(_ day: CalendarDay?) -> TodoWhen {
         guard let day else { return TodoWhen() }
-        return TodoWhen(day: day, time: time, repeats: Repeat(repeats)?.following(self.day, to: day).text ?? repeats)
+        return TodoWhen(day: day, time: time, repeats: Repeat(repeats)?.following(by, to: day).text ?? repeats)
+    }
+
+    /// Only this one on another day, with the rest when they were.
+    /// - Parameter home: The day its repeat had it on before any of it was changed.
+    public func alone(on day: CalendarDay, from home: CalendarDay) -> TodoWhen {
+        var when = on(home)
+        (when.day, when.turn) = (day, day == home ? nil : home)
+        return when
+    }
+
+    /// Whether its day could be for only this one or for all of them. Not for one on several days of the week, say: another
+    /// day for one of them says nothing of the rest.
+    /// - Parameter home: As for `alone`, or nil for one that has no others.
+    public func asks(from home: CalendarDay?) -> Bool {
+        guard let home, let by, day != home else { return false }
+        return Repeat(repeats)?.goes(by: by) ?? false
+    }
+
+    /// On another day as somebody picks it: by itself, unless they've said that all of them go.
+    public func picking(_ day: CalendarDay?, from home: CalendarDay?) -> TodoWhen {
+        guard let day, let home, !(asks(from: home) && turn == nil) else { return on(day) }
+        return alone(on: day, from: home)
     }
 }
 
@@ -221,20 +256,23 @@ public struct Todo: Codable, Sendable, Hashable, Identifiable {
     public var repeats: String?
     /// The day it would come back on, done now, or nil when it wouldn't.
     public var next: CalendarDay?
+    /// The day its repeat has it on, when only this one has been moved to another.
+    public var turn: CalendarDay?
     /// Which checklist line of its page it is, which is the order a list has them in. Nil from an older host.
     public var line: Int?
 
     public var when: TodoWhen {
-        get { TodoWhen(day: day, time: time, repeats: repeats) }
-        set { (day, time, repeats) = (newValue.day, newValue.time, newValue.repeats) }
+        get { TodoWhen(day: day, time: time, repeats: repeats, turn: turn) }
+        set { (day, time, repeats, turn) = (newValue.day, newValue.time, newValue.repeats, newValue.turn) }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, text, done, doneAt, day, path, list, note, time, repeats = "repeat", next, line
+        case id, text, done, doneAt, day, path, list, note, time, repeats = "repeat", next, turn, line
     }
 
     public init(id: String, text: String, done: Bool = false, doneAt: Date? = nil, day: CalendarDay? = nil,
-                path: String, list: String? = nil, note: String? = nil, time: String? = nil, repeats: String? = nil, next: CalendarDay? = nil, line: Int? = nil) {
+                path: String, list: String? = nil, note: String? = nil, time: String? = nil, repeats: String? = nil, next: CalendarDay? = nil,
+                turn: CalendarDay? = nil, line: Int? = nil) {
         self.id = id
         self.text = text
         self.done = done
@@ -246,6 +284,7 @@ public struct Todo: Codable, Sendable, Hashable, Identifiable {
         self.time = time
         self.repeats = repeats
         self.next = next
+        self.turn = turn
         self.line = line
     }
 }
@@ -297,13 +336,16 @@ public struct TodosPage: Codable, Sendable, Equatable {
     /// Those that have been put away. Nothing in them is among the to-dos. Nil from a host that's too old to put one away,
     /// and to keep a time, a repeat or an order.
     public let archived: [TodoList]?
+    /// Whether the host keeps whose turn one is that's been moved by itself. Nil from one that's too old to.
+    public let turns: Bool?
     /// How many pages are still to be read.
     public let reading: Int
 
-    public init(todos: [Todo], lists: [TodoList], archived: [TodoList]? = nil, reading: Int) {
+    public init(todos: [Todo], lists: [TodoList], archived: [TodoList]? = nil, turns: Bool? = nil, reading: Int) {
         self.todos = todos
         self.lists = lists
         self.archived = archived
+        self.turns = turns
         self.reading = reading
     }
 
@@ -337,30 +379,35 @@ public struct TodoChange: Encodable, Sendable, Equatable {
     public var day: CalendarDay??
     public var time: String??
     public var repeats: String??
+    /// The day its repeat has it on, or none when that's the day it's for. An older host doesn't know what to make of it.
+    public var turn: CalendarDay??
     public var text: String?
     /// The list's page, or empty for no list.
     public var list: String?
     /// The day it is here, for one that repeats to come back after. An older host doesn't know what to make of it.
     public var today: CalendarDay?
 
-    public init(done: Bool? = nil, day: CalendarDay?? = nil, time: String?? = nil, repeats: String?? = nil, text: String? = nil,
+    public init(done: Bool? = nil, day: CalendarDay?? = nil, time: String?? = nil, repeats: String?? = nil, turn: CalendarDay?? = nil, text: String? = nil,
                 list: String? = nil, today: CalendarDay? = nil) {
         self.done = done
         self.day = day
         self.time = time
         self.repeats = repeats
+        self.turn = turn
         self.text = text
         self.list = list
         self.today = today
     }
 
-    /// What's different about when it's for.
+    /// What's different about when it's for. Whose turn it is is said whenever it could be another, since a day by itself
+    /// moves only this one.
     public init(from: TodoWhen, to: TodoWhen) {
+        let moved = (from.day, from.repeats, from.turn) != (to.day, to.repeats, to.turn) && to.repeats != nil
         self.init(day: from.day == to.day ? nil : .some(to.day), time: from.time == to.time ? nil : .some(to.time),
-                  repeats: from.repeats == to.repeats ? nil : .some(to.repeats))
+                  repeats: from.repeats == to.repeats ? nil : .some(to.repeats), turn: moved ? .some(to.turn) : nil)
     }
 
-    private enum Key: String, CodingKey { case done, day, time, repeats = "repeat", text, list, today }
+    private enum Key: String, CodingKey { case done, day, time, repeats = "repeat", turn, text, list, today }
 
     public func encode(to encoder: any Encoder) throws {
         var said = encoder.container(keyedBy: Key.self)
@@ -369,6 +416,7 @@ public struct TodoChange: Encodable, Sendable, Equatable {
         if let day { try said.encode(day, forKey: .day) }
         if let time { try said.encode(time, forKey: .time) }
         if let repeats { try said.encode(repeats, forKey: .repeats) }
+        if let turn { try said.encode(turn, forKey: .turn) }
         try said.encodeIfPresent(text, forKey: .text)
         try said.encodeIfPresent(list, forKey: .list)
         try said.encodeIfPresent(today, forKey: .today)

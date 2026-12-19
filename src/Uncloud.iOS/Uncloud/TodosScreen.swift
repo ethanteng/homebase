@@ -217,7 +217,7 @@ struct TodoRowView: View {
             }
         }
         .sheet(isPresented: $editing) { TodoSheet(row: row) }
-        .sheet(isPresented: $pickingDay) { WhenSheet(when: todo.when, plans: todos.plans) { todos.setWhen(row, to: $0, from: $1) } }
+        .sheet(isPresented: $pickingDay) { WhenSheet(when: todo.when, plans: todos.plans, turns: todos.turns) { todos.setWhen(row, to: $0, from: $1) } }
     }
 
     private var deleteButton: some View {
@@ -470,7 +470,7 @@ struct TodoSheet: View {
                 } footer: {
                     if let failure { Text(failure).foregroundStyle(.red) }
                 }
-                WhenChoice(when: $when, plans: todos.plans)
+                WhenChoice(when: $when, plans: todos.plans, alone: row != nil && todos.turns)
                 Section {
                     Picker(selection: $list) {
                         if todos.plans { Text("None").tag("") } else if todos.lists.isEmpty { Text("To-dos").tag("") }

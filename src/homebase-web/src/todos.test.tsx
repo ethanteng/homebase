@@ -38,10 +38,10 @@ const idOf = (todo: Omit<Todo, "id">) => {
 };
 const shown = (todo: Omit<Todo, "id">): Todo => ({ ...todo, id: idOf(todo), line: todos.filter((one) => one.path === todo.path).indexOf(todo) });
 const inList = (text: string, list: string, day: string | null = null, more: Partial<Todo> = {}): Omit<Todo, "id"> => ({
-  text, done: false, doneAt: null, day, time: null, repeat: null, next: null, path: `To-dos/${list}.html`, list, note: null, ...more,
+  text, done: false, doneAt: null, day, time: null, repeat: null, turn: null, next: null, path: `To-dos/${list}.html`, list, note: null, ...more,
 } as Omit<Todo, "id">);
 const inNote = (text: string, note: string, day: string): Omit<Todo, "id"> => ({
-  text, done: false, doneAt: null, day, time: null, repeat: null, next: null, line: 0, path: `Notes/${note}.html`, list: null, note,
+  text, done: false, doneAt: null, day, time: null, repeat: null, turn: null, next: null, line: 0, path: `Notes/${note}.html`, list: null, note,
 });
 
 async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -149,10 +149,11 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
     const { list, today: _, ...rest } = body as unknown as { list?: string; today: string } & Partial<Todo>;
     if (rest.done && todo.repeat) {
       // The next of it goes after it, as the host puts it.
-      todos.splice(todos.indexOf(todo) + 1, 0, { ...todo, day: todo.next });
-      Object.assign(todo, { repeat: null, next: null });
+      todos.splice(todos.indexOf(todo) + 1, 0, { ...todo, day: todo.next, turn: null });
+      Object.assign(todo, { repeat: null, turn: null, next: null });
     }
-    Object.assign(todo, rest, rest.day === null ? { time: null, repeat: null } : {});
+    Object.assign(todo, rest, rest.day === null ? { time: null, repeat: null, turn: null } : {});
+    if (todo.repeat === null || todo.turn === todo.day) todo.turn = null;
     if (rest.done !== undefined) todo.doneAt = rest.done ? new Date().toISOString() : null;
     if (list) Object.assign(todo, { path: list, list: lists.find((one) => one.path === list)!.name });
     return json(shown(todo));
@@ -554,7 +555,126 @@ describe("To-dos", () => {
     fireEvent.click(within(plants).getByRole("button", { name: "More" }));
     fireEvent.click(within(plants).getByRole("menuitem", { name: "Skip to Dec 23" }));
     await waitFor(async () => expect(words(await under("Wednesday, December 23"))).toContain("Plants"));
-    await waitFor(() => expect(changes().at(-1)).toContain('{"day":"2026-12-23"}'));
+    await waitFor(() => expect(changes().at(-1)).toContain('{"day":"2026-12-23","turn":null}'));
+  });
+
+  describe("that repeat", () => {
+    const monthly = { repeat: "FREQ=MONTHLY;BYMONTHDAY=23", next: "2027-01-23" };
+    const sent = () => changes().map((one) => JSON.parse(one.slice(one.indexOf(" {") + 1)) as object);
+    const which = () => screen.queryByRole("group", { name: "Which to move" });
+    const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    const repeats = () => (screen.getByRole("combobox", { name: "Repeat" }) as HTMLSelectElement).selectedOptions[0].textContent;
+    const choose = async (text: string) => {
+      const row = (await within(await under("House")).findByRole("checkbox", { name: text })).closest("li")!;
+      fireEvent.click(within(row).getByRole("button", { name: "Change the day" }));
+    };
+    const shut = async () => {
+      fireEvent.pointerDown(document.body);
+      await act(async () => { await todoStore(`u${person}`).settle(); });
+    };
+
+    it("are moved one at a time, or all of them", async () => {
+      todos = [inList("Rent", "House", "2026-12-23", monthly)];
+      open();
+      await choose("Rent");
+      expect(which()).toBeNull();
+      press("Monday, December 21");
+      expect(within(which()!).getByRole("button", { pressed: true })).toHaveTextContent("Just this one");
+      expect(repeats()).toBe("Every month on the 23rd");
+      await shut();
+      expect(sent()).toEqual([{ day: "2026-12-21", turn: "2026-12-23" }]);
+
+      // It can still be all of them, or go back where it was.
+      await choose("Rent");
+      press("All of them");
+      expect(repeats()).toBe("Every month on the 21st");
+      press("Just this one");
+      expect(repeats()).toBe("Every month on the 23rd");
+      press("Wednesday, December 23");
+      expect(which()).toBeNull();
+      press("Tuesday, December 22");
+      press("All of them");
+      press("Monday, December 21");
+      expect(within(which()!).getByRole("button", { pressed: true })).toHaveTextContent("All of them");
+      await shut();
+      expect(sent().at(-1)).toEqual({ repeat: "FREQ=MONTHLY;BYMONTHDAY=21", turn: null });
+    });
+
+    it("say it's all of them where how they repeat doesn't", async () => {
+      todos = [inList("Plants", "House", "2026-12-18", { repeat: "FREQ=DAILY;INTERVAL=3", next: "2026-12-21" })];
+      open();
+      await choose("Plants");
+      press("Saturday, December 19");
+      press("All of them");
+      await shut();
+      expect(sent()).toEqual([{ day: "2026-12-19", turn: null }]);
+    });
+
+    it("are only moved by themselves when they're on several days of the week", async () => {
+      todos = [inList("Post", "House", "2026-12-18", { repeat: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", next: "2026-12-21" })];
+      open();
+      await choose("Post");
+      press("Saturday, December 19");
+      expect(which()).toBeNull();
+      await shut();
+      expect(sent()).toEqual([{ day: "2026-12-19", turn: "2026-12-18" }]);
+    });
+
+    it("go on from the turn they're for when how they repeat is changed", async () => {
+      todos = [inList("Rent", "House", "2026-12-21", { ...monthly, turn: "2026-12-23" })];
+      open();
+      await choose("Rent");
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "year" } });
+      expect(repeats()).toBe("Every December 23");
+      await shut();
+      expect(sent()).toEqual([{ repeat: "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=23", turn: "2026-12-23" }]);
+      await choose("Rent");
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "never" } });
+      expect(which()).toBeNull();
+      await shut();
+      expect(sent().at(-1)).toEqual({ repeat: null });
+    });
+
+    it("start a new repeat from the task's day while removing its old repeat is still pending", async () => {
+      todos = [inList("Rent", "House", "2026-12-21", { ...monthly, turn: "2026-12-23" })];
+      open();
+      await choose("Rent");
+      let arrive = () => {};
+      before = (what) => (what.startsWith("PATCH") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "never" } });
+      fireEvent.pointerDown(document.body);
+      await waitFor(() => expect(sent()).toEqual([{ repeat: null }]));
+      await choose("Rent");
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "month" } });
+      expect(repeats()).toBe("Every month on the 21st");
+      fireEvent.pointerDown(document.body);
+      before = null;
+      await act(async () => { arrive(); await todoStore(`u${person}`).settle(); });
+      expect(sent().at(-1)).toEqual({ repeat: "FREQ=MONTHLY;BYMONTHDAY=21", turn: null });
+    });
+
+    it("restore the prior turn if removing the repeat fails", async () => {
+      todos = [inList("Rent", "House", "2026-12-21", { ...monthly, turn: "2026-12-23" })];
+      open();
+      await choose("Rent");
+      before = () => unreachable();
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "never" } });
+      await shut();
+      await choose("Rent");
+      expect(repeats()).toBe("Every month on the 23rd");
+      expect(todoStore(`u${person}`).rows!.find((row) => row.text === "Rent")?.turn).toBe("2026-12-23");
+    });
+
+    it("have no others to leave alone before they're added", async () => {
+      open();
+      fireEvent.click(await screen.findByRole("button", { name: "Day: Today" }));
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "month" } });
+      fireEvent.pointerDown(document.body);
+      fireEvent.click(await screen.findByRole("button", { name: /^Day: Today, every month/ }));
+      press("Monday, December 21");
+      expect(which()).toBeNull();
+      expect(repeats()).toBe("Every month on the 21st");
+    });
   });
 
   it("are reworded, moved and deleted in a list, and not in a note", async () => {
@@ -934,7 +1054,7 @@ describe("a list being renamed", () => {
     const house = store().lists.find((list) => list.name === "House")!;
     const arrive = await renamed();
     act(() => {
-      store().add("Paint", { day: null, time: null, repeat: null }, house);
+      store().add("Paint", { day: null, time: null, repeat: null, turn: null }, house);
       store().change(row("Oat milk").key, { list: house.path });
       store().change(row("Fix the gate latch").key, { list: "To-dos/Groceries.html" });
     });
