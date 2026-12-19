@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import UncloudKit
 
 /// Files and folders people here share with each other (docs/technical.md, Sharing with people here).
