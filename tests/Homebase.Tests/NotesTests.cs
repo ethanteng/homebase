@@ -1318,6 +1318,79 @@ public sealed class NotesTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(Local(".homebase/uploads")));
     }
 
+    private Task<NoteFile> Attach(string path, string? name, byte[]? bytes = null, Guid? id = null) =>
+        _notes.AttachFileAsync(path, name, new MemoryStream(bytes ?? "%PDF-1.7"u8.ToArray()), null, None, id);
+
+    [Fact]
+    public async Task A_file_of_any_kind_but_a_web_page_is_kept_beside_its_note_under_its_own_name()
+    {
+        var note = await _notes.CreateAsync(null, Trip, null, 0, None);
+        Assert.Equal(new NoteFile("Notes/Lisbon in March files/Boarding passes.pdf", "Lisbon%20in%20March%20files/Boarding%20passes.pdf", 8),
+            await Attach(note.Path, "Boarding passes.pdf"));
+        Assert.Equal("Notes/Lisbon in March files/Boarding passes 2.pdf", (await Attach(note.Path, "Boarding passes.pdf")).Path);
+        // A name is only ever a name, one every computer it syncs to can have.
+        Assert.Equal("Notes/Lisbon in March files/passwd", (await Attach(note.Path, "../../etc/passwd")).Path);
+        Assert.Equal("Notes/Lisbon in March files/a b.tar.gz", (await Attach(note.Path, "a:b.tar.gz")).Path);
+        Assert.Equal("Notes/Lisbon in March files/env", (await Attach(note.Path, ".env")).Path);
+        Assert.Equal("Notes/Lisbon in March files/File", (await Attach(note.Path, null)).Path);
+        // What can carry scripts is a file like any other: nothing here ever shows it as a page.
+        Assert.Equal("Notes/Lisbon in March files/logo.svg", (await Attach(note.Path, "logo.svg", "<svg/>"u8.ToArray())).Path);
+        var endless = await Attach(note.Path, new string('é', 300) + ".pdf");
+        Assert.EndsWith(".pdf", endless.Path);
+        Assert.InRange(Encoding.UTF8.GetByteCount(Path.GetFileName(endless.Path)), 100, 255);
+
+        foreach (var page in new[] { "Report.html", "Report.HTM", "a.b.html" })
+            Assert.Equal("unreadable", await Refused(() => Attach(note.Path, page)));
+        Assert.Equal("too_large", await Refused(() => _notes.AttachFileAsync(note.Path, "big.zip", new MemoryStream(), LibraryService.LargestAttached + 1, None)));
+        Assert.Equal("not_found", await Refused(() => Attach("Notes/Gone.html", "a.pdf")));
+        Assert.Empty(Directory.GetFileSystemEntries(Local(".homebase/uploads")));
+    }
+
+    [Fact]
+    public async Task A_file_sent_again_is_the_one_that_is_there()
+    {
+        var note = await _notes.CreateAsync(null, Trip, null, 0, None);
+        var id = Guid.NewGuid();
+        var first = await Attach(note.Path, "a.pdf", id: id);
+        Assert.Equal(first, await _notes.AttachFileAsync(note.Path, "a.pdf", new Endless(), null, None, id));
+        Assert.Single(Directory.GetFiles(Local("Notes/Lisbon in March files")));
+    }
+
+    [Fact]
+    public async Task What_is_attached_goes_wherever_the_note_does_and_the_note_still_finds_it()
+    {
+        var note = await _notes.CreateAsync(null, "<h1>Trip</h1>", null, 0, None);
+        var file = await Attach(note.Path, "Boarding passes.pdf");
+        var gone = await Attach(note.Path, "gone.pdf");
+        var saved = await _library.SavePageAsync(note.Path,
+            $"<h1>Lisbon &amp; Porto</h1><p>Print <a href=\"{file.Src}\">Boarding passes.pdf</a> and <a href=\"{gone.Src}\">gone.pdf</a>, " +
+            $"<a href=\"{file.Src}\">again</a>. <a href=\"../secret.pdf\">No</a> <a href=\"https://example.com/x%20files/y.pdf\">no</a></p>", note.Tag, null, 1, None);
+        File.Delete(Local(gone.Path));
+        var html = await File.ReadAllTextAsync(Local(note.Path));
+        Assert.Equal([new AttachedFile("Trip%20files/Boarding%20passes.pdf", 8)], _library.AttachedTo(note.Path, html));
+
+        var named = await _notes.NameAsync(note.Path, [], None);
+        Assert.Equal("Notes/Lisbon & Porto.html", named.Path);
+        Assert.Equal([new AttachedFile("Lisbon%20%26%20Porto%20files/Boarding%20passes.pdf", 8)],
+            _library.AttachedTo(named.Path, await File.ReadAllTextAsync(Local(named.Path))));
+        Assert.True(File.Exists(Local("Notes/Lisbon & Porto files/Boarding passes.pdf")));
+        // Nor is it ever listed as a note.
+        Assert.Equal(["Lisbon & Porto"], (await _notes.NotesAsync(null, null, null, 10, None)).Notes.Select(one => one.Title));
+    }
+
+    [Fact]
+    public async Task Nothing_is_told_of_files_in_a_notebook_that_only_has_the_name_a_notes_folder_would()
+    {
+        var note = await _notes.CreateAsync(null, "<h1>Tax</h1>", null, 0, None);
+        var other = await _notes.CreateAsync(null, "<h1>Return</h1>", null, 0, None);
+        const string html = "<p><a href=\"Tax%20files/return.pdf\">return.pdf</a></p>";
+        Directory.CreateDirectory(Local("Notes/Tax files"));
+        await File.WriteAllTextAsync(Local("Notes/Tax files/return.pdf"), "%PDF");
+        Assert.Single(_library.AttachedTo(note.Path, html));
+        File.Move(Local(other.Path), Local("Notes/Tax files/Return.html"));
+        Assert.Empty(_library.AttachedTo(note.Path, html));
+    }
+
     [Fact]
     public async Task A_picture_retry_returns_its_existing_placement_without_reading_the_body()
     {

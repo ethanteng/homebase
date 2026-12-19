@@ -8,11 +8,12 @@ import "prosemirror-gapcursor/style/gapcursor.css";
 import "../styles.css";
 import "./phone.css";
 import { loadPage, ownApi } from "../api";
+import { isShared } from "../notesApi";
 import { ownNotes } from "../pages/hosts";
 import { PageEditor, useSitting } from "../pages/PageEditor";
-import { afterBlock } from "../pages/pictures";
 import { newNote, openPage, watchMoves } from "../pages/sitting";
 import type { PageHost, Sitting } from "../pages/sitting";
+import { isPage } from "../pages/urls";
 import type { Picking } from "../pages/views";
 import { unsavedWork } from "../unsaved";
 import { linkTo, reported, setWhen, TOOLS } from "./editor";
@@ -38,10 +39,10 @@ const tell = (said: object) => window.webkit?.messageHandlers?.note?.postMessage
 
 // ───────────────────────────── The host ─────────────────────────────
 
-/** Pictures the app holds, which it sends itself: this has only their names, and something to show meanwhile. */
-const held = new WeakMap<File, { token: string; preview: string | null }>();
+/** Pictures and files the app holds, which it sends itself: this has only their names, and something to show meanwhile. */
+const held = new WeakMap<File, { token: Promise<string>; preview: string | null }>();
 
-/** Gives the app a picture that was pasted here, since a web view doesn't hand over a file it sends. */
+/** Gives the app something that was pasted here, since a web view doesn't hand over a file it sends. */
 async function give(picture: File): Promise<string> {
   const address = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -49,8 +50,37 @@ async function give(picture: File): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error());
     reader.readAsDataURL(picture);
   });
-  const response = await fetch("/picked", { method: "POST", body: address.slice(address.indexOf(",") + 1) });
+  const response = await fetch(`/picked?${new URLSearchParams({ name: picture.name })}`, { method: "POST", body: address.slice(address.indexOf(",") + 1) });
   return ((await response.json()) as { token: string }).token;
+}
+
+/** Releases even a file that was being staged when it was discarded. Native release is idempotent. */
+function discard(file: File) {
+  const entry = held.get(file);
+  if (!entry) return;
+  held.delete(file);
+  void entry.token.then((token) => tell({ kind: "releasePicked", token }), () => {});
+}
+
+/** Has the app send one to the host, to be kept beside a note. */
+async function send(as: "pictures" | "files", path: string, file: File, id: string, signal: AbortSignal) {
+  let entry = held.get(file);
+  if (!entry) {
+    entry = { token: give(file), preview: null };
+    held.set(file, entry);
+  }
+  let token: string;
+  try {
+    token = await entry.token;
+  } catch (error) {
+    if (held.get(file) === entry) held.delete(file);
+    throw error;
+  }
+  signal.throwIfAborted();
+  const query = new URLSearchParams({ path, name: file.name, uploadId: id });
+  const result = await ownApi<{ src: string; size: number }>(`/notes/${as}?${query}`, { method: "POST", signal, headers: { "X-Picked": token } });
+  discard(file);
+  return result;
 }
 
 const host: PageHost = {
@@ -59,12 +89,9 @@ const host: PageHost = {
   signedOut: () => tell({ kind: "signedOut" }),
   notes: {
     ...ownNotes.notes!,
-    addPicture: async (path, picture, id, signal) => {
-      const token = held.get(picture)?.token ?? (await give(picture));
-      const query = new URLSearchParams({ path, name: picture.name, uploadId: id });
-      const { src } = await ownApi<{ src: string }>(`/notes/pictures?${query}`, { method: "POST", signal, headers: { "X-Picked": token } });
-      return src;
-    },
+    addPicture: async (path, picture, id, signal) => (await send("pictures", path, picture, id, signal)).src,
+    addFile: (path, file, id, signal) => send("files", path, file, id, signal),
+    discard,
     preview: async (picture) => held.get(picture)?.preview ?? null,
   },
 };
@@ -107,7 +134,12 @@ function Note({ sitting, fresh, screen }: Shown) {
           picking = line;
           tell({ kind: "pickDay", ...line.when });
         },
-        onFollow: (target) => tell({ kind: "follow", target }),
+        onFollow: (target, href) => {
+          const page = sitting.path ?? "";
+          // What's beside somebody else's note isn't in My files, so the app is told what to ask for, if anything.
+          const theirs = target.kind === "path" && isShared(page) && !isPage(target.path);
+          tell({ kind: "follow", target, ...(theirs && { theirs, from: host.file(page, href, target.path) }) });
+        },
       }}
     />
   );
@@ -176,21 +208,21 @@ const phone = {
     if (shown?.sitting.path === path) shown.sitting.mark(favorite);
   },
   /**
-   * Adds pictures the app holds to the note on a screen, where the cursor is. Says whether it did: it can't while the
+   * Adds pictures and files the app holds to the note on a screen, where the cursor is. Says whether it did: it can't while the
    * note is still being read, or once another screen's is shown.
    */
-  pictures(screen: string, pictures: { token: string; name: string; type: string; size: number; preview: string | null }[]) {
+  add(screen: string, added: { token: string; name: string; type: string; size: number; preview: string | null }[]) {
     if (!editor || shown?.screen !== screen) return false;
     const { editing, locked, holdsPictures } = shown.sitting;
     if (!editing || locked || !holdsPictures) return false;
-    const files = pictures.map(({ token, name, type, size, preview }) => {
+    const files = added.map(({ token, name, type, size, preview }) => {
       const file = new File([], name, { type });
       // How long it may take to send goes by how large it is.
       Object.defineProperty(file, "size", { value: size });
-      held.set(file, { token, preview });
+      held.set(file, { token: Promise.resolve(token), preview });
       return file;
     });
-    shown.sitting.addPictures(files, afterBlock(editor.state, editor.state.selection.from));
+    shown.sitting.add(files, editor.state.selection.to);
     return true;
   },
   /** Saves the note, names it and lets go of it, for moving it or sharing it. Where it is then, or null when it can't be saved. */

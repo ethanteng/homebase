@@ -54,7 +54,7 @@ final class NoteEditor: NSObject {
     private(set) var unsaved = 0
     /// A checklist line whose day is being picked, and when it's for.
     var picking: Picking?
-    /// What somebody asked to add a picture from.
+    /// What somebody asked to add a picture or a file from.
     var adding: Adding?
 
     struct Picking: Identifiable, Equatable {
@@ -63,7 +63,7 @@ final class NoteEditor: NSObject {
     }
 
     enum Adding: Int, Identifiable {
-        case camera, library
+        case camera, library, files
         var id: Int { rawValue }
     }
 
@@ -71,6 +71,9 @@ final class NoteEditor: NSObject {
     enum Target: Equatable {
         case web(URL)
         case file(String)
+        /// A file attached to somebody else's note, which isn't in My files: what it's called, where it's as good as, and
+        /// what to ask the host for, or nil when it's not to be had by whoever's signed in.
+        case theirs(path: String, from: String?)
     }
 
     /// What happened to a note here that the list should know.
@@ -245,25 +248,28 @@ final class NoteEditor: NSObject {
         return await call("finish", []) as? Bool ?? false
     }
 
-    /// Takes picture files that were picked on a screen, and adds them to the note that's on it and to no other. The note
+    /// Takes pictures and files that were picked on a screen, and adds them to the note that's on it and to no other. The note
     /// can be on its way back there: iOS takes a web view's memory for the camera or for Photos, and a photo just taken is
     /// nowhere else. Says whether they were all added.
     func add(_ files: [URL], on screen: UUID) async -> Bool {
-        let pictures = files.compactMap { file -> NoteParts.Held? in
+        let held = files.compactMap { file -> NoteParts.Held? in
             if let held = parts.hold(file) { return held }
             try? FileManager.default.removeItem(at: file)
             return nil
         }
-        guard !pictures.isEmpty else { return files.isEmpty }
-        let payload = pictures.map { held -> [String: Any] in
+        guard !held.isEmpty else { return files.isEmpty }
+        let payload = held.map { held -> [String: Any] in
             ["token": held.token, "name": held.name, "type": held.type, "size": held.size, "preview": held.preview ?? NSNull()]
         }
         let most = ContinuousClock.now + .seconds(30)
         while holder == screen, ContinuousClock.now < most {
-            if ready, await call("pictures", [screen.uuidString, payload]) as? Bool == true { return pictures.count == files.count }
+            if ready, await call("add", [screen.uuidString, payload]) as? Bool == true {
+                parts.gave(held.map(\.token))
+                return held.count == files.count
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
-        for picture in pictures { parts.release(picture.token) }
+        for one in held { parts.release(one.token) }
         return false
     }
 
@@ -327,6 +333,8 @@ final class NoteEditor: NSObject {
         let `repeat`: String?
         let turn: CalendarDay?
         let target: Place?
+        let theirs: Bool?
+        let token: String?
 
         struct Place: Decodable {
             let kind: String
@@ -368,6 +376,8 @@ final class NoteEditor: NSObject {
             guard let from = said.from, let to = said.to else { return }
             for (screen, place) in places where place.path == from { places[screen]?.path = to }
             happened(.moved(from: from, to: to))
+        case "releasePicked":
+            if let token = said.token { parts.release(token) }
         case "pickDay":
             view.endEditing(true)
             picking = Picking(when: TodoWhen(day: said.day, time: said.time, repeats: said.repeat, turn: said.turn))
@@ -375,7 +385,7 @@ final class NoteEditor: NSObject {
             if said.target?.kind == "web", let href = said.target?.href, let url = URL(string: href) {
                 follow(.web(url))
             } else if said.target?.kind == "path", let path = said.target?.path {
-                follow(.file(path))
+                follow(said.theirs == true ? .theirs(path: path, from: said.from) : .file(path))
             }
         default:
             break
@@ -422,6 +432,7 @@ extension NoteEditor: WKNavigationDelegate, WKUIDelegate {
 
     /// iOS takes a web view's memory back when it needs it. What was typed is on this phone, and is gone on from.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        parts.forgetGiven()
         load()
     }
 
@@ -476,8 +487,10 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
     private let cache: MailCache
     private let signedOut: (String) -> Void
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
-    /// Pictures on this phone on their way into a note, by what the page knows each as.
+    /// Pictures and files on this phone on their way into a note, by what the page knows each as.
     private var held: [String: Held] = [:]
+    /// Ones already handed to the web view, rather than still waiting for its note to open.
+    private var given: Set<String> = []
 
     struct Held {
         let token: String
@@ -485,7 +498,7 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         let name: String
         let type: String
         let size: Int
-        /// Something to show while it's sent, as an address with the picture in it.
+        /// Something to show while it's sent, as an address with the picture in it. Nil for anything else.
         var preview: String?
     }
 
@@ -498,9 +511,10 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         letGo()
     }
 
-    /// Lets go of every picture here.
+    /// Lets go of everything here.
     func letGo() {
         held = [:]
+        given = []
         try? FileManager.default.removeItem(at: Self.place)
     }
 
@@ -547,17 +561,26 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
 
         case ("POST", "/picked"):
             // One pasted into the page, as base64.
-            guard let body = Self.body(of: request), let picture = Data(base64Encoded: body, options: .ignoreUnknownCharacters) else { throw URLError(.cannotDecodeContentData) }
-            let file = try Self.room().appendingPathComponent(UUID().uuidString)
-            try picture.write(to: file)
-            guard let held = hold(file) else { throw URLError(.cannotDecodeContentData) }
+            guard let body = Self.body(of: request), let pasted = Data(base64Encoded: body, options: .ignoreUnknownCharacters) else { throw URLError(.cannotDecodeContentData) }
+            let file = try Self.place(for: given("name") ?? "")
+            try pasted.write(to: file)
+            guard let held = hold(file) else {
+                try? FileManager.default.removeItem(at: file)
+                throw URLError(.cannotDecodeContentData)
+            }
+            gave([held.token])
             return (try JSONEncoder().encode(["token": held.token]), Self.response(url, ["Content-Type": "application/json"]))
 
         case ("POST", "/api/notes/pictures"):
             guard let token = request.value(forHTTPHeaderField: "X-Picked"), let picture = held[token], let note = given("path"), let id = given("uploadId")
             else { throw URLError(.fileDoesNotExist) }
             let (data, response) = try await client.addNotePicture(picture.file, named: given("name") ?? picture.name, to: note, id: id)
-            if response.statusCode == 200 { release(token) }
+            return passOn(url, data, response)
+
+        case ("POST", "/api/notes/files"):
+            guard let token = request.value(forHTTPHeaderField: "X-Picked"), let one = held[token], let note = given("path"), let id = given("uploadId")
+            else { throw URLError(.fileDoesNotExist) }
+            let (data, response) = try await client.addNoteFile(one.file, named: given("name") ?? one.name, to: note, id: id)
             return passOn(url, data, response)
 
         default:
@@ -593,14 +616,22 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         }
     }
 
-    // MARK: Pictures
+    // MARK: Pictures and files
 
-    /// Takes a picture file to send when the page asks, or nil when it isn't one.
+    /// The pictures a note shows (Homebase.Core/Notes/NotePictures). Anything else is attached as a file.
+    private static let pictures: [UTType] = [.jpeg, .png, .gif, .webP, .heic, .heif, UTType("public.avif")].compactMap { $0 }
+
+    /// Takes a picture or a file to send when the page asks, or nil when it can't be read.
     func hold(_ file: URL) -> Held? {
+        guard let about = try? FileManager.default.attributesOfItem(atPath: file.path), about[.type] as? FileAttributeType == .typeRegular,
+              let size = (about[.size] as? NSNumber)?.intValue else { return nil }
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), CGImageSourceGetCount(source) > 0,
-              let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
-              let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue
-        else { return nil }
+              let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }), Self.pictures.contains(type)
+        else {
+            let one = Held(token: UUID().uuidString, file: file, name: file.lastPathComponent, type: "application/octet-stream", size: size)
+            held[one.token] = one
+            return one
+        }
         let name = file.pathExtension.isEmpty ? "Picture.\(type.preferredFilenameExtension ?? "jpg")" : file.lastPathComponent
         let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1000,
@@ -611,14 +642,33 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         return one
     }
 
-    func release(_ token: String) {
-        if let picture = held.removeValue(forKey: token) { try? FileManager.default.removeItem(at: picture.file) }
+    func gave(_ tokens: [String]) {
+        given.formUnion(tokens.filter { held[$0] != nil })
     }
 
-    private static let place = FileManager.default.temporaryDirectory.appendingPathComponent("Note pictures", isDirectory: true)
+    /// The web view was reclaimed, so none of the files it knew about can be retried in it.
+    func forgetGiven() {
+        let tokens = given
+        for token in tokens { release(token) }
+    }
 
-    /// Somewhere for pictures on their way.
-    static func room() throws -> URL {
+    func release(_ token: String) {
+        given.remove(token)
+        if let one = held.removeValue(forKey: token) { try? FileManager.default.removeItem(at: one.file) }
+    }
+
+    /// Somewhere of its own for something on its way, under the name it has.
+    nonisolated static func place(for name: String) throws -> URL {
+        let folder = try room().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let plain = (name as NSString).lastPathComponent
+        return folder.appendingPathComponent(plain.isEmpty || plain == "/" || plain == ".." ? "File" : plain)
+    }
+
+    private nonisolated static let place = FileManager.default.temporaryDirectory.appendingPathComponent("Note pictures", isDirectory: true)
+
+    /// Somewhere for pictures and files on their way.
+    nonisolated static func room() throws -> URL {
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         return place
     }

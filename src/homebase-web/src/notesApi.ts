@@ -1,6 +1,7 @@
 import { ownApi, putPage, sendFile, sendPage } from "./api";
 import type { PageKind, PageSave, SavedPage, ShareAccess } from "./api";
 import type { CommentHost, CommentList, FileComment } from "./comments";
+import type { MyFile } from "./pages/pictures";
 
 /**
  * Notes and to-dos as the host keeps them (docs/notes.md, The API). Paths are in My files, or, of what somebody else
@@ -162,6 +163,16 @@ export async function addPicture(path: string, picture: File, uploadId: string, 
   const response = await sendFile(`/api/notes/pictures?${new URLSearchParams({ path, name: picture.name, uploadId })}`, picture, signal);
   return ((await response.json()) as { src: string }).src;
 }
+
+/** Attaches a file to a note. Says what the note is to call it by, and how large it is. */
+export async function addFile(path: string, file: File, uploadId: string, signal?: AbortSignal): Promise<{ src: string; size: number }> {
+  const response = await sendFile(`/api/notes/files?${new URLSearchParams({ path, name: file.name, uploadId })}`, file, signal);
+  return (await response.json()) as { src: string; size: number };
+}
+
+/** Copies one that's in My files already into a note, as a picture or as a file. */
+export const copyMine = (path: string, from: MyFile, what: "picture" | "file", uploadId: string, signal?: AbortSignal) =>
+  ownApi<{ src: string; size?: number }>(`/notes/${what}s?${new URLSearchParams({ path, from: from.path, uploadId })}`, { method: "POST", signal });
 
 // ───────────────────────────── Somebody else's ─────────────────────────────
 
