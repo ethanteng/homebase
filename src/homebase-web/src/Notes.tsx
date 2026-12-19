@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   ChevronDown,
@@ -12,6 +13,8 @@ import {
   LoaderCircle,
   Notebook as NotebookIcon,
   NotebookPen,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Search,
@@ -57,6 +60,66 @@ const place: { user: string | null; notebook: string | null; favorites: boolean;
 watchMoves((from, to) => {
   if (place.path === from) place.path = to;
 });
+
+/** Whether the list is put away, for the note to have its room, as this browser was last left. */
+const LIST = "uncloud.notes.list";
+const awayBefore = () => {
+  try {
+    return window.localStorage.getItem(LIST) === "away";
+  } catch {
+    return false;
+  }
+};
+
+/** A character in the line at the top of the note, which stays on that line even as its paragraph reflows. */
+function readingLine(area: HTMLElement): Range | null {
+  const frame = area.getBoundingClientRect();
+  const range = document.createRange();
+  for (const block of area.querySelectorAll(".page-content :is(p, h1, h2, h3, pre)")) {
+    const box = block.getBoundingClientRect();
+    if (box.top > frame.top || box.bottom <= frame.top || box.right <= frame.left || box.left >= frame.right) continue;
+    const words = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let text = words.nextNode() as Text | null; text; text = words.nextNode() as Text | null) {
+      const at = (offset: number) => {
+        range.setStart(text, offset);
+        range.setEnd(text, offset + 1);
+        return range.getBoundingClientRect();
+      };
+      // Find the first character whose line reaches the viewport, without measuring every letter.
+      let first = 0;
+      let last = text.length;
+      while (first < last) {
+        const middle = Math.floor((first + last) / 2);
+        if (at(middle).bottom <= frame.top) first = middle + 1;
+        else last = middle;
+      }
+      if (first < text.length && at(first).height > 0) return range;
+    }
+  }
+  return null;
+}
+
+/** Does what gives the open note another width, with the line at the top of it left where it is for whoever's reading. */
+function inPlace(change: () => void) {
+  const area = document.querySelector<HTMLElement>(".notes-open .page-scroll");
+  if (!area || area.scrollTop === 0) {
+    flushSync(change);
+    return;
+  }
+  const top = area.getBoundingClientRect().top;
+  // Fall back to the nearest block when there is a picture, empty line or other non-text content at the top.
+  let line: { element: Element | Range; from: number } | null = null;
+  const text = readingLine(area);
+  if (text) line = { element: text, from: text.getBoundingClientRect().top - top };
+  else {
+    for (const element of area.querySelectorAll(".page-content > :not(.page-table), .page-content li, .page-content tr")) {
+      const from = element.getBoundingClientRect().top - top;
+      if (!line || Math.abs(from) < Math.abs(line.from)) line = { element, from };
+    }
+  }
+  flushSync(change);
+  if (line) area.scrollTop += line.element.getBoundingClientRect().top - area.getBoundingClientRect().top - line.from;
+}
 
 /** Whether there's room for a note beside the list. Without it, one opens in its place. */
 const wide = () => window.matchMedia?.("(min-width: 821px)").matches ?? true;
@@ -150,6 +213,7 @@ export default function Notes({
   const [open, setOpen] = useState<Sitting | null>(null);
   // On a narrow window, the note open rather than the list.
   const [reading, setReading] = useState(false);
+  const [away, setAway] = useState(awayBefore);
   const [dialog, setDialog] = useState<"notebook" | "rename" | "move" | "delete" | null>(null);
   const [sharing, setSharing] = useState<Shareable | null>(null);
   const [busy, setBusy] = useState(false);
@@ -674,6 +738,35 @@ export default function Notes({
   const comments = openAt === null || open?.failure != null ? noComments : !foreign ? ownComments : (about?.access ?? "view") === "view" ? noComments : sharedNoteComments;
   const downloads = !foreign || open?.editable === true;
 
+  // With nothing open, or while something's being searched for, the list is what there is to look at.
+  const alone = away && open !== null && !query;
+  const putAway = () => {
+    const next = !alone;
+    inPlace(() => {
+      setAway(next);
+      if (next) setQuery("");
+    });
+    try {
+      window.localStorage.setItem(LIST, next ? "away" : "beside");
+    } catch {
+      // Not remembered, but still so for as long as the page is open.
+    }
+  };
+  const listLabel = alone ? "Show the list" : "Hide the list";
+  const listButton = (
+    <button
+      type="button"
+      className="icon-button notes-put-away"
+      aria-label={listLabel}
+      title={listLabel}
+      aria-expanded={!alone}
+      aria-controls="notes-list"
+      onClick={putAway}
+    >
+      {alone ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+    </button>
+  );
+
   const newButton = (
     <button type="button" className="button primary" onClick={start}>
       <SquarePen size={16} />
@@ -731,8 +824,8 @@ export default function Notes({
           </div>
         </div>
       ) : (
-        <div className={`notes-layout${reading && open ? " reading" : ""}`}>
-          <section className="notes-list" aria-label={heading}>
+        <div className={`notes-layout${reading && open ? " reading" : ""}${alone ? " alone" : ""}`}>
+          <section className="notes-list" id="notes-list" aria-label={heading}>
             <Menu
               className="notes-books"
               buttonClass="notes-book"
@@ -883,6 +976,7 @@ export default function Notes({
               <div className="page-view">
                 <div className="page-bar">
                   <Back onBack={() => setReading(false)} />
+                  {listButton}
                 </div>
                 <div className="preview-unshowable">
                   <p>{open.failure}</p>
@@ -910,6 +1004,7 @@ export default function Notes({
                       lead={
                         <>
                           <Back onBack={() => setReading(false)} />
+                          {listButton}
                           {!open.editing && openBook && (
                             <span className="page-bar-name notes-where">
                               <NotebookIcon size={17} aria-hidden="true" />

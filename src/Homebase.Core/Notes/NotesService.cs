@@ -268,7 +268,7 @@ public sealed partial class NotesService : IDisposable
     /// </param>
     public async Task<PlacedPage> CreateAsync(
         string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken,
-        bool supportsTaskPlans = true, bool supportsTaskTurns = true, bool onlyThere = false)
+        bool supportsTaskPlans = true, bool supportsTaskTurns = true, bool onlyThere = false, bool supportsColumnWidths = true)
     {
         // Keep the sitting lookup, retry and first creation together. The notebook lookup can use the index
         // without holding the library's edit lock.
@@ -280,7 +280,8 @@ public sealed partial class NotesService : IDisposable
                 try
                 {
                     var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken,
-                        making: true, supportsTaskPlans: supportsTaskPlans, supportsTaskTurns: supportsTaskTurns);
+                        making: true, supportsTaskPlans: supportsTaskPlans, supportsTaskTurns: supportsTaskTurns,
+                        supportsColumnWidths: supportsColumnWidths);
                     return new PlacedPage(made.Path, saved.Tag, [], saved.Merged);
                 }
                 catch (LibraryException error) when (error.Code is "stale" or "not_found")

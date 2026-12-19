@@ -780,6 +780,15 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   block of code. An app that sends it in its own font as well, as code editors do, makes no difference. Links go to the
   web, email or a phone, since a path in it leads from somewhere else; a picture is a link to it, as none is fetched
   from the web; and markup written in it is shown as it's written.
+- **Tables** (`pages/tables.ts`) are laid out by what's in them, each column with room for a few words at least, and
+  scroll sideways where there isn't the room. They have the width of the whole note, where its words stay a width that's
+  easy to read. Dragging the edge of a column makes it wider or narrower and leaves the others as they are, and pressing
+  an edge twice has the table laid out by what's in it again. How wide each column was made is in the page, in the cells
+  of the table's first row (`data-colwidth`), so it's the same everywhere the note is opened. On the iPhone they're shown
+  as they were made, with nothing to drag.
+- **The list** is put away by the button at the start of the note's bar, for the note to have its room, and stays away
+  in that browser until it's pressed again. The line being read stays where it is. The list is back while something's
+  being searched for.
 - **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
 - **To-dos** (2A): a line to add one, with when it's for and its list, above the days; and the lists beside them in
   one box, each a line with how many are in it that opens to them and a line to add to it (5A). What there is to say
@@ -810,6 +819,10 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   to-dos**, with **Choose list…** to put it in another. New words for a to-do that was changed or deleted somewhere else
   are there too, to copy.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
+
+A page with saved table column widths likewise needs an editor that keeps them (`supportsColumnWidths` on a save).
+The host refuses a full-page save from older editors when the page has those widths. An editor only offers resizing
+once the host says it keeps them (on opening or saving the page), so an older host still accepts ordinary tables.
 
 The editor keeps all that a line says of itself (`taskAttributes` in `schema.ts`). Any other that's made has to as
 well, and says so with each save (`supportsTaskPlans`). One that doesn't, such as a page left open since before there were

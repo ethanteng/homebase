@@ -64,11 +64,11 @@ internal static class NotesEndpoints
             var (workspace, notebook) = theirs ? person.NotebookToWriteIn(request.Notebook!) : (workspaces.For(user.Account), request.Notebook);
             var made = await workspace.Notes.CreateAsync(notebook, request.Content, request.Sitting, request.Number,
                 cancellationToken, supportsTaskPlans: request.SupportsTaskPlans, supportsTaskTurns: request.SupportsTaskTurns,
-                onlyThere: theirs);
+                onlyThere: theirs, supportsColumnWidths: request.SupportsColumnWidths);
             usage.Invalidate(workspace.Root);
             var tag = theirs ? PageAnswers.SharedTag(made.Tag, editable: true) : made.Tag;
             context.Response.Headers.ETag = tag;
-            return Results.Ok(new { path = theirs ? person.AddressOf(workspace.UserId, made.Path) : made.Path, etag = tag, made.Merged });
+            return Results.Ok(new { path = theirs ? person.AddressOf(workspace.UserId, made.Path) : made.Path, etag = tag, made.Merged, supportsColumnWidths = true });
         });
 
         // To Trash, with its pictures. It stops being shared, and its comments go with it, as for any file.
@@ -347,7 +347,8 @@ internal static class NotesEndpoints
             {
                 html = PageDocument.Unlabelled(read.Html), kind = PageAnswers.Kind(read.Kind), editable, favorite,
                 files,
-                attachmentFolder
+                attachmentFolder,
+                supportsColumnWidths = true
             });
         });
 
@@ -357,12 +358,13 @@ internal static class NotesEndpoints
             var page = everybody.For(user.Account).Reach(path, ShareAccess.Edit);
             var saved = await page.Workspace.Library.SavePageAsync(page.Path, request.Content ?? "",
                 PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()), request.Sitting, request.Number, cancellationToken,
-                today: NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans, supportsTaskTurns: request.SupportsTaskTurns);
+                today: NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans, supportsTaskTurns: request.SupportsTaskTurns,
+                supportsColumnWidths: request.SupportsColumnWidths);
             usage.Invalidate(page.Workspace.Root);
             // This answer doesn't carry favorite state, so a subsequent conditional GET must refresh it.
             var tag = PageAnswers.SharedTag(saved.Tag, editable: true);
             context.Response.Headers.ETag = tag;
-            return Results.Ok(new { etag = tag, saved.Merged });
+            return Results.Ok(new { etag = tag, saved.Merged, supportsColumnWidths = true });
         });
 
         // Kept beside it, in its owner's files, where both of them have it.
@@ -373,7 +375,7 @@ internal static class NotesEndpoints
             var page = person.Reach(path, ShareAccess.Edit);
             var kept = await page.Workspace.Library.KeepPageCopyAsync(page.Path, request.Content ?? "", cancellationToken, request.Sitting, user.Id);
             usage.Invalidate(page.Workspace.Root);
-            return Results.Ok(new { path = person.KeepCopy(page, kept), name = kept.Path[(kept.Path.LastIndexOf('/') + 1)..] });
+            return Results.Ok(new { path = person.KeepCopy(page, kept), name = kept.Path[(kept.Path.LastIndexOf('/') + 1)..], supportsColumnWidths = true });
         });
 
         // A picture a shared note shows, or a file it links to, as the note names it: what's beside the note and its own, or
@@ -584,7 +586,7 @@ public sealed record SeenTodo(string? Id = null, string? Day = null, string? Tim
 /// <param name="Sitting">The editor it's open in, which goes on to save it.</param>
 public sealed record NewNote(
     string? Notebook, string? Content, string? Sitting = null, long Number = 0, bool SupportsTaskPlans = false,
-    bool SupportsTaskTurns = false);
+    bool SupportsTaskTurns = false, bool SupportsColumnWidths = false);
 public sealed record MoveNote(string? Notebook);
 public sealed record NameIt(string? Name);
 /// <param name="Day">A day, as 2026-12-18, or nothing.</param>

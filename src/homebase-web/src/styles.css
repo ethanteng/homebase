@@ -4691,14 +4691,18 @@ dialog.side-sheet::backdrop {
   max-height: 80vh;
 }
 .page-sheet {
-  max-width: 46rem;
-  margin: 0 auto;
   padding: 24px 24px 64px;
 }
+/* Words stay a width that's easy to read, in the middle. A table starts where they do and has all the room after it. */
 .page-content {
+  --measure: 43rem;
   outline: none;
   line-height: 1.6;
   overflow-wrap: anywhere;
+}
+.page-content > :not(.page-table) {
+  max-width: var(--measure);
+  margin-inline: auto;
 }
 .page-content[contenteditable="true"] {
   caret-color: var(--accent);
@@ -5286,18 +5290,74 @@ button.day-chip.overdue:hover {
   font-size: 14px;
   box-shadow: 0 6px 20px var(--shadow);
 }
-.page-content table {
-  table-layout: auto;
+/* A page's tables (pages/tables.ts): as wide as what's in them needs, scrolling sideways past the room there is. How My
+   files lays its own table out, column by column, is none of theirs. */
+.page-table {
+  position: relative;
   margin: 0.8rem 0;
+  overflow-x: auto;
+}
+.page-content > .page-table {
+  margin-left: calc((100% - min(100%, var(--measure))) / 2);
+}
+.page-content table {
+  width: auto;
+  min-width: min(100%, var(--measure));
+  overflow: visible;
+  table-layout: auto;
+  overflow-wrap: break-word;
 }
 .page-content td,
 .page-content th {
+  display: table-cell;
+  width: auto;
+  max-width: 24rem;
+  height: auto;
   border: 1px solid var(--line-strong);
   padding: 6px 10px;
+  color: inherit;
   text-align: left;
 }
 .page-content th {
   background: var(--surface);
+  /* Not over the lines around it, which are shared with the cells beside it. */
+  background-clip: padding-box;
+}
+.page-content tbody tr:last-child td {
+  border-bottom: 1px solid var(--line-strong);
+}
+/* With columns somebody has dragged, each as wide as it was made. */
+.page-content table.sized {
+  min-width: 0;
+  table-layout: fixed;
+}
+.page-content .sized td,
+.page-content .sized th {
+  max-width: none;
+}
+.page-column-edge {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  margin-left: -5px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.page-column-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.page-column-edge.last {
+  margin-left: -9px;
+}
+.page-column-edge.last::after {
+  inset: 0 0 0 6px;
 }
 .page-content img {
   max-width: 100%;
@@ -10604,13 +10664,28 @@ button.booking-coming-line:hover {
   padding: 6px 10px;
 }
 .notes-open .page-sheet {
-  max-width: 50rem;
-  margin: 0;
   padding: 24px 33px 64px;
 }
 .notes-open .page-content {
+  --measure: 46rem;
   /* Somewhere to click under a short note. */
   min-height: 40vh;
+}
+/* From the left here, rather than in the middle. */
+.notes-open .page-content > * {
+  margin-inline: 0;
+}
+/* With the list put away. */
+@media (min-width: 821px) {
+  .notes-layout.alone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .notes-layout.alone .notes-list {
+    display: none;
+  }
+  .notes-layout.alone .page-content {
+    --measure: 80rem;
+  }
 }
 .notes-open .page-content h1 {
   font-size: 1.72rem;
@@ -10762,6 +10837,7 @@ button.booking-coming-line:hover {
   .notes-rows {
     overflow: visible;
   }
+  .notes-put-away,
   .notes-heading.reading,
   .notes-layout.reading .notes-list,
   .notes-layout:not(.reading) .notes-open {

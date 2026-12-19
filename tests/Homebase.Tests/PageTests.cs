@@ -289,6 +289,22 @@ public sealed class PageTests : IDisposable
             Assert.Throws<LibraryException>(() => PageMarkup.Render(made));
     }
 
+    [Theory]
+    [InlineData("<th data-colwidth=\"120\">", "<th data-colwidth=\"120\" width=\"120\">")]
+    [InlineData("<th colspan=\"2\" data-colwidth=\"120,80\">", "<th colspan=\"2\" data-colwidth=\"120,80\" width=\"200\">")]
+    // One for each column it's over, each a width a column can have. Anything else isn't said at all.
+    [InlineData("<th data-colwidth=\"120,80\">", "<th>")]
+    [InlineData("<th colspan=\"2\" data-colwidth=\"120\">", "<th colspan=\"2\">")]
+    [InlineData("<th data-colwidth=\"0\">", "<th>")]
+    [InlineData("<th data-colwidth=\"2001\">", "<th>")]
+    [InlineData("<th data-colwidth=\"-5\">", "<th>")]
+    [InlineData("<th data-colwidth=\"\">", "<th>")]
+    [InlineData("<th data-colwidth=\"1&quot; onclick=&quot;steal()\">", "<th>")]
+    [InlineData("<th width=\"50\">", "<th>")]
+    public void How_wide_a_tables_columns_have_been_made_is_kept(string sent, string saved) =>
+        Assert.Equal($"<table><tbody><tr>{saved}Cost</th></tr></tbody></table>",
+            PageMarkup.Render($"<table><tbody><tr>{sent}Cost</th></tr></tbody></table>"));
+
     [Fact]
     public async Task A_page_too_long_or_not_in_UTF_8_is_only_downloaded()
     {
@@ -348,11 +364,11 @@ public sealed class PageTests : IDisposable
         File.WriteAllText(full, text);
     }
 
-    private static HttpRequestMessage Save(string path, string content, string? tag)
+    private static HttpRequestMessage Save(string path, string content, string? tag, bool supportsColumnWidths = false)
     {
         var request = new HttpRequestMessage(HttpMethod.Put, $"/api/files/page?path={Uri.EscapeDataString(path)}")
         {
-            Content = JsonContent.Create(new { content })
+            Content = JsonContent.Create(new { content, supportsColumnWidths })
         };
         if (tag is not null) request.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(tag));
         return request;
@@ -397,6 +413,61 @@ public sealed class PageTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync("/api/files/page?path=Evernote/Soup.html")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.SendAsync(Save("Evernote/Soup.html", Edit, newTag))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.Anonymous().GetAsync("/api/files/page?path=Evernote/Soup.html")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Older_editors_cannot_strip_saved_column_widths()
+    {
+        var (app, owner, root) = await StartAsync();
+        using var _ = app;
+        const string path = "Notes/Table.html";
+        const string sized = "<table><tbody><tr><th data-colwidth=\"120\"><p>Cost</p></th></tr></tbody></table>";
+        const string plain = "<table><tbody><tr><th><p>Cost</p></th></tr></tbody></table>";
+        var before = PageDocument.Write(PageMarkup.Render(sized), "", "Table.html", DateTimeOffset.UtcNow);
+        WriteIn(root, path, before);
+        var page = await owner.GetAsync("/api/files/page?path=Notes/Table.html");
+        var tag = page.Headers.ETag!.ToString();
+        Assert.True((await page.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("supportsColumnWidths").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.SendAsync(Save(path, plain + "<p>More</p>", tag))).StatusCode);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(root, path)));
+
+        var link = await owner.PostAsJsonAsync("/api/shares", new { paths = new[] { path }, access = "edit" });
+        link.EnsureSuccessStatusCode();
+        var url = (await link.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!;
+        var token = url[(url.IndexOf("/s/", StringComparison.Ordinal) + 3)..];
+        var address = $"/api/shared/{token}/page?path=Table.html";
+        using var visitor = app.Anonymous();
+        var shared = await visitor.GetAsync(address);
+        Assert.True((await shared.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("supportsColumnWidths").GetBoolean());
+        using var old = new HttpRequestMessage(HttpMethod.Put, address) { Content = JsonContent.Create(new { content = plain }) };
+        old.Headers.IfMatch.Add(shared.Headers.ETag!);
+        Assert.Equal(HttpStatusCode.Conflict, (await visitor.SendAsync(old)).StatusCode);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(root, path)));
+
+        // A current editor can intentionally reset widths, and then either version can edit it again.
+        var reset = await owner.SendAsync(Save(path, plain, tag, supportsColumnWidths: true));
+        reset.EnsureSuccessStatusCode();
+        Assert.True((await reset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("supportsColumnWidths").GetBoolean());
+        var saved = await owner.SendAsync(Save(path, plain + "<p>More</p>", reset.Headers.ETag!.ToString()));
+        saved.EnsureSuccessStatusCode();
+        Assert.Contains("More", File.ReadAllText(Path.Combine(root, path)));
+    }
+
+    [Fact]
+    public async Task An_older_creator_cannot_strip_widths_when_retrying_a_note_creation()
+    {
+        var (app, owner, root) = await StartAsync();
+        using var _ = app;
+        const string sized = "<h1>Table</h1><table><tbody><tr><td data-colwidth=\"120\"><p>Cost</p></td></tr></tbody></table>";
+        var made = await owner.PostAsJsonAsync("/api/notes", new { content = sized, sitting = "same-editor", number = 1, supportsColumnWidths = true });
+        made.EnsureSuccessStatusCode();
+        var data = await made.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(data.GetProperty("supportsColumnWidths").GetBoolean());
+        var path = data.GetProperty("path").GetString()!;
+        var before = File.ReadAllText(Path.Combine(root, path));
+        var retry = await owner.PostAsJsonAsync("/api/notes", new { content = sized.Replace(" data-colwidth=\"120\"", ""), sitting = "same-editor", number = 2 });
+        Assert.Equal(HttpStatusCode.Conflict, retry.StatusCode);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(root, path)));
     }
 
     [Fact]

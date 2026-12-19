@@ -989,7 +989,7 @@ app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUs
     var tag = PageAnswers.WithFiles(page.Tag, attachmentFolder, files);
     context.Response.Headers.ETag = tag;
     if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable, files, attachmentFolder });
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable, files, attachmentFolder, supportsColumnWidths = true });
 });
 
 // A page saved from the editor, in place of the version it was opened as, named in If-Match. One that saves as it's typed
@@ -1000,10 +1000,10 @@ app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext 
     var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()),
         request.Sitting, request.Number, cancellationToken, today: Homebase.Core.Notes.NotesService.Day(request.Today),
         supportsTaskPlans: request.SupportsTaskPlans,
-        supportsTaskTurns: request.SupportsTaskTurns);
+        supportsTaskTurns: request.SupportsTaskTurns, supportsColumnWidths: request.SupportsColumnWidths);
     usage.Invalidate(workspace.Root);
     context.Response.Headers.ETag = saved.Tag;
-    return Results.Ok(new { etag = saved.Tag, saved.Merged });
+    return Results.Ok(new { etag = saved.Tag, saved.Merged, supportsColumnWidths = true });
 });
 
 // A page saved as a new one beside it, for when it changed while it was being edited: neither is lost.
@@ -1012,7 +1012,7 @@ app.MapPost("/api/files/page/copy", async (string path, SavePage request, Curren
     var workspace = workspaces.For(user.Account);
     var saved = await workspace.Library.SavePageCopyAsync(path, request.Content ?? "", cancellationToken, request.Sitting);
     usage.Invalidate(workspace.Root);
-    return Results.Ok(new { path = saved });
+    return Results.Ok(new { path = saved, supportsColumnWidths = true });
 });
 
 // Copying, moving and deleting inside this account's own folder, which is the only one a request
@@ -1329,7 +1329,7 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     context.Response.Headers.CacheControl = "private, no-cache";
     context.Response.Headers.ETag = tag;
     if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), editable, files, attachmentFolder });
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), editable, files, attachmentFolder, supportsColumnWidths = true });
 });
 
 // A page saved by somebody with a link that lets people edit, exactly as its owner saves one: in
@@ -1344,12 +1344,12 @@ app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePa
     var expected = PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString());
     var saved = await library.SavePageAsync(inside, request.Content ?? "", expected, request.Sitting, request.Number, cancellationToken,
         today: Homebase.Core.Notes.NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans,
-        supportsTaskTurns: request.SupportsTaskTurns);
+        supportsTaskTurns: request.SupportsTaskTurns, supportsColumnWidths: request.SupportsColumnWidths);
     usage.Invalidate(workspaces.For(owner).Root);
     // The version as GET names it, so an editor left open can ask whether it's still that.
     var tag = PageAnswers.SharedTag(saved.Tag, editable: true);
     context.Response.Headers.ETag = tag;
-    return Results.Ok(new { etag = tag, saved.Merged });
+    return Results.Ok(new { etag = tag, saved.Merged, supportsColumnWidths = true });
 });
 
 // A page saved as a new one beside it, for when it changed while it was being edited. Beside a page
@@ -1365,7 +1365,7 @@ app.MapPost("/api/shared/{token}/page/copy", async (string token, string? path, 
     var name = saved[(saved.LastIndexOf('/') + 1)..];
     var at = path!.Trim('/');
     var folder = at.Contains('/') ? at[..at.LastIndexOf('/')] : null;
-    return Results.Ok(new { path = folder is null ? null : $"{folder}/{name}", name });
+    return Results.Ok(new { path = folder is null ? null : $"{folder}/{name}", name, supportsColumnWidths = true });
 });
 
 // A picture a shared page shows, or a file it links to, named as the page names it. A page shared on
@@ -2617,7 +2617,7 @@ public sealed record FavoriteFile(bool Favorite);
 /// <param name="Today">The day it is where the editor is, as 2026-12-18, for what repeats and was ticked to come back after.</param>
 public sealed record SavePage(
     string? Content, string? Sitting = null, long Number = 0, string? Today = null, bool SupportsTaskPlans = false,
-    bool SupportsTaskTurns = false);
+    bool SupportsTaskTurns = false, bool SupportsColumnWidths = false);
 /// <param name="Destination">The folder in My files the upload goes into. Empty is the top of My files.</param>
 /// <param name="Bytes">What the browser is about to send, all of it together, so a drive without room says so first.</param>
 /// <param name="Merge">Whether it's to bring what's there up to date when it's finished.</param>

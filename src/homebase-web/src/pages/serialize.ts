@@ -1,5 +1,6 @@
 import type { Mark, Node as PageNode } from "prosemirror-model";
 import { taskAttributes } from "./schema";
+import { WIDEST } from "./tables";
 
 // A page as it's sent to be saved: XHTML, the only markup the server reads back, written here from
 // the page itself rather than from what's on the screen, so a picture keeps the address the page
@@ -41,6 +42,12 @@ function span(value: unknown): string | null {
   return typeof value === "number" && Number.isInteger(value) && value > 1 && value <= 1000 ? String(value) : null;
 }
 
+/** How wide the columns a cell is over have been made, or null where nobody has said. */
+function columns(cell: PageNode): string | null {
+  const widths = cell.attrs.colwidth as number[] | null;
+  return widths?.every((width) => Number.isInteger(width) && width > 0 && width <= WIDEST) ? widths.join(",") : null;
+}
+
 function inline(node: PageNode): string {
   if (node.type.name === "image")
     return `<img${attributes({ src: node.attrs.src as string, alt: (node.attrs.alt as string) || null })}/>`;
@@ -58,6 +65,22 @@ function children(node: PageNode): string {
   let out = "";
   node.forEach((child) => {
     out += child.isInline ? inline(child) : block(child);
+  });
+  return out;
+}
+
+/** A table's rows. How wide its columns are is said once, by the first of them, and read back into them all. */
+function rows(table: PageNode): string {
+  let out = "";
+  table.forEach((row, _offset, index) => {
+    out += "<tr>";
+    row.forEach((cell) => {
+      const tag = cell.type.name === "table_header" ? "th" : "td";
+      const { colspan, rowspan } = cell.attrs;
+      const said = { colspan: span(colspan), rowspan: span(rowspan), "data-colwidth": index === 0 ? columns(cell) : null };
+      out += `<${tag}${attributes(said)}>${children(cell)}</${tag}>`;
+    });
+    out += "</tr>";
   });
   return out;
 }
@@ -83,14 +106,7 @@ function block(node: PageNode): string {
     case "list_item":
       return `<li${attributes(taskAttributes(node))}>${children(node)}</li>`;
     case "table":
-      return `<table><tbody>${children(node)}</tbody></table>`;
-    case "table_row":
-      return `<tr>${children(node)}</tr>`;
-    case "table_cell":
-    case "table_header": {
-      const tag = node.type.name === "table_header" ? "th" : "td";
-      return `<${tag}${attributes({ colspan: span(node.attrs.colspan), rowspan: span(node.attrs.rowspan) })}>${children(node)}</${tag}>`;
-    }
+      return `<table><tbody>${rows(node)}</tbody></table>`;
     default:
       return children(node);
   }

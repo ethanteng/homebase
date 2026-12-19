@@ -2,7 +2,7 @@ import type { Node as PageNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import type { Plugin, Transaction } from "prosemirror-state";
 import { Mapping } from "prosemirror-transform";
-import { ProblemError, SignedOutError, StalePageError } from "../api";
+import { hasColumnWidths, ProblemError, requireColumnWidths, SignedOutError, StalePageError } from "../api";
 import type { PageData, PageKind, PageSave, SavedPage } from "../api";
 import { newId } from "../ids";
 import { inTime, within } from "../patience";
@@ -96,6 +96,7 @@ export interface Draft {
   base: string;
   content: string;
   attachmentFolder?: string | null;
+  supportsColumnWidths?: boolean;
 }
 
 /** How long after the last key a page is saved, and how long somebody can go on typing before it is anyway. */
@@ -159,6 +160,8 @@ export class Sitting {
   /** Whether it can be changed at all, and whether it's being. */
   editable = false;
   editing = false;
+  /** Whether the host has said it can keep table column widths. */
+  supportsColumnWidths = false;
   /** What saving it will leave out, of a page from Evernote or Notion. */
   simplified: Simplified[] = [];
   state: EditorState | null = null;
@@ -256,6 +259,7 @@ export class Sitting {
     this.number = draft.number;
     this.etag = draft.etag;
     this.kind = draft.kind;
+    this.supportsColumnWidths = draft.supportsColumnWidths === true;
     this.editable = true;
     this.length = draft.content.length;
     this.companion = draft.attachmentFolder ?? null;
@@ -272,7 +276,7 @@ export class Sitting {
   draft(): Draft | null {
     if (!this.state || !this.base || !this.ahead || this.closed) return null;
     const { path, notebook, id: sitting, number, etag, kind } = this;
-    return { path, notebook, sitting, number, etag, kind, ...(this.companion && { attachmentFolder: this.companion }), base: toXhtml(this.base), content: toXhtml(this.state.doc) };
+    return { path, notebook, sitting, number, etag, kind, ...(this.companion && { attachmentFolder: this.companion }), ...(this.supportsColumnWidths && { supportsColumnWidths: true }), base: toXhtml(this.base), content: toXhtml(this.state.doc) };
   }
 
   /** Whether a save is on its way. */
@@ -355,6 +359,7 @@ export class Sitting {
     const { doc, simplified } = readPage(data.html, this.attachmentFolder);
     this.length = data.html.length;
     this.kind = data.kind;
+    this.supportsColumnWidths = data.supportsColumnWidths === true;
     this.editable = data.editable && !!this.host.save;
     this.simplified = simplified;
     this.etag = data.etag;
@@ -506,6 +511,10 @@ export class Sitting {
     try {
       const content = toXhtml(doc);
       this.length = content.length;
+      if (hasColumnWidths(content) && !this.supportsColumnWidths) {
+        await this.checkColumnWidths(content, latest);
+        if (!latest()) return;
+      }
       const answer = await this.ask(content.length, async (signal) => {
         const save = { sitting: this.id, number, signal };
         return this.path !== null && this.etag !== null
@@ -513,6 +522,8 @@ export class Sitting {
           : await this.host.notes!.make(this.notebook, content, save);
       });
       if (!latest()) return;
+      this.supportsColumnWidths = answer.supportsColumnWidths === true;
+      requireColumnWidths(content, this.supportsColumnWidths);
       this.savedAt = Date.now();
       this.kind = "uncloud";
       this.simplified = [];
@@ -526,6 +537,17 @@ export class Sitting {
     } catch (error) {
       if (latest()) await this.failed(error, doc, latest);
     }
+  }
+
+  /** A draft with widths is kept until the host can keep them as well. */
+  private async checkColumnWidths(content: string, latest = () => true) {
+    const path = this.path;
+    if (path !== null) {
+      const data = await this.ask(this.length, () => this.host.load(path));
+      if (!latest()) return;
+      this.supportsColumnWidths = data?.supportsColumnWidths === true;
+    }
+    requireColumnWidths(content, this.supportsColumnWidths);
   }
 
   /** What the host has is certain again. */
@@ -568,6 +590,7 @@ export class Sitting {
   /** Takes in the page as the host has it, given what it was when the two last said the same. */
   private adopt(before: PageNode, data: PageData) {
     this.companion = companionOf(data);
+    this.supportsColumnWidths = data.supportsColumnWidths === true;
     const theirs = readPage(data.html, this.attachmentFolder).doc;
     const same = this.state!.doc.eq(before);
     let tr = bring(this.state!, before, theirs, same ? null : this.since);
@@ -677,6 +700,7 @@ export class Sitting {
       this.favorite = data.favorite ?? saysFavorite(data.html);
       this.measure(data.files);
       this.kind = data.kind;
+      this.supportsColumnWidths = data.supportsColumnWidths === true;
       this.editable = data.editable && !!this.host.save;
       const editing = this.editable && (this.editing || data.kind === "uncloud");
       if (editing !== this.editing) {
@@ -710,6 +734,7 @@ export class Sitting {
       // Once, even if the page couldn't be read again after it.
       if (!this.kept?.doc.eq(doc)) {
         const content = toXhtml(doc);
+        if (hasColumnWidths(content) && !this.supportsColumnWidths) await this.checkColumnWidths(content);
         const copy = await this.ask(content.length, () => this.host.saveCopy!(this.path!, content, this.id));
         this.copies++;
         this.kept = {
