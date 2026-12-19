@@ -52,15 +52,16 @@ export const unsavedWork = {
     await Promise.all(kept.map((work) => work.closeAll?.(3000)));
     return true;
   },
-  /** Whether there's something in this page alone, which goes with it. */
-  onlyHere: () => here.some((any) => any()),
+  /** Whether there's something in this page alone, or on its way to or from the host, which goes with it. */
+  onlyHere: () => isSending() || here.some((any) => any()),
   /**
    * Whether the page could start again with nobody asked: everything saved, nothing on its way, nothing that's only here,
    * and nothing the browser would stop somebody leaving for.
    */
   async nothingToLose(): Promise<boolean> {
     if (!(await unsavedWork.settle(ARRIVES_IN))) return false;
-    for (let waited = 0; isSending(); waited += LOOK_EVERY) {
+    // At least once, so that whoever asked for what has just come has it.
+    for (let waited = 0; waited === 0 || isSending(); waited += LOOK_EVERY) {
       if (waited >= ARRIVES_IN) return false;
       await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY));
     }

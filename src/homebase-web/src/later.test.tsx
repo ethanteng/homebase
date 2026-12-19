@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { api } from "./api";
 import App from "./App";
+import { Commented } from "./CommentsPanel";
+import { rememberName } from "./comments";
+import type { CommentHost } from "./comments";
 import Later, { later, page, PlaceContext, takePlace } from "./Later";
 import SharedPage from "./SharedPage";
 import { keepHere } from "./unsaved";
@@ -17,6 +20,8 @@ const PLACE = { user: "u1", view: "notes", note: "Notes/Trip.html" };
 
 /** The build the host has, or null when it doesn't answer. */
 let there: string | null;
+/** How often it's been looked at which. */
+let looked = 0;
 let startAgain: ReturnType<typeof vi.spyOn>;
 /** Something that's only in the page, as a half-typed message is. */
 let typed = false;
@@ -31,6 +36,7 @@ let answers: Record<string, () => unknown>;
 
 beforeEach(() => {
   there = NEW;
+  looked = 0;
   typed = false;
   answers = {};
   window.sessionStorage.clear();
@@ -46,6 +52,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const path = String(input);
     if (path === "/") {
+      looked++;
       if (there === null) throw new TypeError("Failed to fetch");
       return new Response(html(there));
     }
@@ -79,6 +86,13 @@ function open() {
       </Later>
     </PlaceContext>,
   );
+}
+
+/** Waits until it knows there's a newer build, and then longer than it takes to start again as that with nothing in the way. */
+async function heldBack() {
+  await waitFor(() => expect(looked).toBe(1));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  expect(startAgain).not.toHaveBeenCalled();
 }
 
 const said = async () => (await screen.findByRole("alert")).querySelector("p")!.textContent;
@@ -188,12 +202,58 @@ describe("what would go with the page", () => {
     answers["/mail/drafts"] = () => new Promise<object>((resolve) => (arrive = resolve));
     const saving = api("/mail/drafts", { method: "POST", body: "{}" });
     open();
-    await screen.findByText("Opening Notes…");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
-    expect(startAgain).not.toHaveBeenCalled();
+    await heldBack();
     arrive({});
     await act(async () => void (await saving));
     await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+  });
+
+  it("is waited for until all of an answer has come, such as a recovery kit that's sent once", async () => {
+    let rest = () => {};
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string) =>
+      input === "/api/host/backup/kit"
+        ? Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start(body) {
+                  const say = (text: string) => body.enqueue(new TextEncoder().encode(text));
+                  say('{"kit":');
+                  rest = () => {
+                    say('"once"}');
+                    body.close();
+                  };
+                },
+              }),
+            ),
+          )
+        : fetched(input),
+    );
+    let kit = "";
+    const making = api<{ kit: string }>("/host/backup/kit", { method: "POST" }).then((made) => (kit = made.kit));
+    startAgain.mockImplementation(() => expect(kit).toBe("once"));
+    open();
+    await heldBack();
+    rest();
+    await act(async () => void (await making));
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+  });
+
+  it("is a comment that's being written beside the file, too", async () => {
+    const host: CommentHost = { signer: "visitor", list: async () => ({ comments: [] }), add: vi.fn(), resolve: vi.fn(), remove: vi.fn() };
+    const Gone = later<() => null>(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
+    const beside = (opening: boolean) => (
+      <Commented host={host} path="Trip.html" page={false}>
+        {() => (opening ? <Later fallback={<p>Opening…</p>}><Gone /></Later> : null)}
+      </Commented>
+    );
+    rememberName("Ada");
+    const view = render(beside(false));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Comment on this file" }), { target: { value: "Which week?" } });
+    view.rerender(beside(true));
+    expect(await said()).toBe(UNFINISHED);
+    expect(startAgain).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Comment on this file" })).toHaveValue("Which week?");
   });
 });
 
@@ -206,6 +266,16 @@ describe("once it has started again", () => {
     window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "somebody else", view: "todos" }));
     render(<App />);
     expect(await screen.findByRole("heading", { name: "My files", level: 1 })).toBeInTheDocument();
+  });
+
+  it("opens a file in the folder it's in, whichever was open when it was found", async () => {
+    const file = { name: "plan.txt", path: "Trip/Spain/plan.txt", isDirectory: false, size: 4, modifiedAt: null, preview: null };
+    answers["/files?path=Trip%2FSpain"] = () => ({ path: "Trip/Spain", entries: [file], parent: "Trip" });
+    window.history.replaceState(null, "", "/#Trip");
+    window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "u1", view: "files", file: file.path }));
+    render(<App />);
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toHaveTextContent("plan.txt"));
+    expect(decodeURIComponent(window.location.hash)).toBe("#Trip/Spain");
   });
 
   it("opens the file somebody was opening through a link", async () => {

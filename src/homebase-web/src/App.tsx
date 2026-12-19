@@ -514,7 +514,10 @@ export default function App() {
     if (returning.user !== signedIn) return;
     setView(returning.view as View);
     setOpeningNote(returning.note ?? null);
-    setOpening(returning.file ?? null);
+    if (!returning.file) return;
+    // Found by searching, it can be in another folder than the one that was open.
+    navigate(returning.file.slice(0, Math.max(0, returning.file.lastIndexOf("/"))));
+    setOpening(returning.file);
   }, [signedIn, returning]);
 
   useEffect(() => {

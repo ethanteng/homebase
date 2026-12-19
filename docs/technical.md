@@ -1493,8 +1493,8 @@ Mail, Chat, Calendar, Notes, To-dos, the page viewer, and the pages for chat gue
 loaded when they're opened (`later` and `<Later>`, in `Later.tsx`). They're named for their build, and an update takes the
 last build's away, so a tab open since before it can't have one it hasn't opened yet. It then looks at which build the host
 has, and, if that's another, starts again as it, where somebody was going. It does that once for each build, and only if
-nothing goes with the page: notes and to-dos are saved first, and requests on their way are waited for. If there's an
-upload, a message half typed, mail still being sent or a recovery kit nobody has said they've kept, it says so and leaves
+nothing goes with the page: notes and to-dos are saved first, and requests on their way are waited for, until the whole
+answer has come. If there's an upload, a message or a comment half typed, mail still being sent or a recovery kit nobody has said they've kept, it says so and leaves
 it to them. Anything that's kept in the page alone has to say that it is, with `keepHere` (`unsaved.ts`) or, where closing
 the tab should ask too, with `beforeunload`.
 

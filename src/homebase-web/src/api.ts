@@ -675,11 +675,17 @@ export class ProblemError extends Error {
 
 let onTheirWay = 0;
 
-/** Counts a request that changes something for as long as it's on its way, when closing the page could stop it. */
-export async function sending<T>(request: Promise<T>): Promise<T> {
+/**
+ * Counts a request that changes something until the whole of its answer is here, since closing the page could stop it, or
+ * lose what it brought: a recovery kit is sent once, and its first words are no use without the rest.
+ */
+export async function sending(request: Promise<Response>): Promise<Response> {
   onTheirWay++;
   try {
-    return await request;
+    const response = await request;
+    // Cut short, it's for whoever reads it to say.
+    await response.clone().arrayBuffer().catch(() => {});
+    return response;
   } finally {
     onTheirWay--;
   }
