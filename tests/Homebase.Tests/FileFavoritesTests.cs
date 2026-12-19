@@ -140,6 +140,54 @@ public sealed class FileFavoritesTests : IDisposable
         Assert.DoesNotContain("Studio 2", await FavoritesAsync(owner));
     }
 
+    /// <summary>Whether the drive the test is on takes two names that differ by their capitals for one, as most Macs' do.</summary>
+    private bool IgnoresCapitals => Directory.Exists(Path.Combine(_temporary, "HOST"));
+
+    [Fact]
+    public async Task They_are_told_apart_by_capitals_only_where_the_drive_tells_them_apart()
+    {
+        var (owner, root) = await StartAsync("Studio/quote.pdf");
+        if (!IgnoresCapitals)
+        {
+            Assert.False((await StarAsync(owner, "STUDIO/Quote.PDF")).IsSuccessStatusCode);
+            // Two folders of one name but for that, only one of them a favorite, and only that one's going with it.
+            Write(root, "studio/quote.pdf");
+            (await StarAsync(owner, "Studio/quote.pdf")).EnsureSuccessStatusCode();
+            Assert.False((await owner.GetFromJsonAsync<JsonElement>("/api/files?path=studio")).GetProperty("entries")[0].GetProperty("favorite").GetBoolean());
+            await PostAsync(owner, "/api/files/rename", new { path = "studio", name = "Workshop" });
+            Assert.Equal(["Studio/quote.pdf"], await FavoritesAsync(owner));
+            (await StarAsync(owner, "studio/quote.pdf", favorite: false)).EnsureSuccessStatusCode();
+            await PostAsync(owner, "/api/files/delete", new { paths = new[] { "Workshop" } });
+            Assert.Equal(["Studio/quote.pdf"], await FavoritesAsync(owner));
+            return;
+        }
+
+        // However it's asked for, it's kept as it's spelled there, and so it's one wherever it's listed.
+        (await StarAsync(owner, "STUDIO/Quote.PDF")).EnsureSuccessStatusCode();
+        (await StarAsync(owner, "studio/quote.pdf")).EnsureSuccessStatusCode();
+        Assert.Equal(["Studio/quote.pdf"], await FavoritesAsync(owner));
+        Assert.True(Starred(await owner.GetFromJsonAsync<JsonElement>("/api/files?path=Studio"), "quote.pdf"));
+        await PostAsync(owner, "/api/files/rename", new { path = "Studio", name = "Workshop" });
+        Assert.Equal(["Workshop/quote.pdf"], await FavoritesAsync(owner));
+
+        // Renamed for its capitals alone somewhere else, it's still the same folder here.
+        Directory.Move(Path.Combine(root, "Workshop"), Path.Combine(root, "workshop"));
+        Assert.True(Starred(await owner.GetFromJsonAsync<JsonElement>("/api/files?path=workshop"), "quote.pdf"));
+        await PostAsync(owner, "/api/files/rename", new { path = "workshop", name = "Shed" });
+        Assert.Equal(["Shed/quote.pdf"], await FavoritesAsync(owner));
+        (await StarAsync(owner, "shed/QUOTE.pdf", favorite: false)).EnsureSuccessStatusCode();
+        Assert.Empty(await FavoritesAsync(owner));
+    }
+
+    [Fact]
+    public async Task A_change_of_capitals_alone_keeps_them()
+    {
+        var (owner, _) = await StartAsync("Studio/quote.pdf");
+        foreach (var path in new[] { "Studio", "Studio/quote.pdf" }) (await StarAsync(owner, path)).EnsureSuccessStatusCode();
+        await PostAsync(owner, "/api/files/rename", new { path = "Studio", name = "studio" });
+        Assert.Equal(["studio", "studio/quote.pdf"], await FavoritesAsync(owner));
+    }
+
     [Fact]
     public async Task A_new_file_given_the_name_of_a_deleted_one_is_not_a_favorite()
     {

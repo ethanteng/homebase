@@ -1,4 +1,5 @@
 using Homebase.Core.Accounts;
+using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core;
 
@@ -6,44 +7,33 @@ namespace Homebase.Core;
 /// The files and folders each person has made favorites of in My files (docs/technical.md, Favorites). They're kept by
 /// where each is in that person's own folder, beside the accounts rather than with the files, so nobody else learns of
 /// them and nothing about a file changes. One goes with its file when that's moved or renamed here, as a shared link does.
+/// Two places are the same one when the drive they're on says so: whatever their capitals on most Macs, and not on Linux.
 /// A note's favorite is something else: it's the note's own, kept in its page (docs/notes.md).
 /// </summary>
-public sealed class FileFavorites(ControlDatabase database)
+public sealed class FileFavorites(ControlDatabase database, HostService host)
 {
     /// <summary>Where each of this account's favorites is, whether or not anything is there just now.</summary>
     public IReadOnlySet<string> Paths(string userId)
     {
         using var connection = database.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT path FROM file_favorites WHERE user_id = $user";
-        command.Parameters.AddWithValue("$user", userId);
-        using var reader = command.ExecuteReader();
-        var paths = new HashSet<string>(StringComparer.Ordinal);
-        while (reader.Read()) paths.Add(reader.GetString(0));
-        return paths;
+        return Read(connection, null, userId).ToHashSet(StringComparer.FromComparison(Names));
     }
 
     /// <summary>Makes a favorite of what's at <paramref name="path"/>, which the caller has made sure is this account's.</summary>
-    public void Add(string userId, string path)
+    public void Add(string userId, string path) => Change(userId, (names, paths, change) =>
     {
-        using var connection = database.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "INSERT OR IGNORE INTO file_favorites(user_id, path, added_at) VALUES ($user, $path, $added)";
-        command.Parameters.AddWithValue("$user", userId);
-        command.Parameters.AddWithValue("$path", path);
-        command.Parameters.AddWithValue("$added", DateTimeOffset.UtcNow.ToString("O"));
-        command.ExecuteNonQuery();
-    }
+        if (paths.Any(kept => kept.Equals(path, names))) return;
+        change(null, path);
+    });
 
     /// <summary>Stops it being one. Nothing needs to be there any more, or ever to have been a favorite.</summary>
     public void Remove(string userId, string path)
     {
-        using var connection = database.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM file_favorites WHERE user_id = $user AND path = $path";
-        command.Parameters.AddWithValue("$user", userId);
-        command.Parameters.AddWithValue("$path", string.Join('/', path.Split('/', StringSplitOptions.RemoveEmptyEntries)));
-        command.ExecuteNonQuery();
+        var place = string.Join('/', path.Split('/', StringSplitOptions.RemoveEmptyEntries));
+        Change(userId, (names, paths, change) =>
+        {
+            foreach (var kept in paths.Where(kept => kept.Equals(place, names)).ToArray()) change(kept, null);
+        });
     }
 
     /// <summary>
@@ -55,25 +45,16 @@ public sealed class FileFavorites(ControlDatabase database)
     {
         var moves = moved.Where(move => move.From != move.To).ToArray();
         if (moves.Length == 0) return;
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction(deferred: false);
-        foreach (var move in moves)
+        Change(userId, (names, paths, change) =>
         {
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            // substr is 1-based: what follows the old path, kept under the new one.
-            command.CommandText = """
-                DELETE FROM file_favorites
-                WHERE user_id = $user AND (path = $to OR substr(path, 1, length($to) + 1) = $to || '/');
-                UPDATE file_favorites SET path = $to || substr(path, length($from) + 1)
-                WHERE user_id = $user AND (path = $from OR substr(path, 1, length($from) + 1) = $from || '/');
-                """;
-            command.Parameters.AddWithValue("$user", userId);
-            command.Parameters.AddWithValue("$from", move.From);
-            command.Parameters.AddWithValue("$to", move.To);
-            command.ExecuteNonQuery();
-        }
-        transaction.Commit();
+            foreach (var move in moves)
+            {
+                // A change of capitals alone goes to the place it came from, as far as some drives are concerned.
+                var going = paths.Where(kept => Within(kept, move.From, names)).ToArray();
+                foreach (var kept in paths.Except(going).Where(kept => Within(kept, move.To, names)).ToArray()) change(kept, null);
+                foreach (var kept in going) change(kept, move.To + kept[move.From.Length..]);
+            }
+        });
     }
 
     /// <summary>
@@ -84,20 +65,59 @@ public sealed class FileFavorites(ControlDatabase database)
     {
         var gone = deleted.Select(path => path.Trim('/')).Where(path => path.Length > 0).ToArray();
         if (gone.Length == 0) return;
+        Change(userId, (names, paths, change) =>
+        {
+            foreach (var kept in paths.Where(kept => gone.Any(path => Within(kept, path, names))).ToArray()) change(kept, null);
+        });
+    }
+
+    /// <summary>How names compare on the drive everybody's files are on.</summary>
+    private StringComparison Names =>
+        host.RootPath is { } root ? PathPolicy.NamesAt(Path.Combine(root, UserPaths.UsersDirectory)) : StringComparison.Ordinal;
+
+    private static bool Within(string path, string folder, StringComparison names) =>
+        path.Equals(folder, names) || path.StartsWith(folder + "/", names);
+
+    /// <summary>
+    /// Changes this account's favorites in one go: from what's kept to where it's kept from now on, either being null for
+    /// one that's new or that goes. What's kept is as the changes so far have left it.
+    /// </summary>
+    private void Change(string userId, Action<StringComparison, IReadOnlyList<string>, Action<string?, string?>> change)
+    {
+        var names = Names;
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
-        foreach (var path in gone)
+        var paths = Read(connection, transaction, userId);
+        change(names, paths, (from, to) =>
         {
+            paths.RemoveAll(path => path == from || path == to);
+            if (to is not null) paths.Add(to);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = """
-                DELETE FROM file_favorites
-                WHERE user_id = $user AND (path = $path OR substr(path, 1, length($path) + 1) = $path || '/')
-                """;
+            command.CommandText = (from, to) switch
+            {
+                (null, _) => "INSERT INTO file_favorites(user_id, path, added_at) VALUES ($user, $to, $now)",
+                (_, null) => "DELETE FROM file_favorites WHERE user_id = $user AND path = $from",
+                _ => "UPDATE OR REPLACE file_favorites SET path = $to WHERE user_id = $user AND path = $from"
+            };
             command.Parameters.AddWithValue("$user", userId);
-            command.Parameters.AddWithValue("$path", path);
+            if (from is not null) command.Parameters.AddWithValue("$from", from);
+            if (to is not null) command.Parameters.AddWithValue("$to", to);
+            if (from is null) command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             command.ExecuteNonQuery();
-        }
+        });
         transaction.Commit();
+    }
+
+    private static List<string> Read(SqliteConnection connection, SqliteTransaction? transaction, string userId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT path FROM file_favorites WHERE user_id = $user";
+        command.Parameters.AddWithValue("$user", userId);
+        using var reader = command.ExecuteReader();
+        var paths = new List<string>();
+        while (reader.Read()) paths.Add(reader.GetString(0));
+        return paths;
     }
 }

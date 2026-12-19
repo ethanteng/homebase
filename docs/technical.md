@@ -86,12 +86,14 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
 - Making files and folders favorites (`POST /api/files/favorite?path=` with `{ favorite }`), each person's own.
   `GET /api/files/favorites` answers `{ entries }`, all of them from whichever folder each is in, and every entry of
   a folder or a search says whether it's one (`favorite`), as a folder says of itself. They're kept in `file_favorites`
-  in `homebase.db`, by where each is in its owner's folder, so a file isn't changed by being one. A favorite goes with
-  its file, or with a folder it's in, when that's moved or renamed here, as a shared link does; deleted, it stops being
-  one, and isn't one again when it's put back from Trash. One that goes by a route Uncloud doesn't see, such as from a
-  synced computer, is left out of the list but kept, and is a favorite again if something comes back to that place. So a
-  file renamed on a synced computer stops being one. A note's favorite in Notes is apart from these: it's in the note's
-  own page ([notes.md](notes.md#favorites)).
+  in `homebase.db`, by where each is in its owner's folder, so a file isn't changed by being one. Each is
+  kept as the drive spells it, and compared as the drive compares names: whatever their capitals on most
+  Macs, and told apart by them on Linux. A favorite goes with its file, or with a folder it's in, when
+  that's moved or renamed here, as a shared link does; deleted, it stops being one, and isn't one again when
+  it's put back from Trash. One that goes by a route Uncloud doesn't see, such as from a synced computer, is
+  left out of the list but kept, and is a favorite again if something comes back to that place. So a file
+  renamed on a synced computer stops being one. A note's favorite in Notes is apart from these: it's in the
+  note's own page ([notes.md](notes.md#favorites)).
 - Sending files and folders from the browser, from whichever computer or phone somebody is using,
   into the folder they have open (`POST /api/uploads` with `{ destination, bytes, merge, files }`, answered
   with `{ id, arrived, partly }`, then `PUT /api/uploads/{id}?path=&modified=` once per file with the file as the body, then

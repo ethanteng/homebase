@@ -61,6 +61,29 @@ public static class PathPolicy
             throw new LibraryException("Uncloud doesn’t follow symbolic links.");
     }
 
+    /// <summary>
+    /// Whether names on the drive a folder is on are the same whatever their capitals, as on most Macs, or differ by them,
+    /// as on most Linux computers. Asked of the drive, by the folder's own name with its capitals changed: there as well,
+    /// without being listed as a folder of its own, it's the same one. Told apart where that can't be found out.
+    /// </summary>
+    public static StringComparison NamesAt(string folder)
+    {
+        var name = System.IO.Path.GetFileName(folder);
+        var other = string.Concat(name.Select(letter => char.IsUpper(letter) ? char.ToLowerInvariant(letter) : char.ToUpperInvariant(letter)));
+        try
+        {
+            return System.IO.Path.GetDirectoryName(folder) is { } above && other != name && Directory.Exists(folder)
+                && Directory.Exists(System.IO.Path.Combine(above, other))
+                && !Directory.EnumerateFileSystemEntries(above).Any(entry => System.IO.Path.GetFileName(entry) == other)
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return StringComparison.Ordinal;
+        }
+    }
+
     public static string PrepareMetadata(string root)
     {
         Resolve(root, "");
