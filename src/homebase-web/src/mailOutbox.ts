@@ -1,6 +1,7 @@
 import { api, ProblemError, SignedOutError } from "./api";
 import type { MailOutgoing } from "./MailCompose";
 import type { MailKeptDraft } from "./mailApi";
+import { keepHere } from "./unsaved";
 
 /**
  * How a send in the background ended, and which send it was, counted from 1: who it went to (null when it went but
@@ -21,6 +22,8 @@ let started = 0;
 let sending: readonly string[] = [];
 let finished: MailSendOutcome[] = [];
 const listeners = new Set<() => void>();
+// What went needs nobody told of it. What didn't has only this to say so.
+keepHere(() => sending.length > 0 || finished.some((outcome) => "failure" in outcome));
 
 function changed() {
   for (const listener of listeners) listener();

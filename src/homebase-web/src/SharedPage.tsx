@@ -18,6 +18,7 @@ import type { SharedLinkInfo, SharedListing } from "./api";
 import { Commented } from "./CommentsPanel";
 import { sharedComments } from "./comments";
 import { useFolderSizes } from "./folderSizes";
+import { PlaceContext, takePlace } from "./Later";
 import { EntryIcon, Preview, Viewer } from "./Preview";
 import { sharedPages } from "./pages/hosts";
 import PageDrafts from "./pages/PageDrafts";
@@ -246,6 +247,8 @@ function SharedFolder({
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
+  // The file that was being opened when the page had to start again as a newer version of itself.
+  const [returning, setReturning] = useState(takePlace);
   const pages = useMemo(() => sharedPages(token, info.access), [token, info.access]);
   const comments = useMemo(() => (info.access !== "view" ? sharedComments(token) : undefined), [token, info.access]);
   const canDownload = info.access === "edit";
@@ -272,6 +275,12 @@ function SharedFolder({
   );
   const entries = listing?.entries ?? [];
   const files = entries.filter((entry) => !entry.isDirectory);
+  useEffect(() => {
+    if (!listing || !returning) return;
+    setReturning(null);
+    const index = listing.entries.filter((entry) => !entry.isDirectory).findIndex((entry) => entry.path === returning.file);
+    if (index >= 0 && returning.view === token) setViewing(index);
+  }, [listing, returning, token]);
 
   // The way back up, starting from where the link starts rather than anywhere above it.
   const rootLabel = base || "Shared files";
@@ -418,15 +427,17 @@ function SharedFolder({
           </div>
         </section>
       </div>
-      <Viewer
-        files={files}
-        index={viewing}
-        onIndex={setViewing}
-        src={(entry) => sharedUrl(token, "file", entry.path)}
-        download={canDownload ? (entry) => sharedUrl(token, "download", entry.path) : null}
-        pages={pages}
-        comments={comments}
-      />
+      <PlaceContext value={{ user: null, view: token }}>
+        <Viewer
+          files={files}
+          index={viewing}
+          onIndex={setViewing}
+          src={(entry) => sharedUrl(token, "file", entry.path)}
+          download={canDownload ? (entry) => sharedUrl(token, "download", entry.path) : null}
+          pages={pages}
+          comments={comments}
+        />
+      </PlaceContext>
     </>
   );
 }

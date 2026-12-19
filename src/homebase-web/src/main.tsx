@@ -1,4 +1,4 @@
-import { lazy, StrictMode, Suspense } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 // Latin comes from ./fonts, where the zero's slash runs the usual way; the rest as packaged.
 import "@fontsource/atkinson-hyperlegible-next/latin-ext-400.css";
@@ -10,6 +10,7 @@ import "prosemirror-view/style/prosemirror.css";
 import "prosemirror-tables/style/tables.css";
 import "prosemirror-gapcursor/style/gapcursor.css";
 import App from "./App";
+import Later, { later } from "./Later";
 import SharedPage from "./SharedPage";
 import { guestRoute } from "./chatGuestRoute";
 import { bookingRoute } from "./bookingApi";
@@ -25,29 +26,29 @@ const shared = /^\/s\/([A-Za-z0-9_-]+)\/?$/.exec(window.location.pathname);
 // So is Chat for a guest, asked into a channel by link: an invitation, their own link to come back
 // by, and their channels (docs/chat.md, Guests). Loaded only for somebody who opens one.
 const guest = guestRoute(window.location.pathname);
-const ChatGuestPage = lazy(() => import("./ChatGuestPage"));
+const ChatGuestPage = later(() => import("./ChatGuestPage"));
 // And somebody's booking pages, with a booker's own link to what they booked (docs/calendar.md, Booking links).
 const booking = bookingRoute(window.location.pathname);
-const BookPage = lazy(() => import("./BookPage"));
+const BookPage = later(() => import("./BookPage"));
 // And an app asking to read somebody's mail, who may have to sign in first (docs/connected-apps.md, Connecting).
-const ConnectPage = lazy(() => import("./ConnectPage"));
+const ConnectPage = later(() => import("./ConnectPage"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {shared ? (
       <SharedPage token={shared[1]} />
     ) : guest ? (
-      <Suspense>
+      <Later>
         <ChatGuestPage route={guest} />
-      </Suspense>
+      </Later>
     ) : booking ? (
-      <Suspense>
+      <Later>
         <BookPage route={booking} />
-      </Suspense>
+      </Later>
     ) : isConnectRoute(window.location.pathname) ? (
-      <Suspense>
+      <Later>
         <ConnectPage />
-      </Suspense>
+      </Later>
     ) : (
       <App />
     )}
