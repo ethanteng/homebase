@@ -857,14 +857,22 @@ public sealed partial class LibraryService
     internal async Task<bool> HoldsBesidePageAsync(string path, string file, CancellationToken cancellationToken)
     {
         if (!PageSource.Companions(path).Any(folder => PageSource.Inside(file, folder))) return false;
+        return (await CompanionFoldersAsync(path, cancellationToken)).Any(folder => PageSource.Inside(file, folder));
+    }
+
+    /// <summary>The actual companion folders of a page, to record when its owner shares it.</summary>
+    internal async Task<IReadOnlyList<string>> CompanionFoldersAsync(string path, CancellationToken cancellationToken)
+    {
+        if (!PageSource.IsPage(path)) return [];
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var page = PathPolicy.Resolve(root, path);
+            if (!File.Exists(page)) return [];
             var html = PageSource.Read(await ReadPage(page, cancellationToken)).Html;
             var stem = Path.GetFileNameWithoutExtension(page);
             var folder = Path.GetDirectoryName(page)!;
-            return Beside(page, html).Any(suffix => PageSource.Inside(file, Relative(Path.Combine(folder, stem + suffix))));
+            return Beside(page, html).Select(suffix => Relative(Path.Combine(folder, stem + suffix))).ToArray();
         }
         finally { _gate.Release(); }
     }

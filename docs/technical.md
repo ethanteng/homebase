@@ -238,8 +238,9 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   too, except a folder that the owner's computers sync, or one with such a folder in it. It's the folder something is in that
   has to be theirs to change, whichever address it's reached by: a folder shared to change, in one that's only to look at,
   stays where it is (`stays`, in a listing).
-- **A file a page names** is downloaded by whoever can change that file, or can change the page when it's one of the page's own
-  (its pictures and what's attached to it). Being able to change a page gives nothing else of the folder it's in.
+- **A file a page names** is downloaded by whoever can change that file, or can change the page when it's in one of the
+  companion folders approved when its owner first shares it. Those grants are kept with the share, including for later
+  recipients, and can't be enlarged by editing the page. An owner can share another folder separately to give access to it.
 - **Between two people's files**, copying and moving both make a copy where it goes. A move then deletes the original,
   into the Trash of whoever had it, so nobody loses anything by somebody else moving it. Within one person's files a
   move is a rename, and links, comments, shares and favorites follow, as when its owner does it.

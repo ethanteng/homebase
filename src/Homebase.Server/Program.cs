@@ -1045,12 +1045,14 @@ app.MapGet("/api/files/page-file", async (string? page, string? src, bool? downl
     var place = person.At(page);
     var library = place.Library;
     var target = PageSource.IsPage(place.Path) && PageSource.Resolve(place.Path, src) is { } resolved
-        && await person.HoldsAsync(place, resolved, cancellationToken)
-        && library.Find(resolved) is { IsDirectory: false } found && found.Path == resolved
             ? resolved
             : throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
+    var access = person.PageFileAccess(place, target)
+        ?? throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
+    if (library.Find(target) is not { IsDirectory: false } found || found.Path != target)
+        throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
     if (download != true) return await ShownFile.AnswerAsync(context, library, target, previews, cancellationToken);
-    if (!await person.GivesAsync(place, target, cancellationToken)) throw OnlyShared();
+    if (access != ShareAccess.Edit) throw OnlyShared();
     var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
     return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
 });
@@ -1060,9 +1062,13 @@ app.MapGet("/api/files/page-file", async (string? page, string? src, bool? downl
 // came from, which decides whether it can be changed, and which version it is, as an ETag.
 app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
 {
-    var place = people.For(user.Account).At(path);
+    var person = people.For(user.Account);
+    var place = person.At(path);
     var page = await place.Library.ReadPageAsync(place.Path, cancellationToken);
     var files = place.Library.AttachedTo(place.Path, page.Html, out var attachmentFolder);
+    if (!place.IsOwn)
+        files = files.Where(file => PageSource.Resolve(place.Path, file.Href) is { } target &&
+            person.PageFileAccess(place, target) is not null).ToArray();
     var editable = page.Editable && place.CanEdit;
     // What they can do with it is part of somebody else's, since that can change without the page changing.
     var tag = PageAnswers.WithFiles(place.IsOwn ? page.Tag : PageAnswers.SharedTag(page.Tag, editable), attachmentFolder, files);

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Homebase.Core;
@@ -667,6 +668,77 @@ public sealed class FileSharesTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await Named(alone, "../Porch.jpg")).StatusCode);
         copy = await Read(await _sam.PostAsJsonAsync($"/api/files/page/copy?path={Query(alone)}", new { content = "<h1>Trip</h1><p>Mine.</p>", sitting = "phone" }));
         Assert.Contains(Text(copy, "path"), (await Shared(_sam)).Select(one => Text(one, "path")));
+    }
+
+    [Fact]
+    public async Task A_shared_page_cannot_grant_access_to_other_files_with_its_links()
+    {
+        var note = Text(await Read(await _priya.PostAsJsonAsync("/api/notes", new { content = "<h1>Reports</h1>" })), "path");
+        var page = "Home/Reports.html";
+        File.Move(On("priya", note), On("priya", page));
+        Put("priya", "Home/Reports files/Approved.zip", "approved");
+        Put("priya", "Home/Reports/Private.zip", "private");
+        Put("priya", "Home/Elsewhere.zip", "elsewhere");
+        await Read(await ShareAsync(_priya, "sam", "edit", page));
+        await Read(await ShareAsync(_priya, "sam", "view", "Home/Elsewhere.zip"));
+        var address = Text((await Shared(_sam)).Single(one => Text(one, "name") == "Reports.html"), "path");
+
+        Task<HttpResponseMessage> Download(string src) =>
+            _sam.GetAsync($"/api/files/page-file?page={Query(address)}&src={Query(src)}&download=true");
+        Assert.Equal("approved", await (await Download("Reports files/Approved.zip")).Content.ReadAsStringAsync());
+        await Refused(HttpStatusCode.NotFound, Download("Reports/Private.zip"));
+        await Refused(HttpStatusCode.Forbidden, Download("Elsewhere.zip"));
+
+        var loaded = await _sam.GetAsync($"/api/files/page?path={Query(address)}");
+        var save = new HttpRequestMessage(HttpMethod.Put, $"/api/files/page?path={Query(address)}")
+        {
+            Content = JsonContent.Create(new { content = "<h1>Reports</h1><p><a href=\"Reports/not-there.txt\">link</a></p>" })
+        };
+        save.Headers.IfMatch.Add(loaded.Headers.ETag!);
+        await Read(await _sam.SendAsync(save));
+        Assert.Contains("Reports/not-there.txt", File.ReadAllText(On("priya", page)));
+        await Refused(HttpStatusCode.NotFound, Download("Reports/Private.zip"));
+        await Read(await ShareAsync(_priya, "sam", "edit", page));
+        await Refused(HttpStatusCode.NotFound, Download("Reports/Private.zip"));
+        await Read(await ShareAsync(_priya, "theo", "edit", page));
+        var theoAddress = Text(Assert.Single(await Shared(_theo)), "path");
+        await Refused(HttpStatusCode.NotFound,
+            _theo.GetAsync($"/api/files/page-file?page={Query(theoAddress)}&src=Reports/Private.zip&download=true"));
+        Assert.Equal("approved", await _theo.GetStringAsync(
+            $"/api/files/page-file?page={Query(theoAddress)}&src=Reports%20files/Approved.zip&download=true"));
+
+        // An actual grant of the target works, and the original companions follow an owner-side move.
+        await Read(await ShareAsync(_priya, "sam", "edit", "Home/Elsewhere.zip"));
+        Assert.Equal("elsewhere", await (await Download("Elsewhere.zip")).Content.ReadAsStringAsync());
+        await Read(await Do(_priya, "rename", new { path = "Home", name = "House" }));
+        Assert.Equal("approved", await (await Download("Reports files/Approved.zip")).Content.ReadAsStringAsync());
+        await Refused(HttpStatusCode.NotFound, Download("Reports/Private.zip"));
+    }
+
+    [Fact]
+    public async Task An_upload_waiting_for_the_owners_edit_turn_checks_access_again()
+    {
+        var address = await FamilyPhotos("edit");
+        var id = await Upload(_sam, address, "Late.txt", "late", merge: true);
+        var workspace = _host.Services.GetRequiredService<UserWorkspaces>().For(Id("priya"));
+        var files = _host.Services.GetRequiredService<PeopleFiles>().For(_host.Services.GetRequiredService<UserStore>().Find(Id("sam"))!);
+        // Hold the owner's ordinary library edit lock to make completion wait at the placement boundary.
+        var edits = (SemaphoreSlim)typeof(LibraryService).GetField("_edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(workspace.Library)!;
+        await edits.WaitAsync();
+        Task<FinishedUpload> finishing;
+        try
+        {
+            finishing = files.FinishUploadAsync(id, address, merge: true, CancellationToken.None);
+            Assert.False(finishing.IsCompleted);
+            await Read(await ShareAsync(_priya, "sam", "view", "Home/Family photos"));
+        }
+        finally { edits.Release(); }
+
+        var error = await Assert.ThrowsAsync<LibraryException>(() => finishing);
+        Assert.Equal("forbidden", error.Code);
+        Assert.False(Has("priya", "Home/Family photos/Late.txt"));
+        await Read(await _sam.PostAsJsonAsync($"/api/uploads/{id}/finish", new { destination = "Papers" }));
+        Assert.Equal("late", File.ReadAllText(On("sam", "Papers/Late.txt")));
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using Homebase.Core.Accounts;
 using Homebase.Core.Notes;
+using Homebase.Core.Pages;
 using Homebase.Core.Sync;
 
 namespace Homebase.Core.Sharing;
@@ -119,20 +120,28 @@ public sealed class PersonFiles(
         : Sharers.FirstOrDefault(sharer => sharer.Account.Id == ownerId)?.Shares.Where(share => Within(path, share.Path))
             .MaxBy(share => share.Path.Length) is { } nearest ? Address(nearest, path) : null;
 
-    /// <summary>
-    /// Whether a file a page names can be had along with the page: whatever's in a folder that's shared, and what's beside the
-    /// page and its own, as a shared link has it.
-    /// </summary>
-    public async Task<bool> HoldsAsync(FilePlace page, string file, CancellationToken cancellationToken) =>
-        AddressOf(page.Owner.Id, file) is not null || await page.Library.HoldsBesidePageAsync(page.Path, file, cancellationToken);
+    /// <summary>The access to a file a page names, including companions its owner approved when sharing the page.</summary>
+    public ShareAccess? PageFileAccess(FilePlace page, string file)
+    {
+        if (page.IsOwn) return ShareAccess.Edit;
+        var sharer = Sharers.Single(one => one.Account.Id == page.Owner.Id);
+        var direct = sharer.AccessTo(file);
+        if (direct == ShareAccess.Edit || !PageSource.Companions(page.Path).Any(folder => PageSource.Inside(file, folder)))
+            return direct;
+        var companion = sharer.Shares.Where(share => share.Path == page.Path &&
+                Companions(share.Id).Any(folder => PageSource.Inside(file, folder)))
+            .Max(share => (ShareAccess?)share.Access);
+        return new[] { direct, companion }.Max();
+    }
 
-    /// <summary>
-    /// Whether a file a page names can be downloaded: one the person can change, or one of the page's own when they can change
-    /// the page. Being able to change a page says nothing of the rest of the folder it's in.
-    /// </summary>
-    public async Task<bool> GivesAsync(FilePlace page, string file, CancellationToken cancellationToken) =>
-        page.IsOwn || Sharers.Single(sharer => sharer.Account.Id == page.Owner.Id).AccessTo(file) == ShareAccess.Edit
-        || (page.CanEdit && await page.Library.HoldsBesidePageAsync(page.Path, file, cancellationToken));
+    private readonly Dictionary<string, IReadOnlyList<string>> _companions = new(StringComparer.Ordinal);
+
+    private IReadOnlyList<string> Companions(string id)
+    {
+        if (!_companions.TryGetValue(id, out var paths))
+            _companions[id] = paths = shares.Companions(id);
+        return paths;
+    }
 
     private static (string Id, string Inside) Split(string address)
     {
@@ -285,7 +294,21 @@ public sealed class PersonFiles(
             throw new LibraryException("That person isn’t here any more.", "not_found");
         foreach (var (path, inNotes) in what)
             if (inNotes) await notes.For(me).ShareAsync(path, personId, access, cancellationToken);
-            else if (access is { } level) shares.Share(me.Id, personId!, path, level);
+            else if (access is { } level)
+            {
+                IReadOnlyList<string>? companions = null;
+                if (PageSource.IsPage(path))
+                {
+                    companions = [];
+                    if (shares.By(me.Id).All(share => share.Path != path))
+                    {
+                        try { companions = await Mine.Library.CompanionFoldersAsync(path, cancellationToken); }
+                        // A page that can't be opened can still be shared for download.
+                        catch (LibraryException error) when (error.Code is "too_large" or "unreadable") { }
+                    }
+                }
+                shares.Share(me.Id, personId!, path, level, companions: companions);
+            }
             else shares.Stop(me.Id, personId ?? "", path);
         return await PeopleAsync(what, cancellationToken);
     }
@@ -458,10 +481,33 @@ public sealed class PersonFiles(
     public async Task<FinishedUpload> FinishUploadAsync(string? id, string? destination, bool merge, CancellationToken cancellationToken)
     {
         var place = At(destination, ShareAccess.Edit);
-        var finished = await BusyAsync(place, () => Mine.Library.FinishUploadAsync(id, destination, merge, cancellationToken, Sending(destination).Into));
+        // A move or rename holds this turn until share paths have followed it. Revocations do not wait for this turn,
+        // so they can still take effect while the upload is waiting to enter the library's edit queue.
+        using var following = place.IsOwn ? null : await followers.TurnAsync(place.Owner.Id, cancellationToken);
+        var into = place.IsOwn ? null : new UploadInto(place.Library, place.Path);
+        var finished = await BusyAsync(place, () => Mine.Library.FinishUploadAsync(id, destination, merge, cancellationToken,
+            into, into is null ? null : Reauthorize));
         usage.Invalidate(Mine.Root);
         usage.Invalidate(place.Workspace.Root);
         return finished with { Items = finished.Items.Select(one => new EditedEntry(one.From, place.Known(one.To))).ToArray() };
+
+        IDisposable Reauthorize()
+        {
+            var turn = shares.PlacementTurn(place.Owner.Id);
+            try
+            {
+                _sharers = null;
+                var current = At(destination, ShareAccess.Edit);
+                if (current.Owner.Id != place.Owner.Id || current.Path != place.Path)
+                    throw new LibraryException("The destination has moved. Choose where to add the files again.", "conflict");
+                return turn;
+            }
+            catch
+            {
+                turn.Dispose();
+                throw;
+            }
+        }
     }
 
     public Task<BegunUpload> BeginUploadAsync(

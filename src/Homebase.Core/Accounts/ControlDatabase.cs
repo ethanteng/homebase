@@ -183,6 +183,13 @@ public sealed class ControlDatabase(string directory)
                     UNIQUE (owner_id, person_id, path)
                 );
                 CREATE INDEX IF NOT EXISTS ix_file_shares_person ON file_shares(person_id);
+                -- Companion folders approved when an owner shares a page. Editing the page cannot add grants.
+                CREATE TABLE IF NOT EXISTS file_share_companions (
+                    share_id TEXT NOT NULL REFERENCES file_shares(id) ON DELETE CASCADE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    PRIMARY KEY (share_id, path)
+                );
                 CREATE TABLE IF NOT EXISTS file_share_favorites (
                     person_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

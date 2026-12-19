@@ -728,12 +728,15 @@ public sealed partial class LibraryService
     /// <param name="into">As for <see cref="BeginUploadAsync(string?, long, bool, IReadOnlyList{UploadFile}?, CancellationToken, UploadInto?)"/>.</param>
     /// <returns>Where everything went, in the folder of whoever's files it went into.</returns>
     public async Task<FinishedUpload> FinishUploadAsync(
-        string? id, string? destination, bool merge, CancellationToken cancellationToken, UploadInto? into = null)
+        string? id, string? destination, bool merge, CancellationToken cancellationToken, UploadInto? into = null,
+        Func<IDisposable>? authorize = null)
     {
         var library = into?.Library ?? this;
         await TakeTurnsAsync(library, cancellationToken);
         try
         {
+            // A shared destination must still be authorized after waiting for both libraries.
+            using var permission = authorize?.Invoke();
             var upload = Upload(id);
             var folder = library.Folder(into is null ? destination : into.Path);
             library.AwayFromImport([], folder, "added");

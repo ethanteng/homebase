@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Homebase.Core.Accounts;
 using Homebase.Core.Chat;
 using Microsoft.Data.Sqlite;
@@ -17,7 +18,23 @@ public sealed record SharedFile(string Id, string OwnerId, string PersonId, stri
 /// </summary>
 public sealed class FileShares(ControlDatabase database)
 {
-    private static readonly string[] Tables = ["file_shares", "file_share_favorites"];
+    private readonly ConcurrentDictionary<string, object> _changes = new(StringComparer.Ordinal);
+
+    // Final upload placement is synchronous. Hold the same owner's turn as share changes for that short phase only,
+    // after the library edit locks have been acquired.
+    internal IDisposable PlacementTurn(string ownerId)
+    {
+        var gate = _changes.GetOrAdd(ownerId, _ => new object());
+        Monitor.Enter(gate);
+        return new Turn(gate);
+    }
+
+    private sealed class Turn(object gate) : IDisposable
+    {
+        public void Dispose() => Monitor.Exit(gate);
+    }
+
+    private static readonly string[] Tables = ["file_shares", "file_share_favorites", "file_share_companions"];
 
     /// <summary>What's shared with somebody, by whom it's from and the longest shared first.</summary>
     public IReadOnlyList<SharedFile> With(string personId) => Read("person_id = $id", personId);
@@ -30,23 +47,53 @@ public sealed class FileShares(ControlDatabase database)
     /// able to do more or less with it doesn't make it another.
     /// </summary>
     /// <param name="seen">Whether they know of it already, having made it themselves.</param>
-    public SharedFile Share(string ownerId, string personId, string path, ShareAccess access, bool seen = false)
+    public SharedFile Share(string ownerId, string personId, string path, ShareAccess access, bool seen = false,
+        IReadOnlyList<string>? companions = null)
     {
+        using var turn = PlacementTurn(ownerId);
         using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var id = Guid.NewGuid().ToString("N");
         var now = Sql.Time(DateTimeOffset.UtcNow);
-        Sql.Run(connection, null, """
+        Sql.Run(connection, transaction, """
             INSERT INTO file_shares(id, owner_id, person_id, path, access, created_at, seen_at)
             VALUES ($id, $owner, $person, $path, $access, $now, $seen)
             ON CONFLICT(owner_id, person_id, path) DO UPDATE SET access = excluded.access
-            """, ("$id", Guid.NewGuid().ToString("N")), ("$owner", ownerId), ("$person", personId), ("$path", path),
+            """, ("$id", id), ("$owner", ownerId), ("$person", personId), ("$path", path),
             ("$access", ShareAccessNames.Name(access)), ("$now", now), ("$seen", seen ? now : null));
-        return Sql.Rows(connection, null, $"{Columns} WHERE owner_id = $owner AND person_id = $person AND path = $path", Row,
+        var share = Sql.Rows(connection, transaction, $"{Columns} WHERE owner_id = $owner AND person_id = $person AND path = $path", Row,
             ("$owner", ownerId), ("$person", personId), ("$path", path)).Single();
+        // Once a page is shared, its current HTML may have been written by a recipient. Retain only the companion
+        // grants already approved, even when the owner shares it with another person.
+        if (share.Id == id && companions is not null)
+        {
+            var earlier = Sql.Rows(connection, transaction, """
+                SELECT DISTINCT c.path FROM file_shares s
+                LEFT JOIN file_share_companions c ON c.share_id = s.id
+                WHERE s.owner_id = $owner AND s.path = $path AND s.id <> $id
+                """, row => row.IsDBNull(0) ? null : row.GetString(0),
+                ("$owner", ownerId), ("$path", path), ("$id", id));
+            var approved = earlier.Count > 0 ? earlier.OfType<string>() : companions;
+            foreach (var companion in approved)
+                Sql.Run(connection, transaction, "INSERT INTO file_share_companions(share_id, owner_id, path) VALUES ($share, $owner, $path)",
+                    ("$share", id), ("$owner", ownerId), ("$path", companion));
+        }
+        transaction.Commit();
+        return share;
+    }
+
+    /// <summary>The companion folders approved for a particular page share.</summary>
+    public IReadOnlyList<string> Companions(string shareId)
+    {
+        using var connection = database.Open();
+        return Sql.Rows(connection, null, "SELECT path FROM file_share_companions WHERE share_id = $id",
+            row => row.GetString(0), ("$id", shareId));
     }
 
     /// <summary>Stops sharing something with somebody, if it was.</summary>
     public void Stop(string ownerId, string personId, string path)
     {
+        using var turn = PlacementTurn(ownerId);
         using var connection = database.Open();
         Sql.Run(connection, null, "DELETE FROM file_shares WHERE owner_id = $owner AND person_id = $person AND path = $path",
             ("$owner", ownerId), ("$person", personId), ("$path", path));
@@ -55,6 +102,8 @@ public sealed class FileShares(ControlDatabase database)
     /// <summary>Whoever it's shared with doesn't want it. It's as though it had never been shared with them.</summary>
     public void Leave(string personId, string id)
     {
+        if (With(personId).FirstOrDefault(share => share.Id == id) is not { } share) return;
+        using var turn = PlacementTurn(share.OwnerId);
         using var connection = database.Open();
         Sql.Run(connection, null, "DELETE FROM file_shares WHERE id = $id AND person_id = $person", ("$id", id), ("$person", personId));
     }
@@ -92,10 +141,18 @@ public sealed class FileShares(ControlDatabase database)
     /// Things moved or renamed in this account's folder. Whatever's shared of them, or of what's in them, goes with them, and
     /// so does whose favorites they are.
     /// </summary>
-    public void Follow(string ownerId, IEnumerable<EditedEntry> moved) => OwnersPaths.Follow(database, Tables, ownerId, moved);
+    public void Follow(string ownerId, IEnumerable<EditedEntry> moved)
+    {
+        using var turn = PlacementTurn(ownerId);
+        OwnersPaths.Follow(database, Tables, ownerId, moved);
+    }
 
     /// <summary>Things deleted from this account's folder, which nobody is shared any more, nor once they're back from Trash.</summary>
-    public void Forget(string ownerId, IEnumerable<string> deleted) => OwnersPaths.Forget(database, Tables, ownerId, deleted);
+    public void Forget(string ownerId, IEnumerable<string> deleted)
+    {
+        using var turn = PlacementTurn(ownerId);
+        OwnersPaths.Forget(database, Tables, ownerId, deleted);
+    }
 
     private const string Columns = "SELECT id, owner_id, person_id, path, access, seen_at IS NOT NULL FROM file_shares";
 
