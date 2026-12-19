@@ -170,11 +170,9 @@ internal static partial class MailText
 
     public static string? FromHtml(string? html)
     {
-        if (html is null) return null;
-        var text = Hidden().Replace(html, " ");
-        text = Tag().Replace(text, " ");
-        text = WebUtility.HtmlDecode(text);
-        return Space().Replace(text, " ").Trim();
+        // Search and reading must agree about the contents of an inline element, even when
+        // a sign-in code has each digit in its own span. Only the layout is flattened here.
+        return LinesFromHtml(html) is { } text ? Space().Replace(text, " ").Trim() : null;
     }
 
     /// <summary>HTML reduced to text to be read, not searched: its paragraphs, breaks and list items stay on lines of their own.</summary>

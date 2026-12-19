@@ -50,6 +50,12 @@
     "notice_files": []
   },
   {
+    "package": "Microsoft.Extensions.AI.Abstractions/10.11.0",
+    "license": "MIT",
+    "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
+    "notice_files": []
+  },
+  {
     "package": "Microsoft.Extensions.DependencyInjection.Abstractions/10.0.0",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
@@ -69,6 +75,24 @@
     "package": "MimeKit.Core/5.0.0",
     "license": "MIT",
     "copyright": ".NET Foundation and Contributors",
+    "notice_files": []
+  },
+  {
+    "package": "ModelContextProtocol/2.4.1",
+    "license": "Apache-2.0",
+    "copyright": "\u00a9 Model Context Protocol a Series of LF Projects, LLC.",
+    "notice_files": []
+  },
+  {
+    "package": "ModelContextProtocol.AspNetCore/2.4.1",
+    "license": "Apache-2.0",
+    "copyright": "\u00a9 Model Context Protocol a Series of LF Projects, LLC.",
+    "notice_files": []
+  },
+  {
+    "package": "ModelContextProtocol.Core/2.4.1",
+    "license": "Apache-2.0",
+    "copyright": "\u00a9 Model Context Protocol a Series of LF Projects, LLC.",
     "notice_files": []
   },
   {

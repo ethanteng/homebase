@@ -51,7 +51,12 @@ public sealed class BackupRebuildTests : IDisposable
             using (var connection = new ControlDatabase(Path.Combine(_temporary, "lost", "config")).Open())
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = "INSERT INTO sync_devices (device_id, user_id, name, added_at) VALUES ('DEVICE', $user, 'Laptop', '2026-10-01')";
+                command.CommandText = """
+                    INSERT INTO sync_devices (device_id, user_id, name, added_at) VALUES ('DEVICE', $user, 'Laptop', '2026-10-01');
+                    INSERT INTO connected_apps (id, user_id, client_id, name, host, connected_at)
+                    VALUES ('APP', $user, 'https://claude.ai/app.json', 'Claude', 'claude.ai', '2026-10-01');
+                    INSERT INTO connected_app_keys (id, app_id, renew_hash, renewed_at, expires_at) VALUES ('KEY', 'APP', 'HASH', '2026-10-01', '2027-10-01');
+                    """;
                 command.Parameters.AddWithValue("$user", memberId);
                 command.ExecuteNonQuery();
             }
@@ -172,6 +177,9 @@ public sealed class BackupRebuildTests : IDisposable
         using (var command = connection.CreateCommand())
         {
             command.CommandText = "SELECT COUNT(*) FROM sync_devices";
+            Assert.Equal(0L, Convert.ToInt64(command.ExecuteScalar()));
+            // And apps are connected again: one taken off since the backup mustn't come back with it.
+            command.CommandText = "SELECT (SELECT COUNT(*) FROM connected_apps) + (SELECT COUNT(*) FROM connected_app_keys)";
             Assert.Equal(0L, Convert.ToInt64(command.ExecuteScalar()));
         }
         // Backing up goes on, as the host it now is.
