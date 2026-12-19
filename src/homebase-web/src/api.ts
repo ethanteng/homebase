@@ -673,8 +673,28 @@ export class ProblemError extends Error {
   }
 }
 
+let onTheirWay = 0;
+
+/**
+ * Counts a request that changes something until the whole of its answer is here, since closing the page could stop it, or
+ * lose what it brought: a recovery kit is sent once, and its first words are no use without the rest.
+ */
+export async function sending(request: Promise<Response>): Promise<Response> {
+  onTheirWay++;
+  try {
+    const response = await request;
+    // Cut short, it's for whoever reads it to say.
+    await response.clone().arrayBuffer().catch(() => {});
+    return response;
+  } finally {
+    onTheirWay--;
+  }
+}
+
+export const isSending = () => onTheirWay > 0;
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, {
+  const request = fetch(`/api${path}`, {
     ...init,
     // The session cookie is the credential; nothing here reads or writes it.
     credentials: "same-origin",
@@ -684,6 +704,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
+  const response = await ((init?.method ?? "GET") === "GET" ? request : sending(request));
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as {
       detail?: string;
@@ -890,13 +911,15 @@ const OUTLIVES_THE_PAGE = 30_000;
 
 /** A file sent as it is, as the body of a request. */
 export async function sendFile(url: string, file: File, signal?: AbortSignal): Promise<Response> {
-  const response = await fetch(url, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/octet-stream", "X-Homebase-Request": "1", ...whose() },
-    body: file,
-    signal,
-  });
+  const response = await sending(
+    fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/octet-stream", "X-Homebase-Request": "1", ...whose() },
+      body: file,
+      signal,
+    }),
+  );
   if (response.ok) return response;
   const detail = await problemIn(response);
   if (response.status === 401) throw new SignedOutError(detail);
@@ -907,14 +930,16 @@ export async function sendFile(url: string, file: File, signal?: AbortSignal): P
 export async function sendPage(url: string, method: "PUT" | "POST", body: object, save: PageSave, etag?: string): Promise<Response> {
   // With the day it is here, for a to-do that repeats and was ticked in the page to come back after.
   const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today(), supportsTaskPlans: true, supportsTaskTurns: true });
-  const response = await fetch(url, {
-    method,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-Homebase-Request": "1", ...whose(), ...(etag && { "If-Match": etag }) },
-    body: sent,
-    signal: save.signal,
-    keepalive: sent.length <= OUTLIVES_THE_PAGE && new TextEncoder().encode(sent).length <= OUTLIVES_THE_PAGE,
-  });
+  const response = await sending(
+    fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Homebase-Request": "1", ...whose(), ...(etag && { "If-Match": etag }) },
+      body: sent,
+      signal: save.signal,
+      keepalive: sent.length <= OUTLIVES_THE_PAGE && new TextEncoder().encode(sent).length <= OUTLIVES_THE_PAGE,
+    }),
+  );
   if (response.ok) return response;
   const detail = await problemIn(response);
   if (response.status === 412) throw new StalePageError(detail);
