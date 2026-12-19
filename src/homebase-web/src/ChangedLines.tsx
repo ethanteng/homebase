@@ -11,6 +11,11 @@ export default function ChangedLines({ diff }: { diff: AppDiff }) {
             const said = text.replace(/\ufffc/g, "(picture)");
             return op === "+" ? <ins key={at}>{said}</ins> : op === "-" ? <del key={at}>{said}</del> : line.marked ? <ins key={at}>{said}</ins> : <span key={at}>{said}</span>;
           })}
+          {line.details?.map(({ text, op }, at) => (
+            <span key={at} style={{ display: "block", whiteSpace: "pre-wrap" }}>
+              {op === "+" ? <ins>{text}</ins> : <del>{text}</del>}
+            </span>
+          ))}
         </p>
       ))}
       {diff.more ? <p className="app-small">and {diff.more} more</p> : null}

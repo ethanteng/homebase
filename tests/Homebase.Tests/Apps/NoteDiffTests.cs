@@ -29,6 +29,20 @@ public sealed class NoteDiffTests
     public void Lines_gone_new_and_marked_are_told_apart(string before, string after, string said) => Assert.Equal(said, Said(before, after));
 
     [Fact]
+    public void A_link_destination_change_is_visible_even_when_the_label_is_identical()
+    {
+        var before = PageMarkup.Render("<p><a href=\"https://bank.example\">Sign in</a></p>");
+        var after = PageMarkup.Render("<p><a href=\"https://other.example\">Sign in</a></p>");
+        var line = Assert.Single(NoteDiff.Compare(before, after).Lines);
+        Assert.True(line.Marked);
+        Assert.Equal("Sign in", Assert.Single(line.Words).Text);
+        Assert.Collection(line.Details!,
+            removed => { Assert.Equal("-", removed.Op); Assert.Contains("https://bank.example", removed.Text); },
+            added => { Assert.Equal("+", added.Op); Assert.Contains("https://other.example", added.Text); });
+        Assert.Empty(NoteDiff.Compare(before, before).Lines);
+    }
+
+    [Fact]
     public void What_it_says_now_is_always_what_the_note_does()
     {
         var random = new Random(7);

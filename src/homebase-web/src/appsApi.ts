@@ -54,6 +54,8 @@ export interface DiffLine {
   box?: boolean;
   /** Whether it's only what the line is that's different, and not what it says: a heading now, or ticked. */
   marked?: boolean;
+  /** Changes to link destinations, pictures and task schedules. */
+  details?: DiffWords[];
 }
 
 export interface AppDiff {

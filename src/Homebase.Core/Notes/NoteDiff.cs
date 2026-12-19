@@ -19,7 +19,8 @@ public sealed record DiffWords(string Text, [property: JsonIgnore(Condition = Js
 public sealed record DiffLine(
     int At, IReadOnlyList<DiffWords> Words, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Gone = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Box = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Marked = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Marked = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DiffWords>? Details = null);
 
 /// <param name="More">How many more lines are different than are given.</param>
 public sealed record DiffLines(IReadOnlyList<DiffLine> Lines, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int More = 0);
@@ -38,9 +39,9 @@ public static partial class NoteDiff
     private static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web);
 
     /// <summary>A line, with what else of it can be different: what kind it is, and whether its box is ticked.</summary>
-    private sealed record Line(string Text, string Kind, bool? Box)
+    private sealed record Line(string Text, string Kind, bool? Box, string Details)
     {
-        public bool Looks(Line other) => Kind == other.Kind && Box == other.Box;
+        public bool Looks(Line other) => Kind == other.Kind && Box == other.Box && Details == other.Details;
     }
 
     /// <param name="before">A page's body, or a whole page.</param>
@@ -63,7 +64,7 @@ public static partial class NoteDiff
 
         void Add(DiffLine line)
         {
-            text += line.Words.Sum(words => words.Text.Length);
+            text += line.Words.Sum(words => words.Text.Length) + (line.Details?.Sum(words => words.Text.Length) ?? 0);
             if (Full()) more++;
             else lines.Add(line);
         }
@@ -81,7 +82,8 @@ public static partial class NoteDiff
                     if (Alike(oldWords[k] ??= Meaning(old[k].Text), nowWords[j] ??= Meaning(now[j].Text))) { like = k; break; }
                 if (like < 0)
                 {
-                    if (now[j].Text.Trim().Length > 0) Add(new DiffLine(j, [new DiffWords(now[j].Text, "+")], Box: now[j].Box));
+                    if (now[j].Text.Trim().Length > 0 || now[j].Details.Length > 0)
+                        Add(new DiffLine(j, [new DiffWords(now[j].Text, "+")], Box: now[j].Box, Details: DetailChanges("", now[j].Details)));
                     continue;
                 }
                 for (; i < like; i++) Gone(i, j);
@@ -94,15 +96,26 @@ public static partial class NoteDiff
                 }
                 var words = Words(old[like].Text, now[j].Text);
                 if (words.Count > 1 || words.Any(word => word.Op is not null) || !old[like].Looks(now[j]))
-                    Add(new DiffLine(j, words, Box: now[j].Box, Marked: words.All(word => word.Op is null)));
+                    Add(new DiffLine(j, words, Box: now[j].Box, Marked: words.All(word => word.Op is null),
+                        Details: DetailChanges(old[like].Details, now[j].Details)));
             }
             for (; i < oldTo; i++) Gone(i, newTo);
         }
 
         void Gone(int line, int before)
         {
-            if (old[line].Text.Trim().Length > 0) Add(new DiffLine(before, [new DiffWords(old[line].Text, "-")], Gone: true, Box: old[line].Box));
+            if (old[line].Text.Trim().Length > 0 || old[line].Details.Length > 0)
+                Add(new DiffLine(before, [new DiffWords(old[line].Text, "-")], Gone: true, Box: old[line].Box, Details: DetailChanges(old[line].Details, "")));
         }
+    }
+
+    private static IReadOnlyList<DiffWords>? DetailChanges(string before, string after)
+    {
+        if (before == after) return null;
+        var changes = new List<DiffWords>();
+        if (before.Length > 0) changes.Add(new DiffWords(before, "-"));
+        if (after.Length > 0) changes.Add(new DiffWords(after, "+"));
+        return changes;
     }
 
     /// <summary>Every paragraph, heading and block of code of a page, in order, as the editor has them.</summary>
@@ -112,21 +125,37 @@ public static partial class NoteDiff
         foreach (var element in new HtmlParser().ParseDocument(NoteMarkdown.Body(html) ?? html).QuerySelectorAll("p, h1, h2, h3, pre"))
         {
             var text = new StringBuilder();
-            Read(element, text);
+            var details = new List<string>();
+            Read(element, text, details);
             bool? box = element.ParentElement is { LocalName: "li" } item && item.Children.FirstOrDefault() is { LocalName: "input" } input
                 && input.NextElementSibling == element ? input.HasAttribute("checked") : null;
-            lines.Add(new Line(text.ToString(), element.LocalName, box));
+            if (box is not null && element.ParentElement is { } checklist)
+                foreach (var (attribute, label) in new[] { ("data-day", "Date"), ("data-time", "Time"), ("data-repeat", "Repeat") })
+                    if (checklist.GetAttribute(attribute) is { } value) details.Add($"{label}: {value}");
+            lines.Add(new Line(text.ToString(), element.LocalName, box, string.Join("\n", details)));
         }
         return lines;
 
-        static void Read(INode node, StringBuilder into)
+        static void Read(INode node, StringBuilder into, List<string> details)
         {
             foreach (var child in node.ChildNodes)
                 if (child is IText words) into.Append(words.Data);
                 else if (child is IElement { LocalName: "br" }) into.Append('\n');
                 // One character for a picture, as the editor has one place for it.
-                else if (child is IElement { LocalName: "img" }) into.Append('￼');
-                else Read(child, into);
+                else if (child is IElement { LocalName: "img" } picture)
+                {
+                    into.Append('￼');
+                    var src = picture.GetAttribute("src") ?? "";
+                    if (src.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                        src = "embedded " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(src)))[..12];
+                    details.Add($"Picture: {picture.GetAttribute("alt")} ({src})");
+                }
+                else
+                {
+                    if (child is IElement { LocalName: "a" } link && link.GetAttribute("href") is { } href)
+                        details.Add($"Link: {link.TextContent} ({href})");
+                    Read(child, into, details);
+                }
         }
     }
 
