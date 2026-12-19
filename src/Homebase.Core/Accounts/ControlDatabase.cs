@@ -148,6 +148,30 @@ public sealed class ControlDatabase(string directory)
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_share_comments_file ON share_comments(user_id, path);
+
+                -- Notes, notebooks and to-do lists somebody shares with other people here (docs/notes.md, Sharing with
+                -- people): what, inside its owner's folder, with whom, and what they can do, as a link's access says it.
+                -- The path goes with what's shared when it's moved or renamed here. seen_at is when whoever it's shared
+                -- with first looked at it; until then it's new to them.
+                CREATE TABLE IF NOT EXISTS note_shares (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    person_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL, kind TEXT NOT NULL, access TEXT NOT NULL,
+                    created_at TEXT NOT NULL, seen_at TEXT,
+                    UNIQUE (owner_id, person_id, path)
+                );
+                CREATE INDEX IF NOT EXISTS ix_note_shares_person ON note_shares(person_id);
+
+                -- What somebody has made of a note or a list that's another person's: a favorite, put away, or where it
+                -- is among their lists. It's theirs alone, so it's kept here and never in the page, as their own is.
+                CREATE TABLE IF NOT EXISTS note_marks (
+                    person_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    favorite INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, place INTEGER,
+                    PRIMARY KEY (person_id, owner_id, path)
+                );
                 -- Whose each account in the password vault is (docs/vault.md). Vaultwarden knows an
                 -- account by an id of its own and an email address; this says which person here it
                 -- is. Turned off for them, a row keeps when. A person deleted here leaves their row
@@ -330,7 +354,7 @@ public sealed class ControlDatabase(string directory)
                     at TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_activity_app ON connected_app_activity(app_id, id);
-                PRAGMA user_version = 16;
+                PRAGMA user_version = 17;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

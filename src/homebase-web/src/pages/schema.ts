@@ -45,20 +45,27 @@ export function allowedMoment(value: string | null): string | null {
 export interface TaskAttrs {
   checked: boolean | null;
   day: string | null;
-  /** These three go with a day, and mean nothing without one. */
+  /** These four go with a day, and mean nothing without one. */
   time: string | null;
   repeat: string | null;
+  /** The day its repeat has it on, when only this one has been moved to another. */
+  turn: string | null;
   order: string | null;
   done: string | null;
 }
 
 /** What a list item says of itself, as the editor sends it and as it's copied: its box, when it's for and when it was ticked. */
 export function taskAttributes(item: PageNode): Record<string, string> {
-  const { checked, day, time, repeat, order, done } = item.attrs as TaskAttrs;
+  const { checked, day, time, repeat, turn, order, done } = item.attrs as TaskAttrs;
   if (checked === null) return {};
   return {
     "data-checked": String(checked),
-    ...(day !== null && { "data-day": day, ...(time && { "data-time": time }), ...(repeat && { "data-repeat": repeat }), ...(order && { "data-order": order }) }),
+    ...(day !== null && {
+      "data-day": day,
+      ...(time && { "data-time": time }),
+      ...(repeat && { "data-repeat": repeat, ...(turn && { "data-turn": turn }) }),
+      ...(order && { "data-order": order }),
+    }),
     ...(checked && done !== null && { "data-done": done }),
   };
 }
@@ -139,6 +146,7 @@ export const pageSchema = new Schema({
         day: { default: null },
         time: { default: null },
         repeat: { default: null },
+        turn: { default: null },
         order: { default: null },
         done: { default: null },
       },
@@ -156,6 +164,7 @@ export const pageSchema = new Schema({
               day,
               time: withDay(allowedTime, "data-time"),
               repeat: withDay(allowedRepeat, "data-repeat"),
+              turn: withDay(allowedDay, "data-turn"),
               order: withDay(allowedOrder, "data-order"),
               done: checked ? allowedMoment(dom.getAttribute("data-done")) : null,
             };

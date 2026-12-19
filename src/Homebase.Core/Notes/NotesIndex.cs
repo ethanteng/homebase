@@ -81,14 +81,19 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             }
             while (read == AtOnce && Environment.TickCount64 < until);
             if (changed) await AttachAsync(connection, cancellationToken);
-            var reading = (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE read_by NOT IN ($by, $not)",
-                ("$by", NoteReading.Version), ("$not", NotJustNow));
+            var reading = CountReading(connection);
             var answer = ask(connection, new NotesSeen(folders, empty, reading));
             if (reading > 0) ReadOn();
             return answer;
         }
         finally { _turn.Release(); }
     }
+
+    /// <summary>How many pages still need reading, optionally limited to the pages in a share.</summary>
+    internal static int CountReading(SqliteConnection connection, string? within = null, params (string, object?)[] values) =>
+        (int)Sql.Number(connection, null,
+            "SELECT COUNT(*) FROM note_pages WHERE read_by NOT IN ($by, $not)" + (within is null ? "" : " AND " + within),
+            [.. values, ("$by", NoteReading.Version), ("$not", NotJustNow)]);
 
     /// <summary>Has a page read again the next time anything is asked, whatever its file looks like.</summary>
     public async Task ReadAgainAsync(string path, CancellationToken cancellationToken)
@@ -297,11 +302,12 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                 // a line with one would be there twice.
                 if (line.Day is null ? page.Area != NoteAreas.Lists : page.Conflict) continue;
                 Sql.Run(connection, transaction, """
-                    INSERT INTO note_todos(page, line, id, words, done, done_at, day, time, repeat, placed)
-                    VALUES ($page, $line, $id, $words, $done, $at, $day, $time, $repeat, $placed)
+                    INSERT INTO note_todos(page, line, id, words, done, done_at, day, time, repeat, turn, placed)
+                    VALUES ($page, $line, $id, $words, $done, $at, $day, $time, $repeat, $turn, $placed)
                     """, ("$page", page.Id), ("$line", line.Number), ("$id", TodoId(page.Path, line)), ("$words", line.Words),
                     ("$done", line.Done ? 1 : 0), ("$at", line.DoneAt?.ToUnixTimeMilliseconds()),
                     ("$day", line.Day is { } day ? TaskLines.Text(day) : null), ("$time", line.Marks.Time), ("$repeat", line.Marks.Repeat),
+                    ("$turn", line.Marks.Turn is { } turn ? TaskLines.Text(turn) : null),
                     ("$placed", line.Marks.Order is { } order ? TaskLines.Text(order) : null));
             }
             Sql.Run(connection, transaction, "DELETE FROM note_search WHERE rowid = $id", ("$id", page.Id));
@@ -395,7 +401,7 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                 """);
             // An index from before there were these. What was read of each page is read again, since reading has changed too.
             Columns(connection, "note_pages", "favorite INTEGER NOT NULL DEFAULT 0", "archived INTEGER NOT NULL DEFAULT 0", "place INTEGER");
-            Columns(connection, "note_todos", "time TEXT", "repeat TEXT", "placed TEXT");
+            Columns(connection, "note_todos", "time TEXT", "repeat TEXT", "placed TEXT", "turn TEXT");
             return connection;
         }
         catch

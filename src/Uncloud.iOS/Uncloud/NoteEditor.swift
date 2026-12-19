@@ -214,7 +214,7 @@ final class NoteEditor: NSObject {
     func tryAgain() { tell("again") }
     func edit() { tell("edit") }
     func run(_ tool: String) { tell("run", tool) }
-    func setWhen(_ when: TodoWhen) { tell("when", when.day?.description ?? NSNull(), when.time ?? NSNull(), when.repeats ?? NSNull()) }
+    func setWhen(_ when: TodoWhen) { tell("when", when.day?.description ?? NSNull(), when.time ?? NSNull(), when.repeats ?? NSNull(), when.turn?.description ?? NSNull()) }
     func mark(_ path: String, favorite: Bool) { tell("favorite", path, favorite) }
 
     /// Links what's picked, or takes its link off. Says whether the address is one a link can have.
@@ -236,6 +236,13 @@ final class NoteEditor: NSObject {
         guard unsaved > 0 || !drafts.isEmpty else { return true }
         guard ready, draftsRestored else { return false }
         return await call("settle", [Int(most.components.seconds) * 1000]) as? Bool ?? false
+    }
+
+    /// Saves everything that isn't, names it and lets go of it, with no note open, and says whether it could.
+    func finish() async -> Bool {
+        if unsaved > 0 || !drafts.isEmpty { guard ready, draftsRestored else { return false } }
+        guard ready else { return true }
+        return await call("finish", []) as? Bool ?? false
     }
 
     /// Takes picture files that were picked on a screen, and adds them to the note that's on it and to no other. The note
@@ -318,6 +325,7 @@ final class NoteEditor: NSObject {
         let day: CalendarDay?
         let time: String?
         let `repeat`: String?
+        let turn: CalendarDay?
         let target: Place?
 
         struct Place: Decodable {
@@ -362,7 +370,7 @@ final class NoteEditor: NSObject {
             happened(.moved(from: from, to: to))
         case "pickDay":
             view.endEditing(true)
-            picking = Picking(when: TodoWhen(day: said.day, time: said.time, repeats: said.repeat))
+            picking = Picking(when: TodoWhen(day: said.day, time: said.time, repeats: said.repeat, turn: said.turn))
         case "follow":
             if said.target?.kind == "web", let href = said.target?.href, let url = URL(string: href) {
                 follow(.web(url))
@@ -556,13 +564,12 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
             do {
                 let (data, response) = try await client.notePart(method, path, query: query,
                                                                  headers: request.allHTTPHeaderFields ?? [:], body: Self.body(of: request))
-                if method == "GET", response.statusCode == 200, let of = given("path") {
-                    let name = path == "/api/files/page" ? Self.page(of) : Self.picture(of)
+                if method == "GET", response.statusCode == 200, let name = Self.kept(path, given) {
                     await cache.keep(MailKeptPart(headers: Self.headers(response), body: data), as: name)
                 }
                 return passOn(url, data, response)
-            } catch UncloudError.unreachable(_, _) where method == "GET" && path == "/api/files/file" {
-                guard let of = given("path"), let kept = await cache.kept(MailKeptPart.self, named: Self.picture(of))?.value else { throw URLError(.notConnectedToInternet) }
+            } catch UncloudError.unreachable(_, _) where method == "GET" && (path == "/api/files/file" || path == "/api/notes/shared/page-file") {
+                guard let name = Self.kept(path, given), let kept = await cache.kept(MailKeptPart.self, named: name)?.value else { throw URLError(.notConnectedToInternet) }
                 return (kept.body, Self.response(url, kept.headers))
             }
         }
@@ -580,7 +587,7 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
     /// Reads a page to keep it as it is now, after it was changed here.
     func keep(page path: String) {
         Task {
-            guard let (data, response) = try? await client.notePart("GET", "/api/files/page", query: "path=\(UncloudClient.encoded(path))", headers: [:], body: nil),
+            guard let (data, response) = try? await client.notePart("GET", UncloudClient.notePage(path), query: "path=\(UncloudClient.encoded(path))", headers: [:], body: nil),
                   response.statusCode == 200 else { return }
             await cache.keep(MailKeptPart(headers: Self.headers(response), body: data), as: Self.page(path))
         }
@@ -620,6 +627,15 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
 
     private static func page(_ path: String) -> String { "pages/\(path)" }
     private static func picture(_ path: String) -> String { "pictures/\(path)" }
+
+    /// What something the editor reads is kept as. A picture in somebody else's note is named by the note, and not by where it is.
+    private static func kept(_ asked: String, _ given: (String) -> String?) -> String? {
+        switch asked {
+        case "/api/files/page", "/api/notes/shared/page": given("path").map(page)
+        case "/api/notes/shared/page-file": given("page").flatMap { page in given("src").map { picture("\(page)/\($0)") } }
+        default: given("path").map(picture)
+        }
+    }
 
     private static func headers(_ response: HTTPURLResponse) -> [String: String] {
         var kept: [String: String] = [:]

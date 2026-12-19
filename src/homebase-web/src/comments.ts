@@ -11,6 +11,8 @@ export interface FileComment {
   replyTo: string | null;
   author: string;
   byOwner: boolean;
+  /** Whether it's by somebody here that the file is shared with, rather than through a link. */
+  byPerson?: boolean;
   /** Whether whoever is reading wrote it: they can delete it. */
   mine: boolean;
   body: string;
@@ -43,11 +45,12 @@ export interface CommentList {
 }
 
 /**
- * Where comments are read and written: your own files' in My files, under your name, or a link's,
- * under the name somebody gives once and this browser remembers.
+ * Where comments are read and written: your own files' in My files, under your name; a note's that
+ * somebody here shares with you, under your name too; or a link's, under the name somebody gives once
+ * and this browser remembers.
  */
 export interface CommentHost {
-  signer: "owner" | "visitor";
+  signer: "owner" | "person" | "visitor";
   list: (path: string, signal?: AbortSignal) => Promise<CommentList>;
   add: (path: string, body: string, author: string, about: { passage?: Passage | null; replyTo?: string | null }) => Promise<FileComment>;
   resolve: (path: string, id: string, resolved: boolean, name: string) => Promise<FileComment>;

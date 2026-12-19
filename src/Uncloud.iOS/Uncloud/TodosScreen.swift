@@ -73,7 +73,7 @@ struct TodosList: View {
     }
 
     private func rows(_ day: TodosModel.Day) -> some View {
-        ForEach(day.rows) { TodoRowView(row: $0, open: open).moveDisabled(!todos.plans || $0.todo.done) }
+        ForEach(day.rows) { TodoRowView(row: $0, open: open).moveDisabled(!todos.plans || $0.todo.done || todos.isFixed($0.todo)) }
             .onMove { todos.move(day.rows, $0, $1, on: day.day) }
     }
 
@@ -99,13 +99,16 @@ struct TodosList: View {
     }
 }
 
-/// A list among the rest: its name, whether it's shared, and how many are still to do.
+/// A list among the rest: its name, whose it is or whether it's shared, and how many are still to do.
 private struct ListRow: View {
     let list: TodoList
 
     var body: some View {
         HStack(spacing: 8) {
+            if list.isNew == true { NewMark() }
             Text(list.title)
+            if let owner = list.owner { Face(person: owner, size: 22).accessibilityHidden(false).accessibilityLabel("Shared by \(owner.name)") }
+            if list.withPeople == true { Image(systemName: "person.2").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Shared with people here") }
             if list.shared { Image(systemName: "link").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Shared") }
             Spacer()
             Text(list.open.formatted()).foregroundStyle(.secondary).monospacedDigit()
@@ -116,6 +119,8 @@ private struct ListRow: View {
 extension TodoList {
     /// Its name as somebody sees it, which the one that's no list hasn't got.
     var title: String { noList == true ? String(localized: "No List") : name }
+    /// The same where there's only text to tell one person's from another's of the same name.
+    var choice: String { owner.map { "\(name) (\($0.name))" } ?? title }
 }
 
 extension TodosModel {
@@ -147,12 +152,15 @@ struct TodoRowView: View {
     @State private var pickingDay = false
 
     private var todo: Todo { row.todo }
+    /// Whether it's only to look at.
+    private var fixed: Bool { todos.isFixed(todo) }
 
     var body: some View {
         HStack(spacing: 13) {
             TickBox(done: todo.done, title: todo.text) { todos.tick(row) }
-                .disabled(todos.isChanging(row))
+                .disabled(todos.isChanging(row) || fixed)
             Button {
+                if fixed { return }
                 if todo.note != nil { open(.note(.note(todo.path))) } else { editing = true }
             } label: {
                 HStack {
@@ -169,7 +177,7 @@ struct TodoRowView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         } else if !inList, let list = todo.list, !todos.isNoList(todo.path) {
-                            Text(list).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            Text(todos.list(at: todo.path)?.owner.map { "\(list) · \($0.name)" } ?? list).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 8)
@@ -192,13 +200,15 @@ struct TodoRowView: View {
             .accessibilityElement(children: .combine)
         }
         .swipeActions(edge: .trailing) {
-            // A line of a note is deleted in the note.
-            if todo.list != nil { deleteButton }
-            Button("Day", systemImage: "calendar") { pickingDay = true }.tint(.orange).disabled(todos.isChanging(row))
+            if !fixed {
+                // A line of a note is deleted in the note.
+                if todo.list != nil { deleteButton }
+                Button("Day", systemImage: "calendar") { pickingDay = true }.tint(.orange).disabled(todos.isChanging(row))
+            }
         }
         // Holding one moves it, so what else there is to do is swiped to, or in the sheet it opens.
         .swipeActions(edge: .leading) {
-            if let next = todo.next, !todo.done {
+            if let next = todo.next, !todo.done, !fixed {
                 Button("Skip to \(todos.days.name(next))", systemImage: "forward.end") {
                     todos.setWhen(row, to: TodoWhen(day: next, time: todo.time, repeats: todo.repeats), from: todo.when)
                 }
@@ -207,7 +217,7 @@ struct TodoRowView: View {
             }
         }
         .sheet(isPresented: $editing) { TodoSheet(row: row) }
-        .sheet(isPresented: $pickingDay) { WhenSheet(when: todo.when, plans: todos.plans) { todos.setWhen(row, to: $0, from: $1) } }
+        .sheet(isPresented: $pickingDay) { WhenSheet(when: todo.when, plans: todos.plans, turns: todos.turns) { todos.setWhen(row, to: $0, from: $1) } }
     }
 
     private var deleteButton: some View {
@@ -283,7 +293,7 @@ struct TodoListScreen: View {
         let list = todos.list(at: path)
         let rows = todos.rows(in: path)
         List {
-            ForEach(rows) { TodoRowView(row: $0, inList: true, open: open).moveDisabled(!todos.plans || $0.todo.done) }
+            ForEach(rows) { TodoRowView(row: $0, inList: true, open: open).moveDisabled(!todos.plans || $0.todo.done || list?.canChange == false) }
                 .onMove { todos.move(rows, $0, $1, in: path) }
             ForEach(todos.quickAdds(in: path)) { draft in
                 HStack(spacing: 13) {
@@ -304,18 +314,20 @@ struct TodoListScreen: View {
                     }
                 }
             }
-            HStack(spacing: 13) {
-                Image(systemName: "plus").foregroundStyle(.secondary).frame(width: 28, height: 44)
-                TextField("Add", text: $typed)
-                    .focused($typing)
-                    .submitLabel(.next)
-                    // The keyboard stays for the next one, whenever this one gets there.
-                    .onSubmit {
-                        add()
-                        typing = true
-                    }
-                    // Left there, it would look like one that's in the list and isn't.
-                    .onChange(of: typing) { if !typing { add() } }
+            if list?.canChange != false {
+                HStack(spacing: 13) {
+                    Image(systemName: "plus").foregroundStyle(.secondary).frame(width: 28, height: 44)
+                    TextField("Add", text: $typed)
+                        .focused($typing)
+                        .submitLabel(.next)
+                        // The keyboard stays for the next one, whenever this one gets there.
+                        .onSubmit {
+                            add()
+                            typing = true
+                        }
+                        // Left there, it would look like one that's in the list and isn't.
+                        .onChange(of: typing) { if !typing { add() } }
+                }
             }
             if completed { CompletedSections(done: done, open: open) }
         }
@@ -331,11 +343,28 @@ struct TodoListScreen: View {
         }
         .navigationTitle(list?.title ?? "")
         .navigationBarTitleDisplayMode(.large)
+        .onChange(of: list?.isNew == true, initial: true) { _, new in if new { todos.see(path) } }
         .toolbar {
+            if let owner = list?.owner {
+                ToolbarItem(placement: .topBarTrailing) { Face(person: owner, size: 28).accessibilityHidden(false).accessibilityLabel("Shared by \(owner.name)") }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
                     ShowCompleted()
-                    if let list, list.noList != true {
+                    if let list, list.owner != nil {
+                        Section {
+                            Button("Archive", systemImage: "archivebox") {
+                                todos.archive(list)
+                                dismiss()
+                            }
+                            Button("Remove from My To-Dos", systemImage: "minus.circle", role: .destructive) {
+                                todos.named("remove") { _ in
+                                    try await todos.leave(list)
+                                    dismiss()
+                                }
+                            }
+                        }
+                    } else if let list, list.noList != true {
                         Section {
                             Button("Share…", systemImage: "square.and.arrow.up") { sharing = true }
                             Button("Rename…", systemImage: "pencil") {
@@ -364,7 +393,7 @@ struct TodoListScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $sharing) { ShareSheet(path: path, title: list?.name ?? "") }
+        .sheet(isPresented: $sharing) { ShareSheet(what: Shareable(path: path, title: list?.name ?? "", kind: .list)) }
         .alert("Rename List", isPresented: $renaming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -441,11 +470,11 @@ struct TodoSheet: View {
                 } footer: {
                     if let failure { Text(failure).foregroundStyle(.red) }
                 }
-                WhenChoice(when: $when, plans: todos.plans)
+                WhenChoice(when: $when, plans: todos.plans, alone: row != nil && todos.turns)
                 Section {
                     Picker(selection: $list) {
                         if todos.plans { Text("None").tag("") } else if todos.lists.isEmpty { Text("To-dos").tag("") }
-                        ForEach(todos.named) { Text($0.name).tag($0.path) }
+                        ForEach(todos.choices) { Text($0.choice).tag($0.path) }
                     } label: {
                         Label("List", systemImage: "checklist").foregroundStyle(.primary)
                     }
@@ -529,14 +558,18 @@ struct ArchivedScreen: View {
         List {
             ForEach(todos.archived) { list in
                 HStack {
-                    Text("\(list.name) \(Text(list.open.formatted()).foregroundStyle(.secondary))")
+                    Text("\(list.choice) \(Text(list.open.formatted()).foregroundStyle(.secondary))")
                     Spacer()
                     Button("Put Back") { todos.archive(list, false) }
                         .fontWeight(.semibold)
                         .buttonStyle(.borderless)
                 }
                 .swipeActions(edge: .trailing) {
-                    Button("Delete", systemImage: "trash") { deleting = list }.tint(.red)
+                    if list.owner != nil {
+                        Button("Remove", systemImage: "minus.circle") { todos.named("remove") { _ in try await todos.leave(list) } }.tint(.red)
+                    } else {
+                        Button("Delete", systemImage: "trash") { deleting = list }.tint(.red)
+                    }
                 }
             }
         }
@@ -641,6 +674,7 @@ private struct CompletedSections: View {
                 ForEach(day.todos) { todo in
                     HStack(spacing: 13) {
                         TickBox(done: true, title: todo.text) { Task { await done.untick(todo, todos) } }
+                            .disabled(todos.isFixed(todo))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(todo.text).strikethrough()
                             if let place = todo.note ?? (done.list == nil && !todos.isNoList(todo.path) ? todo.list : nil) { Text(place).font(.subheadline) }

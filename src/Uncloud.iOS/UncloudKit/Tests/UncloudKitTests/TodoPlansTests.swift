@@ -84,6 +84,46 @@ struct TodoPlansTests {
         #expect(TodoWhen().choosing(shown, shown: shown) == TodoWhen())
     }
 
+    @Test func movesOneByItselfOrAllOfThem() {
+        let home = CalendarDay("2026-12-23")!, monday = CalendarDay("2026-12-21")!, tuesday = CalendarDay("2026-12-22")!
+        let rent = TodoWhen(day: home, repeats: "FREQ=MONTHLY;BYMONTHDAY=23")
+        #expect(!rent.asks(from: home) && rent.home == home && TodoWhen(day: home).home == nil)
+        let moved = rent.picking(monday, from: home)
+        #expect(moved == TodoWhen(day: monday, repeats: "FREQ=MONTHLY;BYMONTHDAY=23", turn: home) && moved.asks(from: home) && moved.home == home)
+        // All of them, then another day for all of them, then only this one after all.
+        let all = moved.on(monday)
+        #expect(all == TodoWhen(day: monday, repeats: "FREQ=MONTHLY;BYMONTHDAY=21") && all.asks(from: home))
+        #expect(all.picking(tuesday, from: home) == TodoWhen(day: tuesday, repeats: "FREQ=MONTHLY;BYMONTHDAY=22"))
+        #expect(all.alone(on: monday, from: home) == moved)
+        // Back where it was, it's as it was.
+        #expect(moved.picking(home, from: home) == rent && all.picking(home, from: home) == rent)
+        #expect(moved.picking(nil, from: home) == TodoWhen())
+        // One on several days can only be moved by itself, and a new one has no others to leave.
+        let post = TodoWhen(day: home, repeats: "FREQ=WEEKLY;BYDAY=MO,WE").picking(tuesday, from: home)
+        #expect(post.turn == home && !post.asks(from: home))
+        #expect(rent.picking(monday, from: nil) == all)
+    }
+
+    @Test func saysWhoseTurnItIs() async throws {
+        let moved = Self.bins.replacingOccurrences(of: #""line":2"#, with: #""turn":"2026-12-23","line":2"#)
+        let host = StubHost { request in
+            request.httpMethod == "GET" ? .json(#"{"todos":[\#(moved)],"lists":[],"archived":[],"turns":true,"reading":0}"#) : .json(moved)
+        }
+        let client = host.client(), home = CalendarDay("2026-12-23")!, daily = "FREQ=DAILY;INTERVAL=3"
+        let page = try await client.todos(doneSince: .now)
+        #expect(page.turns == true && page.todos[0].when.turn == home)
+        let was = TodoWhen(day: home, repeats: daily)
+        _ = try await client.changeTodo("1", TodoChange(from: was, to: TodoWhen(day: wednesday, repeats: daily, turn: home)))
+        #expect(try sent(host.requests[1]) as? [String: String] == ["day": "2026-12-16", "turn": "2026-12-23"])
+        _ = try await client.changeTodo("1", TodoChange(from: was, to: TodoWhen(day: wednesday, repeats: daily)))
+        #expect(try sent(host.requests[2])["turn"] is NSNull)
+
+        // Moved somewhere else while only its time was being chosen, it's where it was moved to.
+        let now = TodoWhen(day: wednesday, repeats: daily, turn: home)
+        #expect(now.choosing(TodoWhen(day: home, time: "09:00", repeats: daily), shown: was) == TodoWhen(day: wednesday, time: "09:00", repeats: daily, turn: home))
+        #expect(TodoWhen(day: home).choosing(now, shown: was) == TodoWhen(day: wednesday))
+    }
+
     // MARK: Times
 
     @Test func saysATimeAsShortAsItCan() {
@@ -154,14 +194,14 @@ struct TodoPlansTests {
                 : .json(#"{"notes":[{"path":"Notes/Tea.html","title":"Tea","words":"","notebook":null,"changed":"2026-12-16T18:00:00Z","kind":"uncloud","editable":true,"shared":false,"favorite":true}],"next":null,"reading":0}"#)
         }
         let client = host.client()
-        #expect(try await client.notes(favorites: true).notes[0].favorite == true)
-        #expect(query(host.requests[0]) == ["favorites": "true"])
+        #expect(try await client.notes(NotesAsked(favorites: true)).notes[0].favorite == true)
+        #expect(query(host.requests[0]) == ["people": "true", "favorites": "true"])
         try await client.favoriteNote("Notes/Tea.html", false)
         #expect(host.requests[1].url!.path == "/api/notes/favorite")
         #expect(try sent(host.requests[1])["favorite"] as? Bool == false)
         _ = try await client.doneTodos()
         _ = try await client.doneTodos(in: "To-dos/House.html", before: "x")
-        #expect(query(host.requests[2]) == ["dated": "true"])
-        #expect(query(host.requests[3]) == ["list": "To-dos/House.html", "before": "x"])
+        #expect(query(host.requests[2]) == ["people": "true", "dated": "true"])
+        #expect(query(host.requests[3]) == ["people": "true", "list": "To-dos/House.html", "before": "x"])
     }
 }

@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Clock, Pencil, Repea
 import { addDays, addMonths, dateOf, dateWords, daysFrom, firstWeekday, monthPage, today } from "./calendarTime";
 import { quickDays, readTime, startsTime, timeInputName, timeName } from "./days";
 import type { When } from "./days";
-import { followDay, kindOf, readRepeat, repeatFrom, repeatOf, repeatWords, weekdayInitial, weekdayName, writeRepeat } from "./repeats";
+import { followDay, goesBy, kindOf, readRepeat, repeatFrom, repeatOf, repeatWords, weekdayInitial, weekdayName, writeRepeat } from "./repeats";
 import type { Kind, Repeat, Unit } from "./repeats";
 
 const monthName = new Intl.DateTimeFormat(undefined, { month: "long" });
@@ -18,15 +18,21 @@ const ENDS_IN = 90;
  * When a to-do is for, in one place: today, tomorrow, the end of the week or a day from a month; then a time
  * on it, which is typed, and how it comes back. Days gone by can't be picked. It stays open while things are chosen, and a
  * press anywhere else is the end of it. One that has a day can have it taken away, with all that goes with it.
+ *
+ * One that's there already and repeats can be moved by itself, which is what another day does until it's said that all
+ * of them go: then how it repeats follows the day.
  */
 export default function DayPicker({
   when,
+  adding = false,
   onChange,
   onClose,
   opener,
   style,
 }: {
   when: When;
+  /** Whether it's for one that isn't there yet, which has no others to leave where they are. */
+  adding?: boolean;
   /** Told of each thing as it's chosen. */
   onChange?: (when: When) => void;
   /** Told what's been chosen once that's everything. */
@@ -37,9 +43,11 @@ export default function DayPicker({
 }) {
   const now = today();
   const [chosen, setChosen] = useState(when);
-  const { day, time, repeat } = chosen;
+  const { day, time, repeat, turn } = chosen;
   const [month, setMonth] = useState(() => addMonths(day !== null && day > now ? day : now, 0));
   const [own, setOwn] = useState(false);
+  // The day its repeat had it on as this was opened, for one that can be moved by itself.
+  const [home, setHome] = useState(adding || when.repeat === null ? null : (when.turn ?? when.day));
   // A time as it's being typed, or null when it isn't.
   const [typed, setTyped] = useState<string | null>(null);
   const timeField = useId();
@@ -77,9 +85,20 @@ export default function DayPicker({
   useLayoutEffect(() => {
     if (typed === null && document.activeElement === field.current) field.current?.select();
   }, [typed]);
-  const pick = (on: string) => choose({ day: on, repeat: followDay(repeat, day, on) });
   /** A time or a repeat goes with a day, which is today until it's another. */
   const on = day ?? now;
+  /** The day its repeat goes by. */
+  const by = turn ?? on;
+  // Not for one on several days of the week, say: another day for one of them says nothing of the rest.
+  const asks = home !== null && on !== home && goesBy(repeat, by);
+  const alone = (to: string): Partial<When> => ({ day: to, repeat: followDay(repeat, by, home!), turn: to === home ? null : home });
+  const together = (to: string): Partial<When> => ({ day: to, repeat: followDay(repeat, by, to), turn: null });
+  const pick = (to: string) => choose(home === null || (asks && turn === null) ? together(to) : alone(to));
+  /** However it repeats from now on, it's from the turn it's for. */
+  const repeats = (next: string | null) => {
+    setHome(home === null || next === null ? null : by);
+    choose({ day: next === null ? day : on, repeat: next, turn: next === null ? null : turn });
+  };
 
   useEffect(() => {
     const before = document.activeElement;
@@ -110,21 +129,21 @@ export default function DayPicker({
     return (
       <div className="day-picker" role="dialog" aria-label="Repeat" tabIndex={-1} ref={box} style={style}>
         <OwnSchedule
-          repeat={readRepeat(repeat) ?? repeatFrom(on, "WEEKLY")}
-          day={on}
-          onChange={(next) => choose({ day: on, repeat: writeRepeat(next) })}
+          repeat={readRepeat(repeat) ?? repeatFrom(by, "WEEKLY")}
+          day={by}
+          onChange={(next) => repeats(writeRepeat(next))}
           onBack={() => setOwn(false)}
         />
       </div>
     );
 
   const reads = typed === null ? null : readTime(typed);
-  const kind = kindOf(repeat, on);
+  const kind = kindOf(repeat, by);
   const first = firstWeekday();
   const { from, weeks } = monthPage(month, first);
   const days = daysFrom(from, weeks * 7);
   const shown = dateOf(month);
-  const named = (one: Exclude<Kind, "custom">) => repeatWords(repeatOf(one, on));
+  const named = (one: Exclude<Kind, "custom">) => repeatWords(repeatOf(one, by));
   return (
     <div className="day-picker" role="dialog" aria-label="Day" tabIndex={-1} ref={box} style={style}>
       <div className="day-quick">
@@ -176,6 +195,16 @@ export default function DayPicker({
           </button>
         ))}
       </div>
+      {asks && (
+        <div className="day-which" role="group" aria-label="Which to move">
+          <button type="button" aria-pressed={turn !== null} onClick={() => choose(alone(on))}>
+            Just this one
+          </button>
+          <button type="button" aria-pressed={turn === null} onClick={() => choose(together(on))}>
+            All of them
+          </button>
+        </div>
+      )}
       <div className="day-more">
         <div className="day-time">
           <label htmlFor={timeField}>
@@ -226,9 +255,9 @@ export default function DayPicker({
                 const next = event.target.value as Kind;
                 if (next === "custom") {
                   // Somewhere to start from that isn't one of those with a name: every other week.
-                  choose({ day: on, repeat: writeRepeat({ ...(readRepeat(repeat) ?? repeatFrom(on, "WEEKLY")), every: 2 }) });
+                  repeats(writeRepeat({ ...(readRepeat(repeat) ?? repeatFrom(by, "WEEKLY")), every: 2 }));
                   setOwn(true);
-                } else choose(next === "never" ? { repeat: null } : { day: on, repeat: repeatOf(next, on) });
+                } else repeats(repeatOf(next, by));
               }}
             >
               <option value="never">Never</option>
@@ -249,7 +278,7 @@ export default function DayPicker({
         </div>
       </div>
       {hasHadDay.current && (
-        <button type="button" className="day-none" onClick={() => onClose({ day: null, time: null, repeat: null })}>
+        <button type="button" className="day-none" onClick={() => onClose({ day: null, time: null, repeat: null, turn: null })}>
           No day
         </button>
       )}

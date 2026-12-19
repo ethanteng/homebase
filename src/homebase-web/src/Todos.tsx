@@ -1,26 +1,29 @@
 import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Calendar, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Ellipsis, Files,
-  FolderInput, GripVertical, Link2, LoaderCircle, NotebookPen, Pencil, Plus, Repeat, SkipForward, Trash2,
+  Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Calendar, CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleMinus,
+  Ellipsis, Files, FolderInput, GripVertical, Link2, LoaderCircle, NotebookPen, Pencil, Plus, Repeat, SkipForward, Trash2, UsersRound,
 } from "lucide-react";
 import { SignedOutError } from "./api";
-import type { LibraryEntry } from "./api";
 import { dayOf, today } from "./calendarTime";
 import DayPicker from "./DayPicker";
 import { dayHeading, dayName, overdue, past, timeName, whenName } from "./days";
 import type { When } from "./days";
 import Menu, { MenuItem } from "./Menu";
+import NameIt from "./NameIt";
 import Notice from "./Notice";
-import ShareDialog from "./ShareDialog";
+import { leaveShared, sawShared } from "./notesApi";
+import ShareWith from "./ShareWith";
+import type { Shareable } from "./ShareWith";
 import Sheet from "./Sheet";
 import { repeatShort, repeatWords } from "./repeats";
-import { deleteList, listDone, makeList, todosIn } from "./todosApi";
+import { canChange, deleteList, listDone, makeList, todosIn } from "./todosApi";
 import type { Todo, TodoChange, TodoList } from "./todosApi";
 import { NO_LIST, todoStore, under, why } from "./todoStore";
 import type { Row, TodoStore } from "./todoStore";
 import { unsavedWork } from "./unsaved";
 import { useDrag } from "./useDrag";
+import { Face, NewMark } from "./Whose";
 
 /** How often they're read again, and how soon while the host is still reading pages. */
 const AGAIN = 20_000;
@@ -49,19 +52,12 @@ function remembered(): Record<string, boolean> {
   }
 }
 
-const NONE: When = { day: null, time: null, repeat: null };
+const NONE: When = { day: null, time: null, repeat: null, turn: null };
 /** What's said of one that's in no list, where lists are named. */
 const NO_LIST_NAME = "No list";
 const nameOf = (list: TodoList) => (list.noList ? NO_LIST_NAME : list.name);
-
-const entryOf = (list: TodoList): LibraryEntry => ({
-  name: list.name,
-  path: list.path,
-  isDirectory: false,
-  size: null,
-  modifiedAt: new Date().toISOString(),
-  preview: "page",
-});
+/** The same where there's only text to tell one person's from another's of the same name. */
+const choiceOf = (list: TodoList) => (list.owner ? `${list.name} (${list.owner.name})` : nameOf(list));
 
 type Asking = { what: "new" } | { what: "rename" | "delete"; list: TodoList } | { what: "move"; row: Row };
 
@@ -80,6 +76,7 @@ export default function Todos({
   isAdmin,
   onShowLinks,
   onOpenSettings,
+  onSawShared,
 }: {
   userId: string;
   onSignedOut: () => void;
@@ -88,6 +85,8 @@ export default function Todos({
   isAdmin: boolean;
   onShowLinks: () => void;
   onOpenSettings?: () => void;
+  /** After looking at a list that's newly shared with them. */
+  onSawShared: () => void;
 }) {
   const store = useMemo(() => todoStore(userId), [userId]);
   store.onSignedOut = onSignedOut;
@@ -96,7 +95,7 @@ export default function Todos({
   const [completed, setCompleted] = useState(shownBefore);
   const [opened, setOpened] = useState(remembered);
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [sharing, setSharing] = useState<LibraryEntry[] | null>(null);
+  const [sharing, setSharing] = useState<Shareable | null>(null);
   const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
   const dismiss = useCallback(() => setNotice(null), []);
 
@@ -173,8 +172,24 @@ export default function Todos({
       // Not remembered, but still open or shut for as long as the page is.
     }
   };
+  // One that's newly shared has been looked at once it's been open. It's marked until they're read again, so as to be seen.
+  const seeing = useRef(new Set<string>());
+  const unseen = lists.filter((list) => list.isNew && isOpen(list) && !seeing.current.has(list.path)).map((list) => list.path).join("\n");
+  useEffect(() => {
+    if (!unseen) return;
+    const sees = unseen.split("\n");
+    for (const path of sees) seeing.current.add(path);
+    Promise.all(sees.map(sawShared))
+      .catch(() => sees.forEach((path) => seeing.current.delete(path)))
+      .finally(onSawShared);
+  }, [unseen, onSawShared]);
+
   const putBack = (list: TodoList) => arrange(() => store.archive(list, false));
   const archive = (list: TodoList) => arrange(() => store.archive(list, true), `${list.name} archived.`, () => void putBack(list));
+
+  /** Whether one can be changed: not in a list of somebody else's that's only to look at. */
+  const fixed = new Set(lists.filter((list) => !canChange(list)).map((list) => list.path));
+  const leave = (list: TodoList) => arrange(() => store.arrange(() => leaveShared(list.path, userId)), `${list.name} removed.`);
 
   // What's dragged goes among what it's let go of beside: those for a day, or those in a list.
   const put = (group: Row[], key: string, other: string, after: boolean, to: { day: string } | { list: TodoList }) => {
@@ -188,7 +203,7 @@ export default function Todos({
   };
   const putInList = (key: string, other: string, after: boolean) => {
     const list = lists.find((one) => inCard(one).some((row) => row.key === other));
-    if (list) put(inCard(list), key, other, after, { list });
+    if (list && canChange(list)) put(inCard(list), key, other, after, { list });
   };
   const byHand = useDrag("day", (key, over) => putOnDay(key, over.key, over.after));
   const inLists = useDrag("card", (key, over) => putInList(key, over.key, over.after));
@@ -211,6 +226,7 @@ export default function Todos({
         beside={{ before: group[at - 1]?.key, after: group[at + 1]?.key }}
         onNudge={(other, after) => (where === "day" ? putOnDay : putInList)(row.key, other, after)}
         onOpenNote={onOpenNote}
+        fixed={fixed.has(row.path)}
         onMove={(row.adding ? !listed.has(row.path) : lists.length > 1) ? () => setAsking({ what: "move", row }) : undefined}
       />
     );
@@ -258,7 +274,7 @@ export default function Todos({
           onSignedOut={onSignedOut}
           onBack={() => setAway(false)}
           onPutBack={(list) => void putBack(list)}
-          onDelete={(list) => setAsking({ what: "delete", list })}
+          onDelete={(list) => (list.owner ? void leave(list) : setAsking({ what: "delete", list }))}
         />
       ) : (
         <div className="todos-layout">
@@ -328,12 +344,24 @@ export default function Todos({
                       )}
                       <button type="button" className="todos-fold-name" aria-expanded={open} onClick={() => keep({ [list.path]: !open })}>
                         {open ? <ChevronDown size={17} aria-hidden="true" /> : <ChevronRight size={17} aria-hidden="true" />}
+                        {list.isNew && <NewMark />}
                         <span>{nameOf(list)}</span>
-                        {list.shared && <Link2 size={16} role="img" aria-label="Shared by link" />}
+                        <SharedHow list={list} />
                       </button>
-                      {!list.noList && (
+                      {list.owner && (
                         <Menu label={`More for ${list.name}`} trigger={<Ellipsis size={18} />} className="menu-right todos-tools">
-                          <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing([entryOf(list)])}>
+                          <MenuItem icon={<Archive size={18} />} onClick={() => void archive(list)}>
+                            Archive
+                          </MenuItem>
+                          <hr />
+                          <MenuItem icon={<CircleMinus size={18} />} look="danger" onClick={() => void leave(list)}>
+                            Remove from my to-dos
+                          </MenuItem>
+                        </Menu>
+                      )}
+                      {!list.noList && !list.owner && (
+                        <Menu label={`More for ${list.name}`} trigger={<Ellipsis size={18} />} className="menu-right todos-tools">
+                          <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing({ path: list.path, name: list.name, kind: "list", peopleSupported: typeof list.withPeople === "boolean" })}>
                             Share…
                           </MenuItem>
                           <MenuItem icon={<Pencil size={18} />} onClick={() => setAsking({ what: "rename", list })}>
@@ -358,7 +386,7 @@ export default function Todos({
                     {open && (
                       <>
                         <ul>{those.map((row) => item(row, "card", those))}</ul>
-                        <AddTo list={list} store={store} />
+                        {canChange(list) && <AddTo list={list} store={store} />}
                         {completed && list.path !== "" && <Completed key={list.path} list={list} store={store} onSignedOut={onSignedOut} onOpenNote={onOpenNote} />}
                       </>
                     )}
@@ -377,7 +405,7 @@ export default function Todos({
         </div>
       )}
       {asking?.what === "new" && (
-        <NameList
+        <NameIt
           title="New list"
           does="Create"
           onClose={() => setAsking(null)}
@@ -393,7 +421,7 @@ export default function Todos({
         />
       )}
       {asking?.what === "rename" && (
-        <NameList
+        <NameIt
           title={`Rename “${asking.list.name}”`}
           does="Rename"
           name={asking.list.name}
@@ -409,7 +437,7 @@ export default function Todos({
           <div className="edit-body">
             <p>
               It moves to Trash with everything in it, where you can restore it for 30 days.
-              {asking.list.shared && " Links to it stop working, and restoring it doesn’t bring them back."}
+              {(asking.list.shared || asking.list.withPeople) && " It stops being shared, and restoring it doesn’t share it again."}
             </p>
           </div>
           <div className="edit-actions">
@@ -432,7 +460,7 @@ export default function Todos({
       {asking?.what === "move" && (
         <Sheet title={asking.row.adding ? `Add “${asking.row.text}”` : `Move “${asking.row.text}”`} onClose={() => setAsking(null)}>
           <ul className="folder-list notes-move" aria-label="Lists">
-            {lists.map((list) => (
+            {lists.filter(canChange).map((list) => (
               <li key={list.path}>
                 <button
                   type="button"
@@ -445,21 +473,38 @@ export default function Todos({
                     else store.change(asking.row.key, { list: list.path });
                   }}
                 >
-                  <span>{nameOf(list)}</span>
+                  <span>{choiceOf(list)}</span>
                 </button>
               </li>
             ))}
           </ul>
         </Sheet>
       )}
-      <ShareDialog
-        entries={sharing}
-        isAdmin={isAdmin}
-        onClose={() => setSharing(null)}
-        onChanged={() => void store.load()}
-        onShowLinks={onShowLinks}
-        onOpenSettings={onOpenSettings}
-      />
+      {sharing && (
+        <ShareWith
+          what={sharing}
+          isAdmin={isAdmin}
+          onClose={() => setSharing(null)}
+          onChanged={() => void store.load()}
+          onShowLinks={onShowLinks}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
+    </>
+  );
+}
+
+/** Whose a list is, when it's somebody else's, or who else has it, when it's one's own. */
+function SharedHow({ list }: { list: TodoList }) {
+  return (
+    <>
+      {list.owner && (
+        <span className="todos-whose" role="img" aria-label={`Shared by ${list.owner.name}`} title={`Shared by ${list.owner.name}`}>
+          <Face person={list.owner} small />
+        </span>
+      )}
+      {list.withPeople && <UsersRound size={16} role="img" aria-label="Shared with people here" />}
+      {list.shared && <Link2 size={16} role="img" aria-label="Shared by link" />}
     </>
   );
 }
@@ -468,11 +513,12 @@ export default function Todos({
 const byFinger = () => window.matchMedia?.("(hover: none)").matches ?? false;
 
 /** How tall the panel for choosing when can be. */
-const TALLEST = 500;
+const TALLEST = 550;
 
 /** A button that opens the panel for choosing when under it. Something else can open it too. */
 function WhenButton({
   when,
+  adding,
   onChange,
   onClose,
   className,
@@ -482,6 +528,8 @@ function WhenButton({
   setOpen,
 }: {
   when: When;
+  /** Whether it's for one that isn't there yet. */
+  adding?: boolean;
   onChange?: (when: When) => void;
   /** Told what it's come to once that's everything. */
   onClose?: (when: When, initial: When) => void;
@@ -529,6 +577,7 @@ function WhenButton({
       {open && (
         <DayPicker
           when={when}
+          adding={adding}
           onChange={(chosen) => {
             latest.current = chosen;
             onChange?.(chosen);
@@ -558,7 +607,7 @@ function AddLine({ store }: { store: TodoStore }) {
   const [when, setWhen] = useState<When>(() => ({ ...NONE, day: today() }));
   const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState("");
-  const lists = store.lists.filter((one) => !one.noList);
+  const lists = store.lists.filter((one) => !one.noList && canChange(one));
   const list = lists.find((one) => one.path === chosen) ?? null;
   const { day, time, repeat } = when;
   const said = day === null ? "No day" : whenName(day, time);
@@ -590,6 +639,7 @@ function AddLine({ store }: { store: TodoStore }) {
       <span className="todos-choices">
         <WhenButton
           when={when}
+          adding
           onChange={setWhen}
           className="day-chip todos-choice"
           label={`Day: ${said}${repeat ? `, ${repeatWords(repeat).toLowerCase()}` : ""}`}
@@ -609,7 +659,7 @@ function AddLine({ store }: { store: TodoStore }) {
               <option value="">{NO_LIST_NAME}</option>
               {lists.map((one) => (
                 <option key={one.path} value={one.path}>
-                  {one.name}
+                  {choiceOf(one)}
                 </option>
               ))}
             </select>
@@ -669,6 +719,7 @@ function TodoRow({
   beside,
   onNudge,
   onOpenNote,
+  fixed,
   onMove,
 }: {
   row: Row;
@@ -679,6 +730,8 @@ function TodoRow({
   /** Puts it on the other side of the one beside it. */
   onNudge: (other: string, after: boolean) => void;
   onOpenNote: (path: string) => void;
+  /** Whether it's only to look at. */
+  fixed: boolean;
   onMove?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -688,11 +741,14 @@ function TodoRow({
   const change = (what: TodoChange) => store.change(row.key, what);
   const late = row.day !== null && overdue(row.day) && !row.done;
   // Its own line has gone by the time it's shut, if it's for another day.
-  const given = ({ day, time, repeat }: When, initial: When) => {
+  const given = ({ day, time, repeat, turn }: When, initial: When) => {
+    const moved = day !== initial.day || repeat !== initial.repeat || turn !== initial.turn;
     const what: TodoChange = {
       ...(day !== initial.day && { day }),
       ...(day !== null && time !== initial.time && { time }),
       ...(day !== null && repeat !== initial.repeat && { repeat }),
+      // Said whenever it could be another, since a day by itself moves only this one.
+      ...(day !== null && repeat !== null && moved && { turn }),
     };
     if (Object.keys(what).length > 0) change(what);
   };
@@ -742,9 +798,10 @@ function TodoRow({
   return (
     <li
       className={`todos-row ${drag.mark(row.key)}${row.done ? " done" : ""}${drag.held(row.key) ? " held" : ""}`.replace(/ +/g, " ")}
-      {...(!row.adding && !row.done && drag.thing(row.key))}
+      // Others can go beside one that's only to look at, on its day.
+      {...(!row.adding && !row.done && !(fixed && where === "card") && drag.thing(row.key))}
     >
-      {!row.adding && !row.done && (
+      {!row.adding && !row.done && !fixed && (
         <button type="button" className="drag-handle" aria-label={`Move ${row.text}`} title="Drag to move" {...drag.handle(row.key, beside)}>
           <GripVertical size={16} />
         </button>
@@ -753,7 +810,7 @@ function TodoRow({
         type="checkbox"
         aria-label={row.text}
         checked={row.done}
-        disabled={!!row.adding}
+        disabled={!!row.adding || fixed}
         onChange={(event) => change({ done: event.target.checked })}
       />
       {editing ? (
@@ -770,7 +827,7 @@ function TodoRow({
             if (event.key === "Escape") finish(false);
           }}
         />
-      ) : inNote || row.adding ? (
+      ) : inNote || row.adding || fixed ? (
         <span className="todos-words">{row.text}</span>
       ) : (
         <button
@@ -795,10 +852,10 @@ function TodoRow({
         )}
         {where === "day" && from(row, store.lists, onOpenNote)}
       </About>
-      {!row.adding && (
+      {!row.adding && !fixed && (
         <span className="todos-tools">
           <WhenButton
-            when={{ day: row.day, time: row.time, repeat: row.repeat }}
+            when={{ day: row.day, time: row.time, repeat: row.repeat, turn: row.turn }}
             onClose={given}
             className="icon-button"
             label={row.day === null ? "Add a day" : "Change the day"}
@@ -813,7 +870,7 @@ function TodoRow({
               Day, time, repeat…
             </MenuItem>
             {row.next !== null && !row.done && (
-              <MenuItem icon={<SkipForward size={18} />} onClick={() => change({ day: row.next })}>
+              <MenuItem icon={<SkipForward size={18} />} onClick={() => change({ day: row.next, turn: null })}>
                 Skip to {dayName(row.next)}
               </MenuItem>
             )}
@@ -864,9 +921,15 @@ function from(todo: Todo, lists: TodoList[], onOpenNote: (path: string) => void)
       <span>{todo.note}</span>
     </button>
   ) : (
-    <span className="todos-list">{todo.list}</span>
+    <span className="todos-list">
+      {todo.list}
+      <OwnerOf list={lists.find((list) => list.path === todo.path)} />
+    </span>
   );
 }
+
+/** Whose list one is in, after its name, when that's somebody else's. */
+const OwnerOf = ({ list }: { list?: TodoList }) => (list?.owner ? ` · ${list.owner.name}` : null);
 
 /** What's been completed, the last first: in a list, what was in it; and after the days, what had one, by the day it was done. */
 function Completed({
@@ -956,7 +1019,13 @@ function Completed({
   }
   const line = (todo: Todo, index: number) => (
     <li key={`${todo.id} ${index}`} className="todos-row done">
-      <input type="checkbox" aria-label={todo.text} checked onChange={() => void undo(todo)} />
+      <input
+        type="checkbox"
+        aria-label={todo.text}
+        checked
+        disabled={store.lists.some((one) => one.path === todo.path && !canChange(one))}
+        onChange={() => void undo(todo)}
+      />
       <span className="todos-words">{todo.text}</span>
       {!list && <About>{from(todo, store.lists, onOpenNote)}</About>}
     </li>
@@ -1043,7 +1112,7 @@ function Archived({
               <button type="button" className="todos-fold-name" aria-expanded={open === list.path} onClick={() => setOpen(open === list.path ? null : list.path)}>
                 {open === list.path ? <ChevronDown size={17} aria-hidden="true" /> : <ChevronRight size={17} aria-hidden="true" />}
                 <span>{list.name}</span>
-                {list.shared && <Link2 size={16} role="img" aria-label="Shared by link" />}
+                <SharedHow list={list} />
                 <span className="todos-count" aria-label={`${list.open} to do`}>
                   {list.open || ""}
                 </span>
@@ -1052,8 +1121,14 @@ function Archived({
                 <ArchiveRestore size={16} />
                 Put back
               </button>
-              <button type="button" className="icon-button" aria-label={`Delete ${list.name}`} title="Delete" onClick={() => onDelete(list)}>
-                <Trash2 size={17} />
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`${list.owner ? "Remove" : "Delete"} ${list.name}`}
+                title={list.owner ? "Remove" : "Delete"}
+                onClick={() => onDelete(list)}
+              >
+                {list.owner ? <CircleMinus size={17} /> : <Trash2 size={17} />}
               </button>
             </div>
             {open === list.path && inside?.path === list.path && (
@@ -1067,73 +1142,5 @@ function Archived({
         ))}
       </ul>
     </section>
-  );
-}
-
-/** A list's name, for a new one or in place of the one it has. */
-function NameList({
-  title,
-  does,
-  name = "",
-  onClose,
-  onName,
-}: {
-  title: string;
-  does: string;
-  name?: string;
-  onClose: () => void;
-  onName: (name: string) => Promise<void>;
-}) {
-  const [typed, setTyped] = useState(name);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => field.current?.select(), []);
-  return (
-    <Sheet title={title} onClose={onClose}>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (busy || !typed.trim()) return;
-          if (typed.trim() === name) return onClose();
-          setBusy(true);
-          setProblem("");
-          try {
-            await onName(typed.trim());
-            onClose();
-          } catch (failure) {
-            setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
-            setBusy(false);
-          }
-        }}
-      >
-        <div className="edit-body">
-          <label className="rename-label" htmlFor="list-name">
-            Name
-          </label>
-          <input
-            id="list-name"
-            ref={field}
-            className="path-input"
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            autoComplete="off"
-          />
-        </div>
-        {problem && (
-          <p className="error-message" role="alert">
-            {problem}
-          </p>
-        )}
-        <div className="edit-actions">
-          <button type="button" className="button secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="button primary" disabled={busy || !typed.trim()}>
-            {does}
-          </button>
-        </div>
-      </form>
-    </Sheet>
   );
 }

@@ -145,7 +145,8 @@ public static partial class PageMarkup
     private static LineMarks Marks(XmlReader reader, bool done)
     {
         return new LineMarks(done, Said("data-done", TaskLines.Moment), Said("data-day", TaskLines.Day), Word("data-time", TaskLines.Time),
-            Word("data-repeat", text => RepeatRule.Of(text)?.Text), Said("data-order", TaskLines.Order));
+            Word("data-repeat", text => RepeatRule.Of(text)?.Text), Said("data-order", TaskLines.Order),
+            Said("data-turn", TaskLines.Day));
 
         T? Said<T>(string name, Func<string?, T?> read) where T : struct =>
             reader.GetAttribute(name) is { } said ? read(said) ?? throw Refused() : null;

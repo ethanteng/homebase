@@ -831,6 +831,8 @@ export interface PageData {
   editable: boolean;
   /// Which version this is, sent back when it's saved so a newer one is never overwritten.
   etag: string;
+  /// Whether somebody has made it a favorite, where that isn't said in the page: one that's another person's.
+  favorite?: boolean;
 }
 
 /** A page saved from a version that has changed since. */
@@ -929,7 +931,7 @@ export async function sendFile(url: string, file: File, signal?: AbortSignal): P
 /** A request with a page in it, which a closed tab doesn't take with it when it's short enough. */
 export async function sendPage(url: string, method: "PUT" | "POST", body: object, save: PageSave, etag?: string): Promise<Response> {
   // With the day it is here, for a to-do that repeats and was ticked in the page to come back after.
-  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today(), supportsTaskPlans: true });
+  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today(), supportsTaskPlans: true, supportsTaskTurns: true });
   const response = await sending(
     fetch(url, {
       method,
@@ -975,7 +977,7 @@ export async function saveSharedPageCopy(token: string, path: string, content: s
   return { name: saved.name, inLink: saved.path != null };
 }
 
-async function putPage(url: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
+export async function putPage(url: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
   const answer = (await (await sendPage(url, "PUT", { content }, save, etag)).json()) as SavedPage;
   return { etag: answer.etag, merged: answer.merged === true };
 }

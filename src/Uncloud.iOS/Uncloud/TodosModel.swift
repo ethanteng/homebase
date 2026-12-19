@@ -32,6 +32,8 @@ final class TodosModel {
     private(set) var archived: [TodoList] = []
     /// Whether the host keeps a time, a repeat and an order, and lists that have been put away. One that's older doesn't.
     private(set) var plans = false
+    /// Whether the host can move one that repeats by itself.
+    private(set) var turns = false
     /// How many times they've been read, for whatever reads something else along with them.
     private(set) var reads = 0
     private(set) var days = NoteDays()
@@ -48,6 +50,9 @@ final class TodosModel {
         set { if !newValue { failure = nil } }
     }
 
+    /// Told once a list that's newly shared has been looked at, or isn't there any more.
+    @ObservationIgnored var looked: () async -> Void = {}
+    @ObservationIgnored private var seeing: Set<String> = []
     @ObservationIgnored private let client: UncloudClient
     @ObservationIgnored private let cache: MailCache
     @ObservationIgnored private let signedOut: (String) -> Void
@@ -108,6 +113,7 @@ final class TodosModel {
         lists = page.lists
         archived = page.archived ?? []
         plans = page.archived != nil
+        turns = page.turns == true
         stale.removeAll()
         reads += 1
     }
@@ -150,8 +156,29 @@ final class TodosModel {
     func list(at path: String) -> TodoList? { lists.first { $0.path == path } }
     /// Whether what's there is in no list, as far as anybody sees.
     func isNoList(_ path: String) -> Bool { list(at: path)?.noList == true }
-    /// Those a to-do can be put in by name.
+    /// Those that can be put in order.
     var named: [TodoList] { lists.filter { $0.noList != true } }
+    /// Those a to-do can be put in by name, which somebody else's that's only to look at can't.
+    var choices: [TodoList] { named.filter(\.canChange) }
+    /// Whether a to-do is in a list that's only to look at.
+    func isFixed(_ todo: Todo) -> Bool { list(at: todo.path)?.canChange == false }
+
+    /// A list that's newly shared has been looked at.
+    func see(_ path: String) {
+        guard seeing.insert(path).inserted else { return }
+        if let at = lists.firstIndex(where: { $0.path == path }) { lists[at].isNew = false }
+        Task {
+            do { try await client.sawShared(path) } catch { seeing.remove(path) }
+            await looked()
+        }
+    }
+
+    /// Has a list that's somebody else's off the person's.
+    func leave(_ list: TodoList) async throws {
+        try await asking { try await self.client.leaveShared(list.path) }
+        notice = String(localized: "\(list.name) removed.")
+        await looked()
+    }
 
     /// Lets go of what's been ticked just now, as when its screen is left: it's completed, like the rest of it.
     func tidy() {
@@ -292,6 +319,7 @@ final class TodosModel {
     private func dated(_ change: TodoChange) -> TodoChange {
         var change = change
         if plans { change.today = days.today }
+        if !turns { change.turn = nil }
         return change
     }
 
@@ -428,7 +456,7 @@ final class TodosModel {
             let ids = after.map { before.ids(in: path, after: $0, to: placed) } ?? [:]
             self.changes += 1
             if placed != path { (self.renamed[path], self.renamed[placed]) = (placed, nil) }
-            self.lists = self.lists.map { $0.path == path ? TodoList(path: placed, name: name, shared: $0.shared, open: $0.open, noList: $0.noList) : $0 }
+            self.lists = self.lists.map { $0.path == path ? $0.renamed(name, at: placed) : $0 }
             for at in (self.rows ?? []).indices where self.rows![at].todo.path == path {
                 // One whose new id isn't known can't be asked for until they've been read again.
                 if let id = ids[self.rows![at].todo.id] { self.rows![at].todo.id = id } else { self.stale.insert(self.rows![at].id) }

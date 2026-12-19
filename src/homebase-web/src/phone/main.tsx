@@ -165,11 +165,11 @@ const phone = {
     editor?.focus();
     return done;
   },
-  when(day: string | null, time: string | null, repeat: string | null) {
+  when(day: string | null, time: string | null, repeat: string | null, turn: string | null) {
     const line = picking;
     const at = line?.at();
     picking = null;
-    if (editor && line && at !== undefined) setWhen(at, line.when, { day, time, repeat })(editor.state, editor.dispatch);
+    if (editor && line && at !== undefined) setWhen(at, line.when, { day, time, repeat, turn })(editor.state, editor.dispatch);
   },
   /** Whether a note that's open is a favorite, which the app has told the host. */
   favorite: (path: string, favorite: boolean) => {
@@ -208,6 +208,8 @@ const phone = {
   },
   /** Saves everything that isn't, and says whether it could in this long. */
   settle: (most: number) => unsavedWork.settle(most),
+  /** Saves everything, names it and lets go of it, with no note open, for renaming a notebook they're in. Says whether it could. */
+  finish: () => unsavedWork.finish(),
 };
 window.phone = phone;
 // A box in a note isn't somewhere to type, but WebKit takes pressing one for pressing the page around it, which would

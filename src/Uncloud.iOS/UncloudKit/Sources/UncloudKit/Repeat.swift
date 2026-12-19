@@ -84,10 +84,13 @@ public struct Repeat: Equatable, Sendable {
     /// Which of those with a name it is for a to-do on a day, or nil when it's a schedule of somebody's own.
     public func kind(on day: CalendarDay) -> Kind? { Kind.allCases.first { Repeat($0, from: day) == self } }
 
+    /// Whether it's on a day only because something of that day is: its one weekday, or its date. Then it can follow it.
+    public func goes(by day: CalendarDay) -> Bool { self == Repeat(unit, from: day, every: every, until: until) }
+
     /// For a to-do that's been given another day. What went by the day it had goes by the new one: every Wednesday, moved
     /// to a Friday, is every Friday. Days that were chosen apart from it stay.
     public func following(_ from: CalendarDay?, to day: CalendarDay) -> Repeat {
-        guard let from, self == Repeat(unit, from: from, every: every, until: until) else { return self }
+        guard let from, goes(by: from) else { return self }
         return Repeat(unit, from: day, every: every, until: until)
     }
 

@@ -130,6 +130,8 @@ private struct NotesList: View {
     @Environment(AppModel.self) private var model
     @State private var naming = false
     @State private var name = ""
+    @State private var renaming: Notebook?
+    @State private var sharing: Shareable?
     @FocusState private var searching: Bool
 
     var body: some View {
@@ -162,7 +164,37 @@ private struct NotesList: View {
         .overlay { placeholder }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New Note", systemImage: "square.and.pencil") { open(.note(.new(notes.notebook))) }
+                Button("New Note", systemImage: "square.and.pencil") { open(.note(.new(notes.notebookToWriteIn))) }
+            }
+            // What can be done with the notebook that's listed, on the other side so that what's between them doesn't move.
+            if let book = notes.ownNotebook {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("More", systemImage: "ellipsis") {
+                        Button("Share…", systemImage: "square.and.arrow.up") { sharing = Shareable(path: book.path, title: book.name, kind: .notebook) }
+                        if notes.canRename(book) {
+                            Button("Rename…", systemImage: "pencil") {
+                                name = book.name
+                                renaming = book
+                            }
+                        }
+                    }
+                }
+            } else if let book = notes.theirNotebook {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("More", systemImage: "ellipsis") {
+                        Button("Remove from Shared with Me", systemImage: "minus.circle", role: .destructive) { Task { await notes.leave(book) } }
+                    }
+                }
+            }
+        }
+        .sheet(item: $sharing) { ShareSheet(what: $0) }
+        .alert("Rename Notebook", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { book in
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") {
+                let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !wanted.isEmpty, wanted != book.name else { return }
+                Task { await notes.rename(book, to: wanted) }
             }
         }
         .alert("New Notebook", isPresented: $naming) {
@@ -190,13 +222,29 @@ private struct NotesList: View {
         Menu {
             book(nil, "All Notes", "doc.on.doc")
             if notes.todos.plans {
-                Toggle("Favorites", systemImage: "star", isOn: Binding(get: { notes.favorites }, set: { _ in notes.show(nil, favorites: true) }))
+                Toggle("Favorites", systemImage: "star", isOn: Binding(get: { notes.favorites }, set: { _ in notes.show(nil, only: .favorites) }))
+            }
+            if notes.books?.others == true || notes.books?.anyShared == true {
+                Toggle(isOn: Binding(get: { notes.onlyShared }, set: { _ in notes.show(nil, only: .shared) })) {
+                    Label("Shared with Me", systemImage: "person.2")
+                    if notes.newlyShared.notes > 0 { Text("\(notes.newlyShared.notes) new") }
+                }
             }
             let own = books("notes")
             if !own.isEmpty { Section { ForEach(own) { book($0.path, $0.name, "text.book.closed") } } }
             ForEach([("evernote", "Evernote"), ("notion", "Notion")], id: \.0) { from, name in
                 let theirs = books(from)
                 if !theirs.isEmpty { Section(name) { ForEach(theirs) { book($0.path, $0.name, "text.book.closed") } } }
+            }
+            if let theirs = notes.books?.sharedNotebooks, !theirs.isEmpty {
+                Section("Shared Notebooks") {
+                    ForEach(theirs) { one in
+                        Toggle(isOn: Binding(get: { notes.notebook == one.path }, set: { _ in notes.show(one.path) })) {
+                            Label(one.name, systemImage: "text.book.closed")
+                            Text(one.isNew ? "\(one.owner.name), new" : one.owner.name)
+                        }
+                    }
+                }
             }
             Section {
                 Button("New Notebook", systemImage: "plus") {
@@ -216,7 +264,7 @@ private struct NotesList: View {
     private func books(_ from: String) -> [Notebook] { notes.books?.notebooks.filter { $0.from == from } ?? [] }
 
     private func book(_ path: String?, _ name: String, _ symbol: String) -> some View {
-        Toggle(name, systemImage: symbol, isOn: Binding(get: { !notes.favorites && notes.notebook == path }, set: { _ in notes.show(path) }))
+        Toggle(name, systemImage: symbol, isOn: Binding(get: { !notes.favorites && !notes.onlyShared && notes.notebook == path }, set: { _ in notes.show(path) }))
     }
 
     @ViewBuilder
@@ -235,7 +283,13 @@ private struct NotesList: View {
             }
         } else if shown.isEmpty {
             if notes.listing.query.isEmpty {
-                ContentUnavailableView(notes.favorites ? "No Favorites Yet" : "No Notes Yet", systemImage: notes.favorites ? "star" : "note.text")
+                if notes.favorites {
+                    ContentUnavailableView("No Favorites Yet", systemImage: "star")
+                } else if notes.onlyShared {
+                    ContentUnavailableView("Nothing Shared with You Yet", systemImage: "person.2")
+                } else {
+                    ContentUnavailableView("No Notes Yet", systemImage: "note.text")
+                }
             } else {
                 ContentUnavailableView.search(text: notes.listing.query)
             }
@@ -244,8 +298,8 @@ private struct NotesList: View {
 }
 
 extension Note {
-    /// A page from somewhere else has nowhere to say so, and an older host doesn't keep it.
-    var canBeFavorite: Bool { favorite != nil && kind != "other" }
+    /// A page from somewhere else has nowhere to say so, unless it's somebody else's, and an older host doesn't keep it.
+    var canBeFavorite: Bool { favorite != nil && (kind != "other" || owner != nil) }
 }
 
 extension ShapeStyle where Self == Color {
@@ -260,15 +314,23 @@ private struct NoteRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
+                if note.isNew == true { NewMark() }
                 Text(note.title)
                     .font(.headline)
                     .lineLimit(1)
                 if note.favorite == true { Image(systemName: "star.fill").font(.caption).foregroundStyle(.favorite).accessibilityLabel("Favorite") }
+                if note.withPeople == true { Image(systemName: "person.2").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Shared with people here") }
                 if note.shared { Image(systemName: "link").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Shared") }
                 Spacer()
                 Text(days.changed(note.changed))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+            }
+            if let owner = note.owner {
+                HStack(spacing: 7) {
+                    Face(person: owner, size: 20)
+                    Text(owner.name).font(.subheadline)
+                }
             }
             if !note.words.isEmpty {
                 Text(note.words)
@@ -281,6 +343,8 @@ private struct NoteRow: View {
         .padding(.vertical, 2)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+        // The line under it starts where it does, and not at the first of its words, which a mark can come before.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 }
 
@@ -333,82 +397,5 @@ struct MoveNoteSheet: View {
             Label(name, systemImage: path == nil ? "note.text" : "text.book.closed")
         }
         .tint(.primary)
-    }
-}
-
-// MARK: - Sharing
-
-/// A link to a note or a list: the one there is, or a new one, and what the people with it can do.
-struct ShareSheet: View {
-    let path: String
-    let title: String
-    @Environment(NotesModel.self) private var notes
-    @Environment(\.dismiss) private var dismiss
-    @State private var access = SharedLink.Access.view
-    @State private var links: SharedLinks?
-    @State private var failure: String?
-    @State private var making = false
-
-    private var link: SharedLink? { links?.links.first { $0.shares(only: path) && $0.access == access.rawValue && $0.url != nil } }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("People with the link", selection: $access) {
-                        Text("Viewer").tag(SharedLink.Access.view)
-                        Text("Commenter").tag(SharedLink.Access.comment)
-                        Text("Editor").tag(SharedLink.Access.edit)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                Section {
-                    if let url = link?.url.flatMap(URL.init(string:)) {
-                        ShareLink(item: url) { Label("Share Link…", systemImage: "square.and.arrow.up") }
-                        Button("Copy Link", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.url = url
-                            notes.notice = String(localized: "Link copied.")
-                            dismiss()
-                        }
-                    } else {
-                        Button { Task { await make() } } label: {
-                            if making { ProgressView() } else { Label("Create Link", systemImage: "link.badge.plus") }
-                        }
-                        .disabled(links == nil || making)
-                    }
-                } footer: {
-                    if let failure { Text(failure).foregroundStyle(.red) } else if links?.reachable == false {
-                        Text("Nobody else can open links yet, because Access from anywhere is off.")
-                    }
-                }
-            }
-            .navigationTitle("Share “\(title)”")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
-        }
-        .presentationDetents([.medium])
-        .task { await read() }
-    }
-
-    private func read() async {
-        do {
-            let read = try await notes.client.sharedLinks()
-            links = read
-            // What it's shared as already comes first.
-            if let there = read.links.first(where: { $0.shares(only: path) }), let now = SharedLink.Access(rawValue: there.access) { access = now }
-        } catch { failure = error.localizedDescription }
-    }
-
-    private func make() async {
-        making = true
-        defer { making = false }
-        do {
-            _ = try await notes.client.share(path, access: access)
-            links = try await notes.client.sharedLinks()
-            failure = nil
-            await notes.load()
-        } catch { failure = error.localizedDescription }
     }
 }
