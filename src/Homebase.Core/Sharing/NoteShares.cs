@@ -18,7 +18,8 @@ public sealed record NoteShare(
     /// It as something in the files of whoever has it, or null when it's only in Notes. The folder of all of an app's notes is
     /// shared as a notebook for the notes straight in it, and not for everything it holds.
     /// </summary>
-    internal SharedFile? InFiles => Files && (Kind != NoteShareKind.Notebook || Path.Contains('/'))
+    internal SharedFile? InFiles => Files && (Kind != NoteShareKind.Notebook
+        || !Notes.NotesService.Areas.Any(area => area.Folder.Equals(Path, StringComparison.OrdinalIgnoreCase)))
         ? new SharedFile(Id, OwnerId, PersonId, Path, Access, Seen, Kind) : null;
 }
 

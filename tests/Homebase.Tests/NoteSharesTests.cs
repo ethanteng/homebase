@@ -1043,6 +1043,10 @@ public sealed class NoteSharesTests : IAsyncLifetime
         // Changed from Notes it stays there, and from My files it comes to be.
         Assert.NotNull(shares.Share("ada", "bo", "Notion/Uncloud", NoteShareKind.Notebook, ShareAccess.View).InFiles);
         Assert.NotNull(shares.Share("ada", "bo", "Notes/Gifts.html", NoteShareKind.Note, ShareAccess.View, files: true).InFiles);
+        // Moving the legacy import root must not turn its notes-only permission into access to all the files in it.
+        shares.Follow("ada", [new EditedEntry("Notion", "Old import"), new EditedEntry("Old import/Uncloud", "Uncloud")]);
+        Assert.Null(Assert.Single(shares.With("bo"), share => share.Path == "Old import").InFiles);
+        Assert.NotNull(Assert.Single(shares.With("bo"), share => share.Path == "Uncloud").InFiles);
     }
 
     [Fact]

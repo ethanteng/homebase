@@ -582,8 +582,10 @@ public sealed class FileSharesTests : IAsyncLifetime
         Assert.Empty(await NotesOf(_theo));
     }
 
-    [Fact]
-    public async Task A_folder_that_becomes_a_notebook_or_stops_being_one_is_still_shared_once()
+    [Theory]
+    [InlineData("Home", "Home/Trip")]
+    [InlineData("", "Trip")]
+    public async Task A_folder_that_becomes_a_notebook_or_stops_being_one_is_still_shared_once(string destination, string moved)
     {
         // Shared while there was nothing in it but files, and then there's a note.
         Put("priya", "Notion/Trip/Ticket.txt", "seat 4");
@@ -611,16 +613,17 @@ public sealed class FileSharesTests : IAsyncLifetime
         Assert.Empty(await Shared(_theo));
 
         // Out of Notes, it's a folder that he has, as she's told, and can stop.
-        await Read(await Do(_priya, "move", new { paths = new[] { "Notion/Trip" }, destination = "Home" }));
+        await Read(await Do(_priya, "move", new { paths = new[] { "Notion/Trip" }, destination }));
         Assert.Empty(await NotesOf(_sam));
         Assert.Equal("view", Text(Assert.Single(await Shared(_sam)), "access"));
-        Assert.Equal("view", Text(await People("Home/Trip"), "access"));
-        await Read(await ShareAsync(_priya, "sam", "edit", "Home/Trip"));
+        Assert.Equal("view", Text(await People(moved), "access"));
+        await Read(await ShareAsync(_priya, "sam", "edit", moved));
         Assert.Equal("edit", Text(Assert.Single(await Shared(_sam)), "access"));
-        await Read(await ShareAsync(_priya, "sam", null, "Home/Trip"));
+        await Read(await ShareAsync(_priya, "sam", null, moved));
         Assert.Empty(await Shared(_sam));
-        await Read(await Do(_priya, "move", new { paths = new[] { "Home/Trip" }, destination = "Notion" }));
+        await Read(await Do(_priya, "move", new { paths = new[] { moved }, destination = "Notion" }));
         Assert.Empty(await NotesOf(_sam));
+        Assert.Empty(await Shared(_sam));
     }
 
     [Fact]

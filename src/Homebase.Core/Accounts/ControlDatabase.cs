@@ -557,7 +557,8 @@ public sealed class ControlDatabase(string directory)
 
     /// <summary>
     /// A notebook shared before it was kept whether that was from My files may have been, and is a folder, so it's in My files
-    /// for whoever has it from now on. A note or a list by itself is most likely from Notes, and stays there.
+    /// for whoever has it from now on, except a root notebook which only shares notes straight in the folder. A note or a
+    /// list by itself is most likely from Notes, and stays there.
     /// </summary>
     private static void NotesInFiles(SqliteConnection connection)
     {
@@ -572,7 +573,7 @@ public sealed class ControlDatabase(string directory)
         migrate.Transaction = transaction;
         migrate.CommandText = """
             ALTER TABLE note_shares ADD COLUMN in_files INTEGER NOT NULL DEFAULT 0;
-            UPDATE note_shares SET in_files = 1 WHERE kind = 'notebook';
+            UPDATE note_shares SET in_files = 1 WHERE kind = 'notebook' AND instr(path, '/') > 0;
             """;
         migrate.ExecuteNonQuery();
         transaction.Commit();
