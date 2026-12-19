@@ -37,6 +37,7 @@ import ImportStatus, { useImportJob } from "./ImportStatus";
 import UploadStatus, { UnfinishedStatus, useUpload } from "./Uploads";
 import { StorageCard, StoragePill } from "./StorageMeter";
 import FileBrowser from "./FileBrowser";
+import { StarsContext, useStarState } from "./stars";
 import Bin from "./Bin";
 import SharedLinks from "./SharedLinks";
 import Backups from "./Backups";
@@ -237,6 +238,25 @@ function AccountMenu({
         </div>
       )}
     </div>
+  );
+}
+
+function AccountStars({ children }: { children: ReactNode }) {
+  const [problem, setProblem] = useState("");
+  const stars = useStarState(setProblem);
+  return (
+    <StarsContext.Provider value={stars}>
+      {problem && (
+        <div className="edit-notice failed" role="alert">
+          <TriangleAlert size={16} />
+          <span>{problem}</span>
+          <button className="icon-button" aria-label="Dismiss" onClick={() => setProblem("")}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+      {children}
+    </StarsContext.Provider>
   );
 }
 
@@ -1005,6 +1025,7 @@ export default function App() {
         <main>
           <PlaceContext value={{ user: me.id, view, note: openingNote, reminder: view === "calendar" ? reminded : null }}>
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
+            <AccountStars key={me.id}>
             <PageDrafts host="own" account={me.id} />
             {view === "account" ? (
               <MyAccount
@@ -1239,6 +1260,7 @@ export default function App() {
                 <p className="muted">Your files will be here once they do.</p>
               </div>
             )}
+            </AccountStars>
           </div>
           </PlaceContext>
         </main>

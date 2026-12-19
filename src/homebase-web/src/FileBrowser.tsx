@@ -146,14 +146,14 @@ export default function FileBrowser({
 }: Props) {
   // Your own pages, which go back to signing in when the session has ended.
   const pages = useMemo(() => ({ ...ownPages, signedOut: onSignedOut }), [onSignedOut]);
-  const [listing, setListing] = useState<DirectoryListing | null>(null);
+  const [listing, setListing] = useState<(DirectoryListing & { starVersion: number }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
   // What searching this folder and every folder under it last found, which stays on screen while
   // the next search, for more or less of the name, is on its way.
-  const [found, setFound] = useState<{ term: string; results: SearchResults } | null>(null);
+  const [found, setFound] = useState<{ term: string; results: SearchResults; starVersion: number } | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [sort, setSort] = useState<Sort>("name");
@@ -169,7 +169,7 @@ export default function FileBrowser({
   // Why files dropped here weren't taken, such as there being no room for them, or why rows
   // dragged onto a folder couldn't go there.
   const [problem, setProblem] = useState("");
-  const { star, starred, listing: listingStars } = useStars(setProblem);
+  const { star, starred, version: starVersion, outstanding } = useStars(setProblem);
   // Files held over the list. Counted rather than tracked by where they went: entering a row is
   // also leaving the list, and not every browser says where a drag went when it left.
   const [dropping, setDropping] = useState(false);
@@ -254,18 +254,25 @@ export default function FileBrowser({
     setViewing(null);
     setChecked(new Set());
     // A star just given on the page before this one is on its way, and belongs among the favorites.
-    const heard = starsHeard().then(() => {
-      const listed = listingStars();
-      const asked = favorites
-        ? api<Pick<DirectoryListing, "entries">>("/files/favorites", { signal: controller.signal })
-        : api<DirectoryListing>(`/files?${new URLSearchParams({ path })}`, { signal: controller.signal });
-      return asked.then((result) => ({ result: { path, skippedCount: 0, indexedAt: "", ...result }, listed }));
-    });
+    const pending = outstanding();
+    const heard = pending ? starsHeard(pending) : Promise.resolve();
     heard
-      .then(({ result, listed }) => {
+      .then(async () => {
         if (controller.signal.aborted) return;
-        setListing(result);
-        listed();
+        const listedAt = starVersion();
+        const stillSending = outstanding();
+        const result = favorites
+          ? await api<Pick<DirectoryListing, "entries">>("/files/favorites", { signal: controller.signal })
+          : await api<DirectoryListing>(`/files?${new URLSearchParams({ path })}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setListing({ path, skippedCount: 0, indexedAt: "", ...result, starVersion: listedAt });
+        // If the wait was cut short, a favorite may not have been listed at all. Read again once
+        // those writes settle, even if they were made on the other page.
+        if (favorites && stillSending) {
+          void stillSending.then(() => {
+            if (!controller.signal.aborted) setRefresh((value) => value + 1);
+          });
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
@@ -281,7 +288,7 @@ export default function FileBrowser({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [rootPath, path, favorites, refresh, revision, listingStars]);
+  }, [rootPath, path, favorites, refresh, revision, starVersion, outstanding]);
   // A file asked for from elsewhere, opened once its folder is listed.
   useEffect(() => {
     if (!opening || !listing) return;
@@ -311,11 +318,12 @@ export default function FileBrowser({
     setSearching(true);
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
+      const listedAt = starVersion();
       api<SearchResults>(`/files/search?${new URLSearchParams({ path, q: term })}`, {
         signal: controller.signal,
       })
         .then((result) => {
-          if (!controller.signal.aborted) setFound({ term, results: result });
+          if (!controller.signal.aborted) setFound({ term, results: result, starVersion: listedAt });
         })
         .catch((error: unknown) => {
           if (!controller.signal.aborted)
@@ -331,7 +339,7 @@ export default function FileBrowser({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [term, path, rootPath, refresh, revision]);
+  }, [term, path, rootPath, refresh, revision, starVersion]);
 
   const folderSizes = useFolderSizes(
     (listing?.entries ?? [])
@@ -365,6 +373,7 @@ export default function FileBrowser({
   // in this folder — keeps only what holds every word typed, so a name narrows as soon as it's typed.
   const settled = term && found?.term === term ? found.results.entries : null;
   const words = wordsOf(term);
+  const entriesStarVersion = term && found ? found.starVersion : listing?.starVersion ?? 0;
   const entries = (settled ?? ((term ? found?.results : null) ?? listing)?.entries ?? [])
     .filter((entry) => {
       if (settled) return true;
@@ -584,7 +593,7 @@ export default function FileBrowser({
         <div className="page-title">
           <h1>{favorites ? "Favorites" : nameOf(path)}</h1>
           {path && listing && (
-            <StarButton name={nameOf(path)} on={starred({ path, favorite: listing.favorite })} size={22} onStar={(on) => changeStar(path, on)} />
+            <StarButton name={nameOf(path)} on={starred({ path, favorite: listing.favorite }, listing.starVersion)} size={22} onStar={(on) => changeStar(path, on)} />
           )}
           {!path && !favorites && (
             <span className="private-chip">
@@ -1052,7 +1061,7 @@ export default function FileBrowser({
                               </Link2>
                             )}
                           </button>
-                          <StarButton name={called} on={starred(entry)} onStar={(on) => changeStar(entry.path, on)} />
+                          <StarButton name={called} on={starred(entry, entriesStarVersion)} onStar={(on) => changeStar(entry.path, on)} />
                         </div>
                       </td>
                       <td className="date-cell">

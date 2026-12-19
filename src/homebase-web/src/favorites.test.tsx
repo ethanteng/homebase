@@ -57,6 +57,8 @@ async function serve(address: string, init?: RequestInit) {
     else favorites.delete(path);
     return json({ favorite });
   }
+  if (url.pathname === "/files/search")
+    return json({ path, entries: PATHS.map(entry).filter((one) => one.name.includes(url.searchParams.get("q") ?? "")), complete: true });
   if (url.pathname === "/files")
     return json({
       path,
@@ -154,6 +156,48 @@ describe("Favorites", () => {
     expect(asked).not.toContain("GET /files/favorites");
     letGo();
     await star("passport.jpg, in My files");
+  });
+
+  it("refreshes Favorites when a star finishes after the list has stopped waiting for it", async () => {
+    let letGo = () => {};
+    hold = new Promise((resolve) => (letGo = resolve));
+    await openFiles();
+    fireEvent.click(await star("passport.jpg"));
+    goTo("Favorites");
+    // The list can still be read after three seconds, even while the star is on its way.
+    await screen.findByRole("heading", { name: "No favorites yet" }, { timeout: 5000 });
+    letGo();
+    await star("passport.jpg, in My files");
+    expect(asked.filter((one) => one === "GET /files/favorites")).toHaveLength(2);
+  }, 8000);
+
+  it("reports a failed star on Favorites even after leaving My files", async () => {
+    let letGo = () => {};
+    hold = new Promise((resolve) => (letGo = resolve));
+    refuse = true;
+    await openFiles();
+    fireEvent.click(await star("passport.jpg"));
+    goTo("Favorites");
+    await screen.findByRole("heading", { name: "Favorites", level: 1 });
+    letGo();
+    expect(await screen.findByRole("alert")).toHaveTextContent("“passport.jpg” is no longer here.");
+    expect(await screen.findByRole("heading", { name: "No favorites yet" })).toBeInTheDocument();
+  });
+
+  it("keeps a search result starred when refresh returns its old status before the write finishes", async () => {
+    let letGo = () => {};
+    hold = new Promise((resolve) => (letGo = resolve));
+    await openFiles();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "quote" } });
+    const quote = () => screen.findByRole("button", { name: /Favorite quote.pdf/ });
+    fireEvent.click(await quote());
+    expect(await quote()).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(asked.filter((one) => one === "GET /files/search")).toHaveLength(2));
+    letGo();
+    await waitFor(() => expect(favorites).toContain("Studio/Lee/quote.pdf"));
+    await waitFor(() => expect(asked.filter((one) => one === "GET /files")).toHaveLength(2));
+    expect(await quote()).toHaveAttribute("aria-pressed", "true");
   });
 
   it("are left as the last thing said of them, however quickly it's said", async () => {
