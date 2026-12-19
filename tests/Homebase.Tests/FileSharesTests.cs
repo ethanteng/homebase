@@ -588,12 +588,27 @@ public sealed class FileSharesTests : IAsyncLifetime
         // Shared while there was nothing in it but files, and then there's a note.
         Put("priya", "Notion/Trip/Ticket.txt", "seat 4");
         await Read(await ShareAsync(_priya, "sam", "edit", "Notion/Trip"));
+        await Read(await ShareAsync(_priya, "theo", "edit", "Notion/Trip"));
+        var address = Text(Assert.Single(await Shared(_sam)), "path");
+        await Read(await _sam.PostAsync($"/api/files/shared/seen?path={Query(address)}", null));
         Put("priya", "Notion/Trip/Plan.html", "<h1>Plan</h1>");
         Task<JsonElement> People(string path) => Task.Run(async () => (await Read(await Do(_priya, "people", new { paths = new[] { path } }))).GetProperty("people")[0]);
         Assert.Equal("edit", Text(await People("Notion/Trip"), "access"));
         await Read(await ShareAsync(_priya, "sam", "view", "Notion/Trip"));
         Assert.Equal("view", Text(Assert.Single(await Shared(_sam)), "access"));
         Assert.Equal(["Plan"], await NotesOf(_sam));
+        // What he has open there is where it was, and he's looked at it already.
+        Assert.Equal(address, Text(Assert.Single(await Shared(_sam)), "path"));
+        Assert.Equal("seat 4", await _sam.GetStringAsync($"/api/files/file?path={Query($"{address}/Ticket.txt")}"));
+        Assert.Equal((0, 0), ((await New(_sam)).Notes, (await New(_sam)).Files));
+        // The same when it's Notes that she changes it from, and then it's one thing to stop there.
+        var his = Text(Assert.Single(await Shared(_theo)), "path");
+        Task<HttpResponseMessage> FromNotes(string? access) => _priya.PutAsJsonAsync($"/api/notes/people?path={Query("Notion/Trip")}", new { person = Id("theo"), access });
+        await Read(await FromNotes("comment"));
+        var folder = Assert.Single(await Shared(_theo));
+        Assert.Equal((his, "comment", true), (Text(folder, "path"), Text(folder, "access"), folder.GetProperty("isNew").GetBoolean()));
+        await Read(await FromNotes(null));
+        Assert.Empty(await Shared(_theo));
 
         // Out of Notes, it's a folder that he has, as she's told, and can stop.
         await Read(await Do(_priya, "move", new { paths = new[] { "Notion/Trip" }, destination = "Home" }));

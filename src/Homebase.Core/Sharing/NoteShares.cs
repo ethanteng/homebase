@@ -49,7 +49,8 @@ public sealed class NoteShares(ControlDatabase database)
 
     /// <summary>
     /// Shares something with somebody, or changes what they can do with it. It's new to them only the first time: being
-    /// able to do more or less with it doesn't make it another.
+    /// able to do more or less with it doesn't make it another. Nor does being notes: a folder that was shared as files before
+    /// there was a note in it is the same share, by the address they have for it, and in their files still.
     /// </summary>
     /// <param name="seen">Whether they know of it already, having made it themselves.</param>
     /// <param name="files">Whether it's shared from My files. Once it has been it stays in theirs, wherever it's changed from.</param>
@@ -58,17 +59,25 @@ public sealed class NoteShares(ControlDatabase database)
     {
         using var turn = database.Sharing.Take(ownerId);
         using var connection = database.Open();
-        Sql.Run(connection, null, """
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var now = Sql.Time(DateTimeOffset.UtcNow);
+        var (was, since, looked) = Sql.Rows(connection, transaction,
+            "SELECT id, created_at, seen_at FROM file_shares WHERE owner_id = $owner AND person_id = $person AND path = $path",
+            row => ((string?)row.GetString(0), row.GetString(1), row.IsDBNull(2) ? null : row.GetString(2)),
+            ("$owner", ownerId), ("$person", personId), ("$path", path)).FirstOrDefault();
+        Sql.Run(connection, transaction, """
             INSERT INTO note_shares(id, owner_id, person_id, path, kind, access, created_at, seen_at, in_files)
             VALUES ($id, $owner, $person, $path, $kind, $access, $now, $seen, $files)
             ON CONFLICT(owner_id, person_id, path) DO UPDATE SET access = excluded.access, kind = excluded.kind,
-                in_files = MAX(in_files, excluded.in_files)
-            """, ("$id", Guid.NewGuid().ToString("N")), ("$owner", ownerId), ("$person", personId), ("$path", path),
+                seen_at = IFNULL(seen_at, excluded.seen_at), in_files = MAX(in_files, excluded.in_files)
+            """, ("$id", was ?? Guid.NewGuid().ToString("N")), ("$owner", ownerId), ("$person", personId), ("$path", path),
             ("$kind", kind.ToString().ToLowerInvariant()), ("$access", ShareAccessNames.Name(access)),
-            ("$now", Sql.Time(DateTimeOffset.UtcNow)), ("$seen", seen ? Sql.Time(DateTimeOffset.UtcNow) : null),
-            ("$files", files ? 1 : 0));
-        return Sql.Rows(connection, null, $"{Columns} WHERE owner_id = $owner AND person_id = $person AND path = $path", Row,
+            ("$now", since ?? now), ("$seen", looked ?? (seen ? now : null)), ("$files", files || was is not null ? 1 : 0));
+        if (was is not null) Sql.Run(connection, transaction, "DELETE FROM file_shares WHERE id = $id", ("$id", was));
+        var share = Sql.Rows(connection, transaction, $"{Columns} WHERE owner_id = $owner AND person_id = $person AND path = $path", Row,
             ("$owner", ownerId), ("$person", personId), ("$path", path)).Single();
+        transaction.Commit();
+        return share;
     }
 
     /// <summary>Stops sharing something with somebody, if it was.</summary>

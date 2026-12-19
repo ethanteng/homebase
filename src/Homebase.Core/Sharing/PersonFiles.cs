@@ -320,8 +320,8 @@ public sealed class PersonFiles(
             if (inNotes)
             {
                 await notes.For(me).ShareAsync(path, personId, access, cancellationToken, files: true);
-                // Shared as any folder is from before there were notes in it, it's shared once, as the dialog says.
-                shares.Stop(me.Id, personId ?? "", path);
+                // It can be shared as any folder is, from before there were notes in it, which sharing it makes the same share.
+                if (access is null) shares.Stop(me.Id, personId ?? "", path);
                 continue;
             }
             // Moved out of Notes since it was shared, it's still what it was for whoever has it, and is again if it's put back.
