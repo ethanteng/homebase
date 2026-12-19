@@ -132,6 +132,23 @@ public sealed class AppAskingTests : AppTestBase
     }
 
     [Fact]
+    public async Task Mail_only_consent_from_an_older_client_keeps_existing_notes_and_files_grants()
+    {
+        await using var host = CreateApp();
+        var (ada, home, _) = await SetUpAsync(host);
+        var root = await TestHost.UserRootAsync(ada);
+        Directory.CreateDirectory(Path.Combine(root, "Private"));
+        await using var connected = await UsingAsync(host, ada, notes: "read", files: "names", leftOut: "Private");
+        await AnswerAsync(ada, Query(), true, home);
+        var apps = await ada.GetFromJsonAsync<JsonElement>("/api/apps");
+        var connectedApp = apps.GetProperty("apps")[0];
+        Assert.Equal("read", connectedApp.GetProperty("notes").GetString());
+        Assert.Equal("names", connectedApp.GetProperty("files").GetString());
+        var detail = await ada.GetFromJsonAsync<JsonElement>($"/api/apps/{connectedApp.GetProperty("id").GetString()}");
+        Assert.Equal("Private", detail.GetProperty("leftOut")[0].GetString());
+    }
+
+    [Fact]
     public async Task Nobody_is_asked_until_theyre_signed_in_and_nothing_is_fetched_for_them()
     {
         await using var app = CreateApp();

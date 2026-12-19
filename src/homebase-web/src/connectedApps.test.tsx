@@ -306,11 +306,13 @@ describe("My account", () => {
 
   it("shows mail permissions on a host without notes or files support", async () => {
     apps.apps = apps.apps.map((app) => ({ ...app, notes: undefined, files: undefined }));
-    detail = { ...detail, notes: undefined, files: undefined, leftOut: undefined };
+    detail = { ...detail, notes: undefined, files: undefined, leftOut: undefined,
+      activity: detail.activity.map((did) => ({ ...did, area: undefined, change: undefined })) };
     await open();
     expect(screen.getByRole("heading", { name: "Claude" })).toBeVisible();
     expect(screen.getByRole("switch", { name: /ada@gmail\.com/ })).toBeVisible();
     expect(screen.queryByText("Notes and files")).toBeNull();
+    expect(screen.getByText("Searched mail for “roof”")).toBeVisible();
   });
 
   it("changes one thing at a time of what it can do with notes and files", async () => {

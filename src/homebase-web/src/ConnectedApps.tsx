@@ -411,38 +411,38 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
             </section>
           )}
           {app.notes !== undefined && app.files !== undefined && (
-          <section className="account-section" aria-labelledby="app-notes-files">
-            <h2 id="app-notes-files">Notes and files</h2>
-            <div className="settings-card app-list">
-              <AppUse
-                choose={<strong id="app-notes">Notes</strong>}
-                levels={
-                  <>
-                    {app.notes !== "none" && (
-                      <Levels label="What it can do with notes" levels={NOTES} level={app.notes} onChange={(notes) => change({ notes })} disabled={busy} />
-                    )}
-                    <Switch on={app.notes !== "none"} onChange={(on) => change({ notes: on ? "read" : "none" })} labelledBy="app-notes" disabled={busy} />
-                  </>
-                }
-              />
-              <AppUse
-                choose={<strong id="app-files">Files</strong>}
-                levels={
-                  <>
-                    {app.files !== "none" && (
-                      <Levels label="What it can search in files" levels={FILES} level={app.files} onChange={(files) => change({ files })} disabled={busy} />
-                    )}
-                    <Switch on={app.files !== "none"} onChange={(on) => change({ files: on ? "names" : "none" })} labelledBy="app-files" disabled={busy} />
-                  </>
-                }
-                under={
-                  app.files !== "none" && (
-                    <LeftOut folders={app.leftOut ?? []} onChange={(folder, leftOut) => change({ folder, leftOut })} disabled={busy} />
-                  )
-                }
-              />
-            </div>
-          </section>
+            <section className="account-section" aria-labelledby="app-notes-files">
+              <h2 id="app-notes-files">Notes and files</h2>
+              <div className="settings-card app-list">
+                <AppUse
+                  choose={<strong id="app-notes">Notes</strong>}
+                  levels={
+                    <>
+                      {app.notes !== "none" && (
+                        <Levels label="What it can do with notes" levels={NOTES} level={app.notes} onChange={(notes) => change({ notes })} disabled={busy} />
+                      )}
+                      <Switch on={app.notes !== "none"} onChange={(on) => change({ notes: on ? "read" : "none" })} labelledBy="app-notes" disabled={busy} />
+                    </>
+                  }
+                />
+                <AppUse
+                  choose={<strong id="app-files">Files</strong>}
+                  levels={
+                    <>
+                      {app.files !== "none" && (
+                        <Levels label="What it can search in files" levels={FILES} level={app.files} onChange={(files) => change({ files })} disabled={busy} />
+                      )}
+                      <Switch on={app.files !== "none"} onChange={(on) => change({ files: on ? "names" : "none" })} labelledBy="app-files" disabled={busy} />
+                    </>
+                  }
+                  under={
+                    app.files !== "none" && (
+                      <LeftOut folders={app.leftOut ?? []} onChange={(folder, leftOut) => change({ folder, leftOut })} disabled={busy} />
+                    )
+                  }
+                />
+              </div>
+            </section>
           )}
           <Activity activity={app.activity} onUndo={undo} busy={busy} />
         </>

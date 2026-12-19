@@ -70,9 +70,9 @@ export interface AppActivity {
   kind: "search" | "read" | "held" | "made" | "changed" | "deleted" | "moved" | "book-made" | "book-named" | "book-deleted";
   what: string;
   detail: string;
-  area: "mail" | "notes" | "files";
+  area?: "mail" | "notes" | "files";
   /** For a change: what was different, and whether it's been undone. */
-  change: { id: string; undone: boolean; diff: AppDiff | null } | null;
+  change?: { id: string; undone: boolean; diff: AppDiff | null } | null;
 }
 
 export interface ConnectedAppDetail extends Omit<ConnectedApp, "accounts"> {
@@ -161,7 +161,7 @@ export function activityWords({ kind, what, area, detail }: Pick<AppActivity, "k
   switch (kind) {
     case "search":
       // With words it looked for, where; without, what it says is where.
-      return what.startsWith("“") ? `Searched ${area} for ${what}` : `Searched ${what}`;
+      return what.startsWith("“") ? `Searched ${area ?? "mail"} for ${what}` : `Searched ${what}`;
     case "read":
       return `Read “${what}”`;
     case "held":

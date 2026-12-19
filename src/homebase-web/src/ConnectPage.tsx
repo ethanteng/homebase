@@ -222,38 +222,38 @@ function Question({
           </fieldset>
         )}
         {ask.notes !== undefined && ask.files !== undefined && (
-        <fieldset className="connect-accounts">
-          <legend>Notes and files</legend>
-          <div className="settings-card app-list">
-            <AppUse
-              choose={
-                <label className="app-choose">
-                  <input type="checkbox" checked={notes !== "none"} onChange={() => setNotes(notes === "none" ? "read" : "none")} disabled={busy} />
-                  <strong>Notes</strong>
-                </label>
-              }
-              levels={notes !== "none" && <Levels label="What it can do with notes" levels={NOTES} level={notes} onChange={setNotes} disabled={busy} />}
-            />
-            <AppUse
-              choose={
-                <label className="app-choose">
-                  <input type="checkbox" checked={files !== "none"} onChange={() => setFiles(files === "none" ? "names" : "none")} disabled={busy} />
-                  <strong>Files</strong>
-                </label>
-              }
-              levels={files !== "none" && <Levels label="What it can search in files" levels={FILES} level={files} onChange={setFiles} disabled={busy} />}
-              under={
-                files !== "none" && (
-                  <LeftOut
-                    folders={leftOut}
-                    onChange={(folder, out) => setLeftOut((now) => (out ? [...now.filter((one) => one !== folder), folder] : now.filter((one) => one !== folder)))}
-                    disabled={busy}
-                  />
-                )
-              }
-            />
-          </div>
-        </fieldset>
+          <fieldset className="connect-accounts">
+            <legend>Notes and files</legend>
+            <div className="settings-card app-list">
+              <AppUse
+                choose={
+                  <label className="app-choose">
+                    <input type="checkbox" checked={notes !== "none"} onChange={() => setNotes(notes === "none" ? "read" : "none")} disabled={busy} />
+                    <strong>Notes</strong>
+                  </label>
+                }
+                levels={notes !== "none" && <Levels label="What it can do with notes" levels={NOTES} level={notes} onChange={setNotes} disabled={busy} />}
+              />
+              <AppUse
+                choose={
+                  <label className="app-choose">
+                    <input type="checkbox" checked={files !== "none"} onChange={() => setFiles(files === "none" ? "names" : "none")} disabled={busy} />
+                    <strong>Files</strong>
+                  </label>
+                }
+                levels={files !== "none" && <Levels label="What it can search in files" levels={FILES} level={files} onChange={setFiles} disabled={busy} />}
+                under={
+                  files !== "none" && (
+                    <LeftOut
+                      folders={leftOut}
+                      onChange={(folder, out) => setLeftOut((now) => (out ? [...now.filter((one) => one !== folder), folder] : now.filter((one) => one !== folder)))}
+                      disabled={busy}
+                    />
+                  )
+                }
+              />
+            </div>
+          </fieldset>
         )}
         <p>
           {ask.accounts.length > 0 && "It can’t send, move or delete mail. "}
