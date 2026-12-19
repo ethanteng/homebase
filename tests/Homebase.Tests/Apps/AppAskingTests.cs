@@ -139,7 +139,8 @@ public sealed class AppAskingTests : AppTestBase
         var root = await TestHost.UserRootAsync(ada);
         Directory.CreateDirectory(Path.Combine(root, "Private"));
         await using var connected = await UsingAsync(host, ada, notes: "read", files: "names", leftOut: "Private");
-        await AnswerAsync(ada, Query(), true, home);
+        var answer = await AnswerAsync(ada, Query(), true, home);
+        (await TradeAsync(host, CodeIn(answer))).EnsureSuccessStatusCode();
         var apps = await ada.GetFromJsonAsync<JsonElement>("/api/apps");
         var connectedApp = apps.GetProperty("apps")[0];
         Assert.Equal("read", connectedApp.GetProperty("notes").GetString());
