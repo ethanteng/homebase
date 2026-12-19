@@ -76,6 +76,7 @@ struct SharedFilesTests {
         #expect(SharedAddress.names(in: "House/Papers") == ["House", "Papers"])
         #expect(SharedAddress.top(of: ".shared/a/Family photos/Maine/Boat.jpg") == ".shared/a/Family photos")
         #expect(SharedAddress.isOne(".shared/a/x") && !SharedAddress.isOne("shared/a"))
+        #expect(SharedAddress.share(of: ".shared/a/Boiler.html") == ".shared/a" && SharedAddress.share(of: ".shared/b.html") == ".shared/b.html")
     }
 
     @Test func whatIsOnlyToLookAtIsAskedForAsTheHostShowsIt() {

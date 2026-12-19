@@ -157,11 +157,18 @@ final class NotesModel {
         }
     }
 
-    /// Something shared has been looked at: it isn't new here at once, or to the host from now on.
+    /// Something shared has been looked at: it isn't new here at once, or to the host from now on. A note has been looked at as
+    /// the notebook it's in too, and with that every note in it that isn't also shared by itself.
     func see(_ path: String) {
         guard seeing.insert(path).inserted else { return }
-        if let at = notes?.firstIndex(where: { $0.path == path }) { notes?[at].isNew = false }
-        if let at = books?.sharedNotebooks?.firstIndex(where: { $0.path == path }) { books?.sharedNotebooks?[at].isNew = false }
+        let seen = Set([path, about(path)?.notebook].compactMap { $0 })
+        notes = notes?.map { note in
+            guard seen.contains(note.path) || (note.leaves != true && note.notebook.map(seen.contains) == true) else { return note }
+            var note = note
+            note.isNew = false
+            return note
+        }
+        if let at = books?.sharedNotebooks?.firstIndex(where: { seen.contains($0.path) }) { books?.sharedNotebooks?[at].isNew = false }
         Task {
             // If it can't be said, it's said the next time it's looked at.
             do { try await client.sawShared(path) } catch { seeing.remove(path) }
@@ -202,7 +209,7 @@ final class NotesModel {
             take(page, as: asked)
             if asked.query.isEmpty { await cache.keep(page, as: Self.name(asked)) }
             // Something new in the list is on the tab as well, without waiting for its next look.
-            if page.notes.count(where: { $0.isNew == true }) > newlyShared.notes { await readNew() }
+            if Set(page.notes.filter { $0.isNew == true }.map { SharedAddress.share(of: $0.path) }).count > newlyShared.notes { await readNew() }
             // A notebook that's gone has nothing to list.
             if let notebook = asked.notebook, !shelf.notebooks.contains(where: { $0.path == notebook }),
                shelf.sharedNotebooks?.contains(where: { $0.path == notebook }) != true { show(nil) }

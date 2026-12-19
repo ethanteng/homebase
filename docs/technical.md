@@ -255,9 +255,13 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   `POST /api/files/people` with `{ paths }` answers everybody else here with what they can do with those (`mixed` when it
   isn't the same for all of them, and `folder` for what they can because of a folder it's in), and `PUT` with
   `{ paths, person, access }` changes it for one, or stops with no `access`.
-- **Notes stay in Notes.** A note, a notebook or a to-do list is shared as that wherever it's shared from, and is in Notes or
-  To-dos for whoever has it ([notes.md](notes.md#sharing-with-people)), and not here as well. Anything else in those folders, or
-  all of **Notes**, is files like any other.
+- **Notes are in both.** A note, a notebook or a to-do list is shared as that wherever it's shared from, and is in Notes or
+  To-dos for whoever has it ([notes.md](notes.md#sharing-with-people)). Shared from My files, it's in **Shared with me** there
+  too, as the folder or the file it is (`note_shares.in_files`): a notebook holds files that Notes doesn't show, and somebody who
+  shared a folder says it's in their files. At first it was only in Notes, until the user shared a folder from Notion in December
+  2026 and it wasn't to be found. It's one share in both places: changed, stopped, looked at or taken off the list in one, it
+  is in the other. Shared from Notes it's only there, and an Editor of a notebook doesn't get to move and delete what's in it as
+  one of a folder does. All of **Notes**, or of what came from Evernote or Notion, is a folder like any other.
 - Shares are in `file_shares` in `homebase.db`, by owner, person and path. They follow a move or a rename, end when what
   they're of is deleted, and aren't brought back by restoring it. Turning an account off ends nothing but hides what it
   shares, and deleting one deletes its shares. A favorite of somebody else's file is kept by where its owner has it

@@ -203,7 +203,8 @@ and over clearing it all whenever the app is opened, in December 2026.
 - **What's newly shared goes as each is opened**, as [its mark in Notes](notes.md#sharing-with-people) does, rather than all at
   once. Nothing is sent when something's shared, so with the app closed it's in the number from the next notification of
   something else. It's in the number of every phone that's told of anything, reminders included, and of none that isn't. What
-  can't be looked for just now, in a folder or on a drive that's out of reach, stays in it.
+  can't be looked for just now, in a folder or on a drive that's out of reach, stays in it. A notebook shared from somebody's
+  files is new in both Files and Notes, and once in the number.
 - **Looking anywhere counts**, in the app or on the web. Each says so as Mail, Chat or Calendar comes on screen and as it's
   left, for what came meanwhile (`POST /api/badge/looked`, with `section`). The host keeps when, in `looked`.
 - **The host counts** (`Badge.cs`), and `GET /api/badge` answers for the phone whose session asks.

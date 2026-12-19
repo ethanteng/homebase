@@ -132,7 +132,9 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   }
   if (path === "/notes/shared/new") return json({ notes: [...theirs.values(), ...theirBooks].filter((one) => one.isNew).length, lists: 0 });
   if (path === "/notes/shared/seen") {
-    for (const one of [theirs.get(at), theirBooks.find((book) => book.path === at)]) if (one) one.isNew = false;
+    // A note in a notebook that's new has been looked at as that, and so has every other in it.
+    const book = theirBooks.find((one) => one.path === at || one.path === theirs.get(at)?.notebook);
+    for (const one of [theirs.get(at), book, ...[...theirs.values()].filter((note) => book && note.notebook === book.path)]) if (one) one.isNew = false;
     return json({ seen: true });
   }
   if (path === "/notes/shared") {
@@ -992,6 +994,27 @@ describe("Notes shared with people here", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from Shared with me" }));
     await waitFor(() => expect(rows()).toEqual([expect.stringContaining("Maine"), "Boiler"]));
     expect(await screen.findByText("Removed.")).toBeInTheDocument();
+  });
+
+  it("say they're new in a notebook that is, until one of them's been opened", async () => {
+    const home = ".shared/home";
+    theirBooks = [{ path: home, name: "Home", access: "edit", isNew: true }];
+    theirs.set(PRINTER, { access: "view" });
+    for (const name of ["Paint", "Gutters"]) {
+      server.put(`${home}/${name}.html`, `<h1>${name}</h1>`);
+      theirs.set(`${home}/${name}.html`, { access: "edit", notebook: home, leaves: false, isNew: true });
+    }
+    server.put("Notes/Zebra.html", "<h1>Zebra</h1>");
+    await openNotes();
+    const marks = () => within(document.querySelector<HTMLElement>(".notes-rows")!).queryAllByRole("img", { name: "New" });
+    await waitFor(() => expect(rows().slice(0, 3)).toEqual(["Zebra", "Gutters", "Paint"]));
+    expect(marks()).toHaveLength(2);
+    expect(await screen.findByRole("button", { name: /^Notes, \d newly shared$/ })).toBeInTheDocument();
+    fireEvent.click(row("Paint"));
+    await waitFor(() => expect(marks()).toHaveLength(0));
+    expect(await screen.findByRole("button", { name: "Notes" })).toBeInTheDocument();
+    expect(theirBooks[0].isNew).toBe(false);
+    expect(asked.filter((one) => one.startsWith("POST /notes/shared/seen")).length).toBe(1);
   });
 
   it("come by the notebook too, which is had off the list whole", async () => {

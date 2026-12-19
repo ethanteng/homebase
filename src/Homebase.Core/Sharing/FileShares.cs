@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Homebase.Core.Accounts;
 using Homebase.Core.Chat;
 using Microsoft.Data.Sqlite;
@@ -8,31 +7,20 @@ namespace Homebase.Core.Sharing;
 /// <summary>A file or a folder that somebody shares with another person here.</summary>
 /// <param name="Path">Where it is in its owner's folder. Never shown to whoever it's shared with.</param>
 /// <param name="Seen">Whether they've looked at it since.</param>
-public sealed record SharedFile(string Id, string OwnerId, string PersonId, string Path, ShareAccess Access, bool Seen);
+/// <param name="InNotes">What it is in Notes, when it's shared as that and is in their files as well, or null.</param>
+public sealed record SharedFile(string Id, string OwnerId, string PersonId, string Path, ShareAccess Access, bool Seen, NoteShareKind? InNotes = null);
 
 /// <summary>
 /// The files and folders people here share with each other from My files (docs/technical.md, Sharing with people here). It's
 /// kept with the accounts and not with anybody's files, and goes with what's shared when that's moved or renamed, as a link
 /// does. Nothing here decides who may share what, or whether it's still there: <see cref="PersonFiles"/> does. What's in
-/// Notes is shared there (<see cref="NoteShares"/>), however somebody came to share it.
+/// Notes is kept as shared there (<see cref="NoteShares"/>), however somebody came to share it, with whether it's in files too.
 /// </summary>
 public sealed class FileShares(ControlDatabase database)
 {
-    private readonly ConcurrentDictionary<string, object> _changes = new(StringComparer.Ordinal);
-
     // Final upload placement is synchronous. Hold the same owner's turn as share changes for that short phase only,
     // after the library edit locks have been acquired.
-    internal IDisposable PlacementTurn(string ownerId)
-    {
-        var gate = _changes.GetOrAdd(ownerId, _ => new object());
-        Monitor.Enter(gate);
-        return new Turn(gate);
-    }
-
-    private sealed class Turn(object gate) : IDisposable
-    {
-        public void Dispose() => Monitor.Exit(gate);
-    }
+    internal IDisposable PlacementTurn(string ownerId) => database.Sharing.Take(ownerId);
 
     private static readonly string[] Tables = ["file_shares", "file_share_favorites", "file_share_companions"];
 

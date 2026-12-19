@@ -492,31 +492,120 @@ public sealed class FileSharesTests : IAsyncLifetime
         Assert.False((await ShareAsync(_priya, "sam", "view", "")).IsSuccessStatusCode);
     }
 
-    [Fact]
-    public async Task Whats_in_notes_is_shared_there_from_either_place()
+    private async Task<string> Note(string title, string? notebook = null) =>
+        Text(await Read(await _priya.PostAsJsonAsync("/api/notes", new { notebook, content = $"<h1>{title}</h1>" })), "path");
+
+    private async Task<string> Travel() => Text(await Read(await _priya.PostAsJsonAsync("/api/notes/notebooks", new { name = "Travel" })), "path");
+
+    private static async Task<(int Notes, int Files, int Number)> New(HttpClient client)
     {
-        async Task<string> Note(string title, string? notebook = null) =>
-            Text(await Read(await _priya.PostAsJsonAsync("/api/notes", new { notebook, content = $"<h1>{title}</h1>" })), "path");
-        var book = Text(await Read(await _priya.PostAsJsonAsync("/api/notes/notebooks", new { name = "Travel" })), "path");
+        var now = await Read(await client.GetAsync("/api/notes/shared/new"));
+        var badge = await Read(await client.GetAsync("/api/badge?files=true"));
+        Assert.Equal(now.GetProperty("files").GetInt32(), badge.GetProperty("files").GetInt32());
+        return (now.GetProperty("notes").GetInt32(), now.GetProperty("files").GetInt32(), badge.GetProperty("count").GetInt32());
+    }
+
+    private static async Task<string[]> NotesOf(HttpClient client) => (await Read(await client.GetAsync("/api/notes?people=true&shared=true")))
+        .GetProperty("notes").EnumerateArray().Select(one => Text(one, "title")).Order().ToArray();
+
+    [Fact]
+    public async Task Notes_shared_from_my_files_are_there_and_in_notes_as_one_thing()
+    {
+        var book = await Travel();
         await Note("Lisbon", book);
+        await Note("Porto", book);
         var alone = await Note("Gifts");
         Put("priya", $"{book}/Ticket.txt", "seat 4");
+        // A phone that's told of something has what's shared in its number.
+        await Read(await _sam.PutAsJsonAsync("/api/reminders/device", new { token = new string('a', 64), sandbox = true }));
 
-        await Read(await ShareAsync(_priya, "sam", "comment", book, alone));
-        Assert.Empty(await Shared(_sam));
-        var notes = (await Read(await _sam.GetAsync("/api/notes?people=true&shared=true"))).GetProperty("notes").EnumerateArray().ToArray();
-        Assert.Equal(["Gifts", "Lisbon"], notes.Select(one => Text(one, "title")).Order().ToArray());
-        var people = await Read(await _priya.GetAsync($"/api/notes/people?path={Query(book)}"));
-        Assert.Equal("comment", Text(people.GetProperty("people")[0], "access"));
-        Assert.Equal("comment", Text((await Read(await Do(_priya, "people", new { paths = new[] { book } }))).GetProperty("people")[0], "access"));
-        // My files says who has it too.
+        await Read(await ShareAsync(_priya, "sam", "edit", book));
+        var folder = Assert.Single(await Shared(_sam));
+        Assert.Equal(("Travel", "edit", true, true), (Text(folder, "name"), Text(folder, "access"), folder.GetProperty("isNew").GetBoolean(), folder.GetProperty("leaves").GetBoolean()));
+        Assert.Equal(["Lisbon", "Porto"], await NotesOf(_sam));
+        Assert.Equal((1, 1, 1), await New(_sam));
+        // All that's in it, and what isn't a note too.
+        var address = Text(folder, "path");
+        Assert.Equal(["Lisbon.html", "Porto.html", "Ticket.txt"], Names(await Open(_sam, address)));
+        Assert.Equal("seat 4", await _sam.GetStringAsync($"/api/files/download?path={Query($"{address}/Ticket.txt")}"));
+        // Looked at in one, it's not new in the other.
+        await Read(await _sam.PostAsync($"/api/files/shared/seen?path={Query(address)}", null));
+        Assert.Equal((0, 0, 0), await New(_sam));
+
+        // It's a folder like any that's shared, to an editor, and the notebook itself stays its owner's.
+        await Refused(HttpStatusCode.Forbidden, Do(_sam, "delete", new { paths = new[] { address } }), "only they can delete it");
+        await Upload(_sam, address, "Menu.txt", "soup");
+        await Read(await Do(_sam, "delete", new { paths = new[] { $"{address}/Lisbon.html" } }));
+        Assert.Equal(["Lisbon.html"], await Trash(_priya));
+        Assert.False(Has("priya", $"{book}/Lisbon.html"));
+
+        // Both places say who has it and change the same thing.
+        Assert.Equal("edit", Text((await Read(await _priya.GetAsync($"/api/notes/people?path={Query(book)}"))).GetProperty("people")[0], "access"));
+        await Read(await _priya.PutAsJsonAsync($"/api/notes/people?path={Query(book)}", new { person = Id("sam"), access = "view" }));
+        Assert.Equal("view", Text(Assert.Single(await Shared(_sam)), "access"));
+        await Refused(HttpStatusCode.Forbidden, _sam.GetAsync($"/api/files/download?path={Query($"{address}/Ticket.txt")}"));
+        Assert.Equal("view", Text((await Read(await Do(_priya, "people", new { paths = new[] { $"{book}/Ticket.txt" } }))).GetProperty("people")[0], "folder"));
         var listed = (await Open(_priya, "Notes")).GetProperty("entries").EnumerateArray().Single(one => Text(one, "name") == "Travel");
-        Assert.Equal("sam", listed.GetProperty("people")[0].GetString());
+        Assert.Equal(["sam"], listed.GetProperty("people").EnumerateArray().Select(one => one.GetString()!).ToArray());
+
+        // A note by itself is the same, and off the list in one place it's off in the other.
+        await Read(await ShareAsync(_priya, "sam", "edit", alone));
+        var gifts = Text((await Shared(_sam)).Single(one => Text(one, "name") == "Gifts.html"), "path");
+        Assert.True((await _sam.GetAsync($"/api/files/page?path={Query(gifts)}")).IsSuccessStatusCode);
+        await Read(await _sam.DeleteAsync($"/api/files/shared?path={Query(gifts)}"));
+        Assert.Equal(["Porto"], await NotesOf(_sam));
+        await Read(await ShareAsync(_priya, "sam", null, book));
+        Assert.Empty(await Shared(_sam));
+        Assert.Empty(await NotesOf(_sam));
+        await Refused(HttpStatusCode.NotFound, _sam.GetAsync($"/api/files?path={Query(address)}"));
+    }
+
+    [Fact]
+    public async Task What_is_shared_from_notes_is_only_there_until_its_shared_from_my_files()
+    {
+        var book = await Travel();
+        await Note("Lisbon", book);
+        await Read(await _priya.PutAsJsonAsync($"/api/notes/people?path={Query(book)}", new { person = Id("sam"), access = "edit" }));
+        Assert.Equal(["Lisbon"], await NotesOf(_sam));
+        Assert.Empty(await Shared(_sam));
+        Assert.Equal((1, 0), ((await New(_sam)).Notes, (await New(_sam)).Files));
+        // My files says so, and from there it's in both.
+        Assert.Equal("edit", Text((await Read(await Do(_priya, "people", new { paths = new[] { book } }))).GetProperty("people")[0], "access"));
+        await Read(await ShareAsync(_priya, "sam", "comment", book));
+        Assert.Equal(("Travel", "comment"), (Text(Assert.Single(await Shared(_sam)), "name"), Text(Assert.Single(await Shared(_sam)), "access")));
 
         // A file there that's no note is a file, and all of Notes is a folder.
-        await Read(await ShareAsync(_priya, "sam", "view", $"{book}/Ticket.txt"));
-        await Read(await ShareAsync(_priya, "sam", "view", "Notes"));
-        Assert.Equal(["Notes", "Ticket.txt"], (await Shared(_sam)).Select(one => Text(one, "name")).Order().ToArray());
+        Put("priya", $"{book}/Ticket.txt", "seat 4");
+        await Read(await ShareAsync(_priya, "theo", "view", $"{book}/Ticket.txt"));
+        await Read(await ShareAsync(_priya, "theo", "view", "Notes"));
+        Assert.Equal(["Notes", "Ticket.txt"], (await Shared(_theo)).Select(one => Text(one, "name")).Order().ToArray());
+        Assert.Empty(await NotesOf(_theo));
+    }
+
+    [Fact]
+    public async Task A_folder_that_becomes_a_notebook_or_stops_being_one_is_still_shared_once()
+    {
+        // Shared while there was nothing in it but files, and then there's a note.
+        Put("priya", "Notion/Trip/Ticket.txt", "seat 4");
+        await Read(await ShareAsync(_priya, "sam", "edit", "Notion/Trip"));
+        Put("priya", "Notion/Trip/Plan.html", "<h1>Plan</h1>");
+        Task<JsonElement> People(string path) => Task.Run(async () => (await Read(await Do(_priya, "people", new { paths = new[] { path } }))).GetProperty("people")[0]);
+        Assert.Equal("edit", Text(await People("Notion/Trip"), "access"));
+        await Read(await ShareAsync(_priya, "sam", "view", "Notion/Trip"));
+        Assert.Equal("view", Text(Assert.Single(await Shared(_sam)), "access"));
+        Assert.Equal(["Plan"], await NotesOf(_sam));
+
+        // Out of Notes, it's a folder that he has, as she's told, and can stop.
+        await Read(await Do(_priya, "move", new { paths = new[] { "Notion/Trip" }, destination = "Home" }));
+        Assert.Empty(await NotesOf(_sam));
+        Assert.Equal("view", Text(Assert.Single(await Shared(_sam)), "access"));
+        Assert.Equal("view", Text(await People("Home/Trip"), "access"));
+        await Read(await ShareAsync(_priya, "sam", "edit", "Home/Trip"));
+        Assert.Equal("edit", Text(Assert.Single(await Shared(_sam)), "access"));
+        await Read(await ShareAsync(_priya, "sam", null, "Home/Trip"));
+        Assert.Empty(await Shared(_sam));
+        await Read(await Do(_priya, "move", new { paths = new[] { "Home/Trip" }, destination = "Notion" }));
+        Assert.Empty(await NotesOf(_sam));
     }
 
     [Fact]

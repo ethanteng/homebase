@@ -437,16 +437,18 @@ export default function Notes({
   const known = useRef(new Map<string, Note>());
   for (const note of notes ?? []) known.current.set(note.path, note);
 
-  // What's been shared isn't new once it's been looked at: a note that's open, or a notebook that's listed.
+  // What's been shared isn't new once it's been looked at: a note that's open, or a notebook that's listed or that any note
+  // in it has been opened from. One that's shared by itself as well is new until it's open.
   const seeing = useRef(new Set<string>());
   useEffect(() => {
-    const sees = [
-      notes?.find((note) => note.path === openAt && note.isNew),
-      notebooks?.sharedNotebooks.find((book) => book.path === notebook && book.isNew),
-    ].flatMap((one) => (one && !seeing.current.has(one.path) ? [one.path] : []));
+    const opened = notes?.find((note) => note.path === openAt && note.isNew);
+    const sees = [opened, notebooks?.sharedNotebooks.find((book) => book.path === notebook && book.isNew)]
+      .flatMap((one) => (one && !seeing.current.has(one.path) ? [one.path] : []));
     if (sees.length === 0) return;
     for (const path of sees) seeing.current.add(path);
-    const unmark = <T extends { path: string; isNew: boolean }>(all: T[]) => all.map((one) => (sees.includes(one.path) ? { ...one, isNew: false } : one));
+    const seen = new Set([...sees, ...(opened?.notebook ? [opened.notebook] : [])]);
+    const unmark = <T extends { path: string; isNew: boolean; notebook?: string | null; leaves?: boolean }>(all: T[]) =>
+      all.map((one) => (seen.has(one.path) || (one.notebook && !one.leaves && seen.has(one.notebook)) ? { ...one, isNew: false } : one));
     setNotes((before) => before && unmark(before));
     setNotebooks((before) => before && { ...before, sharedNotebooks: unmark(before.sharedNotebooks) });
     Promise.all(sees.map(sawShared))

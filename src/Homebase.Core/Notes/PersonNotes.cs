@@ -166,7 +166,8 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
                 Editable = note.Editable && access == ShareAccess.Edit,
                 Favorite = Mark(sharer.Account.Id, note.Path)?.Favorite == true
             },
-            sharer.Owner, access, alone is { Seen: false }, alone is not null);
+            // Of a notebook that's new, each note says so, or nothing in a list of them all would say what is.
+            sharer.Owner, access, alone is { Seen: false } || book is { Seen: false }, alone is not null);
     }
 
     private static ShareAccess Most(NoteShare? one, NoteShare? other) =>
@@ -235,14 +236,14 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// </summary>
     public async Task<Func<string, ShareAccess?>> FilesOfAsync(ReachedPage page, CancellationToken cancellationToken)
     {
-        var own = await FoldersOfAsync(page, cancellationToken);
+        var own = await FoldersOfAsync(page.Owner.Id, page.Workspace.Library, page.Path, cancellationToken);
         return file => own.Any(folder => PageSource.Inside(file, folder)) ? page.Access : page.InNotebook(file);
     }
 
     /// <summary>Whether a folder beside a page of somebody else's goes along when the person gives the page another name.</summary>
     public async Task<Func<string, bool>> TakesAlongAsync(ReachedPage page, CancellationToken cancellationToken)
     {
-        var own = await FoldersOfAsync(page, cancellationToken);
+        var own = await FoldersOfAsync(page.Owner.Id, page.Workspace.Library, page.Path, cancellationToken);
         return folder => own.Contains(folder) || page.InNotebook(folder) == ShareAccess.Edit;
     }
 
@@ -252,12 +253,12 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// calling the note what that's called. It's known from when its owner shared it (<see cref="SettleAsync"/>), or now, when
     /// the page is still as it was brought in.
     /// </summary>
-    private async Task<IReadOnlyList<string>> FoldersOfAsync(ReachedPage page, CancellationToken cancellationToken)
+    internal async Task<IReadOnlyList<string>> FoldersOfAsync(string ownerId, LibraryService library, string path, CancellationToken cancellationToken)
     {
-        var (kept, linked, untouched) = await page.Workspace.Library.FoldersOfAsync(page.Path, cancellationToken);
-        var known = linked.Where(folder => shares.Owns(page.Owner.Id, folder)).ToArray();
+        var (kept, linked, untouched) = await library.FoldersOfAsync(path, cancellationToken);
+        var known = linked.Where(folder => shares.Owns(ownerId, folder)).ToArray();
         if (known.Length == linked.Count || !untouched) return [.. kept, .. known];
-        shares.Own(page.Owner.Id, linked);
+        shares.Own(ownerId, linked);
         return [.. kept, .. linked];
     }
 
@@ -314,10 +315,21 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// given once doesn't give it to them again.
     /// </returns>
     public string? KeepCopy(ReachedPage beside, KeptCopy copy) => AddressOf(beside.Owner.Id, copy.Path) is { } there ? there
-        : copy.Made ? Address(shares.Share(beside.Owner.Id, me.Id, copy.Path, beside.Share.Kind, beside.Access, seen: true)) : null;
+        : copy.Made ? Address(shares.Share(beside.Owner.Id, me.Id, copy.Path, beside.Share.Kind, beside.Access, seen: true, beside.Share.Files)) : null;
 
-    /// <summary>The person has looked at something that was shared with them.</summary>
-    public void See(string? address) => shares.See(me.Id, Split(address).Id);
+    /// <summary>
+    /// The person has looked at something that was shared with them: a notebook, or any note in it, which is then no newer than
+    /// that one. A note that's shared by itself can be in a notebook that is too, and has been looked at as both.
+    /// </summary>
+    public void See(string? address)
+    {
+        var mine = shares.With(me.Id);
+        if (mine.FirstOrDefault(share => share.Id == Split(address).Id) is not { } seen) return;
+        shares.See(me.Id, seen.Id);
+        if (seen.Kind == NoteShareKind.Note && NotesService.Whereabouts(seen.Path)?.Notebook is { } book
+            && mine.FirstOrDefault(share => share.Kind == NoteShareKind.Notebook && share.OwnerId == seen.OwnerId && share.Path == book) is { } its)
+            shares.See(me.Id, its.Id);
+    }
 
     /// <summary>The person doesn't want something that's shared with them. Its owner's is as it was, and can be shared with them again.</summary>
     public void Leave(string? address)
@@ -332,10 +344,14 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// <summary>How many things are newly shared with the person in Notes, and how many lists.</summary>
     public (int Notes, int Lists) News()
     {
-        var unseen = Sharers.SelectMany(sharer => sharer.Shares.Where(share => !share.Seen && MayShow(sharer, share))).ToArray();
+        var unseen = Unseen();
         var lists = unseen.Count(share => share.Kind == NoteShareKind.List);
-        return (unseen.Length - lists, lists);
+        return (unseen.Count - lists, lists);
     }
+
+    /// <summary>What's newly shared with the person in Notes and To-dos.</summary>
+    internal IReadOnlyList<NoteShare> Unseen() =>
+        Sharers.SelectMany(sharer => sharer.Shares.Where(share => !share.Seen && MayShow(sharer, share))).ToArray();
 
     /// <summary>
     /// Whether something that's shared is there, or can't be looked for just now: a drive that's away or a folder that can't
@@ -390,7 +406,9 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
 
     /// <summary>Shares something of the person's with somebody here, changes what they can do with it, or stops.</summary>
     /// <param name="access">Null to stop.</param>
-    public async Task<IReadOnlyList<PersonShare>> ShareAsync(string? path, string? personId, ShareAccess? access, CancellationToken cancellationToken)
+    /// <param name="files">Whether that's from My files, which has it there for them too.</param>
+    public async Task<IReadOnlyList<PersonShare>> ShareAsync(
+        string? path, string? personId, ShareAccess? access, CancellationToken cancellationToken, bool files = false)
     {
         var kind = await Own.KindAsync(path, cancellationToken);
         var what = path!.Trim('/');
@@ -400,7 +418,7 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
             if (personId is null || personId == me.Id || users.Find(personId) is not { IsActive: true })
                 throw new LibraryException("That person isn’t here any more.", "not_found");
             await SettleAsync(what, kind, cancellationToken);
-            shares.Share(me.Id, personId, what, kind, level);
+            shares.Share(me.Id, personId, what, kind, level, files: files);
         }
         return People(what, kind);
     }
