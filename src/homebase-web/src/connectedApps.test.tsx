@@ -49,7 +49,7 @@ function serve(method: string, path: string, body: Record<string, unknown> | und
         ...detail,
         ...levels,
         accounts: detail.accounts.map((one) => (one.id === account ? { ...one, on: on === true } : one)),
-        leftOut: folder ? [...detail.leftOut.filter((one) => one !== folder), ...(leftOut ? [String(folder)] : [])] : detail.leftOut,
+        leftOut: folder ? [...(detail.leftOut ?? []).filter((one) => one !== folder), ...(leftOut ? [String(folder)] : [])] : detail.leftOut,
       };
     }
     if (method === "DELETE") apps = { ...apps, apps: [] };
@@ -150,6 +150,18 @@ describe("an app asking", () => {
     ]);
     expect(left).toHaveBeenCalledExactlyOnceWith(BACK);
     expect(screen.getByRole("heading", { name: "Claude is connected" })).toBeVisible();
+  });
+
+  it("renders and answers a mail-only host without advertising unavailable permissions", async () => {
+    ask = { name: "Claude", host: "claude.ai", onThisComputer: false, mail: true, accounts: [{ ...HOME, on: true }] };
+    await arrive();
+    expect(await screen.findByRole("heading", { name: "What can Claude use?" })).toBeVisible();
+    expect(screen.queryByText("Notes and files")).toBeNull();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    });
+    expect(sent.at(-1)?.body).toEqual({ allow: true, accounts: ["a1"] });
   });
 
   it("tells the app no, and nothing of what was chosen", async () => {
@@ -291,6 +303,15 @@ describe("My account", () => {
       fireEvent.click(screen.getByRole("button", { name: /Claude/ }));
     });
   };
+
+  it("shows mail permissions on a host without notes or files support", async () => {
+    apps.apps = apps.apps.map((app) => ({ ...app, notes: undefined, files: undefined }));
+    detail = { ...detail, notes: undefined, files: undefined, leftOut: undefined };
+    await open();
+    expect(screen.getByRole("heading", { name: "Claude" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: /ada@gmail\.com/ })).toBeVisible();
+    expect(screen.queryByText("Notes and files")).toBeNull();
+  });
 
   it("changes one thing at a time of what it can do with notes and files", async () => {
     await open();
