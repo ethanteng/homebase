@@ -500,7 +500,7 @@ export default function Notes({
   const title = open?.state ? noteWords(open.state.doc).title : UNTITLED;
   const share = () =>
     act(async (path) => {
-      setSharing({ name: title, path, kind: "note" });
+      setSharing({ name: title, path, kind: "note", peopleSupported: notebooks?.supportsPeople === true });
       return path;
     });
   /** Makes the open note a favorite, or not one any more. It's only said of it, so it goes on being typed in meanwhile. */
@@ -804,13 +804,13 @@ export default function Notes({
                 New notebook
               </MenuItem>
             </Menu>
-            {current && (
+            {current && (notebooks?.supportsPeople || current.path.includes("/")) && (
               <Menu label={`More for ${current.name}`} trigger={<Ellipsis size={18} />} className="menu-right notes-book-tool">
-                <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing({ name: current.name, path: current.path, kind: "notebook" })}>
+                <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing({ name: current.name, path: current.path, kind: "notebook", peopleSupported: notebooks?.supportsPeople === true })}>
                   Share…
                 </MenuItem>
                 {/* Evernote's and Notion's own folders are where more notes from them are added. */}
-                {current.path.includes("/") && (
+                {notebooks?.supportsPeople && current.path.includes("/") && (
                   <MenuItem icon={<Pencil size={18} />} onClick={() => setDialog("rename")}>
                     Rename…
                   </MenuItem>

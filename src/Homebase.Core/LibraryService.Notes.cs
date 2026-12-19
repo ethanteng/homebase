@@ -334,10 +334,14 @@ public sealed partial class LibraryService
     private async Task<bool> KeepsFolderAsync(string page, CancellationToken cancellationToken)
     {
         var fullPath = PathPolicy.Resolve(root, page);
-        if (!File.Exists(fullPath)) return false;
-        try { return Beside(fullPath, PageSource.Read(await ReadPage(fullPath, cancellationToken)).Html).Contains(""); }
-        // Too long to be opened here, so it can't be changed to match either.
-        catch (LibraryException) { return false; }
+        try
+        {
+            if (File.GetAttributes(fullPath).HasFlag(FileAttributes.Directory)) return false;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        // If a possible parent can't be read, leave both paths alone instead of breaking its links.
+        return Beside(fullPath, PageSource.Read(await ReadPage(fullPath, cancellationToken)).Html).Contains("");
     }
 
     /// <summary>
@@ -754,6 +758,22 @@ public sealed partial class LibraryService
         return stem.Length > 0 && (File.Exists(Path.Combine(folder, stem + ".html")) || File.Exists(Path.Combine(folder, stem + ".htm")))
             ? stem
             : null;
+    }
+
+    /// <summary>Whether a file belongs to a page's actual companion folders.</summary>
+    internal async Task<bool> HoldsBesidePageAsync(string path, string file, CancellationToken cancellationToken)
+    {
+        if (!PageSource.Companions(path).Any(folder => PageSource.Inside(file, folder))) return false;
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var page = PathPolicy.Resolve(root, path);
+            var html = PageSource.Read(await ReadPage(page, cancellationToken)).Html;
+            var stem = Path.GetFileNameWithoutExtension(page);
+            var folder = Path.GetDirectoryName(page)!;
+            return Beside(page, html).Any(suffix => PageSource.Inside(file, Relative(Path.Combine(folder, stem + suffix))));
+        }
+        finally { _gate.Release(); }
     }
 
     /// <summary>

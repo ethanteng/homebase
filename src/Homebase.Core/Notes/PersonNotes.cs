@@ -44,8 +44,9 @@ public sealed record ReachedPage(
     /// and whatever's in its notebook when that's shared. A folder of a whole other app's notes, which notes straight in it
     /// have for a notebook, holds other notebooks too, so being in there isn't enough.
     /// </summary>
-    public bool Holds(string file) => PageSource.Companions(Path).Any(folder => PageSource.Inside(file, folder))
-        || (Notebook?.Contains('/') == true && PageSource.Inside(file, Notebook));
+    public async Task<bool> HoldsAsync(string file, CancellationToken cancellationToken) =>
+        (Notebook?.Contains('/') == true && PageSource.Inside(file, Notebook))
+        || await Workspace.Library.HoldsBesidePageAsync(Path, file, cancellationToken);
 
     public bool CanEdit => Access == ShareAccess.Edit;
     public bool CanComment => Access >= ShareAccess.Comment;
@@ -119,18 +120,21 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
             found.AddRange(own.Select(row => new Placed<PersonNote>(new PersonNote(row.Note, null, null, false, false), row.At, row.Id, "")));
         }
         if (only is not null || string.IsNullOrEmpty(notebook))
-            foreach (var part in await Task.WhenAll(Sharers.Select(sharer => From(sharer))))
-                found.AddRange(part);
+            foreach (var (rows, remaining) in await Task.WhenAll(Sharers.Select(sharer => From(sharer))))
+            {
+                found.AddRange(rows);
+                reading += remaining;
+            }
 
         var page = InOrder(found).Take(most + 1).ToArray();
         return new PersonNotesPage(page.Take(most).Select(one => one.What).ToArray(), page.Length > most ? page[most - 1].Cursor : null, reading);
 
-        async Task<IReadOnlyList<Placed<PersonNote>>> From(Sharer sharer)
+        async Task<(IReadOnlyList<Placed<PersonNote>> Rows, int Reading)> From(Sharer sharer)
         {
             var notes = only is null ? sharer.Of(NoteShareKind.Note) : [];
             var books = sharer.Of(NoteShareKind.Notebook).Where(share => only is null || share.Id == only.Id).ToArray();
-            if (notes.Count + books.Length == 0) return [];
-            return await OfOthersAsync<IReadOnlyList<Placed<PersonNote>>>([], async () =>
+            if (notes.Count + books.Length == 0) return ([], 0);
+            return await OfOthersAsync<(IReadOnlyList<Placed<PersonNote>>, int)>(([], 0), async () =>
             {
                 var theirs = asked with
                 {
@@ -140,8 +144,8 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
                     Only = new NotesReached(notes.Select(share => share.Path).ToArray(), books.Select(share => share.Path).ToArray(),
                         favorites ? Favorites(sharer) : null)
                 };
-                var (rows, _) = await sharer.Workspace.Notes.NoteRowsAsync(theirs, cancellationToken);
-                return rows.Select(row => new Placed<PersonNote>(Note(sharer, row.Note), row.At, row.Id, sharer.Account.Id)).ToArray();
+                var (rows, remaining) = await sharer.Workspace.Notes.NoteRowsAsync(theirs, cancellationToken);
+                return (rows.Select(row => new Placed<PersonNote>(Note(sharer, row.Note), row.At, row.Id, sharer.Account.Id)).ToArray(), remaining);
             });
         }
 

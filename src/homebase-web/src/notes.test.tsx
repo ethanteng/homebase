@@ -267,6 +267,27 @@ describe("Notes", () => {
     expect(asked).toContainEqual(expect.stringContaining("GET /imports/sources/evernote/files"));
   });
 
+  it("lists notes and manages share links on an older host without person sharing", async () => {
+    some();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/notes/notebooks") return json({ notebooks: books, notes: server.pages.size, reading });
+      if (url.pathname === "/api/notes/people") return json({ detail: "Not available here." }, 404);
+      return serve(input, init);
+    });
+    await openNotes();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(await screen.findByRole("button", { name: /Boiler service/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share “Boiler service”" });
+    const link = await within(dialog).findByRole("combobox", { name: "What anyone with the link can do" });
+    fireEvent.change(link, { target: { value: "view" } });
+    expect(await within(dialog).findByLabelText("Link")).toHaveValue("https://ada.example.com/s/abc");
+    fireEvent.change(link, { target: { value: "" } });
+    await waitFor(() => expect(within(dialog).queryByLabelText("Link")).toBeNull());
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("/api/notes/people"))).toBe(false);
+  });
+
   it("lists them, the last changed first, with the first one open beside them", async () => {
     some();
     await openNotes();

@@ -79,6 +79,8 @@ export interface NotebookList {
   notes: number;
   reading: number;
   sharedNotebooks: SharedNotebook[];
+  /** Whether the host supports sharing with people here. */
+  supportsPeople: boolean;
   /** Whether anybody shares a note or a notebook with whoever's signed in. */
   anyShared: boolean;
   /** Whether there's anybody else here. */
@@ -108,7 +110,18 @@ export function listNotes(
   return ownApi<NotesPage>(`/notes?${query}`, { signal });
 }
 
-export const listNotebooks = (signal?: AbortSignal) => ownApi<NotebookList>("/notes/notebooks", { signal });
+export async function listNotebooks(signal?: AbortSignal): Promise<NotebookList> {
+  // Earlier hosts only returned the person's own notebooks.
+  const books = await ownApi<Omit<NotebookList, "supportsPeople" | "sharedNotebooks" | "anyShared" | "others">
+    & Partial<Pick<NotebookList, "sharedNotebooks" | "anyShared" | "others">>>("/notes/notebooks", { signal });
+  return {
+    ...books,
+    sharedNotebooks: books.sharedNotebooks ?? [],
+    anyShared: books.anyShared ?? false,
+    others: books.others ?? false,
+    supportsPeople: Array.isArray(books.sharedNotebooks),
+  };
+}
 
 export const makeNotebook = (name: string) =>
   ownApi<Notebook>("/notes/notebooks", { method: "POST", body: JSON.stringify({ name }) });

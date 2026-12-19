@@ -177,7 +177,7 @@ public sealed class NotesService : IDisposable
         return _index.AskAsync<(IReadOnlyList<NoteRow>, int)>((connection, seen) =>
         {
             var where = new List<string> { "area != $lists", "attached = 0" };
-            var values = new List<(string, object?)> { ("$lists", NoteAreas.Lists), ("$most", most) };
+            var values = new List<(string, object?)> { ("$lists", NoteAreas.Lists) };
             if (only is not null)
             {
                 where.Add("(path IN (SELECT value FROM json_each($pages)) OR notebook IN (SELECT value FROM json_each($books)))");
@@ -189,6 +189,9 @@ public sealed class NotesService : IDisposable
                     values.Add(("$among", JsonSerializer.Serialize(only.Among)));
                 }
             }
+            // Only count pages this recipient can see, even before their text has been indexed.
+            var reading = only is null ? seen.Reading : NotesIndex.CountReading(connection, string.Join(" AND ", where), [.. values]);
+            values.Add(("$most", most));
             if (!string.IsNullOrEmpty(notebook))
             {
                 var within = notebook.Trim('/');
@@ -213,14 +216,14 @@ public sealed class NotesService : IDisposable
                 values.Add(("$id", from.Id));
             }
             // Only marks were searched for, which no note is found by.
-            if (nothing) return ([], seen.Reading);
+            if (nothing) return ([], reading);
             return (Sql.Rows(connection, null, $"""
                 SELECT path, title, words, notebook, dated, kind, conflict, id, favorite FROM note_pages
                 WHERE {string.Join(" AND ", where)} ORDER BY dated DESC, id DESC LIMIT $most
                 """, row => new NoteRow(new Note(row.GetString(0), row.GetString(1), row.GetString(2), row.Text(3),
                     DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(4)), row.GetString(5),
                     row.GetString(5) is "evernote" or "notion" or "uncloud", row.GetInt64(6) != 0, row.GetInt64(8) != 0), row.GetInt64(4), row.GetInt64(7)),
-                [.. values]), seen.Reading);
+                [.. values]), reading);
         }, cancellationToken);
     }
 

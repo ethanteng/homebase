@@ -361,7 +361,7 @@ export default function Todos({
                       )}
                       {!list.noList && !list.owner && (
                         <Menu label={`More for ${list.name}`} trigger={<Ellipsis size={18} />} className="menu-right todos-tools">
-                          <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing({ path: list.path, name: list.name, kind: "list" })}>
+                          <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing({ path: list.path, name: list.name, kind: "list", peopleSupported: typeof list.withPeople === "boolean" })}>
                             Share…
                           </MenuItem>
                           <MenuItem icon={<Pencil size={18} />} onClick={() => setAsking({ what: "rename", list })}>

@@ -173,6 +173,36 @@ public sealed class NoteSharesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Conditional_reads_of_a_shared_page_include_the_readers_favorite_and_its_tag_allows_saves()
+    {
+        var path = await Note(_sam, "Trip");
+        await Read(await Share(_sam, path, "priya", "edit"));
+        var address = Text(Assert.Single(await Notes(_priya)), "path");
+        var at = $"/api/notes/shared/page?path={Query(address)}";
+        var (_, tag, page) = await Open(_priya, address);
+        Assert.False(page.GetProperty("favorite").GetBoolean());
+
+        async Task<HttpResponseMessage> Look(string known)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, at);
+            request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(known));
+            return await _priya.SendAsync(request);
+        }
+        Assert.Equal(HttpStatusCode.NotModified, (await Look(tag)).StatusCode);
+        await Read(await _priya.PostAsJsonAsync($"/api/notes/favorite?path={Query(address)}", new { favorite = true }));
+        var changed = await Look(tag);
+        Assert.True((await Read(changed)).GetProperty("favorite").GetBoolean());
+        var marked = changed.Headers.ETag!.ToString();
+        Assert.NotEqual(tag, marked);
+        Assert.Equal(HttpStatusCode.NotModified, (await Look(marked)).StatusCode);
+
+        var saved = await Read(await Save(_priya, at, "<h1>Trip</h1><p>New plans</p>", marked));
+        await Read(await _priya.PostAsJsonAsync($"/api/notes/favorite?path={Query(address)}", new { favorite = false }));
+        Assert.False((await Read(await Look(Text(saved, "etag")))).GetProperty("favorite").GetBoolean());
+        Assert.Contains("New plans", (await Open(_priya, address)).Html);
+    }
+
+    [Fact]
     public async Task Each_can_do_what_they_were_given_and_no_more()
     {
         var path = await Note(_sam, "Trip");
@@ -231,6 +261,51 @@ public sealed class NoteSharesTests : IAsyncLifetime
         Assert.Equal(2, (await Notes(_priya, "&shared=true")).Length);
         // The note itself was never looked at by an app that says so; the copy she knows of.
         Assert.Equal(1, (await Read(await _priya.GetAsync("/api/notes/shared/new"))).GetProperty("notes").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("view")]
+    [InlineData("edit")]
+    public async Task A_note_does_not_share_a_separate_notebook_with_the_same_name(string access)
+    {
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Private" }));
+        var path = await Note(_sam, "Private", rest: "<p><a href=\"Private/Secret.html\">A link</a></p>");
+        await Note(_sam, "Secret", "Notes/Private");
+        var root = await TestHost.UserRootAsync(_sam);
+        File.WriteAllBytes(Path.Combine(root, "Notes", "Private", "secret.jpg"), [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4]);
+        var picture = await Read(await _sam.PostAsync($"/api/notes/pictures?path={Query(path)}&name=tram.jpg", Picture()));
+        await Read(await Share(_sam, path, "priya", access));
+        var address = Text(Assert.Single(await Notes(_priya)), "path");
+        var files = $"/api/notes/shared/page-file?page={Query(address)}&src=";
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _priya.GetAsync(files + Query("Private/secret.jpg"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _priya.GetAsync(files + Query("Private/Secret.html") + "&download=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _priya.GetAsync(files + Query(Text(picture, "src")))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_shared_notes_list_reports_only_the_shared_pages_still_being_read(bool inNotebook)
+    {
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Shared" }));
+        await Read(await Share(_sam, "Notes/Shared", "priya", "view"));
+        var books = await Read(await _priya.GetAsync("/api/notes/notebooks"));
+        var address = Text(books.GetProperty("sharedNotebooks")[0], "path");
+
+        var root = await TestHost.UserRootAsync(_sam);
+        _host.Services.GetRequiredService<UserWorkspaces>().For(Id("sam")).Notes.ReadFor = TimeSpan.Zero;
+        const int shared = 40;
+        for (var number = 0; number < 120; number++)
+        {
+            var folder = number < shared ? "Notes/Shared" : "Notes";
+            File.WriteAllText(Path.Combine(root, folder, $"Note {number}.html"), $"<h1>Title {number}</h1>");
+        }
+
+        var query = inNotebook ? $"notebook={Query(address)}" : "shared=true";
+        var page = await Read(await _priya.GetAsync($"/api/notes?people=true&{query}"));
+        Assert.Equal(shared, page.GetProperty("notes").GetArrayLength());
+        Assert.InRange(page.GetProperty("reading").GetInt32(), 1, shared);
     }
 
     [Fact]
