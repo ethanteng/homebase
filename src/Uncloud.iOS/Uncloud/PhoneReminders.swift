@@ -203,10 +203,15 @@ final class PhoneReminders {
         let coming = due.filter { $0.date > now }.sorted { $0.date < $1.date }
         let shown = due.filter { $0.date <= now }
         let delivered = Set(await center.deliveredNotifications().map(\.request.identifier))
-        let pending = Set(await center.pendingNotificationRequests().map(\.identifier))
+        let waiting = await center.pendingNotificationRequests()
+        let pending = Set(waiting.map(\.identifier))
+        // Those of a kind that couldn't be read stay where they are, and take up some of the room there is.
+        let staying = waiting.filter { request in
+            request.content.threadIdentifier == Self.thread && Of(request.content.userInfo).map { unread.contains($0.kind) } ?? false
+        }.count
         var made = defaults.dictionary(forKey: Self.madeKey) as? [String: Double] ?? [:]
         var wanted: [Reminder] = []
-        for reminder in Array(coming.prefix(Self.most)) + shown {
+        for reminder in Array(coming.prefix(max(0, Self.most - staying))) + shown {
             // Said here, and gone from iOS since, neither shown nor waiting: opened or cleared, here. The host is told again in
             // case it didn't hear.
             let id = Self.id(reminder)

@@ -125,6 +125,29 @@ public sealed class TodoRemindersTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_that_say_the_same_are_each_seen_for_themselves_and_stay_so_when_moved()
+    {
+        foreach (var list in new[] { "Home", "Work" }) List(list, "2027-02-28T00:00:00Z", Line("Call the office", "2027-03-01", "09:00"));
+        At("2027-03-01T17:30:00Z");
+        async Task<string[]> Where() => [.. (await _notes.RemindersAsync(Here, null, None)).Reminders.Select(each => each.Where ?? "")];
+        Assert.Equal(["Home", "Work"], await Where());
+        var home = (await _notes.RemindersAsync(Here, null, None)).Reminders[0].Todo;
+        await _notes.RemindedAsync(home.Id, home.Day, home.Time, None);
+        Assert.Equal(["Work"], await Where());
+
+        // In another list, or under another name for it, each is as it was, though neither has the id it had.
+        await _notes.CreateListAsync("Errands", None);
+        home = (await _notes.TodosAsync(null, None)).Todos.Single(todo => todo.List == "Home");
+        await _notes.ChangeAsync(home.Id, new TodoChange(null, false, null, null, "To-dos/Errands.html"), None);
+        Assert.Equal(["Work"], await Where());
+        await _notes.RenameListAsync("To-dos/Work.html", "Office", [], None);
+        Assert.Equal(["Office"], await Where());
+        var office = Assert.Single((await _notes.RemindersAsync(Here, null, None)).Reminders).Todo;
+        await _notes.RemindedAsync(office.Id, office.Day, office.Time, None);
+        Assert.Empty(await Where());
+    }
+
+    [Fact]
     public async Task What_is_in_an_archived_list_tells_nobody()
     {
         List("House", "2027-02-28T00:00:00Z", Line("Call the plumber", "2027-03-01", "09:00"));

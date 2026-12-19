@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SignedOutError } from "./api";
 import { bringNotesWhenFree, importEverything, MOST_ROUNDS, type FollowUp } from "./evernoteFollowUp";
 import type { ImportJob, ImportStage } from "./api";
+import { unsavedWork } from "./unsaved";
 
 const gate = (): { current: FollowUp } => ({ current: { going: false, again: false } });
 
@@ -92,6 +93,7 @@ describe("bringing Evernote notes in after an export", () => {
     );
     await expect(run).rejects.toBeInstanceOf(SignedOutError);
     expect(state.current).toEqual({ going: false, again: false });
+    expect(unsavedWork.onlyHere()).toBe(false);
   });
 });
 
@@ -112,6 +114,27 @@ describe("bringing in everything an export holds", () => {
       true,
     );
     expect(started).toEqual(["job-1", "job-2", "job-3"]);
+  });
+
+  it("keeps the page from reloading while the browser waits for import rounds to finish", async () => {
+    let starts = 0;
+    let finish!: () => void;
+    const run = bringNotesWhenFree(gate(), () => importEverything(
+      async () => job(`job-${++starts}`),
+      (begun) => new Promise<ImportJob>((resolve) => {
+        finish = () => resolve(job(begun.id, "Done", begun.id === "job-1"));
+      }),
+      true,
+    ), async () => {});
+
+    expect(await unsavedWork.nothingToLose()).toBe(false);
+    expect(starts).toBe(1);
+    finish();
+    expect(await unsavedWork.nothingToLose()).toBe(false);
+    expect(starts).toBe(2);
+    finish();
+    expect(await run).toBeNull();
+    expect(await unsavedWork.nothingToLose()).toBe(true);
   });
 
   it("stops at one when somebody stopped it, it failed, another took over, or it isn't asked to carry on", async () => {

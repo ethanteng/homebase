@@ -1,14 +1,22 @@
 import Foundation
 import Testing
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import UncloudKit
 
 /// Being reminded of to-dos, this iPhone woken when what's coming changes, and the number on the app's icon.
 struct RemindersTests {
     private static let here = TimeZone(identifier: "America/Los_Angeles")!
 
-    private func sent(_ request: URLRequest) throws -> NSDictionary {
+    private func sent(_ request: URLRequest) throws -> [String: Any] {
         let body = try #require(request.httpBody)
-        return try #require(try JSONSerialization.jsonObject(with: body) as? NSDictionary)
+        return try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+    }
+
+    private func query(_ request: URLRequest) -> [String: String] {
+        let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
     }
 
     @Test func toDosAreRemindedOfAtTheirTimeOnThePhonesOwnClock() async throws {
@@ -19,8 +27,7 @@ struct RemindersTests {
         let client = host.client(token: "t")
         let due = try await client.todoReminders(days: 7, in: Self.here)
         #expect(host.requests[0].url?.path == "/api/notes/reminders")
-        #expect(Set(URLComponents(url: host.requests[0].url!, resolvingAgainstBaseURL: false)!.queryItems!.map(\.description))
-            == ["zone=America/Los_Angeles", "days=7"])
+        #expect(query(host.requests[0]) == ["zone": "America/Los_Angeles", "days": "7"])
         let (plumber, letter) = (due.reminders[0], due.reminders[1])
         #expect(plumber.date == Date(timeIntervalSince1970: 1_797_375_900))
         #expect(plumber.place == "House" && letter.place == nil)
@@ -39,7 +46,7 @@ struct RemindersTests {
 
         try await client.sawTodoReminder(id: "a1", day: "2026-12-15", time: "15:05")
         #expect(host.requests[1].url?.path == "/api/notes/reminders/seen")
-        #expect(try sent(host.requests[1]) == ["id": "a1", "day": "2026-12-15", "time": "15:05"] as NSDictionary)
+        #expect(try sent(host.requests[1]) as NSDictionary == ["id": "a1", "day": "2026-12-15", "time": "15:05"] as NSDictionary)
     }
 
     @Test func thisPhoneIsRegisteredToBeWokenAndForgotten() async throws {
@@ -48,7 +55,7 @@ struct RemindersTests {
         try await client.registerReminderDevice(token: "ab", sandbox: true)
         try await client.forgetReminderDevice()
         #expect(host.requests.map { "\($0.httpMethod!) \($0.url!.path)" } == ["PUT /api/reminders/device", "DELETE /api/reminders/device"])
-        #expect(try sent(host.requests[0]) == ["token": "ab", "sandbox": true] as NSDictionary)
+        #expect(try sent(host.requests[0]) as NSDictionary == ["token": "ab", "sandbox": true] as NSDictionary)
     }
 
     @Test func theNumberIsAskedForAndGoesDownWithWhatHasBeenLookedAt() async throws {
@@ -57,6 +64,6 @@ struct RemindersTests {
         #expect(try await client.badge().count == 4)
         #expect(try await client.looked(at: .mail).count == 1)
         #expect(host.requests.map { $0.url!.path } == ["/api/badge", "/api/badge/looked"])
-        #expect(try sent(host.requests[1]) == ["section": "mail"] as NSDictionary)
+        #expect(try sent(host.requests[1]) as NSDictionary == ["section": "mail"] as NSDictionary)
     }
 }

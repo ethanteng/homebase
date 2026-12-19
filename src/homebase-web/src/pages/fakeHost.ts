@@ -34,9 +34,9 @@ export const ticked = (words: string) => (html: string) =>
 /** Has each repeating line that's been ticked come back after itself, as the host does with what an editor sends. */
 const comeBack = (html: string) =>
   html.replace(
-    /<li class="task" data-day="([\d-]+)"((?: data-time="[^"]*")?) data-repeat="([^"]*)"((?: data-order="[^"]*")?)((?: data-done="[^"]*")?)><input type="checkbox" disabled checked> (<p>.*?<\/p>)<\/li>/g,
-    (_, day: string, time: string, repeat: string, order: string, done: string, words: string) => {
-      const next = new Date(Date.parse(`${day}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+    /<li class="task" data-day="([\d-]+)"((?: data-time="[^"]*")?) data-repeat="([^"]*)"((?: data-turn="[^"]*")?)((?: data-order="[^"]*")?)((?: data-done="[^"]*")?)><input type="checkbox" disabled checked> (<p>.*?<\/p>)<\/li>/g,
+    (_, day: string, time: string, repeat: string, turn: string, order: string, done: string, words: string) => {
+      const next = new Date(Date.parse(`${/[\d-]{10}/.exec(turn)?.[0] ?? day}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
       return (
         `<li class="task" data-day="${day}"${time}${order}${done}><input type="checkbox" disabled checked> ${words}</li>` +
         `<li class="task" data-day="${next}"${time} data-repeat="${repeat}"><input type="checkbox" disabled> ${words}</li>`

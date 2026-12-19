@@ -37,7 +37,7 @@ public sealed partial class NotesService
         {
             // What's of days gone by everywhere has nothing more to say.
             Sql.Run(connection, null, "DELETE FROM todo_reminders WHERE day < $day", ("$day", TaskLines.Text(today.PlusDays(-3).ToDateOnly())));
-            var known = Sql.Rows(connection, null, "SELECT words, day, time, known, seen FROM todo_reminders",
+            var known = Sql.Rows(connection, null, "SELECT id, day, time, known, seen FROM todo_reminders",
                     row => (Key: (row.GetString(0), row.GetString(1), row.GetString(2)), Known: row.GetInt64(3), Seen: row.GetInt64(4) != 0))
                 .ToDictionary(one => one.Key, one => (one.Known, one.Seen));
             var due = new List<(Instant At, Todo Todo)>();
@@ -48,7 +48,7 @@ public sealed partial class NotesService
                 var at = viewer.AtLeniently(day + LocalTimePattern.CreateWithInvariantCulture("HH:mm").Parse(todo.Time!).Value).ToInstant();
                 if (at > last) continue;
                 // One whose time had gone by when it was given it has nothing to tell whoever did.
-                if (known.TryGetValue((todo.Text, TaskLines.Text(todo.Day.Value), todo.Time!), out var one)
+                if (known.TryGetValue((todo.Id, TaskLines.Text(todo.Day.Value), todo.Time!), out var one)
                     && (one.Seen || at < Instant.FromUnixTimeMilliseconds(one.Known))) continue;
                 due.Add((at, todo));
             }
@@ -65,7 +65,7 @@ public sealed partial class NotesService
         if (string.IsNullOrEmpty(id) || day is not { } on || time is null) throw new LibraryException("Say which reminder has been seen.", "invalid");
         // One that has gone or changed since has nothing more to show.
         return _index.AskAsync((connection, _) => Sql.Run(connection, null,
-            "UPDATE todo_reminders SET seen = 1 WHERE day = $day AND time = $time AND words IN (SELECT words FROM note_todos WHERE id = $id)",
+            "UPDATE todo_reminders SET seen = 1 WHERE id = $id AND day = $day AND time = $time",
             ("$id", id), ("$day", TaskLines.Text(on)), ("$time", time)), cancellationToken);
     }
 

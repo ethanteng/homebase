@@ -46,6 +46,7 @@ import type { Chosen } from "./chatText";
 import GifPicker from "./ChatGifPicker";
 import { EmojiPicker, Reactions } from "./ChatReactions";
 import { lookUp } from "./giphy";
+import { keepHere } from "./unsaved";
 import type { Looked } from "./giphy";
 
 /** Messages by the same person this close together are drawn as one, with their name once. */
@@ -56,6 +57,7 @@ const MOST_PAGES = 10;
 
 /** What's being written in each conversation, and who in it was chosen to mention, kept while somebody looks at another. */
 const drafts = new Map<string, { text: string; chosen: Chosen[] }>();
+keepHere(() => drafts.size > 0);
 
 export function Avatar({ person, small = false }: { person: ChatPerson | undefined; small?: boolean }) {
   const name = person?.name ?? "?";

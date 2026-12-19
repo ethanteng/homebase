@@ -32,6 +32,8 @@ final class TodosModel {
     private(set) var archived: [TodoList] = []
     /// Whether the host keeps a time, a repeat and an order, and lists that have been put away. One that's older doesn't.
     private(set) var plans = false
+    /// Whether the host can move one that repeats by itself.
+    private(set) var turns = false
     /// How many times they've been read, for whatever reads something else along with them.
     private(set) var reads = 0
     private(set) var days = NoteDays()
@@ -108,6 +110,7 @@ final class TodosModel {
         lists = page.lists
         archived = page.archived ?? []
         plans = page.archived != nil
+        turns = page.turns == true
         stale.removeAll()
         reads += 1
         remind()
@@ -311,6 +314,7 @@ final class TodosModel {
     private func dated(_ change: TodoChange) -> TodoChange {
         var change = change
         if plans { change.today = days.today }
+        if !turns { change.turn = nil }
         return change
     }
 

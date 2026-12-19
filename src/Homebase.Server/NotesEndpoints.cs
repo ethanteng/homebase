@@ -50,7 +50,7 @@ internal static class NotesEndpoints
         {
             var workspace = workspaces.For(user.Account);
             var made = await workspace.Notes.CreateAsync(request.Notebook, request.Content, request.Sitting, request.Number,
-                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans);
+                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans, supportsTaskTurns: request.SupportsTaskTurns);
             usage.Invalidate(workspace.Root);
             context.Response.Headers.ETag = made.Tag;
             return Results.Ok(new { made.Path, etag = made.Tag, made.Merged });
@@ -111,6 +111,8 @@ internal static class NotesEndpoints
                 page.Todos,
                 lists = page.Lists.Select(list => new { list.Path, list.Name, shared = shared(list.Path), list.Open, list.NoList }),
                 archived = page.Archived.Select(list => new { list.Path, list.Name, shared = shared(list.Path), list.Open, list.NoList }),
+                // That one can be moved by itself, for an app that can't be sure its host isn't an older one.
+                turns = true,
                 page.Reading
             });
         });
@@ -263,9 +265,9 @@ internal static class NotesEndpoints
         if (request.ValueKind != JsonValueKind.Object) throw Unclear();
         bool? done = null;
         string? text = null, list = null;
-        DateOnly? day = null, today = null;
+        DateOnly? day = null, today = null, turn = null;
         string? time = null, repeat = null;
-        bool changesDay = false, changesTime = false, changesRepeat = false;
+        bool changesDay = false, changesTime = false, changesRepeat = false, changesTurn = false;
         foreach (var said in request.EnumerateObject())
             switch (said.Name)
             {
@@ -284,15 +286,20 @@ internal static class NotesEndpoints
                     changesRepeat = true;
                     repeat = Repeat(said.Value.GetString());
                     break;
+                case "turn" when said.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null:
+                    changesTurn = true;
+                    turn = Day(said.Value.GetString());
+                    break;
                 case "today" when said.Value.ValueKind == JsonValueKind.String: today = Day(said.Value.GetString()); break;
                 default: throw Unclear();
             }
         return new TodoChange(done, changesDay, day, text, list)
         {
-            ChangesTime = changesTime, Time = time, ChangesRepeat = changesRepeat, Repeat = repeat, Today = today
+            ChangesTime = changesTime, Time = time, ChangesRepeat = changesRepeat, Repeat = repeat,
+            ChangesTurn = changesTurn, Turn = turn, Today = today
         };
 
-        static LibraryException Unclear() => new("Say what to change: done, day, time, repeat, text or list.");
+        static LibraryException Unclear() => new("Say what to change: done, day, time, repeat, turn, text or list.");
     }
 }
 
@@ -303,7 +310,8 @@ public sealed record SeenTodo(string? Id = null, string? Day = null, string? Tim
 /// <param name="Content">What's typed so far, as a page is saved.</param>
 /// <param name="Sitting">The editor it's open in, which goes on to save it.</param>
 public sealed record NewNote(
-    string? Notebook, string? Content, string? Sitting = null, long Number = 0, bool SupportsTaskPlans = false);
+    string? Notebook, string? Content, string? Sitting = null, long Number = 0, bool SupportsTaskPlans = false,
+    bool SupportsTaskTurns = false);
 public sealed record MoveNote(string? Notebook);
 public sealed record NameIt(string? Name);
 /// <param name="Day">A day, as 2026-12-18, or nothing.</param>

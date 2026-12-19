@@ -322,6 +322,189 @@ public sealed class TodoPlansTests : IDisposable
     public async Task What_a_line_says_of_itself_is_what_it_should_be_or_the_page_is_refused(string said) =>
         await Refused(() => _notes.CreateAsync(null, $"<ul>{Line("Bins", " data-day=\"2026-12-16\"" + said)}</ul>", null, 0, None));
 
+    // ───────────────────────────── Moving only one ─────────────────────────────
+
+    private const string Monthly = "FREQ=MONTHLY;BYMONTHDAY=23";
+
+    private Task<Todo> Move(Todo todo, DateOnly day) =>
+        _notes.ChangeAsync(todo.Id, new TodoChange(null, true, day, null, null) { Today = Today }, None);
+
+    [Theory]
+    // Done early, on the day it was moved to, on its own and long after: what follows is when it would have been.
+    [InlineData(21, "2026-12-18", "2027-01-23")]
+    [InlineData(21, "2026-12-21", "2027-01-23")]
+    [InlineData(21, "2026-12-23", "2027-01-23")]
+    [InlineData(21, "2027-01-25", "2027-02-23")]
+    [InlineData(28, "2026-12-18", "2027-01-23")]
+    [InlineData(28, "2026-12-28", "2027-01-23")]
+    public async Task One_moved_by_itself_leaves_the_rest_when_they_were(int to, string ticked, string next)
+    {
+        var rent = await Move(await Add("Rent", 23, time: "09:00", repeat: Monthly), Day(to));
+        Assert.Equal((Day(to), Monthly, Day(23), new DateOnly(2027, 1, 23)), (rent.Day!.Value, rent.Repeat, rent.Turn!.Value, rent.Next!.Value));
+        Assert.Contains($"data-day=\"2026-12-{to}\" data-time=\"09:00\" data-repeat=\"{Monthly}\" data-turn=\"2026-12-23\">", Text(rent.Path));
+        // As it's read again, from the page alone.
+        Assert.Equal(Day(23), (await One("Rent")).Turn);
+
+        var done = await Tick(rent, DateOnly.Parse(ticked));
+        Assert.Equal((Day(to), null, null), (done.Day!.Value, done.Repeat, done.Turn));
+        var after = await One("Rent");
+        Assert.Equal((DateOnly.Parse(next), "09:00", Monthly, null), (after.Day!.Value, after.Time, after.Repeat, after.Turn));
+        Assert.DoesNotContain("data-turn", Text(rent.Path));
+    }
+
+    [Fact]
+    public async Task One_dragged_to_another_day_is_moved_by_itself()
+    {
+        await Add("Rent", 23, repeat: Monthly);
+        await Put("Rent", 21);
+        Assert.Equal((Day(21), Day(23)), ((await One("Rent")).Day!.Value, (await One("Rent")).Turn!.Value));
+        // Moved again it's for the same turn, and back where it was it's only itself.
+        await Put("Rent", 22);
+        Assert.Equal(Day(23), (await One("Rent")).Turn);
+        await Put("Rent", 23);
+        Assert.Null((await One("Rent")).Turn);
+        await Put("Rent", 21);
+        await Tick(await One("Rent"));
+        Assert.Equal(new DateOnly(2027, 1, 23), (await One("Rent")).Day);
+    }
+
+    [Fact]
+    public async Task Dragging_one_to_the_day_of_its_next_turn_does_not_skip_that_turn()
+    {
+        await Add("Bins", 18, repeat: "FREQ=DAILY");
+        await Put("Bins", 19);
+        var bins = await One("Bins");
+        Assert.Equal((Day(19), Day(18)), (bins.Day!.Value, bins.Turn!.Value));
+        await Tick(bins, Day(18));
+        Assert.Equal(Day(19), (await One("Bins")).Day);
+    }
+
+    [Fact]
+    public async Task One_moved_and_then_skipped_is_for_its_next_turn()
+    {
+        var rent = await Move(await Add("Rent", 23, repeat: Monthly), Day(21));
+        rent = await Move(rent, rent.Next!.Value);
+        Assert.Equal((new DateOnly(2027, 1, 23), null, new DateOnly(2027, 2, 23)), (rent.Day!.Value, rent.Turn, rent.Next!.Value));
+    }
+
+    [Fact]
+    public async Task All_of_them_move_when_thats_what_is_said()
+    {
+        Task<Todo> All(Todo todo, int to, string? repeat = null) => _notes.ChangeAsync(todo.Id,
+            new TodoChange(null, true, Day(to), null, null) { ChangesRepeat = repeat is not null, Repeat = repeat, ChangesTurn = true, Today = Today }, None);
+        // Nothing about every three days says which, so only this can.
+        var plants = await All(await Add("Plants", 18, repeat: "FREQ=DAILY;INTERVAL=3"), 19);
+        Assert.Equal((null, Day(22)), (plants.Turn, plants.Next));
+        var bins = await Move(await Add("Bins", 18, repeat: "FREQ=DAILY;INTERVAL=3"), Day(19));
+        Assert.Equal((Day(18), Day(21)), (bins.Turn, bins.Next));
+        bins = await All(bins, 19);
+        Assert.Equal((null, Day(22)), (bins.Turn, bins.Next));
+
+        var rent = await All(await Add("Rent", 23, repeat: Monthly), 21, "FREQ=MONTHLY;BYMONTHDAY=21");
+        Assert.Equal((null, new DateOnly(2027, 1, 21)), (rent.Turn, rent.Next!.Value));
+    }
+
+    [Fact]
+    public async Task Its_turn_stays_while_its_on_the_same_days_and_goes_with_them()
+    {
+        Task<Todo> Repeats(Todo todo, string? repeat) =>
+            _notes.ChangeAsync(todo.Id, new TodoChange(null, false, null, null, null) { ChangesRepeat = true, Repeat = repeat, Today = Today }, None);
+        var rent = await Move(await Add("Rent", 23, repeat: Monthly), Day(21));
+        rent = await Repeats(rent, "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=23;UNTIL=20271231");
+        Assert.Equal((Day(23), new DateOnly(2027, 2, 23)), (rent.Turn!.Value, rent.Next!.Value));
+        rent = await Repeats(rent, "FREQ=MONTHLY;BYMONTHDAY=21");
+        Assert.Equal((null, new DateOnly(2027, 1, 21)), (rent.Turn, rent.Next!.Value));
+
+        // Nor is there one for what doesn't come back, or has no day. It goes along to another list.
+        rent = await Move(rent, Day(20));
+        Assert.Equal(Day(21), rent.Turn);
+        var work = (await _notes.CreateListAsync("Work", None)).Path;
+        rent = await _notes.ChangeAsync(rent.Id, new TodoChange(null, false, null, null, work), None);
+        Assert.Equal((work, Day(20), Day(21)), (rent.Path, rent.Day!.Value, rent.Turn!.Value));
+        Assert.Null((await Repeats(rent, null)).Turn);
+        Assert.DoesNotContain("data-turn", Text(work));
+    }
+
+    [Fact]
+    public async Task One_moved_and_ticked_in_an_editor_comes_back_when_it_would_have()
+    {
+        const string moved = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\" data-turn=\"2026-12-23\"";
+        var made = await _notes.CreateAsync(null, $"<h1>House</h1><ul>{Line("Rent", moved)}</ul>", "laptop", 1, None);
+        Assert.Equal((Day(21), Day(23)), ((await One("Rent")).Day!.Value, (await One("Rent")).Turn!.Value));
+        Assert.True((await _library.SavePageAsync(made.Path, $"<h1>House</h1><ul>{Line("Rent", moved, done: true)}</ul>", made.Tag, "laptop", 2, None, today: Today)).Merged);
+        Assert.Equal((new DateOnly(2027, 1, 23), null), ((await One("Rent")).Day!.Value, (await One("Rent")).Turn));
+        await Refused(() => _notes.CreateAsync(null, $"<ul>{Line("Bins", moved.Replace("12-23", "12-32"))}</ul>", null, 0, None));
+    }
+
+    [Fact]
+    public async Task One_moved_on_a_phone_is_moved_in_what_an_open_editor_saves()
+    {
+        var rent = Line("Rent", $" data-day=\"2026-12-23\" data-repeat=\"{Monthly}\"");
+        var made = await _notes.CreateAsync(null, $"<h1>House</h1><ul>{rent}</ul>", "laptop", 1, None);
+        await Move(await One("Rent"), Day(21));
+        Assert.True((await _library.SavePageAsync(made.Path, $"<h1>House</h1><ul>{rent}</ul><p>Half a sen</p>", made.Tag, "laptop", 2, None, today: Today)).Merged);
+        Assert.Equal((Day(21), Day(23)), ((await One("Rent")).Day!.Value, (await One("Rent")).Turn!.Value));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_editor_that_doesnt_know_of_turns_loses_none(bool ticked)
+    {
+        const string known = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\"";
+        var made = await _notes.CreateAsync(null, $"<h1>House</h1><ul>{Line("Rent", $"{known} data-turn=\"2026-12-23\"")}{Line("Bins", $"{known} data-turn=\"2026-12-23\"")}</ul>", null, 0, None);
+        var content = $"<h1>House</h1><ul>{Line("First")}{Line("Rent", known, ticked)}{Line("Bins", known.Replace("12-21", "12-22"))}</ul>";
+        // Only a tick makes it other than what was sent, as far as that editor has to know.
+        var saved = await _library.SavePageAsync(made.Path, content, made.Tag, "phone", 1, None, today: Today, supportsTaskTurns: false);
+        Assert.Equal(ticked, saved.Merged);
+        Assert.Equal(ticked ? (new DateOnly(2027, 1, 23), null) : (Day(21), Day(23)), ((await One("Rent")).Day!.Value, (await One("Rent")).Turn));
+        // Given another day there, it's as that editor has it.
+        Assert.Null((await One("Bins")).Turn);
+
+        // One that knows of them takes one away by leaving it out.
+        await _library.SavePageAsync(made.Path, content, saved.Tag, "web", 1, None, today: Today);
+        Assert.DoesNotContain("data-turn", Text(made.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_older_editor_can_reword_a_moved_line_or_delete_an_earlier_occurrence(bool reword)
+    {
+        const string known = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\"";
+        var previous = Line("Rent", " data-day=\"2026-11-23\"", done: true);
+        var made = await _notes.CreateAsync(null,
+            $"<h1>House</h1><ul>{(reword ? "" : previous)}{Line("Rent", $"{known} data-turn=\"2026-12-23\"")}{Line("Bins")}</ul>", null, 0, None);
+        var words = reword ? "Pay rent" : "Rent";
+        var content = $"<h1>House</h1><ul>{Line(words, known, done: true)}{Line("Bins")}</ul>";
+        await _library.SavePageAsync(made.Path, content, made.Tag, "phone", 1, None, today: Today, supportsTaskTurns: false);
+        Assert.Equal(new DateOnly(2027, 1, 23), (await One(words)).Day);
+    }
+
+    [Fact]
+    public async Task An_older_editor_keeps_the_turn_of_a_line_moved_again_while_it_was_open()
+    {
+        const string known = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\"";
+        var made = await _notes.CreateAsync(null,
+            $"<h1>House</h1><ul>{Line("Rent", $"{known} data-turn=\"2026-12-23\"")}</ul>", "phone", 1, None);
+        await Move(await One("Rent"), Day(22));
+        await _library.SavePageAsync(made.Path, $"<h1>House</h1><ul>{Line("Rent", known, done: true)}</ul>",
+            made.Tag, "phone", 2, None, today: Today, supportsTaskTurns: false);
+        Assert.Equal(new DateOnly(2027, 1, 23), (await One("Rent")).Day);
+        Assert.Equal(Day(22), Assert.Single(TaskLines.Read(Text(made.Path)), line => line.Done).Day);
+    }
+
+    [Fact]
+    public async Task An_older_editor_is_not_given_the_turn_of_an_indistinguishable_deleted_line()
+    {
+        const string known = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\"";
+        var made = await _notes.CreateAsync(null,
+            $"<h1>House</h1><ul>{Line("Rent", $"{known} data-turn=\"2026-12-23\"")}{Line("Rent", known)}</ul>", null, 0, None);
+        await _library.SavePageAsync(made.Path, $"<h1>House</h1><ul>{Line("Rent", known)}</ul>",
+            made.Tag, "phone", 1, None, today: Today, supportsTaskTurns: false);
+        Assert.Null((await One("Rent")).Turn);
+    }
+
     // ───────────────────────────── In order ─────────────────────────────
 
     [Fact]

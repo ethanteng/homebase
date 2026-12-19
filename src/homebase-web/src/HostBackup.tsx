@@ -71,12 +71,12 @@ export function forgetUnsaved() {
   unsaved.kit = null;
 }
 
-/** Asks before the page is left or reloaded while a kit is still to be kept. */
-function warnBeforeLeaving(event: BeforeUnloadEvent) {
-  if (!unsaved.kit) return;
+// Asks before the page is left or reloaded while a kit is still to be kept or on its way, whatever page is open by then.
+window.addEventListener("beforeunload", (event) => {
+  if (!unsaved.kit && !unsaved.joining) return;
   event.preventDefault();
   event.returnValue = "";
-}
+});
 
 const kitOf = (kit: BackupKit): ShownKit => ({ ...kit });
 
@@ -159,11 +159,6 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
   useEffect(() => {
     if (unsaved.joining) void finishJoining(unsaved.joining);
     // Only on opening: a join started from here is finished by join() itself.
-  }, []);
-
-  useEffect(() => {
-    window.addEventListener("beforeunload", warnBeforeLeaving);
-    return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
   }, []);
 
   // Said once, when backups go from not set up to set up while this is open: not on every look,

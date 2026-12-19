@@ -23,7 +23,7 @@ internal sealed record NoteReading(
     public long? Place { get; init; }
 
     /// <summary>What's changed when reading changes, so that an index made by an earlier version is read again.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>How much of a note a list shows under its title.</summary>
     public const int ShownWords = 200;

@@ -117,6 +117,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-15T16:00:05Z") });
   vi.stubGlobal("fetch", vi.fn(serve));
   window.localStorage.clear();
+  window.sessionStorage.clear();
   [sent, reminders, hostNow, away, losing, meant, cookie] = [[], [], null, false, 0, [], "u"];
   opened = whole();
   settings = { weekStart: "sunday", reminders: [10] };
@@ -158,6 +159,23 @@ describe("a reminder that has come", () => {
     // Shut, it isn't opened again.
     fireEvent.click(panel().getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("opens an already seen reminder after the page starts again", async () => {
+    window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "u", view: "calendar", reminder: dentist() }));
+    await open();
+    expect(await screen.findByRole("heading", { name: "Dentist" })).toBeInTheDocument();
+    expect(await screen.findByText("30 minutes before")).toBeInTheDocument();
+    expect(asked("/calendar/reminders/seen")).toHaveLength(0);
+    expect(window.sessionStorage.getItem("uncloud.place")).toBeNull();
+  });
+
+  it("doesn't reopen another person's reminder after the page starts again", async () => {
+    window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "other", view: "calendar", reminder: dentist() }));
+    await open();
+    expect(screen.getAllByRole("button", { name: "My files" })[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.sessionStorage.getItem("uncloud.place")).toBeNull();
   });
 
   it("comes on time by the host's clock, with the host out of reach by then", async () => {
@@ -605,7 +623,7 @@ describe("the words", () => {
 
 describe("a to-do's reminder", () => {
   const todo = (fields: Partial<Todo> = {}): Todo => ({
-    id: "a1", text: "Call the plumber", done: false, doneAt: null, day: "2026-12-15", time: "08:00", repeat: null, next: null,
+    id: "a1", text: "Call the plumber", done: false, doneAt: null, day: "2026-12-15", time: "08:00", repeat: null, turn: null, next: null,
     path: "To-dos/House.html", list: "House", note: null, line: 0, ...fields,
   });
   const at8 = "2026-12-15T16:00:00Z";

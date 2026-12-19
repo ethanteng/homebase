@@ -1,5 +1,6 @@
 import { SignedOutError } from "./api";
 import type { ImportJob } from "./api";
+import { keepHere } from "./unsaved";
 
 /**
  * Bringing Evernote notes in after an export has uploaded. One import at a time: a later export
@@ -21,6 +22,10 @@ export function importAlreadyRunning(message: string): boolean {
 /** How many times to find an import already running before saying so, rather than waiting forever. */
 const BUSY_LIMIT = 8;
 
+// The page starts any further rounds and remembers exports waiting for a turn, even while no request is on its way.
+let activeFollowUps = 0;
+keepHere(() => activeFollowUps > 0);
+
 /**
  * Asks for the notes to be brought in. A call made while one is already going is remembered and
  * returns null; that call's own attempt runs it when it finishes. Returns an error message when
@@ -36,6 +41,7 @@ export async function bringNotesWhenFree(
     return null;
   }
   gate.current = { going: true, again: false };
+  activeFollowUps++;
   let busy = 0;
   try {
     for (;;) {
@@ -74,6 +80,8 @@ export async function bringNotesWhenFree(
   } catch (problem) {
     gate.current = { going: false, again: false };
     throw problem;
+  } finally {
+    activeFollowUps--;
   }
 }
 

@@ -7,6 +7,8 @@ export interface When {
   time: string | null;
   /** How it comes back (repeats.ts), or null when it doesn't. */
   repeat: string | null;
+  /** The day its repeat has it on, when only this one has been moved to another; null when that's the day it's for. */
+  turn: string | null;
 }
 
 /**
@@ -16,11 +18,15 @@ export interface When {
 export function chosenOver(now: When, shown: When, chosen: When): When {
   const day = chosen.day === shown.day ? now.day : chosen.day;
   // With no day there's nothing for a time to be on, or to come back after.
-  if (day === null) return { day, time: null, repeat: null };
+  if (day === null) return { day, time: null, repeat: null, turn: null };
+  const repeat = chosen.repeat === shown.repeat ? now.repeat : chosen.repeat;
+  // Whose turn it is goes with the day and the repeat it was chosen with.
+  const { turn } = chosen.day === shown.day && chosen.repeat === shown.repeat && chosen.turn === shown.turn ? now : chosen;
   return {
     day,
     time: chosen.time === shown.time ? now.time : chosen.time,
-    repeat: chosen.repeat === shown.repeat ? now.repeat : chosen.repeat,
+    repeat,
+    turn: repeat === null || turn === day ? null : turn,
   };
 }
 
