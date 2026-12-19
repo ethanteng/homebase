@@ -29,8 +29,9 @@ internal sealed class CalendarHousehold : IAsyncDisposable
     /// <summary>A host that looks only when it's asked to, so each test says when.</summary>
     public TestHost Host(GoogleApps? apps = null, IDictionary<string, string?>? settings = null, Homebase.Core.Sync.ISyncthingApi? syncthing = null,
         TimeSpan? retryAtMost = null, HttpMessageHandler? push = null, TimeSpan? revokeEvery = null,
-        TimeSpan? blocksEvery = null, int deleteAtOnce = 250, Homebase.Core.Mail.MailOptions? mail = null) => new(Config,
-        settings: settings, syncthing: syncthing, mailPush: push, mail: mail,
+        TimeSpan? blocksEvery = null, int deleteAtOnce = 250, Homebase.Core.Mail.MailOptions? mail = null,
+        Homebase.Core.Reminders.ReminderOptions? reminders = null) => new(Config,
+        settings: settings, syncthing: syncthing, mailPush: push, mail: mail, reminders: reminders,
         calendar: new CalendarOptions
         {
             Google = apps ?? new GoogleApps(TestGoogle.DesktopId, TestGoogle.DesktopSecret, TestGoogle.IosId),

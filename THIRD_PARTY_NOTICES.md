@@ -84,17 +84,18 @@ reviewing for each release.
 
 ## .NET and desktop dependencies
 
-The restored package inventory is THIRD_PARTY_NUGET_INVENTORY.json (40 distinct
+The restored package inventory is THIRD_PARTY_NUGET_INVENTORY.json (44 distinct
 packages across the four application projects). Microsoft.Data.Sqlite, Avalonia,
 QRCoder, BouncyCastle.Cryptography (managed code only, for Ed25519), MailKit and MimeKit.Core
 (the server's mail, © .NET Foundation and Contributors, license expression only),
 HtmlSanitizer (© Michael Ganss) with AngleSharp and AngleSharp.Css (© AngleSharp), which clean
 mail's HTML, license expressions only, and Ical.Net (the server's calendars, © ical-org, license
-expression only) are MIT; SQLitePCLRaw is Apache-2.0, and so is NodaTime (time zones, by Jon Skeet
-and the Noda Time authors, license expression only), whose license text is the Apache License
-reproduced in THIRD_PARTY_LICENSES.txt and which carries the public-domain tz database and
-Unicode CLDR's names for Windows time zones; SkiaSharp and HarfBuzzSharp include native
-third-party code. Upstream license/notice files present in the exact cached NuGet
+expression only) are MIT; SQLitePCLRaw is Apache-2.0, and so are ModelContextProtocol, its Core and
+its AspNetCore (connected apps, © Model Context Protocol a Series of LF Projects, LLC, license
+expression only) and NodaTime (time zones, by Jon Skeet and the Noda Time authors, license expression
+only). Their license text is the Apache License reproduced in THIRD_PARTY_LICENSES.txt. NodaTime
+carries the public-domain tz database and Unicode CLDR's names for Windows time zones. SkiaSharp and
+HarfBuzzSharp include native third-party code. Upstream license/notice files present in the exact cached NuGet
 archives are reproduced in THIRD_PARTY_LICENSES.txt. Some archives supply only a
 license expression; retain their copyright statements and obtain the full
 applicable upstream notices before distribution. The self-contained .NET runtime,

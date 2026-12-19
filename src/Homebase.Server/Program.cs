@@ -203,6 +203,19 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatPush(
     PushRelay(provider), provider.GetRequiredService<Homebase.Core.Chat.ChatOptions>(),
     provider.GetRequiredService<ILogger<Homebase.Core.Chat.ChatPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatService>();
+// Phones that remind people themselves, woken through the same relay when what's coming changes (docs/calendar.md,
+// Reminders), and the number on the app's icon.
+builder.Services.AddSingleton(_ => new Homebase.Core.Reminders.ReminderOptions());
+builder.Services.AddSingleton<Homebase.Core.Reminders.ReminderDevices>();
+builder.Services.AddSingleton(provider => new Homebase.Core.Reminders.ReminderPush(
+    provider.GetRequiredService<Homebase.Core.Reminders.ReminderDevices>(), provider.GetRequiredService<HttpClient>(),
+    PushRelay(provider), provider.GetRequiredService<Homebase.Core.Reminders.ReminderOptions>(),
+    provider.GetRequiredService<ILogger<Homebase.Core.Reminders.ReminderPush>>()));
+builder.Services.AddSingleton<Homebase.Core.Reminders.ReminderWatch>();
+builder.Services.AddSingleton<Homebase.Core.Reminders.Badge>();
+builder.Services.AddHostedService<ReminderHost>();
+// Claude, and others like it, reading what somebody lets them (docs/connected-apps.md).
+builder.Services.AddApps();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
 builder.Services.AddSingleton<IImageConverter, SipsImageConverter>();
@@ -724,7 +737,24 @@ app.Use(async (context, next) =>
         return;
     }
     await next(context);
+
+    // A to-do is a line of a page, so whatever changes the person's files can change what they're to be reminded of. What's
+    // looked at is whether it did, and only for somebody whose phone reminds them.
+    if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) && context.Response.StatusCode < 400
+        && (path.StartsWithSegments("/api/notes") || path.StartsWithSegments("/api/files"))
+        && context.Items[CurrentUser.Key] is CurrentUser changer)
+    {
+        var reminders = context.RequestServices.GetRequiredService<Homebase.Core.Reminders.ReminderWatch>();
+        reminders.Poke(changer.Id);
+        // It can have been a line of somebody else's list that they may change, whose owner is the one reminded of it.
+        foreach (var owner in context.RequestServices.GetRequiredService<NoteShares>().With(changer.Id)
+                     .Where(share => share.Access == ShareAccess.Edit).Select(share => share.OwnerId).Distinct())
+            reminders.Poke(owner);
+    }
 });
+
+// Connected apps come in by a door of their own, with a key that opens nothing else (docs/connected-apps.md).
+app.UseApps();
 
 static void IssueSession(HttpContext context, AuthSession session) =>
     context.Response.Cookies.Append(SessionCookie, session.Token, new CookieOptions
@@ -2527,6 +2557,7 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
 
 // Each person's own notes and to-dos (docs/notes.md).
 app.MapNotes();
+app.MapReminders();
 
 // Each person's own mail accounts (docs/mail.md).
 app.MapMail();
@@ -2539,6 +2570,9 @@ app.MapBooking(LinkBase, () => Reachable() is not null);
 
 // The household's chat (docs/chat.md).
 app.MapChat(LinkBase, () => Reachable() is not null);
+
+// Apps people here have connected, Claude and others like it (docs/connected-apps.md).
+app.MapApps(Reachable);
 
 app.Map("/api/{**path}", () => Results.Problem("This endpoint doesn’t exist.", statusCode: 404));
 app.UseDefaultFiles();

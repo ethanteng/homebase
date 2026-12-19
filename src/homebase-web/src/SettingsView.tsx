@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Mail as MailIcon,
   MessagesSquare,
+  Plug,
   TriangleAlert,
 } from "lucide-react";
 import { api, formatSize } from "./api";
@@ -20,8 +21,10 @@ import type {
   RemoteAccessState,
   VaultState,
 } from "./api";
+import type { HostApps as AppsState } from "./appsApi";
 import type { ChatGifState, ChatHostGuests } from "./chatApi";
 import type { BridgeState } from "./HostProtonBridge";
+import HostApps from "./HostApps";
 import HostBackup from "./HostBackup";
 import HostChatGifs from "./HostChatGifs";
 import HostChatGuests from "./HostChatGuests";
@@ -38,7 +41,8 @@ export type SettingsSection =
   | "access"
   | "passwords"
   | "chat"
-  | "mail";
+  | "mail"
+  | "apps";
 
 interface Section {
   id: SettingsSection;
@@ -99,6 +103,13 @@ const SECTIONS: Section[] = [
     intro: "People add their own mail accounts in Mail. Only Proton Mail needs anything set up here.",
     group: "Apps",
   },
+  {
+    id: "apps",
+    label: "Connected apps",
+    icon: <Plug size={19} />,
+    intro: "Lets people connect AI apps, like Claude, to their own mail.",
+    group: "Apps",
+  },
 ];
 
 /** Everything the overview says, read together. Any part a host can't answer is null. */
@@ -112,6 +123,7 @@ export interface Summary {
   gifs: ChatGifState | null;
   bridge: BridgeState | null;
   power: HostPower | null;
+  apps: AppsState | null;
 }
 
 /** Something that needs whoever looks after this Uncloud, and where in Settings to see to it. */
@@ -228,9 +240,10 @@ function useSummary(hasFolder: boolean, round: number) {
       hasFolder ? get<ChatGifState>("/host/chat/gifs") : null,
       get<BridgeState>("/host/mail/bridge"),
       get<HostPower>("/host/power"),
-    ]).then(([storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power]) => {
+      get<AppsState>("/host/apps"),
+    ]).then(([storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power, apps]) => {
       if (controller.signal.aborted) return;
-      setSummary({ storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power });
+      setSummary({ storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power, apps });
     });
     return () => controller.abort();
   }, [hasFolder, round]);
@@ -372,6 +385,8 @@ export default function SettingsView({
             <HostChatGuests onSignedOut={onSignedOut} />
             <HostChatGifs onSignedOut={onSignedOut} />
           </>
+        ) : current.id === "apps" ? (
+          <HostApps onOpenAccess={() => open("access")} onSignedOut={onSignedOut} />
         ) : (
           <HostProtonBridge expanded={bridgeFocus} />
         )}
@@ -417,7 +432,7 @@ interface Glance {
 /** One line for each section: how it stands now. */
 function glances(summary: Summary, hasFolder: boolean): Glance[] {
   const rows: Glance[] = [];
-  const { storage, backupAccount: account, backup, remote, vault, guests, gifs, bridge, power } = summary;
+  const { storage, backupAccount: account, backup, remote, vault, guests, gifs, bridge, power, apps } = summary;
 
   if (storage) {
     const limit = !storage.allotment
@@ -537,6 +552,19 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
         : bridge.look && !bridge.look.trusted
           ? { tone: "warn", text: "Not syncing" }
           : { tone: "ok", text: "Connected" },
+    });
+
+  if (apps)
+    rows.push({
+      id: "apps",
+      label: "Connected apps",
+      section: "apps",
+      value: !apps.on
+        ? "No app can read anything here"
+        : apps.people.length === 0
+          ? "Nobody has connected one"
+          : `${apps.people.length} ${apps.people.length === 1 ? "person uses" : "people use"} them`,
+      chip: apps.on ? { tone: "ok", text: "On" } : { tone: "off", text: "Off" },
     });
 
   if (power?.checked) {

@@ -350,6 +350,12 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   on the home network over Bonjour and shows a QR code, which its owner scans and approves on their
   phone. One-time pairing codes do the same without a phone ([The Uncloud app](#the-uncloud-app)).
 
+**Connected apps**
+
+- Somebody can let Claude, or another AI, search and read the mail accounts they choose, over the Model Context
+  Protocol, with a key that opens nothing else ([connected-apps.md](connected-apps.md)). Off until an administrator
+  turns it on.
+
 **Reaching the host**
 
 - Loopback-only by default. It can be opened to the home network (host allowlist required, HTTPS

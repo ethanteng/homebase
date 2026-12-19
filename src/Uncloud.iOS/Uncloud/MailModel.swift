@@ -1009,7 +1009,7 @@ extension MailConversation {
 
 /// Time iOS gives an app put away to finish something it started, given back once it's done or the time is up.
 @MainActor
-private final class Awake {
+final class Awake {
     private var task = UIBackgroundTaskIdentifier.invalid
 
     init(_ name: String) {

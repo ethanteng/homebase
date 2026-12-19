@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell } from "lucide-react";
 import { ownApi, SignedOutError } from "./api";
-import type { CalendarEvent } from "./calendarApi";
-import { comingWords, dueAt, isOutOfSight, notify, whereWords } from "./reminding";
-import type { Reminder } from "./reminding";
+import { dueAt, isOutOfSight, notify, ofTodo, todosChanged, whenWords, whereWords } from "./reminding";
+import type { EventReminder, Reminded, Reminder } from "./reminding";
 import { zoneHere } from "./calendarTime";
 
 /** How often the host is asked, for what was made or seen somewhere else. What it says is coming is shown on time by itself. */
 const ASK_EVERY = 60_000;
+/** Neither request should still be waiting when the next periodic look begins. */
+const ASK_TIMEOUT = 45_000;
 /** How often what's shown is said again, while it says how long there is. */
 const SAY_EVERY = 15_000;
 /** How long a tab that's out of sight waits for one that isn't to say it has shown a reminder. */
@@ -19,7 +20,7 @@ const keyOf = ({ event, at }: Pick<Reminder, "event" | "at">) => `${event.id} ${
  * One time of an event as it is now. What's been seen of it is of that: moved, by somebody who booked it say, it's to be
  * told of again, as the host has forgotten it was.
  */
-const timeOf = (event: Pick<CalendarEvent, "id" | "start">) => `${event.id} ${event.start}`;
+const timeOf = (event: Pick<Reminded, "id" | "start">) => `${event.id} ${event.start}`;
 
 /** What one tab tells the rest of this browser's: a reminder that somebody has in front of them, or has seen. */
 interface Word {
@@ -47,12 +48,20 @@ function useTopDialog(showing: boolean) {
   return top;
 }
 
+/** What's to be reminded of, as each place says it. */
+interface Answer<One> {
+  now: string;
+  reminders?: One[];
+}
+
 /**
- * Reminders of events of the person's own calendar (docs/calendar.md, Reminders), over whatever page is open, until each
- * has been seen. One that comes while they're looking at something else is told of by the browser too, if it may.
+ * Reminders of events of the person's own calendar (docs/calendar.md, Reminders) and of their to-dos with a time
+ * (docs/notes.md, Reminders), over whatever page is open, until each has been seen. One that comes while they're looking
+ * at something else is told of by the browser too, if it may.
  */
-export default function CalendarReminders({
+export default function Reminders({
   who,
+  calendar,
   revision,
   quickEventOpen,
   onOpen,
@@ -60,10 +69,12 @@ export default function CalendarReminders({
 }: {
   /** Whose they are. Somebody else's is another of these. */
   who: string;
+  /** Whether they have Calendar. Everybody has to-dos. */
+  calendar: boolean;
   /** Goes up when an event may have changed, to ask again now. */
   revision: number;
   quickEventOpen: boolean;
-  onOpen: (event: CalendarEvent) => void;
+  onOpen: (reminder: Reminder) => void;
   onSignedOut: () => void;
 }) {
   const [reminders, setReminders] = useState<readonly Reminder[]>([]);
@@ -81,32 +92,53 @@ export default function CalendarReminders({
     setReminders((current) => current.filter((each) => !isSeen(each)));
   }, []);
   // Both say who's asking: events are numbered for each person, so one's could be taken for another's who has signed in since.
-  const tell = useCallback(async ({ event, at }: Pick<Reminder, "event" | "at">) => {
+  const tell = useCallback(async ({ event, at, todo }: Reminder) => {
     try {
-      await ownApi(`/calendar/reminders/seen?zone=${encodeURIComponent(zoneHere())}`, { method: "POST", body: JSON.stringify({ event: event.id, at }) });
+      if (todo) await ownApi("/notes/reminders/seen", { method: "POST", body: JSON.stringify({ id: todo.id, day: todo.day, time: todo.time }) });
+      else await ownApi(`/calendar/reminders/seen?zone=${encodeURIComponent(zoneHere())}`, { method: "POST", body: JSON.stringify({ event: event.id, at }) });
     } catch (failure) {
       // Said again when the host next has it as one still to be seen.
       if (failure instanceof SignedOutError) latest.current.onSignedOut();
     }
   }, []);
 
-  const asked = useRef(0);
+  const asking = useRef<AbortController | null>(null);
   const ask = useCallback(async () => {
-    const mine = ++asked.current;
+    asking.current?.abort();
+    const controller = new AbortController();
+    asking.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), ASK_TIMEOUT);
+    const zone = encodeURIComponent(zoneHere());
+    const init = { signal: controller.signal };
+    const current = () => asking.current === controller && !controller.signal.aborted;
+    const failed = (failure: unknown) => {
+      if (current() && failure instanceof SignedOutError) {
+        controller.abort();
+        latest.current.onSignedOut();
+      }
+    };
+    const apply = (found: Reminder[], todo: boolean, said?: string) => {
+      if (!current()) return;
+      if (said) ahead.current = (Date.parse(said) || Date.now()) - Date.now();
+      for (const reminder of found) if (isSeen(reminder)) void tell(reminder);
+      // Each kind is updated as soon as it answers. A slow or unreachable endpoint doesn't hold up the other,
+      // and what's already known of the missing kind still comes on time.
+      setReminders((previous) =>
+        [...previous.filter((each) => Boolean(each.todo) !== todo), ...found].filter((each) => !isSeen(each)),
+      );
+      setNow(Date.now() + ahead.current);
+    };
     try {
-      const answer = await ownApi<{ now: string; reminders: Reminder[] }>(`/calendar/reminders?zone=${encodeURIComponent(zoneHere())}`);
-      if (mine !== asked.current) return;
-      ahead.current = (Date.parse(answer.now) || Date.now()) - Date.now();
-      const all = answer.reminders ?? [];
-      for (const reminder of all) if (isSeen(reminder)) void tell(reminder);
-      setReminders(all.filter((reminder) => !isSeen(reminder)));
-    } catch (failure) {
-      if (mine !== asked.current) return;
-      if (failure instanceof SignedOutError) return latest.current.onSignedOut();
+      await Promise.all([
+        calendar ? ownApi<Answer<EventReminder>>(`/calendar/reminders?zone=${zone}`, init)
+          .then((answer) => apply(answer.reminders ?? [], false, answer.now), failed) : apply([], false),
+        ownApi<Answer<Parameters<typeof ofTodo>[0]>>(`/notes/reminders?zone=${zone}`, init)
+          .then((answer) => apply((answer.reminders ?? []).map(ofTodo), true, answer.now), failed),
+      ]);
+    } finally {
+      window.clearTimeout(timeout);
     }
-    // Out of reach, what's known of still comes on time, after a sleep that stopped every clock here too.
-    setNow(Date.now() + ahead.current);
-  }, [tell]);
+  }, [tell, calendar]);
 
   useEffect(() => {
     void ask();
@@ -118,10 +150,15 @@ export default function CalendarReminders({
       if (!document.hidden) void ask();
     };
     document.addEventListener("visibilitychange", back);
+    // One that's just been ticked is nothing to be reminded of.
+    const changed = () => void ask();
+    todosChanged.addEventListener("change", changed);
     return () => {
-      asked.current += 1;
+      asking.current?.abort();
+      asking.current = null;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", back);
+      todosChanged.removeEventListener("change", changed);
     };
   }, [ask]);
 
@@ -172,7 +209,7 @@ export default function CalendarReminders({
     (reminder: Reminder) => {
       if (latest.current.quickEventOpen) return;
       hide(reminder);
-      latest.current.onOpen(reminder.event);
+      latest.current.onOpen(reminder);
     },
     [hide],
   );
@@ -199,7 +236,7 @@ export default function CalendarReminders({
       else
         one.timer = window.setTimeout(() => {
           if (elsewhere.current.has(key)) return;
-          const words = [comingWords(reminder.event, new Date(Date.now() + ahead.current)), whereWords(reminder.event)].filter(Boolean).join("\n");
+          const words = [whenWords(reminder, new Date(Date.now() + ahead.current)), whereWords(reminder.event)].filter(Boolean).join("\n");
           one.said = notify(reminder, reminder.event.title || "No title", words, () => open(reminder));
         }, OTHERS_FIRST);
     }
@@ -235,7 +272,7 @@ export default function CalendarReminders({
           </span>
           <div>
             <strong>{reminder.event.title || "No title"}</strong>
-            <span>{comingWords(reminder.event, new Date(now))}</span>
+            <span>{whenWords(reminder, new Date(now))}</span>
             {reminder.event.location && <span className="muted">{whereWords(reminder.event)}</span>}
             <div className="reminder-actions">
               {/* Opening it would take away what's open now, and what's been typed there. It can be once that's done. */}
