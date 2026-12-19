@@ -108,7 +108,7 @@ internal sealed record TodosFrom(NotesService Notes, IReadOnlyCollection<string>
 /// and in To-dos. What there is comes from the index, checked against the files each time; every change is made to the
 /// files, by the library, and nothing is kept anywhere else.
 /// </summary>
-public sealed class NotesService : IDisposable
+public sealed partial class NotesService : IDisposable
 {
     public const string NotesFolder = "Notes";
     public const string ListsFolder = "To-dos";

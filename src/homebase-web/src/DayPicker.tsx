@@ -6,6 +6,7 @@ import { quickDays, readTime, startsTime, timeInputName, timeName } from "./days
 import type { When } from "./days";
 import { followDay, goesBy, kindOf, readRepeat, repeatFrom, repeatOf, repeatWords, weekdayInitial, weekdayName, writeRepeat } from "./repeats";
 import type { Kind, Repeat, Unit } from "./repeats";
+import { askToNotify } from "./reminding";
 
 const monthName = new Intl.DateTimeFormat(undefined, { month: "long" });
 const monthYear = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
@@ -57,7 +58,10 @@ export default function DayPicker({
   const close = useRef<(keep: boolean) => void>(() => {});
   close.current = (keep) => {
     closed.current = true;
-    onClose(keep ? withTime(typed) : chosen);
+    const now = keep ? withTime(typed) : chosen;
+    // One with a time is something to be reminded of, which the browser asks about the first time, as for an event.
+    if (now.time !== null && now.time !== when.time) askToNotify([now.time]);
+    onClose(now);
   };
   const opened = useRef(opener);
   opened.current = opener;

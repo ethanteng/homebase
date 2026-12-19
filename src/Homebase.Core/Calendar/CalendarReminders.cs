@@ -115,6 +115,14 @@ public sealed partial class CalendarReader
         return new CalendarRemindersDue(InstantPattern.ExtendedIso.Format(now), [.. found.OrderBy(each => each.At).ThenBy(each => each.Reminder.Event.Id, StringComparer.Ordinal).Select(each => each.Reminder)]);
     }
 
+    /// <summary>How many meetings somebody has booked with them since a moment, and that are still to be.</summary>
+    public int BookedSince(DateTimeOffset since)
+    {
+        if (!store.Exists) return 0;
+        using var index = store.Open();
+        return index.BookedSince(since, options.Clock.GetUtcNow());
+    }
+
     /// <summary>Says somebody has seen a reminder, with any before it of the same event, so it isn't shown again wherever they look.</summary>
     /// <param name="id">The event, as the reminder has it. One that has gone since has nothing more to show.</param>
     public void Reminded(string? id, string? at, string? zone)

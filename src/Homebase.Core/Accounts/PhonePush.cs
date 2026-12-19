@@ -55,6 +55,32 @@ public abstract class PhoneDevices(ControlDatabase database, string table)
     public void ForgetToken(string token) =>
         Execute($"DELETE FROM {table} WHERE token = $token", "$token", token.ToLowerInvariant());
 
+    /// <summary>Whether the phone signed in with this session is one to tell.</summary>
+    public bool Has(string session)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT 1 FROM {table} WHERE session = $session";
+        command.Parameters.AddWithValue("$session", SessionStore.Fingerprint(session));
+        return command.ExecuteScalar() is not null;
+    }
+
+    /// <summary>Everybody with a phone to tell whose sign-in is still good.</summary>
+    public IReadOnlyList<string> People(DateTimeOffset now)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT DISTINCT d.user_id FROM {table} d JOIN sessions s ON s.token_hash = d.session AND s.user_id = d.user_id
+            WHERE s.expires_at > $now
+            """;
+        command.Parameters.AddWithValue("$now", now.ToString("O"));
+        using var reader = command.ExecuteReader();
+        var people = new List<string>();
+        while (reader.Read()) people.Add(reader.GetString(0));
+        return people;
+    }
+
     /// <summary>The phones to tell this person on: those whose sign-in is still good.</summary>
     public IReadOnlyList<PhoneDevice> For(string userId, DateTimeOffset now)
     {
@@ -126,8 +152,8 @@ public abstract class PhonePush(PhoneDevices devices, HttpClient http, Uri relay
         {
             long wait;
             lock (_lock)
-                wait = _told.TryGetValue(userId, out var told)
-                    ? told + (long)gap.TotalMilliseconds - Environment.TickCount64
+                wait = _told.TryGetValue(userId, out var last)
+                    ? last + (long)gap.TotalMilliseconds - Environment.TickCount64
                     : 0;
             if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(wait), _stop.Token);
             // What comes from here on is told of by the next one.
@@ -137,12 +163,15 @@ public abstract class PhonePush(PhoneDevices devices, HttpClient http, Uri relay
                 _told[userId] = Environment.TickCount64;
             }
             waiting = false;
-            foreach (var device in devices.For(userId, clock.GetUtcNow())) await SendAsync(device);
+            var told = true;
+            foreach (var device in devices.For(userId, clock.GetUtcNow())) told &= await SendAsync(device);
+            if (!told) Missed(userId);
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception error)
         {
             logger.LogWarning(error, "Couldn't tell somebody's phones of {Something}", of);
+            Missed(userId);
         }
         finally
         {
@@ -150,7 +179,11 @@ public abstract class PhonePush(PhoneDevices devices, HttpClient http, Uri relay
         }
     }
 
-    private async Task SendAsync(PhoneDevice device)
+    /// <summary>One didn't get through to one of this person's phones, for a kind that can't leave it at that.</summary>
+    protected virtual void Missed(string userId) { }
+
+    /// <summary>Whether the relay took it, or said the phone is gone, which nothing more can be done about.</summary>
+    private async Task<bool> SendAsync(PhoneDevice device)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         limit.CancelAfter(SendLimit);
@@ -164,12 +197,17 @@ public abstract class PhonePush(PhoneDevices devices, HttpClient http, Uri relay
             // The app deleted from that phone, or its notifications reset: it won't be reached at this address again.
             if (response.StatusCode == HttpStatusCode.Gone) devices.ForgetToken(device.Token);
             else if (!response.IsSuccessStatusCode)
+            {
                 logger.LogWarning("The notification relay answered {Status}", (int)response.StatusCode);
+                return false;
+            }
+            return true;
         }
         catch (Exception error) when (error is HttpRequestException
                                           || (error is OperationCanceledException && !_stop.IsCancellationRequested))
         {
             logger.LogWarning("Couldn't reach the notification relay: {Reason}", error.Message);
+            return false;
         }
     }
 

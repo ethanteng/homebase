@@ -212,6 +212,20 @@ internal sealed partial class MailIndex
             """, parameters) ?? 0;
     }
 
+    /// <summary>How much new mail was counted since a moment and is still unread in the inbox, up to a limit.</summary>
+    public int NewSince(DateTimeOffset since, int most)
+    {
+        var (source, parameters) = Source(new MailboxKey(null, MailRoles.Inbox, null));
+        return (int)(Scalar($"""
+            SELECT COUNT(*) FROM (
+                SELECT 1 FROM messages m
+                WHERE m.came > $since AND m.received >= m.came - $age AND m.received > $since - $age AND m.deleted_at IS NULL AND (m.flags & {(int)MessageFlags.Seen}) = 0 AND m.id IN ({source})
+                LIMIT $most
+            )
+            """, [.. parameters, ("$since", since.ToUnixTimeMilliseconds()),
+                ("$age", (long)MailCopy.NewMailAge.TotalMilliseconds), ("$most", most)]) ?? 0);
+    }
+
     /// <summary>
     /// A page of the conversations with a message in the mailbox (or, with no mailbox, anywhere but Trash) and, with
     /// <paramref name="match"/>, matching it: newest first by their newest such message, starting after
@@ -300,12 +314,20 @@ internal sealed partial class MailIndex
                                         AND {m}z.kind IN ('{MailActionKinds.NotSpam}', '{MailActionKinds.Move}')))
         """;
 
+    /// <summary>
+    /// Whether a message, as <paramref name="m"/> names it, is mail to act on or tell anybody of: in All Mail, and not in the
+    /// provider's Trash either, where it may have been found already while Uncloud's hasn't been settled yet (on Proton and
+    /// Zoho it's in the provider's own All Mail all the while).
+    /// </summary>
+    private static string OutOfTheTrash(string m) => $"""
+        {InAllMail(m)}
+        AND NOT EXISTS (SELECT 1 FROM locations {m}tl JOIN folders {m}tf ON {m}tf.account = {m}tl.account AND {m}tf.name = {m}tl.folder
+                        WHERE {m}tl.message = {m}.id AND {m}tf.role = '{MailRoles.Trash}')
+        """;
+
     /// <summary>Whether mail is outside the provider's quarantined folders and may have calendar replies read.</summary>
-    internal bool MayApplyCalendarReply(long id) => Scalar($"""
-        SELECT 1 FROM messages m WHERE m.id = $id AND {InAllMail("m")}
-        AND NOT EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
-                        WHERE l.message = m.id AND f.role = '{MailRoles.Trash}')
-        """, ("$id", id)) is not null;
+    internal bool MayApplyCalendarReply(long id) =>
+        Scalar($"SELECT 1 FROM messages m WHERE m.id = $id AND {OutOfTheTrash("m")}", ("$id", id)) is not null;
 
     /// <summary>
     /// A page of All Mail, as <see cref="Page"/> gives one. All Mail together may be every message in the copy, so this
@@ -566,6 +588,15 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
 {
     public const int LongestPage = 100;
 
+    /// <summary>
+    /// How many messages of somebody's inboxes qualified as new mail since a moment and are still unread.
+    /// </summary>
+    public int NewSince(DateTimeOffset since, int most)
+    {
+        using var index = store.OpenIndex();
+        return index.NewSince(since, most);
+    }
+
     /// <summary>The most people offered at once.</summary>
     public const int MostSuggested = 8;
 
@@ -825,14 +856,30 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
     /// <summary>Each word looked for as typed, and as the start of a longer one, so nothing in it is read as FTS5's syntax.</summary>
     internal static string? Match(string query)
     {
-        // A word with no letters or digits in it would be no word at all to the index, and a mistake to FTS5.
-        var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Where(word => word.Any(char.IsLetterOrDigit))
-            .Select(word => "\"" + word.Replace("\"", "\"\"") + "\"*").ToList();
+        var words = Words(query);
         return words.Count == 0 ? null : string.Join(" ", words);
     }
 
-    private static (long Latest, long Conversation)? After(string? before)
+    /// <summary>The same, with words of their own for who it's from and who it's to, each looked for only there.</summary>
+    internal static string? Match(string? words, string? from, string? to)
+    {
+        var all = new List<string>();
+        foreach (var (column, said) in new[] { ("", words), ("sender : ", from), ("recipients : ", to) })
+        {
+            if (string.IsNullOrWhiteSpace(said)) continue;
+            var found = Words(said);
+            if (found.Count > 0) all.Add($"({column}({string.Join(" AND ", found)}))");
+        }
+        return all.Count == 0 ? null : string.Join(" AND ", all);
+    }
+
+    private static List<string> Words(string said) =>
+        // A word with no letters or digits in it would be no word at all to the index, and a mistake to FTS5.
+        said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Where(word => word.Any(char.IsLetterOrDigit))
+            .Select(word => "\"" + word.Replace("\"", "\"\"") + "\"*").ToList();
+
+    internal static (long Latest, long Conversation)? After(string? before)
     {
         if (string.IsNullOrEmpty(before)) return null;
         var parts = before.Split('.');

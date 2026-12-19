@@ -60,29 +60,26 @@ struct SettingsView: View {
                     }
                 }
                 if let calendar = model.calendar { CalendarAccountsSection(calendar: calendar, asked: accountsAsked) }
-                if model.mail != nil || model.chat != nil || model.calendar != nil {
-                    Section {
-                        // Only a feature that's on counts. Mail alone must not stay hidden because Chat, which
-                        // isn't here, still remembers that iOS had notifications off.
-                        if notificationsDenied {
-                            Button("Turn On in Settings") {
-                                if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
-                                    openURL(settings)
-                                }
-                            }
-                        } else {
-                            if model.mail != nil { NotificationSwitch(title: "Mail", notifications: .mail) }
-                            if model.chat != nil { NotificationSwitch(title: "Chat", notifications: .chat) }
-                            if model.calendar != nil {
-                                NotificationSwitch(title: "Bookings", notifications: .calendar)
-                                Toggle("Reminders", isOn: Binding(get: { PhoneReminders.shared.wanted }, set: { PhoneReminders.shared.want($0) }))
+                Section {
+                    // Only a feature that's on counts. Mail alone must not stay hidden because Chat, which
+                    // isn't here, still remembers that iOS had notifications off.
+                    if notificationsDenied {
+                        Button("Turn On in Settings") {
+                            if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                openURL(settings)
                             }
                         }
-                    } header: {
-                        Text("Notifications")
-                    } footer: {
-                        if !notificationsDenied { Text(notificationWords) }
+                    } else {
+                        if model.mail != nil { NotificationSwitch(title: "Mail", notifications: .mail) }
+                        if model.chat != nil { NotificationSwitch(title: "Chat", notifications: .chat) }
+                        if model.calendar != nil { NotificationSwitch(title: "Bookings", notifications: .calendar) }
+                        // Of events, for whoever has Calendar, and of to-dos, which everybody has.
+                        Toggle("Reminders", isOn: Binding(get: { PhoneReminders.shared.wanted }, set: { PhoneReminders.shared.want($0) }))
                     }
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    if !notificationsDenied, let notificationWords { Text(notificationWords) }
                 }
                 Section {
                     Link(destination: account.address.url) {
@@ -105,6 +102,7 @@ struct SettingsView: View {
                 await PhoneNotifications.mail.readPermission()
                 await PhoneNotifications.chat.readPermission()
                 await PhoneNotifications.calendar.readPermission()
+                await PhoneNotifications.reminders.readPermission()
                 async let mail: Void? = model.mail?.refreshAccounts()
                 async let calendars: Bool? = model.calendar?.load()
                 _ = await (mail, calendars)
@@ -122,14 +120,15 @@ struct SettingsView: View {
         (model.mail != nil && PhoneNotifications.mail.permission == .denied)
             || (model.chat != nil && PhoneNotifications.chat.permission == .denied)
             || (model.calendar != nil && PhoneNotifications.calendar.permission == .denied)
+            || PhoneNotifications.reminders.permission == .denied
     }
 
     /// What a notification says, and so all it says: never who it's from or what it's about.
-    private var notificationWords: String {
+    private var notificationWords: String? {
         let words = [model.mail != nil ? "“New mail”" : nil, model.chat != nil ? "“New message”" : nil,
                      model.calendar != nil ? "“New booking”" : nil].compactMap(\.self)
-        let reminders = model.calendar != nil ? " Reminders say what they’re of." : ""
-        return "They only say \(words.formatted(.list(type: .or))).\(reminders)"
+        guard !words.isEmpty else { return nil }
+        return "They only say \(words.formatted(.list(type: .or))). Reminders say what they’re of."
     }
 
     private static var version: String {

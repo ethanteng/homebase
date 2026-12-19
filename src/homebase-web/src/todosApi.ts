@@ -3,6 +3,7 @@ import { today } from "./calendarTime";
 import type { When } from "./days";
 import type { Theirs } from "./notesApi";
 import { within } from "./patience";
+import { todosChanged } from "./reminding";
 
 /** To-dos and their lists, as the host gathers them (docs/notes.md, To-dos). */
 
@@ -63,6 +64,13 @@ export type TodoChange = Partial<When & { done: boolean; text: string; list: str
 /** Asked as whoever's signed in, and given up on in the end, so what waits behind it isn't kept waiting for good. */
 const ask = <T>(path: string, init?: RequestInit) => within(0, (signal) => ownApi<T>(path, { ...init, signal }));
 
+/** The same, for what can change what there is to be reminded of, which is looked at again once it's done. */
+const change = async <T>(path: string, init: RequestInit) => {
+  const answer = await ask<T>(path, init);
+  todosChanged.dispatchEvent(new Event("change"));
+  return answer;
+};
+
 const at = (path: string) => new URLSearchParams({ path }).toString();
 
 /** Everything still to do, what's been ticked since a moment, and every list. */
@@ -81,11 +89,11 @@ export const listDone = (of: { list: string } | { dated: true }, before: string 
  * @param adding An id for this one, the same each time it's sent, so that it's added once.
  */
 export const addTodo = (text: string, when: Omit<When, "turn">, list: string | null, adding: string) =>
-  ask<Todo>("/notes/todos", { method: "POST", body: JSON.stringify({ text, ...when, list, adding }) });
+  change<Todo>("/notes/todos", { method: "POST", body: JSON.stringify({ text, ...when, list, adding }) });
 
 /** Said with the day it is here, for one that repeats to come back after. */
-export const changeTodo = (id: string, change: TodoChange) =>
-  ask<Todo>(`/notes/todos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ ...change, today: today() }) });
+export const changeTodo = (id: string, what: TodoChange) =>
+  change<Todo>(`/notes/todos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ ...what, today: today() }) });
 
 /** Among the rest for a day, or of a list, whatever its day: after one of them, or ahead of one, or alone. */
 export const placeTodo = (id: string, place: { day: string | null; list: string | null; after?: string; before?: string }) =>
@@ -93,7 +101,7 @@ export const placeTodo = (id: string, place: { day: string | null; list: string 
 
 /** Says which ids others in the list that say the same have now, by those they had, or null when it can't be sure. */
 export const deleteTodo = (id: string) =>
-  ask<{ updatedIds?: Record<string, string> | null }>(`/notes/todos/${encodeURIComponent(id)}`, { method: "DELETE" });
+  change<{ updatedIds?: Record<string, string> | null }>(`/notes/todos/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const makeList = (name: string) => ask<TodoList>("/notes/lists", { method: "POST", body: JSON.stringify({ name }) });
 
@@ -102,7 +110,7 @@ export const renameList = (path: string, name: string) =>
 
 /** Out of sight with everything in it, or back. */
 export const archiveList = (path: string, archived: boolean) =>
-  ask(`/notes/lists/archive?${at(path)}`, { method: "POST", body: JSON.stringify({ archived }) });
+  change(`/notes/lists/archive?${at(path)}`, { method: "POST", body: JSON.stringify({ archived }) });
 
 /** After another list, or first. */
 export const placeList = (path: string, after: string | null) =>
@@ -111,4 +119,4 @@ export const placeList = (path: string, after: string | null) =>
 /** What's still to do in one list, put away or not. */
 export const todosIn = (path: string) => ask<{ todos: Todo[] }>(`/notes/lists?${at(path)}`).then((list) => list.todos);
 
-export const deleteList = (path: string) => ask(`/notes/lists?${at(path)}`, { method: "DELETE" });
+export const deleteList = (path: string) => change(`/notes/lists?${at(path)}`, { method: "DELETE" });

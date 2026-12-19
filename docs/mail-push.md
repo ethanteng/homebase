@@ -18,11 +18,15 @@ asks there.
 
 It tells Apple to show **New mail** on that phone, **New message** when the host says `kind: "chat"`
 ([`chat.md`](chat.md#notifications)), or **New booking** for `kind: "booking"`
-([`calendar.md`](calendar.md#the-iphone-app)), and nothing else:
-- Every notification is one of those three. Nothing else from the request ends up in it. A host from
-  before Chat sends no kind, and one the relay doesn't know is mail.
-- No sender, subject, count or account ever reaches the relay, Vercel or Apple.
-- They learn that some phone had new mail, a new message, or a new booking, at some time.
+([`calendar.md`](calendar.md#the-iphone-app)). For `kind: "reminders"` it shows nothing, and has Apple wake the app to
+look again at what it's to remind somebody of ([`calendar.md`](calendar.md#waking-the-iphone)). And nothing else:
+- Every notification is one of those four. Nothing else from the request ends up in it. A host from
+  before Chat sends no kind, and one the relay doesn't know is mail. So the relay has to know a kind before any host
+  sends it: an older one would show *New mail* each time a phone was to be woken.
+- No sender, subject, count or account ever reaches the relay, Vercel or Apple. The number on the app's icon is asked of
+  the host by the phone itself ([`ios.md`](ios.md#the-number-on-the-icon)), which `mutable-content` lets it do.
+- They learn that some phone had new mail, a new message, or a new booking, or was to look again at its reminders, at some
+  time.
 
 A push address is known only to the phone and its own host. Apple makes it, it's too long to guess,
 and it's no good for any other app. Somebody who did get hold of one could send that one phone "New

@@ -3,7 +3,8 @@
 // New-mail, new-message and new-booking notifications for the iPhone app: an Uncloud host asks here, at POST
 // /api/mail-push { "token": "<the phone's push address>", "sandbox": false }, and this tells Apple's push service to
 // show "New mail" on that phone; or, with "kind": "chat", "New message" (docs/chat.md, Notifications), and with
-// "kind": "booking", "New booking" (docs/calendar.md, The iPhone app).
+// "kind": "booking", "New booking" (docs/calendar.md, The iPhone app). With "kind": "reminders" nothing shows: the app
+// is woken to look again at what it's to remind somebody of (docs/calendar.md, Reminders).
 //
 // It's here because a host can't do it itself. Apple only takes a push for the app from whoever holds
 // the app's push key, and that key can't be handed out to every household's host. So it's held once,
@@ -38,16 +39,22 @@ const PROVIDER_TOKEN_SECONDS = 50 * 60;
 const SEND_TIMEOUT_MS = 10_000;
 
 // What the phone shows: one of three, chosen by the kind the host names, and nothing else from the request. The thread
-// is how the app tells which was tapped, to open Mail, Chat or Calendar.
-const says = (body, thread) => JSON.stringify({ aps: { alert: { body }, sound: "default", "thread-id": thread } });
+// is how the app tells which was tapped, to open Mail, Chat or Calendar. "mutable-content" has the app's extension on the
+// phone see it first, to ask the host for the number on the app's icon: that never comes this way (docs/ios.md, The number
+// on the icon).
+const says = (body, thread) =>
+  JSON.stringify({ aps: { alert: { body }, sound: "default", "thread-id": thread, "mutable-content": 1 } });
 const PAYLOAD = says("New mail", "mail");
 const CHAT_PAYLOAD = says("New message", "chat");
 const BOOKING_PAYLOAD = says("New booking", "calendar");
-const MAIL = { body: PAYLOAD, collapse: "new-mail" };
+const WAKE_PAYLOAD = JSON.stringify({ aps: { "content-available": 1 } });
+const MAIL = { body: PAYLOAD, collapse: "new-mail", type: "alert", priority: "10" };
 // Anything that isn't here, and nothing at all, from a host from before there was another, is mail, as it always was.
 const KINDS = new Map([
-  ["chat", { body: CHAT_PAYLOAD, collapse: "new-chat" }],
-  ["booking", { body: BOOKING_PAYLOAD, collapse: "new-booking" }]
+  ["chat", { ...MAIL, body: CHAT_PAYLOAD, collapse: "new-chat" }],
+  ["booking", { ...MAIL, body: BOOKING_PAYLOAD, collapse: "new-booking" }],
+  // Apple takes one that only wakes the app at this priority and no other.
+  ["reminders", { body: WAKE_PAYLOAD, collapse: "reminders", type: "background", priority: "5" }]
 ]);
 
 function text(value) {
@@ -168,8 +175,8 @@ async function handle(request, env, sendImpl, now = Date.now()) {
       headers: {
         authorization: `bearer ${currentToken(config, now)}`,
         "apns-topic": config.topic,
-        "apns-push-type": "alert",
-        "apns-priority": "10",
+        "apns-push-type": kind.type,
+        "apns-priority": kind.priority,
         // Several before the phone looks are one: "New mail" once, not once for each.
         "apns-collapse-id": kind.collapse,
         // Kept a day for a phone that's off; after that it's old news.
@@ -195,4 +202,4 @@ async function handle(request, env, sendImpl, now = Date.now()) {
 // event, never settings: the handler reads process.env itself and passes it on.
 const POST = (request) => handle(request, process.env, send);
 
-module.exports = { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, BOOKING_PAYLOAD, TOPIC, PRODUCTION, SANDBOX };
+module.exports = { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, BOOKING_PAYLOAD, WAKE_PAYLOAD, TOPIC, PRODUCTION, SANDBOX };

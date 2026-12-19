@@ -13,10 +13,12 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Uncloud saves the photos and videos you choose to your photo library.</string>
 	<!-- Calendar reminders are said by iOS from what the app last heard is coming; now and then it looks again
-	     while the app isn't open, for what's been made or changed elsewhere (docs/calendar.md, Reminders). -->
+	     while the app isn't open, for what's been made or changed elsewhere, and whenever the host says that it has
+	     (docs/calendar.md, Reminders). -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>remote-notification</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
