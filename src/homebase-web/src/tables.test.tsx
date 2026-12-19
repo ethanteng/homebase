@@ -177,6 +177,19 @@ describe("the edges of a table's columns", () => {
     expect(server.saves.at(-1)!.content).toContain('<th data-colwidth="190"><p>Cost</p></th>');
   });
 
+  it("abandons a drag when another editor has changed a column", async () => {
+    const sitting = await open(SIZED);
+    drag(310, 350);
+    expect(box().querySelector("table")!.style.width).toBe("520px");
+    server.put("Notes/Ads.html", SIZED.replace('"100"', '"180"'));
+    await act(() => sitting.look());
+    expect(said(sitting)).toEqual([300, 180, 80]);
+    expect(box().querySelector("table")!.style.width).toBe("560px");
+    fireEvent.pointerUp(window, at(350));
+    expect(said(sitting)).toEqual([300, 180, 80]);
+    expect(sitting.unsaved).toBe(false);
+  });
+
   it("never makes one too narrow to find again", async () => {
     const sitting = await open();
     drag(210, -500);

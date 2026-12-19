@@ -189,10 +189,11 @@ export class TableView implements NodeView {
 
   update(node: PageNode): boolean {
     if (node.type !== this.node.type) return false;
-    const columns = TableMap.get(this.node).width;
+    // A drag previews widths taken from the old table. Discard it if a new table arrives, even
+    // when it has the same number of columns, so a release cannot undo somebody else’s changes.
+    const changed = !node.eq(this.node);
     this.node = node;
-    // Other columns than the ones being dragged among.
-    if (this.drop && TableMap.get(node).width !== columns) this.drop(false);
+    if (this.drop && changed) this.drop(false);
     if (!this.drop) this.draw(columnWidths(node));
     return true;
   }
