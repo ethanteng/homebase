@@ -59,13 +59,15 @@ struct RemindersTests {
     }
 
     @Test func theNumberIsAskedForAndGoesDownWithWhatHasBeenLookedAt() async throws {
-        let host = StubHost { $0.httpMethod == "POST" ? .json(#"{"count":3,"mail":0,"chat":1,"calendar":2}"#) : .json(#"{"count":10,"mail":3,"chat":1,"calendar":2,"notes":4}"#) }
+        let host = StubHost { $0.httpMethod == "POST" ? .json(#"{"count":3,"mail":0,"chat":1,"calendar":2}"#) : .json(#"{"count":10,"mail":3,"chat":1,"calendar":2,"notes":4,"chatNotifications":true}"#) }
         let client = host.client(token: "t")
         let before = try await client.badge()
         #expect([before.count, before.mail, before.chat, before.calendar, before.notes] == [10, 3, 1, 2, 4] as [Int?])
+        #expect(before.chatNotifications == true)
         let after = try await client.looked(at: .mail)
         // As a host from before what's shared was in it says it.
         #expect([after.count, after.mail, after.chat, after.calendar, after.notes] == [3, 0, 1, 2, nil] as [Int?])
+        #expect(after.chatNotifications == nil)
         #expect(host.requests.map { $0.url!.path } == ["/api/badge", "/api/badge/looked"])
         #expect(try sent(host.requests[1]) as NSDictionary == ["section": "mail"] as NSDictionary)
     }

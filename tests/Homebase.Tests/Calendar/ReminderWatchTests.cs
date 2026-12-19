@@ -346,6 +346,32 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         await ShareAsync(list);
         // On the tab of any phone, and in the number of one that's told of something, whatever that is.
         Assert.Equal("0: 2", await NumberAsync(member));
+        Assert.False((await Ok(await member.GetAsync("/api/badge"))).GetProperty("chatNotifications").GetBoolean());
+        await Ok(await member.PutAsJsonAsync("/api/chat/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        Assert.True((await Ok(await member.GetAsync("/api/badge"))).GetProperty("chatNotifications").GetBoolean());
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/chat", new { on = false }));
+        Assert.Equal("0: 2", await NumberAsync(member));
+        Assert.False((await Ok(await member.GetAsync("/api/badge"))).GetProperty("chatNotifications").GetBoolean());
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/chat", new { on = true }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        await Ok(await member.DeleteAsync("/api/chat/device"));
+
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/calendar", new { on = true }));
+        await Ok(await member.PutAsJsonAsync("/api/calendar/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/calendar", new { on = false }));
+        Assert.Equal("0: 2", await NumberAsync(member));
+
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/mail", new { on = true }));
+        await Ok(await member.PutAsJsonAsync("/api/mail/device", new { token = Phone }));
+        // No account to receive mail from.
+        Assert.Equal("0: 2", await NumberAsync(member));
+
+        await Ok(await member.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        await Ok(await member.DeleteAsync("/api/reminders/device"));
+        Assert.Equal("0: 2", await NumberAsync(member));
         await Ok(await member.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
         Assert.Equal("2: 2", await NumberAsync(member));
         Assert.Equal("0: 0", await NumberAsync(owner));
@@ -359,6 +385,49 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         // One that's no longer shared isn't there to open.
         await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(list)}", new { person = other, access = (string?)null }));
         Assert.Equal("0: 0", await NumberAsync(member));
+    }
+
+    [Fact]
+    public async Task A_shared_note_that_cannot_be_checked_does_not_become_a_zero_badge()
+    {
+        await using var host = Host();
+        // No Calendar account or background calendar work that could recreate folders on the drive.
+        var owner = await host.SignUpAsync();
+        var drive = _home.Files;
+        await TestHost.SetHostRootAsync(owner, drive);
+        var member = await host.AddUserAsync(owner, "member");
+        var other = await IdAsync(member);
+        var note = (await Ok(await owner.PostAsJsonAsync("/api/notes", new { content = "<h1>Boiler</h1>" }))).GetProperty("path").GetString()!;
+        await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(note)}", new { person = other, access = "view" }));
+        await Ok(await member.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+
+        var root = await TestHost.UserRootAsync(owner);
+        var offline = drive + ".offline";
+        Directory.Move(drive, offline);
+        try
+        {
+            await ProblemAsync(await member.GetAsync("/api/badge"), HttpStatusCode.Conflict);
+            await ProblemAsync(await member.PostAsJsonAsync("/api/badge/looked", new { section = "chat" }), HttpStatusCode.Conflict);
+            await ProblemAsync(await member.GetAsync("/api/notes/shared/new"), HttpStatusCode.Conflict);
+        }
+        finally { Directory.Move(offline, drive); }
+
+        Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+        var file = Path.Combine(root, note);
+        if (!OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess)
+        {
+            // The drive is present, but its directory cannot be looked in just now.
+            var folder = Path.GetDirectoryName(file)!;
+            var mode = File.GetUnixFileMode(folder);
+            File.SetUnixFileMode(folder, UnixFileMode.None);
+            try { await ProblemAsync(await member.GetAsync("/api/badge"), HttpStatusCode.Forbidden); }
+            finally { File.SetUnixFileMode(folder, mode); }
+            Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+        }
+        // A genuinely absent file on an available drive can still be omitted from the count.
+        File.Delete(file);
+        Assert.Equal("0: 0 0 0", await BadgeAsync(member));
     }
 
     private static async Task<string> IdAsync(HttpClient client) => (await Ok(await client.GetAsync("/api/chat"))).GetProperty("me").GetProperty("id").GetString()!;

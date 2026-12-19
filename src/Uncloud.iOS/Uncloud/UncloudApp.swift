@@ -168,7 +168,8 @@ struct SignedInView: View {
     /// The number on the Chat tab: its share of the icon's. On a phone that isn't told of messages the icon has none of
     /// them, and an Uncloud from before that number has none to share, so there it's what's unread.
     private func new(in chat: ChatModel) -> Int {
-        guard PhoneNotifications.chat.wanted, PhoneNotifications.chat.allowed, let counts = PhoneBadge.shared.counts else {
+        guard PhoneNotifications.chat.wanted, PhoneNotifications.chat.allowed,
+              let counts = PhoneBadge.shared.counts, counts.chatNotifications == true else {
             return chat.overview?.attention ?? 0
         }
         return counts.chat

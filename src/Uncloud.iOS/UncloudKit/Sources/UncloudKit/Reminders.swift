@@ -48,6 +48,8 @@ public struct BadgeCount: Decodable, Sendable, Equatable {
     /// Each one's share of it, for their tabs.
     public let mail: Int
     public let chat: Int
+    /// Whether the host counts Chat for this phone. Nil from a host before it reported notification eligibility.
+    public let chatNotifications: Bool?
     public let calendar: Int
     /// What others have newly shared. Nil from a host from before it was in the number.
     public let notes: Int?

@@ -231,17 +231,20 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     }
 
     /// <summary>Whether there's a page there, named in the one way its path is written and no other that leads to it.</summary>
-    private static bool Here(Sharer sharer, string path) =>
-        PageSource.IsPage(path) && sharer.Workspace.Library.Find(path) is { IsDirectory: false } found && found.Path == path;
+    private static bool Here(Sharer sharer, string path, bool requireAvailable = false) =>
+        PageSource.IsPage(path) && Find(sharer, path, requireAvailable) is { IsDirectory: false } found && found.Path == path;
+
+    private static LibraryEntry? Find(Sharer sharer, string path, bool requireAvailable) => requireAvailable
+        ? sharer.Workspace.Library.FindAvailable(path) : sharer.Workspace.Library.Find(path);
 
     /// <summary>
     /// Whether something that's shared is still there as what it was shared as. Its owner can move a note out of Notes, or a
     /// notebook into another, and it goes on being shared for when it's back, but there's nothing of it to see meanwhile.
     /// </summary>
-    private static bool Shows(Sharer sharer, NoteShare share) => share.Kind == NoteShareKind.Notebook
+    private static bool Shows(Sharer sharer, NoteShare share, bool requireAvailable = false) => share.Kind == NoteShareKind.Notebook
         // The notebook that a note in that folder would be in.
-        ? NotesService.Whereabouts($"{share.Path}/note{Ending}")?.Notebook == share.Path && sharer.Workspace.Library.Find(share.Path) is { IsDirectory: true }
-        : NotesService.Whereabouts(share.Path) is { } where && where.List == (share.Kind == NoteShareKind.List) && Here(sharer, share.Path);
+        ? NotesService.Whereabouts($"{share.Path}/note{Ending}")?.Notebook == share.Path && Find(sharer, share.Path, requireAvailable) is { IsDirectory: true }
+        : NotesService.Whereabouts(share.Path) is { } where && where.List == (share.Kind == NoteShareKind.List) && Here(sharer, share.Path, requireAvailable);
 
     /// <summary>A shared notebook the person has asked for by its address.</summary>
     private NoteShare Notebook(string address, ShareAccess need = ShareAccess.View)
@@ -298,7 +301,7 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// <summary>How many things are newly shared with the person in Notes, and how many lists.</summary>
     public (int Notes, int Lists) News()
     {
-        var unseen = Sharers.SelectMany(sharer => sharer.Shares.Where(share => !share.Seen && Shows(sharer, share))).ToArray();
+        var unseen = Sharers.SelectMany(sharer => sharer.Shares.Where(share => !share.Seen && Shows(sharer, share, requireAvailable: true))).ToArray();
         var lists = unseen.Count(share => share.Kind == NoteShareKind.List);
         return (unseen.Length - lists, lists);
     }
