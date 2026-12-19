@@ -207,8 +207,9 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     /// whole point, so one already taken there is refused rather than changed.
     /// </summary>
     /// <param name="synced">As for <see cref="MoveAsync"/>: a synced folder, or one holding one, keeps its name.</param>
+    /// <param name="notebook">Whether it's a notebook, which can't have the name of a folder for a note's pictures.</param>
     public async Task<EditedEntry> RenameAsync(
-        string? path, string? name, IReadOnlyCollection<string> synced, CancellationToken cancellationToken)
+        string? path, string? name, IReadOnlyCollection<string> synced, CancellationToken cancellationToken, bool notebook = false)
     {
         await _edits.WaitAsync(cancellationToken);
         try
@@ -225,13 +226,16 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             // case what it finds is itself. Anywhere else the move below refuses and says so.
             var recased = newName.Equals(item.Name, StringComparison.OrdinalIgnoreCase);
             if (!recased && Taken(to)) throw taken;
+            if (notebook) KeepForPictures(folder, newName);
             try
             {
                 if (item.IsDirectory) Directory.Move(item.FullPath, to);
                 else File.Move(item.FullPath, to, overwrite: false);
             }
             catch (IOException) when (Taken(to)) { throw taken; }
-            return new EditedEntry(item.Relative, Join(folder, newName));
+            var renamed = new EditedEntry(item.Relative, Join(folder, newName));
+            if (item.IsDirectory) FollowPages(renamed);
+            return renamed;
         }
         finally { _edits.Release(); }
     }

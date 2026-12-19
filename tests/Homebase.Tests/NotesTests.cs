@@ -429,6 +429,77 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_notebook_is_renamed_with_everything_in_it()
+    {
+        await _notes.CreateNotebookAsync("Travel", None);
+        var note = await _notes.CreateAsync("Notes/Travel", Trip, "laptop", 1, None);
+        var picture = await AddPicture(note.Path, "tram.jpg");
+        await Save(note.Path, $"<h1>Lisbon in March</h1><p><img src=\"{picture.Src}\"/></p>", note.Tag, number: 2);
+        await _notes.FavoriteAsync(note.Path, true, None);
+        var date = Assert.Single(await Notes()).Changed;
+
+        var (book, moved) = await _notes.RenameNotebookAsync("Notes/Travel", " Trips ", [], None);
+        Assert.Equal(("Notes/Trips", "Trips", "notes", 1), (book.Path, book.Name, book.From, book.Notes));
+        Assert.Equal(new EditedEntry("Notes/Travel", "Notes/Trips"), Assert.Single(moved));
+        var now = Assert.Single(await Notes("Notes/Trips"));
+        Assert.Equal(("Notes/Trips/Lisbon in March.html", true, date), (now.Path, now.Favorite, now.Changed));
+        Assert.True(File.Exists(Local("Notes/Trips/Lisbon in March files/tram.jpg")));
+        Assert.Equal(["Trips"], (await _notes.NotebooksAsync(None)).Notebooks.Select(one => one.Name));
+        // The editor it was open in is known by its last save still, though it never heard that was made.
+        Assert.Equal("stale", await Refused(() => Save(now.Path, Trip, note.Tag, number: 1)));
+        await Save(now.Path, "<h1>Lisbon in March</h1><p>Again.</p>", note.Tag, number: 3);
+
+        // The same name is no change, and one that differs in capitals is.
+        Assert.Equal("Notes/Trips", (await _notes.RenameNotebookAsync("Notes/Trips", "Trips", [], None)).Notebook.Path);
+        Assert.Equal("Notes/trips", (await _notes.RenameNotebookAsync("Notes/Trips", "trips", [], None)).Notebook.Path);
+        await _notes.CreateNotebookAsync("Home", None);
+        await _notes.CreateAsync(null, "<h1>Boiler</h1>", null, 0, None);
+        Assert.Equal("conflict", await Refused(() => _notes.RenameNotebookAsync("Notes/trips", "Home", [], None)));
+        // Where that note's pictures would go.
+        Assert.Equal("conflict", await Refused(() => _notes.RenameNotebookAsync("Notes/trips", "Boiler files", [], None)));
+        Assert.Equal("invalid_path", await Refused(() => _notes.RenameNotebookAsync("Notes/trips", "a/b", [], None)));
+        Assert.Equal("not_found", await Refused(() => _notes.RenameNotebookAsync("Notes/Travel", "Else", [], None)));
+        Assert.Equal("not_found", await Refused(() => _notes.RenameNotebookAsync("Notes", "Else", [], None)));
+        Assert.True(File.Exists(Local("Notes/trips/Lisbon in March.html")));
+    }
+
+    [Fact]
+    public async Task A_notebook_is_not_renamed_if_its_possible_parent_page_is_too_large_to_read()
+    {
+        Write("Notion/Trip.html", Notion("Trip", "<a href=\"Trip/Packing.html\">Packing</a>"));
+        using (var file = File.OpenWrite(Local("Notion/Trip.html"))) file.SetLength(PageSource.Largest + 1);
+        Write("Notion/Trip/Packing.html", Notion("Packing", "<p>Socks</p>"));
+
+        Assert.Equal("too_large", await Refused(() => _notes.RenameNotebookAsync("Notion/Trip", "Lisbon", [], None)));
+        Assert.True(File.Exists(Local("Notion/Trip.html")));
+        Assert.True(File.Exists(Local("Notion/Trip/Packing.html")));
+        Assert.False(Directory.Exists(Local("Notion/Lisbon")));
+    }
+
+    [Fact]
+    public async Task A_notebook_from_Notion_takes_the_page_its_the_folder_of_along()
+    {
+        Write("Notion/Trip.html", Notion("Trip", "<img src=\"Trip/map.png\"><a href=\"Trip/Packing.html\">Packing</a>"));
+        Write("Notion/Trip/map.png", "picture");
+        Write("Notion/Trip/Packing.html", Notion("Packing", "<p>Socks</p>"));
+        // Beside one that's only called the same, which has nothing to do with it.
+        Write("Notion/Home.html", Notion("Home", "<p>Top</p>"));
+        Write("Notion/Home/Rent.html", Notion("Rent", "<p>First of the month</p>"));
+
+        var (book, moved) = await _notes.RenameNotebookAsync("Notion/Trip", "Lisbon", [], None);
+        Assert.Equal("Notion/Lisbon", book.Path);
+        Assert.Equal(["Notion/Lisbon.html", "Notion/Lisbon"], moved.Select(one => one.To));
+        Assert.Contains("<img src=\"Lisbon/map.png\">", Text("Notion/Lisbon.html"));
+        Assert.Contains("href=\"Lisbon/Packing.html\"", Text("Notion/Lisbon.html"));
+        Assert.Equal("Packing", Assert.Single(await Notes("Notion/Lisbon")).Title);
+
+        Assert.Equal(new EditedEntry("Notion/Home", "Notion/House"), Assert.Single((await _notes.RenameNotebookAsync("Notion/Home", "House", [], None)).Moved));
+        Assert.True(File.Exists(Local("Notion/Home.html")) && File.Exists(Local("Notion/House/Rent.html")));
+        // What's in no notebook of Notion's is where more from there is added.
+        Assert.Equal("conflict", await Refused(() => _notes.RenameNotebookAsync("Notion", "Else", [], None)));
+    }
+
+    [Fact]
     public async Task Deleting_a_note_puts_its_pictures_in_Trash_too_but_never_other_notes()
     {
         var note = await _notes.CreateAsync(null, Trip, null, 0, None);

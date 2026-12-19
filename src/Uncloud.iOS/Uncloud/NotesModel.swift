@@ -15,6 +15,14 @@ final class NotesModel {
     private(set) var notebook: String?
     /// Whether it's the favorites that are listed, whatever notebook they're in.
     private(set) var favorites = false
+    /// Whether it's only what other people share that's listed.
+    private(set) var onlyShared = false
+    /// How much other people share that's yet to be looked at, in Notes and in To-Dos.
+    private(set) var newlyShared = NewlyShared()
+    /// Every note that's been listed, for saying whose one is that's open and isn't in what's listed now.
+    @ObservationIgnored private var known: [String: Note] = [:]
+    /// What's being said to have been looked at.
+    @ObservationIgnored private var seeing: Set<String> = []
     /// What's searched for.
     var query = ""
     /// What `notes` is a list of. Something else asked for takes its place once it's been read.
@@ -40,7 +48,10 @@ final class NotesModel {
     struct Listing: Hashable {
         var notebook: String?
         var favorites = false
+        var shared = false
         var query = ""
+
+        var asked: NotesAsked { NotesAsked(notebook: notebook, favorites: favorites, shared: shared, saying: query.isEmpty ? nil : query) }
     }
 
     let todos: TodosModel
@@ -62,6 +73,7 @@ final class NotesModel {
         self.drafts = drafts
         self.signedOut = signedOut
         todos = TodosModel(client: client, cache: cache, signedOut: signedOut)
+        todos.looked = { [weak self] in await self?.readNew() }
         // Something typed the last time the app was open never got there: it's gone on from at once.
         if !drafts.isEmpty { _ = editor }
     }
@@ -95,15 +107,72 @@ final class NotesModel {
 
     // MARK: The list
 
-    var listing: Listing { Listing(notebook: notebook, favorites: favorites, query: query.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    var listing: Listing { Listing(notebook: notebook, favorites: favorites, shared: onlyShared, query: query.trimmingCharacters(in: .whitespacesAndNewlines)) }
     /// Whether what's listed is what's asked for.
     var isCurrent: Bool { listed == listing }
-    var title: String { favorites ? String(localized: "Favorites") : books?.notebooks.first { $0.path == notebook }?.name ?? String(localized: "All Notes") }
+    var title: String {
+        if favorites { return String(localized: "Favorites") }
+        if onlyShared { return String(localized: "Shared with Me") }
+        return ownNotebook?.name ?? theirNotebook?.name ?? String(localized: "All Notes")
+    }
 
-    func show(_ notebook: String?, favorites: Bool = false) {
+    /// The notebook that's listed, as one of the person's, or as one somebody else shares.
+    var ownNotebook: Notebook? { notebook.flatMap { path in books?.notebooks.first { $0.path == path } } }
+    var theirNotebook: SharedNotebook? { notebook.flatMap { path in books?.sharedNotebooks?.first { $0.path == path } } }
+    /// Where a new note goes: not in a notebook that's only to look at.
+    var notebookToWriteIn: String? {
+        if let theirNotebook, theirNotebook.access != SharedLink.Access.edit.rawValue { return nil }
+        return notebook
+    }
+    /// Whether the host lets people here share with each other. An older one doesn't.
+    var sharesWithPeople: Bool { books?.sharedNotebooks != nil }
+
+    /// Whether a notebook can have another name: not the folder that more from Evernote or Notion is added to, nor any on a
+    /// host from before they could.
+    func canRename(_ book: Notebook) -> Bool { sharesWithPeople && book.path.contains("/") }
+
+    enum Only { case favorites, shared }
+
+    func show(_ notebook: String?, only: Only? = nil) {
         self.notebook = notebook
-        self.favorites = favorites
+        favorites = only == .favorites
+        onlyShared = only == .shared
         query = ""
+        if let book = theirNotebook, book.isNew { see(book.path) }
+    }
+
+    /// A note as it was last listed.
+    func about(_ path: String) -> Note? { notes?.first { $0.path == path } ?? known[path] }
+
+    // MARK: What's shared
+
+    /// Reads how much is newly shared, for the mark on the tab.
+    func readNew() async {
+        guard let now = try? await client.newlyShared() else { return }
+        newlyShared = now
+    }
+
+    /// Something shared has been looked at: it isn't new here at once, or to the host from now on.
+    func see(_ path: String) {
+        guard seeing.insert(path).inserted else { return }
+        if let at = notes?.firstIndex(where: { $0.path == path }) { notes?[at].isNew = false }
+        if let at = books?.sharedNotebooks?.firstIndex(where: { $0.path == path }) { books?.sharedNotebooks?[at].isNew = false }
+        Task {
+            // If it can't be said, it's said the next time it's looked at.
+            do { try await client.sawShared(path) } catch { seeing.remove(path) }
+            await readNew()
+        }
+    }
+
+    /// Has a notebook that's somebody else's off the list, with everything in it.
+    func leave(_ book: SharedNotebook) async {
+        do {
+            try await client.leaveShared(book.path)
+            notice = String(localized: "\(book.name) removed.")
+            show(nil)
+            await load()
+            await readNew()
+        } catch { say(error) }
     }
 
     /// Reads the list. While the host is still reading notes itself, it's read again in a moment.
@@ -116,7 +185,7 @@ final class NotesModel {
         if books == nil { books = await cache.kept(NotebookList.self, named: "notebooks")?.value }
         do {
             let count = listed == asked ? max(notes?.count ?? 0, Self.page) : Self.page
-            async let reading = client.notes(in: asked.notebook, favorites: asked.favorites, saying: asked.query.isEmpty ? nil : asked.query, keeping: count)
+            async let reading = client.notes(asked.asked, keeping: count)
             async let shelves = client.notebooks()
             let (page, shelf) = try await (reading, shelves)
             try Task.checkCancellation()
@@ -127,8 +196,11 @@ final class NotesModel {
             guard listing == asked else { return }
             take(page, as: asked)
             if asked.query.isEmpty { await cache.keep(page, as: Self.name(asked)) }
+            // Something new in the list is on the tab as well, without waiting for its next look.
+            if page.notes.count(where: { $0.isNew == true }) > newlyShared.notes { await readNew() }
             // A notebook that's gone has nothing to list.
-            if let notebook = asked.notebook, !shelf.notebooks.contains(where: { $0.path == notebook }) { show(nil) }
+            if let notebook = asked.notebook, !shelf.notebooks.contains(where: { $0.path == notebook }),
+               shelf.sharedNotebooks?.contains(where: { $0.path == notebook }) != true { show(nil) }
             if page.reading > 0 {
                 try await Task.sleep(for: .seconds(2))
                 await load()
@@ -140,6 +212,7 @@ final class NotesModel {
 
     private func take(_ page: NotesPage, as asked: Listing) {
         notes = page.notes
+        for note in page.notes { known[note.path] = note }
         next = page.next
         listed = asked
     }
@@ -151,10 +224,11 @@ final class NotesModel {
         loadingMore = true
         defer { loadingMore = false }
         do {
-            let page = try await client.notes(in: asked.notebook, favorites: asked.favorites, saying: asked.query.isEmpty ? nil : asked.query, before: next)
+            let page = try await client.notes(asked.asked, before: next)
             guard listing == asked, self.next == next else { return }
             let here = Set((notes ?? []).map(\.path))
             notes = (notes ?? []) + page.notes.filter { !here.contains($0.path) }
+            for note in page.notes { known[note.path] = note }
             self.next = page.next
         } catch {
             failed(error)
@@ -172,7 +246,9 @@ final class NotesModel {
         }
     }
 
-    private static func name(_ listing: Listing) -> String { listing.favorites ? "favorites" : "lists/\(listing.notebook ?? "")" }
+    private static func name(_ listing: Listing) -> String {
+        listing.favorites ? "favorites" : listing.shared ? "shared" : "lists/\(listing.notebook ?? "")"
+    }
 
     /// Something in the editor: the list says so at once, rather than when it's next read.
     private func take(_ happened: NoteEditor.Happened) {
@@ -181,7 +257,10 @@ final class NotesModel {
             let there = notes?.firstIndex { $0.path == path }
             var note = there.map { notes![$0] } ?? Note(path: path, title: title, words: words, notebook: Self.notebook(of: path), changed: .now)
             (note.title, note.words, note.changed, note.kind) = (title, words, .now, "uncloud")
-            if let there { notes?.remove(at: there) } else if favorites || !(listing.query.isEmpty && (notebook == nil || notebook == note.notebook)) { return }
+            // A new one in somebody else's notebook is theirs.
+            if there == nil, let book = books?.sharedNotebooks?.first(where: { $0.path == note.notebook }) { (note.owner, note.access) = (book.owner, book.access) }
+            known[path] = note
+            if let there { notes?.remove(at: there) } else if favorites || onlyShared || !(listing.query.isEmpty && (notebook == nil || notebook == note.notebook)) { return }
             notes?.insert(note, at: 0)
         case .moved(let from, let to):
             if let at = notes?.firstIndex(where: { $0.path == from }) { notes?[at].path = to }
@@ -247,13 +326,24 @@ final class NotesModel {
 
     /// Puts the open note in Trash, with what's just been typed in it if that can be saved. Says whether it did.
     func delete(_ path: String, key: String) async -> Bool {
+        await letGo(of: path, key: key, saying: String(localized: "Moved to Trash."), client.deleteNote)
+    }
+
+    /// Has the open note, which is somebody else's, off the list.
+    func leave(_ path: String, key: String) async -> Bool {
+        let left = await letGo(of: path, key: key, saying: String(localized: "Removed."), client.leaveShared)
+        if left { await readNew() }
+        return left
+    }
+
+    private func letGo(of path: String, key: String, saying said: String, _ work: (String) async throws -> Void) async -> Bool {
         let editor = self.editor
         let path = await editor.end(key: key) ?? path
         do {
-            do { try await client.deleteNote(path) } catch UncloudError.refused(status: 404, _) {} // It's gone already.
+            do { try await work(path) } catch UncloudError.refused(status: 404, _) {} // It's gone already.
             await editor.abandon(key: key)
             notes?.removeAll { $0.path == path }
-            notice = String(localized: "Moved to Trash.")
+            notice = said
             await load()
             return true
         } catch {
@@ -265,12 +355,39 @@ final class NotesModel {
     func makeNotebook(_ name: String) async throws {
         do {
             let made = try await client.makeNotebook(name)
-            books = NotebookList(notebooks: (books?.notebooks ?? []) + [made], notes: books?.notes ?? 0)
+            books?.notebooks.append(made)
             show(made.path)
         } catch UncloudError.signedOut(let message) {
             signedOut(message)
             throw CancellationError()
         }
+    }
+
+    /// Gives one of the person's notebooks another name. What's been typed in its notes is saved first and they're let go of,
+    /// since their files are about to be somewhere else.
+    func rename(_ book: Notebook, to name: String) async {
+        guard await made?.finish() ?? drafts.isEmpty else {
+            failure = String(localized: "Your latest changes to a note aren’t saved yet. Try again in a moment.")
+            return
+        }
+        do {
+            let now = try await client.renameNotebook(book.path, to: name)
+            if let at = books?.notebooks.firstIndex(where: { $0.path == book.path }) { books?.notebooks[at] = now }
+            notes = notes?.map { note in
+                guard note.path.hasPrefix(book.path + "/") else { return note }
+                var note = note
+                note.path = now.path + note.path.dropFirst(book.path.count)
+                note.notebook = now.path
+                return note
+            }
+            if notebook == book.path {
+                notebook = now.path
+                if listed?.notebook == book.path { listed?.notebook = now.path }
+            }
+            await load()
+            // A to-do says which note it's in by where that is.
+            await todos.load()
+        } catch { say(error) }
     }
 
     func say(_ error: any Error) {

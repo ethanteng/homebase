@@ -45,6 +45,7 @@ export function Commented({ host, path, page, children }: Props) {
   // was. It must not replace what the page just showed.
   const listEpoch = useRef(0);
   const visitor = host.signer === "visitor";
+  const owner = host.signer === "owner";
   const nameId = useId();
 
   useEffect(() => {
@@ -111,8 +112,8 @@ export function Commented({ host, path, page, children }: Props) {
     setOpen(true);
   }, []);
 
-  // Comments are here for somebody with a link; for the owner, once anybody can comment, or has.
-  const shown = visitor || (!!list && (list.comments.length > 0 || !!list.commenting));
+  // Comments are here for somebody it's shared with; for the owner, once anybody can comment, or has.
+  const shown = !owner || (!!list && (list.comments.length > 0 || !!list.commenting));
   const annotations = useMemo<Annotations | undefined>(
     () => (page && shown ? { marks, active, onMark, onFound, onComment } : undefined),
     [page, shown, marks, active, onMark, onFound, onComment],
@@ -189,7 +190,7 @@ export function Commented({ host, path, page, children }: Props) {
       thread={item}
       active={active === item.top.id}
       changed={changed(item)}
-      owner={!visitor}
+      owner={owner}
       onPick={() => setActive(item.top.quote ? item.top.id : null)}
       onReply={(body) => add(body, { replyTo: item.top.id })}
       onResolve={(value) => resolve(item, value)}
@@ -387,7 +388,7 @@ function CommentView({ comment, canRemove, onRemove }: { comment: FileComment; c
     <div className={comment.replyTo ? "comment reply" : "comment"}>
       <div className="comment-meta">
         <strong>{comment.author}</strong>
-        <span className="comment-tag">{comment.byOwner ? "Owner" : "Through the link"}</span>
+        {(comment.byOwner || !comment.byPerson) && <span className="comment-tag">{comment.byOwner ? "Owner" : "Through the link"}</span>}
         <span className="muted">{timeFormat.format(new Date(comment.createdAt))}</span>
         {canRemove && (
           <button className="icon-button comment-delete" aria-label="Delete comment" title="Delete comment" onClick={onRemove}>

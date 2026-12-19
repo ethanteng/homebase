@@ -82,14 +82,19 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             while (read == AtOnce && Environment.TickCount64 < until);
             if (changed) await AttachAsync(connection, cancellationToken);
             KnowTimes(connection);
-            var reading = (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE read_by NOT IN ($by, $not)",
-                ("$by", NoteReading.Version), ("$not", NotJustNow));
+            var reading = CountReading(connection);
             var answer = ask(connection, new NotesSeen(folders, empty, reading));
             if (reading > 0) ReadOn();
             return answer;
         }
         finally { _turn.Release(); }
     }
+
+    /// <summary>How many pages still need reading, optionally limited to the pages in a share.</summary>
+    internal static int CountReading(SqliteConnection connection, string? within = null, params (string, object?)[] values) =>
+        (int)Sql.Number(connection, null,
+            "SELECT COUNT(*) FROM note_pages WHERE read_by NOT IN ($by, $not)" + (within is null ? "" : " AND " + within),
+            [.. values, ("$by", NoteReading.Version), ("$not", NotJustNow)]);
 
     /// <summary>Has a page read again the next time anything is asked, whatever its file looks like.</summary>
     public async Task ReadAgainAsync(string path, CancellationToken cancellationToken)

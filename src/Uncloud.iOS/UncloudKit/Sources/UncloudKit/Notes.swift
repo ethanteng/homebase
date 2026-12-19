@@ -4,7 +4,18 @@ import FoundationNetworking
 #endif
 
 // Notes and to-dos as the host has them (docs/notes.md, The API). Both are pages in My files, and a path is where one
-// is there.
+// is there; or, of what somebody else here shares, an address that says nothing of where it is in theirs.
+
+/// Whose something shared is.
+public struct NoteOwner: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
 
 /// A note, as the list shows it.
 public struct Note: Codable, Sendable, Hashable, Identifiable {
@@ -22,11 +33,24 @@ public struct Note: Codable, Sendable, Hashable, Identifiable {
     public var shared: Bool
     /// Nil from a host that's too old to keep favorites.
     public var favorite: Bool?
+    /// Whose it is, or nil for one's own.
+    public var owner: NoteOwner?
+    /// What can be done with it, being somebody else's, as `SharedLink.Access` says it.
+    public var access: String?
+    /// Whether it's been shared since they last looked.
+    public var isNew: Bool?
+    /// Whether it can be had off the list by itself, being somebody else's. One in a shared notebook goes with that.
+    public var leaves: Bool?
+    /// Whether it's shared with anybody here, being one's own.
+    public var withPeople: Bool?
 
     public var id: String { path }
+    /// Whether somebody's own link, or somebody here, has it too.
+    public var isShared: Bool { shared || withPeople == true }
 
     public init(path: String, title: String, words: String, notebook: String?, changed: Date,
-                kind: String = "uncloud", editable: Bool = true, shared: Bool = false, favorite: Bool? = nil) {
+                kind: String = "uncloud", editable: Bool = true, shared: Bool = false, favorite: Bool? = nil,
+                owner: NoteOwner? = nil, access: String? = nil, isNew: Bool? = nil, leaves: Bool? = nil, withPeople: Bool? = nil) {
         self.path = path
         self.title = title
         self.words = words
@@ -36,6 +60,29 @@ public struct Note: Codable, Sendable, Hashable, Identifiable {
         self.editable = editable
         self.shared = shared
         self.favorite = favorite
+        self.owner = owner
+        self.access = access
+        self.isNew = isNew
+        self.leaves = leaves
+        self.withPeople = withPeople
+    }
+}
+
+/// Which notes to list.
+public struct NotesAsked: Hashable, Sendable {
+    /// A notebook's folder, or a shared one's address, or nil for every note.
+    public var notebook: String?
+    public var favorites: Bool
+    /// Only other people's.
+    public var shared: Bool
+    /// What they say, or nil for whatever it is.
+    public var saying: String?
+
+    public init(notebook: String? = nil, favorites: Bool = false, shared: Bool = false, saying: String? = nil) {
+        self.notebook = notebook
+        self.favorites = favorites
+        self.shared = shared
+        self.saying = saying
     }
 }
 
@@ -70,13 +117,53 @@ public struct Notebook: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-public struct NotebookList: Codable, Sendable, Equatable {
-    public let notebooks: [Notebook]
-    public let notes: Int
+/// A notebook of somebody else's.
+public struct SharedNotebook: Codable, Sendable, Hashable, Identifiable {
+    public let path: String
+    public let name: String
+    public let owner: NoteOwner
+    public let access: String
+    public var isNew: Bool
 
-    public init(notebooks: [Notebook], notes: Int) {
+    public var id: String { path }
+}
+
+public struct NotebookList: Codable, Sendable, Equatable {
+    public var notebooks: [Notebook]
+    public let notes: Int
+    /// Nil from a host that's too old for people here to share with each other.
+    public var sharedNotebooks: [SharedNotebook]?
+    /// Whether anybody shares a note or a notebook with the person, and whether there's anybody else here to.
+    public let anyShared: Bool?
+    public let others: Bool?
+
+    public init(notebooks: [Notebook], notes: Int, sharedNotebooks: [SharedNotebook]? = nil, anyShared: Bool? = nil, others: Bool? = nil) {
         self.notebooks = notebooks
         self.notes = notes
+        self.sharedNotebooks = sharedNotebooks
+        self.anyShared = anyShared
+        self.others = others
+    }
+}
+
+/// Somebody else here, and what they can do with something of the person's.
+public struct PersonShare: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    /// As `SharedLink.Access` says it, or nil when it isn't shared with them.
+    public let access: String?
+    /// What they can do with it because its notebook is shared with them.
+    public let notebook: String?
+}
+
+/// How much other people share that's yet to be looked at.
+public struct NewlyShared: Codable, Sendable, Equatable {
+    public var notes: Int
+    public var lists: Int
+
+    public init(notes: Int = 0, lists: Int = 0) {
+        self.notes = notes
+        self.lists = lists
     }
 }
 
@@ -211,15 +298,33 @@ public struct TodoList: Codable, Sendable, Hashable, Identifiable {
     public let open: Int
     /// Whether it's where to-dos are kept that were put in no list. Nil from an older host, which has no such place.
     public let noList: Bool?
+    /// Whose it is, what can be done with it and whether it's new, when it's somebody else's; and whether anybody here has
+    /// it too when it's one's own.
+    public var owner: NoteOwner?
+    public var access: String?
+    public var isNew: Bool?
+    public var withPeople: Bool?
 
     public var id: String { path }
+    /// Whether what's in it can be changed, as it can in one's own and in one that's been shared for that.
+    public var canChange: Bool { owner == nil || access == SharedLink.Access.edit.rawValue }
 
-    public init(path: String, name: String, shared: Bool = false, open: Int = 0, noList: Bool? = nil) {
+    public init(path: String, name: String, shared: Bool = false, open: Int = 0, noList: Bool? = nil,
+                owner: NoteOwner? = nil, access: String? = nil, isNew: Bool? = nil, withPeople: Bool? = nil) {
         self.path = path
         self.name = name
         self.shared = shared
         self.open = open
         self.noList = noList
+        self.owner = owner
+        self.access = access
+        self.isNew = isNew
+        self.withPeople = withPeople
+    }
+
+    /// The same list with another name, where that's put it.
+    public func renamed(_ name: String, at path: String) -> TodoList {
+        TodoList(path: path, name: name, shared: shared, open: open, noList: noList, owner: owner, access: access, isNew: isNew, withPeople: withPeople)
     }
 }
 
@@ -369,25 +474,26 @@ public struct SharedLinks: Decodable, Sendable, Equatable {
 extension UncloudClient {
     // MARK: Notes
 
-    /// Notes, newest first: all of them, or a notebook's, or the favorites, or those that say something.
-    public func notes(in notebook: String? = nil, favorites: Bool = false, saying query: String? = nil, before: String? = nil,
-                      limit: Int? = nil) async throws -> NotesPage {
+    /// Notes, newest first: all of them, or a notebook's, or the favorites, or other people's, or those that say something.
+    /// What's shared is among them, since this knows it for what it is.
+    public func notes(_ asked: NotesAsked = NotesAsked(), before: String? = nil, limit: Int? = nil) async throws -> NotesPage {
         try await get(request("GET", "/api/notes", items: [
-            ("notebook", notebook), ("favorites", favorites ? "true" : nil), ("q", query), ("before", before), ("limit", limit.map(String.init)),
+            ("people", "true"), ("notebook", asked.notebook), ("favorites", asked.favorites ? "true" : nil), ("shared", asked.shared ? "true" : nil),
+            ("q", asked.saying), ("before", before), ("limit", limit.map(String.init)),
         ]))
     }
 
     /// Refreshes as many notes as were visible by following the host's cursor across pages.
-    public func notes(in notebook: String?, favorites: Bool = false, saying query: String?, keeping count: Int) async throws -> NotesPage {
+    public func notes(_ asked: NotesAsked, keeping count: Int) async throws -> NotesPage {
         let most = 500
-        var page = try await notes(in: notebook, favorites: favorites, saying: query, limit: min(max(1, count), most))
+        var page = try await notes(asked, limit: min(max(1, count), most))
         var read = page.notes.count
         var result = page.notes
         var seen = Set(result.map(\.path))
         var cursors = Set<String>()
         while read < count, !page.notes.isEmpty, let cursor = page.next, cursors.insert(cursor).inserted {
             try Task.checkCancellation()
-            page = try await notes(in: notebook, favorites: favorites, saying: query, before: cursor, limit: min(count - read, most))
+            page = try await notes(asked, before: cursor, limit: min(count - read, most))
             read += page.notes.count
             result.append(contentsOf: page.notes.filter { seen.insert($0.path).inserted })
         }
@@ -398,6 +504,11 @@ extension UncloudClient {
 
     public func makeNotebook(_ name: String) async throws -> Notebook {
         try await get(request("POST", "/api/notes/notebooks", body: try JSONEncoder().encode(["name": name])))
+    }
+
+    /// Gives a notebook another name, with everything in it going along. Says how it is now.
+    public func renameNotebook(_ path: String, to name: String) async throws -> Notebook {
+        try await get(request("PATCH", "/api/notes/notebooks", items: [("path", path)], body: try JSONEncoder().encode(["name": name])))
     }
 
     /// Moves a note to another notebook, or to none.
@@ -437,13 +548,13 @@ extension UncloudClient {
     /// Everything still to do, what's been ticked since a moment, and every list.
     /// - Parameter today: The day it is here, which is when whatever repeats would come back from.
     public func todos(doneSince since: Date, today: CalendarDay = .today()) async throws -> TodosPage {
-        try await get(request("GET", "/api/notes/todos", items: [("since", since.formatted(.iso8601)), ("today", today.description)]))
+        try await get(request("GET", "/api/notes/todos", items: [("since", since.formatted(.iso8601)), ("today", today.description), ("people", "true")]))
     }
 
     /// What's been done, the last first: what was in one list, or everywhere what had a day.
     public func doneTodos(in list: String? = nil, before: String? = nil, limit: Int? = nil) async throws -> DoneTodos {
         try await get(request("GET", "/api/notes/todos/done", items: [
-            ("list", list), ("dated", list == nil ? "true" : nil), ("before", before), ("limit", limit.map(String.init)),
+            ("people", "true"), ("list", list), ("dated", list == nil ? "true" : nil), ("before", before), ("limit", limit.map(String.init)),
         ]))
     }
 
@@ -508,18 +619,55 @@ extension UncloudClient {
         return try await get(request("POST", "/api/shares", body: try JSONEncoder().encode(Share(paths: [path], access: access))))
     }
 
+    /// Lets whoever has a link do more or less with what it shares.
+    public func changeLink(_ id: String, access: SharedLink.Access) async throws {
+        try await done(request("PATCH", "/api/shares/\(Self.encodeOne(id))", body: try JSONEncoder().encode(["access": access])))
+    }
+
+    /// Turns a link off, for good.
+    public func turnOffLink(_ id: String) async throws { try await done(request("DELETE", "/api/shares/\(Self.encodeOne(id))")) }
+
+    // MARK: Sharing with people here
+
+    private struct Everybody: Decodable { let people: [PersonShare] }
+
+    /// Everybody else here, and what each can do with a note, a notebook or a list of the person's.
+    public func people(with path: String) async throws -> [PersonShare] {
+        let answer: Everybody = try await get(request("GET", "/api/notes/people", items: [("path", path)]))
+        return answer.people
+    }
+
+    /// Lets somebody do this with it from now on, or nothing, and says what everybody can now.
+    public func share(_ path: String, with person: String, access: SharedLink.Access?) async throws -> [PersonShare] {
+        struct Share: Encodable { let person: String; let access: SharedLink.Access? }
+        let answer: Everybody = try await get(request("PUT", "/api/notes/people", items: [("path", path)],
+                                                      body: try JSONEncoder().encode(Share(person: person, access: access))))
+        return answer.people
+    }
+
+    public func newlyShared() async throws -> NewlyShared { try await get("/api/notes/shared/new") }
+
+    /// Something shared has been looked at, so it's not new any more.
+    public func sawShared(_ path: String) async throws { try await done(request("POST", "/api/notes/shared/seen", items: [("path", path)])) }
+
+    /// Off the person's list. Whoever's it is still has it.
+    public func leaveShared(_ path: String) async throws { try await done(request("DELETE", "/api/notes/shared", items: [("path", path)])) }
+
     // MARK: For the note editor
 
     /// What the editor in the app's web view may ask of the host, as it's asked there: pages, what's beside them, and
     /// notes. It's the app's own page, but it shows what somebody wrote, so it can reach nothing else.
     public static func noteMayAsk(_ method: String, _ path: String) -> Bool {
         switch path {
-        case "/api/files/page": method == "GET" || method == "PUT"
-        case "/api/files/file": method == "GET"
-        case "/api/files/page/copy", "/api/notes", "/api/notes/name": method == "POST"
+        case "/api/files/page", "/api/notes/shared/page": method == "GET" || method == "PUT"
+        case "/api/files/file", "/api/notes/shared/page-file": method == "GET"
+        case "/api/files/page/copy", "/api/notes/shared/page/copy", "/api/notes", "/api/notes/name": method == "POST"
         default: false
         }
     }
+
+    /// Where the note at a path is read from: somebody else's isn't in My files.
+    public static func notePage(_ path: String) -> String { path.hasPrefix(".shared/") ? "/api/notes/shared/page" : "/api/files/page" }
 
     /// Asks for one of those, as it came from the editor. Whatever the host answers is the editor's to make sense of.
     public func notePart(_ method: String, _ path: String, query: String?, headers: [String: String], body: Data?) async throws -> (Data, HTTPURLResponse) {

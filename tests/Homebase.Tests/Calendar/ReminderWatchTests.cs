@@ -158,6 +158,27 @@ public sealed class ReminderWatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Whoever_puts_a_to_do_in_a_shared_list_its_owners_phone_is_woken()
+    {
+        await using var host = Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member");
+        await Ok(await owner.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        var house = (await Ok(await owner.PostAsJsonAsync("/api/notes/lists", new { name = "House" }))).GetProperty("path").GetString()!;
+        var other = (await Ok(await member.GetAsync("/api/session"))).GetProperty("user").GetProperty("id").GetString()!;
+        await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(house)}", new { person = other, access = "edit" }));
+        Assert.Empty(await _relay.ToldAsync(0));
+
+        var shared = (await Ok(await member.GetAsync("/api/notes/todos?people=true"))).GetProperty("lists").EnumerateArray()
+            .Single(list => list.GetProperty("name").GetString() == "House").GetProperty("path").GetString()!;
+        await Ok(await member.PostAsJsonAsync("/api/notes/todos", new { text = "Let the plumber in", day = Tomorrow, time = "09:00", list = shared }));
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+        // It's the owner's to be reminded of, and nobody else's.
+        async Task<int> DueAsync(HttpClient client) => (await Ok(await client.GetAsync("/api/notes/reminders?zone=UTC&days=3"))).GetProperty("reminders").GetArrayLength();
+        Assert.Equal((1, 0), (await DueAsync(owner), await DueAsync(member)));
+    }
+
+    [Fact]
     public async Task One_that_was_not_reached_is_woken_at_the_next_look_and_one_with_something_coming_once_a_day()
     {
         var clock = new TestClock();
