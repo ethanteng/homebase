@@ -212,6 +212,20 @@ internal sealed partial class MailIndex
             """, parameters) ?? 0;
     }
 
+    /// <summary>How much new mail was counted since a moment and is still unread in the inbox, up to a limit.</summary>
+    public int NewSince(DateTimeOffset since, int most)
+    {
+        var (source, parameters) = Source(new MailboxKey(null, MailRoles.Inbox, null));
+        return (int)(Scalar($"""
+            SELECT COUNT(*) FROM (
+                SELECT 1 FROM messages m
+                WHERE m.came > $since AND m.received >= m.came - $age AND m.received > $since - $age AND m.deleted_at IS NULL AND (m.flags & {(int)MessageFlags.Seen}) = 0 AND m.id IN ({source})
+                LIMIT $most
+            )
+            """, [.. parameters, ("$since", since.ToUnixTimeMilliseconds()),
+                ("$age", (long)MailCopy.NewMailAge.TotalMilliseconds), ("$most", most)]) ?? 0);
+    }
+
     /// <summary>
     /// A page of the conversations with a message in the mailbox (or, with no mailbox, anywhere but Trash) and, with
     /// <paramref name="match"/>, matching it: newest first by their newest such message, starting after
@@ -573,6 +587,15 @@ internal sealed partial class MailIndex
 public sealed class MailReader(MailStore store, MailPictures? pictures = null)
 {
     public const int LongestPage = 100;
+
+    /// <summary>
+    /// How many messages of somebody's inboxes qualified as new mail since a moment and are still unread.
+    /// </summary>
+    public int NewSince(DateTimeOffset since, int most)
+    {
+        using var index = store.OpenIndex();
+        return index.NewSince(since, most);
+    }
 
     /// <summary>The most people offered at once.</summary>
     public const int MostSuggested = 8;

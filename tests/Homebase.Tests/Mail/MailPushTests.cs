@@ -179,17 +179,24 @@ public sealed class MailPushTests : IAsyncDisposable
         _server.AddFolder("[Gmail]/Spam", "\\Junk");
         _server.Deliver("[Gmail]/All Mail", Letter("Already here"), gmailId: 101, labels: ["\\Inbox"]);
         await using var app = CreateApp();
-        var (_, id) = await ConnectAsync(app, Phone);
+        var (client, id) = await ConnectAsync(app, Phone);
+        async Task<int> BadgeAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/badge")).GetProperty("mail").GetInt32();
+        Assert.Equal(0, await BadgeAsync());
 
         // Skipped the inbox by a filter, and sent by the person.
-        _server.Deliver("[Gmail]/All Mail", Letter("Newsletter"), gmailId: 102, labels: ["Newsletters"]);
+        var newsletter = _server.Deliver("[Gmail]/All Mail", Letter("Newsletter"), gmailId: 102, labels: ["Newsletters"]);
         _server.Deliver("[Gmail]/All Mail", Letter("Sent by me", from: $"Me <{_server.Address}>"), gmailId: 103, labels: ["\\Sent"]);
         _server.Deliver("[Gmail]/Spam", Letter("Win a prize"), gmailId: 104);
         await LookAsync(app, id);
         Assert.Empty(_relay.Told);
+        _server.SetLabels("[Gmail]/All Mail", newsletter, "\\Inbox", "Newsletters");
+        await LookAsync(app, id);
+        Assert.Empty(_relay.Told);
+        Assert.Equal(0, await BadgeAsync());
 
         _server.Deliver("[Gmail]/All Mail", Letter("Dinner on Sunday"), gmailId: 105, labels: ["\\Inbox", "Family"]);
         await Until(() => _relay.Told.Count == 1, "Gmail's new inbox mail wasn't told of.");
+        Assert.Equal(1, await BadgeAsync());
     }
 
     [Fact]
@@ -200,7 +207,9 @@ public sealed class MailPushTests : IAsyncDisposable
         var already = Letter("Already here");
         _server.Deliver(already, "All Mail", "INBOX");
         await using var app = CreateApp();
-        var (_, id) = await ConnectAsync(app, Phone);
+        var (client, id) = await ConnectAsync(app, Phone);
+        async Task<int> BadgeAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/badge")).GetProperty("mail").GetInt32();
+        Assert.Equal(0, await BadgeAsync());
         await LookAsync(app, id);
         Assert.Empty(_relay.Told);
 
@@ -211,6 +220,7 @@ public sealed class MailPushTests : IAsyncDisposable
         await LookAsync(app, id);
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         Assert.Single(_relay.Told);
+        Assert.Equal(1, await BadgeAsync());
     }
 
     [Fact]
@@ -292,6 +302,52 @@ public sealed class MailPushTests : IAsyncDisposable
 
         var (_, body) = Assert.Single(_relay.Told);
         Assert.True(body.GetProperty("sandbox").GetBoolean());
+    }
+
+    [Fact]
+    public async Task The_number_on_the_icon_is_of_new_mail_that_has_not_been_read_nor_looked_at()
+    {
+        _server.Deliver("INBOX", Letter("There already"));
+        await using var app = CreateApp();
+        var (client, id) = await ConnectAsync(app, Phone);
+        async Task<int> BadgeAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/badge")).GetProperty("mail").GetInt32();
+        Assert.Equal(0, await BadgeAsync());
+
+        _server.Deliver("INBOX", Letter("One"));
+        // One that reached the provider before they looked, and the host only now, is as new to them.
+        _server.Deliver("INBOX", Letter("Two", DateTimeOffset.UtcNow.AddMinutes(-20)));
+        _server.Deliver("INBOX", Letter("Moved back in", DateTimeOffset.UtcNow.AddDays(-3)));
+        _server.Deliver("INBOX", Letter("To myself", from: $"Me <{_server.Address}>"));
+        await LookAsync(app, id);
+        Assert.Equal(2, await BadgeAsync());
+
+        (await client.PostAsJsonAsync("/api/badge/looked", new { section = "mail" })).EnsureSuccessStatusCode();
+        Assert.Equal(0, await BadgeAsync());
+    }
+
+    [Fact]
+    public async Task Mail_not_told_of_as_new_stays_out_of_the_badge_when_moved_or_marked_unread()
+    {
+        _server.AddFolder("Receipts");
+        await using var app = CreateApp();
+        var (client, id) = await ConnectAsync(app, Phone);
+        async Task<int> BadgeAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/badge")).GetProperty("mail").GetInt32();
+        Assert.Equal(0, await BadgeAsync());
+
+        var filed = _server.Deliver("Receipts", Letter("Your order"));
+        var read = _server.Deliver("INBOX", Letter("Already read"), flags: ["\\Seen"]);
+        await LookAsync(app, id);
+        Assert.Equal(0, await BadgeAsync());
+
+        _server.Move("Receipts", filed, "INBOX");
+        _server.SetFlags("INBOX", read);
+        await LookAsync(app, id);
+        Assert.Equal(0, await BadgeAsync());
+        Assert.Empty(_relay.Told);
+
+        _server.Deliver("INBOX", Letter("New mail"));
+        await LookAsync(app, id);
+        Assert.Equal(1, await BadgeAsync());
     }
 
     [Fact]

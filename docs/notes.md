@@ -26,8 +26,8 @@ order it's built in. What pages already do, such as how they're shown and what a
   [in the web app](#in-the-web-app)
 - [Favorites](#favorites)
 - [Pictures](#pictures)
-- [To-dos](#to-dos): [lists](#lists), [days](#days), [repeats](#repeats), [done](#done), [in
-  order](#in-order), [from the To-dos page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
+- [To-dos](#to-dos): [lists](#lists), [days](#days), [repeats](#repeats), [reminders](#reminders),
+  [done](#done), [in order](#in-order), [from the To-dos page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
 - [The index](#the-index)
 - [Sharing](#sharing), [with people here](#sharing-with-people) too, and [everybody's own](#everybodys-own)
 - [The API](#the-api), [the web app](#the-web-app) and [the iPhone app](#the-iphone-app)
@@ -45,7 +45,8 @@ order it's built in. What pages already do, such as how they're shown and what a
 | The To-dos page | Layout 2A: one page. To-dos with a day are by day, overdue ones under **Today** and marked with the day they were for; the lists are beside them, each with everything in it, a day or none. It's under Notes in the sidebar. Decided December 2026. |
 | Checklists in notes | 3B: a line in a note's checklist is in To-dos only once it's given a day. Decided December 2026. |
 | On the iPhone | 4C: the tabs are Files, Notes, Mail, Calendar and Chat, with Settings behind a gear on Files. The Notes tab switches between Notes and To-Dos at the top. Decided December 2026. |
-| What a to-do has | Its words; a day, with a time and a repeat if it's given them; and a list, or none. No reminders or assigning to people. Decided December 2026. |
+| What a to-do has | Its words; a day, with a time and a repeat if it's given them; and a list, or none. No assigning to people. Decided December 2026. |
+| Reminders | A to-do with a time reminds its person of it then, with nothing to set; one with only a day doesn't ([Reminders](#reminders)). Decided December 2026, in place of having none. |
 | Favorite notes | 1B of the second drawings: **Favorites** in the notebook menu, with a star on the open note. Decided December 2026. |
 | To-dos in no list | 2A: first among the lists, as **No list**. A new to-do is in none unless somebody chooses one. Decided December 2026. |
 | Choosing a time and a repeat | 3A: in the same panel as the day. Decided December 2026. |
@@ -338,7 +339,7 @@ A line with a day can say four more things:
 <li class="task" data-day="2026-12-16" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=WE" data-order="2026-12-16/2048">
 ```
 
-- `data-time` is when on that day, which is only shown: nothing reminds anybody of it.
+- `data-time` is when on that day, which is shown, and when its person is [reminded of it](#reminders).
 - `data-repeat` is [how it comes back](#repeats).
 - `data-turn` is the day its repeat has it on, when [only this one](#moving-only-one) has been moved to another.
 - `data-order` is [where somebody put it](#in-order) among the rest for a day.
@@ -428,6 +429,30 @@ skipped. The time is the line's, so the next has it too.
 
 An editor says it can keep turns with `supportsTaskTurns`. From one that doesn't, the host puts back those of the lines
 that are for the day they were (`TaskLines.KeepTurns`).
+
+### Reminders
+
+A to-do with a time reminds its person of it at that time, as an event of Uncloud's own does
+([calendar.md](calendar.md#reminders)) and in the same places: a card over whatever page of the web app is open, the
+browser's own notification when Uncloud is behind something else, and a notification on the iPhone. There's nothing
+to set, and everybody has them, with Calendar or without.
+
+- **It's of the time on the clock** where the person is: 15:00 is three in the afternoon wherever they've gone.
+- **It's there from then until it's done, it's been seen, or its day is over.** Seen in one place, it's gone from the
+  rest. What's left over is under **Today** the next day, as it was, and isn't told of again.
+- **Given another time, it's told of again then.** One that repeats comes back with its time, and so with its reminder.
+- **None for what had gone by** when it was given its time: whoever did that knows of it. The page doesn't say when that
+  was, so the index keeps the date its page had when the to-do was first read with that time. Reworded, it's another
+  to-do to the index, so one whose time has gone by isn't told of again for that.
+- **What's in an archived list** tells nobody.
+- **What's in a list that's shared** reminds only whoever's list it is, whoever put it there.
+
+The host works out when each is due (`TodoReminders.cs`). What's been seen is in the account's index
+(`todo_reminders`), beside the to-dos rather than in their pages, so seeing one is no change to a page that may be open
+or on its way to another computer. A to-do whose list is renamed, or that's moved to another, has
+another id, and takes over what was kept of the one that said the same and has gone, so one that's been seen still has
+been. Two that say the same at once are each seen for themselves. An index that's made again forgets it all, and then a
+page changed since the time went by has nothing more to say.
 
 ### Done
 
@@ -665,6 +690,8 @@ answered `401` when somebody else is signed in.
 | `GET`, `POST /shared/comments?path=`, and `/{id}/resolve` and `DELETE /{id}` | [Comments](technical.md#whats-built) on it, for a Commenter or an Editor. |
 | `GET /todos?since=&today=` | Every to-do still to do, and those ticked since that moment, by day and [in order](#in-order), with the undated last; and the `lists` and those `archived`, each with `path`, `name`, `shared`, how many are `open`, and whether it's `noList`. With `people=true`, lists that are shared too, as with notes. A to-do has `id`, `text`, `done`, `doneAt`, `day`, `time`, `repeat`, the `next` day it would come back on, the `turn` it's for if it was moved by itself, the `path` of its page, which `line` of it that is, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=&list=&dated=` | What's been done, the last first, at most 500: all of it, what was in one list, or with `dated=true` what had a day. |
+| `GET /reminders?zone=&days=` | What to [remind](#reminders) the person of, as for events: `{ now, reminders }`, each with its `todo`, when that is (`at`) and the list or note it's in (`where`, null for no list). Those whose time has come today, and those within the hour, or `days` ahead, up to 8, for the iPhone to have iOS say them. |
+| `POST /reminders/seen` | `{ id, day, time }`: one has been seen, so nothing shows it again. |
 | `POST /todos` | `{ text, day, time, repeat, list, adding }`: at the end of a list, or in none. `adding` is an id for this one to-do, the same each time it's sent: asked for again by somebody who never heard, it's answered with the one that was added. Remembered as sittings are. |
 | `PATCH /todos/{id}` | `{ done, day, time, repeat, turn, text, list, today }`. What's said is changed, null included for a day, a time, a repeat and a turn, and the rest stays. A `turn` of null moves all of them; a `day` with none said moves [only this one](#moving-only-one). An empty `list` is none. Answers with it as it is now, whose id may be new. |
 | `POST /todos/{id}/place` | `{ day, list, after, before, today }`: among the rest for a day, or, with no `day`, of a list, where it keeps the day it has. `after` and `before` are the id of one it goes beside. Answers as a change does. |
@@ -771,6 +798,9 @@ times, can't save a page whose lines have a time, a repeat or an order, as that 
   list, which is none to begin with. Tapping one from a list opens the same sheet, to change any of it or delete it.
   Tapping one from a note opens the note. A list is a screen of its own, with a line to go on adding to it: what's
   typed there is added when the line or the screen is left, as on the web.
+- **Reminders** are said by iOS, the app open or not, made on the phone as those of events are
+  ([calendar.md](calendar.md#the-iphone-app)): the to-do's words, and its list. Tapping one opens To-Dos. iOS asks
+  whether the app may the first time there's a to-do with a time still to come.
 - **With a host that's older than all this,** which the app can tell by its not saying what's archived, the app offers
   only what that one keeps.
 - **A page in My files** still opens in Quick Look.
@@ -836,7 +866,7 @@ needs the host, and says so. What's still to do is [still open](#still-open).
     Somebody it's shared with isn't troubled by it, since their address for it stays the same.
 12. **Comments in the iPhone app**, on one's own notes and on what's shared.
 13. **Telling somebody** that something's been shared with them, beyond the count they see when they next look.
-14. **Later**: reminders, and giving a to-do to somebody.
+14. **Later**: giving a to-do to somebody, and choosing how long before its time to be reminded of one.
 
 ## Phases
 

@@ -457,11 +457,17 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" CODE_SIGNING_ALLOWED=NO
 
           # Unsigned, the archive carries no entitlements, and the signature put on at export keeps only those
-          # it finds: notifications need aps-environment. So the app is signed ad hoc with its entitlements
-          # here, which needs no certificate, and export signs it again for the App Store, as production.
+          # it finds: notifications need aps-environment, and the extension that puts the number on the app's icon
+          # needs the app's part of the Keychain, where its sign-in is. So both are signed ad hoc with their
+          # entitlements here, which needs no certificate, and export signs them again for the App Store, as production.
+          # The extension first: signing the app seals what's in it. Nothing fills in its prefix here as Xcode would.
           if [[ "$PUSH" == "true" ]]; then
+            archived="$RUNNER_TEMP/Uncloud.xcarchive/Products/Applications/Uncloud.app"
+            sed "s/\$(AppIdentifierPrefix)/$TEAM_ID./" src/Uncloud.iOS/UncloudNotifications.entitlements > "$RUNNER_TEMP/extension.entitlements"
             codesign --force --sign - --timestamp=none --generate-entitlement-der \
-              --entitlements src/Uncloud.iOS/Uncloud.entitlements "$RUNNER_TEMP/Uncloud.xcarchive/Products/Applications/Uncloud.app"
+              --entitlements "$RUNNER_TEMP/extension.entitlements" "$archived/PlugIns/UncloudNotifications.appex"
+            codesign --force --sign - --timestamp=none --generate-entitlement-der \
+              --entitlements src/Uncloud.iOS/Uncloud.entitlements "$archived"
           fi
 
           # Export options for App Store Connect, either kept here as an .ipa or sent straight up.
@@ -508,6 +514,15 @@ jobs:
             aps="$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/entitlements.plist" 2>/dev/null || true)"
             if [[ "$aps" != "production" ]]; then
               echo "::error::The signed app says aps-environment '$aps', not production, so it couldn't be told of new mail and nothing was uploaded. Is Push Notifications ticked on the life.uncloud.ios identifier? See docs/mail-push.md."
+              exit 1
+            fi
+            # And without the app's part of the Keychain, its extension can't ask for the number on the icon, and says nothing.
+            codesign -d --entitlements - --xml "$app/PlugIns/UncloudNotifications.appex" > "$RUNNER_TEMP/extension.plist" 2>/dev/null
+            echo "And its extension with these:"
+            plutil -p "$RUNNER_TEMP/extension.plist"
+            group="$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' "$RUNNER_TEMP/extension.plist" 2>/dev/null || true)"
+            if [[ "$group" != "$identifier" ]]; then
+              echo "::error::The signed extension has the Keychain group '$group', not the app's own '$identifier', so it couldn't put a number on the app's icon and nothing was uploaded. See docs/ios.md."
               exit 1
             fi
           fi

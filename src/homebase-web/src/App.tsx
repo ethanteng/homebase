@@ -56,9 +56,10 @@ import { useUnseenComments } from "./comments";
 import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
 import type { CalendarEvent } from "./calendarApi";
-import CalendarReminders from "./CalendarReminders";
+import Reminders from "./Reminders";
 import Later, { later, PlaceContext, takePlace } from "./Later";
 import { useTheme } from "./theme";
+import { useLooked } from "./looked";
 import PageDrafts from "./pages/PageDrafts";
 import { unsavedWork } from "./unsaved";
 import { versionLabel } from "./version";
@@ -494,6 +495,8 @@ export default function App() {
     chatOn && !chatOpen && library?.rootPath != null,
     signedOut,
   );
+  // Looked at here is looked at on their phone, whose icon has a number of what hasn't been.
+  useLooked(signedIn ?? null, view === "mail" && mailOpen ? "mail" : chatOpen ? "chat" : calendarOpen && view !== "calendarAccounts" ? "calendar" : null);
   // Comments people left on your files since you last looked, beside Shared links, which lists them.
   const [commentsUnseen, setCommentsUnseen] = useUnseenComments(
     library?.rootPath != null ? (signedIn ?? null) : null,
@@ -1221,14 +1224,16 @@ export default function App() {
           </PlaceContext>
         </main>
       </div>
-      {calendarOn && hasFolder && (
-        <CalendarReminders
+      {hasFolder && (
+        <Reminders
           key={me.id}
           who={me.id}
+          calendar={calendarOn}
           revision={eventsChanged}
           quickEventOpen={quickEventOpen}
-          onOpen={(event) => {
-            setReminded(event);
+          onOpen={(reminder) => {
+            if (reminder.todo) return show("todos");
+            setReminded(reminder.event);
             show("calendar");
           }}
           onSignedOut={signedOut}

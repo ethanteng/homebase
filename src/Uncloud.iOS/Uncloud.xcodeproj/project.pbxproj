@@ -8,17 +8,50 @@
 
 /* Begin PBXBuildFile section */
 		1A00000000000000000000B4 /* UncloudKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000B5 /* UncloudKit */; };
+		1A00000000000000000000D6 /* UncloudKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000D7 /* UncloudKit */; };
+		1A00000000000000000000D8 /* UncloudNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1A00000000000000000000D1 /* UncloudNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		1A00000000000000000000DA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A00000000000000000000A0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1A00000000000000000000D0;
+			remoteInfo = UncloudNotifications;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		1A00000000000000000000D9 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1A00000000000000000000D8 /* UncloudNotifications.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		1A00000000000000000000A4 /* Uncloud.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Uncloud.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A00000000000000000000A5 /* Uncloud-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Uncloud-Info.plist"; sourceTree = "<group>"; };
+		1A00000000000000000000D1 /* UncloudNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = UncloudNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A00000000000000000000DE /* UncloudNotifications-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "UncloudNotifications-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		1A00000000000000000000A3 /* Uncloud */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Uncloud;
+			sourceTree = "<group>";
+		};
+		1A00000000000000000000D2 /* UncloudNotifications */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UncloudNotifications;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -32,6 +65,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1A00000000000000000000D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1A00000000000000000000D6 /* UncloudKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -40,6 +81,8 @@
 			children = (
 				1A00000000000000000000A3 /* Uncloud */,
 				1A00000000000000000000A5 /* Uncloud-Info.plist */,
+				1A00000000000000000000D2 /* UncloudNotifications */,
+				1A00000000000000000000DE /* UncloudNotifications-Info.plist */,
 				1A00000000000000000000A2 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -48,6 +91,7 @@
 			isa = PBXGroup;
 			children = (
 				1A00000000000000000000A4 /* Uncloud.app */,
+				1A00000000000000000000D1 /* UncloudNotifications.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -62,10 +106,12 @@
 				1A00000000000000000000B1 /* Sources */,
 				1A00000000000000000000B2 /* Frameworks */,
 				1A00000000000000000000B3 /* Resources */,
+				1A00000000000000000000D9 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				1A00000000000000000000DB /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				1A00000000000000000000A3 /* Uncloud */,
@@ -78,6 +124,29 @@
 			productReference = 1A00000000000000000000A4 /* Uncloud.app */;
 			productType = "com.apple.product-type.application";
 		};
+		1A00000000000000000000D0 /* UncloudNotifications */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A00000000000000000000DC /* Build configuration list for PBXNativeTarget "UncloudNotifications" */;
+			buildPhases = (
+				1A00000000000000000000D3 /* Sources */,
+				1A00000000000000000000D4 /* Frameworks */,
+				1A00000000000000000000D5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1A00000000000000000000D2 /* UncloudNotifications */,
+			);
+			name = UncloudNotifications;
+			packageProductDependencies = (
+				1A00000000000000000000D7 /* UncloudKit */,
+			);
+			productName = UncloudNotifications;
+			productReference = 1A00000000000000000000D1 /* UncloudNotifications.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -89,6 +158,9 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					1A00000000000000000000B0 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					1A00000000000000000000D0 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -111,12 +183,20 @@
 			projectRoot = "";
 			targets = (
 				1A00000000000000000000B0 /* Uncloud */,
+				1A00000000000000000000D0 /* UncloudNotifications */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		1A00000000000000000000B3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1A00000000000000000000D5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -133,7 +213,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1A00000000000000000000D3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1A00000000000000000000DB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1A00000000000000000000D0 /* UncloudNotifications */;
+			targetProxy = 1A00000000000000000000DA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1A00000000000000000000C1 /* Debug */ = {
@@ -159,6 +254,7 @@
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -185,6 +281,7 @@
 				GCC_NO_COMMON_BLOCKS = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
@@ -215,7 +312,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = life.uncloud.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -250,9 +346,62 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = life.uncloud.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		1A00000000000000000000E1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = UncloudNotifications.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "UncloudNotifications-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Uncloud;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = life.uncloud.ios.notifications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		1A00000000000000000000E2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = UncloudNotifications.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "UncloudNotifications-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Uncloud;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = life.uncloud.ios.notifications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -284,6 +433,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		1A00000000000000000000DC /* Build configuration list for PBXNativeTarget "UncloudNotifications" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A00000000000000000000E1 /* Debug */,
+				1A00000000000000000000E2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -295,6 +453,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		1A00000000000000000000B5 /* UncloudKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = UncloudKit;
+		};
+		1A00000000000000000000D7 /* UncloudKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = UncloudKit;
 		};

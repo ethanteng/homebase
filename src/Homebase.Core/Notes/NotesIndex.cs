@@ -81,6 +81,7 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             }
             while (read == AtOnce && Environment.TickCount64 < until);
             if (changed) await AttachAsync(connection, cancellationToken);
+            KnowTimes(connection);
             var reading = CountReading(connection);
             var answer = ask(connection, new NotesSeen(folders, empty, reading));
             if (reading > 0) ReadOn();
@@ -318,6 +319,38 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
         return read.Count;
     }
 
+    /// <summary>
+    /// Keeps since when each to-do with a time has had it, which is no later than its page was last changed, for being
+    /// reminded of it (TodoReminders.cs). One whose list has been renamed, or that has been moved, is known by another id
+    /// and is still the same to-do: it takes over what was kept of one that said the same, for the same time, and is
+    /// nowhere any more. Two that say the same and are both there are each their own.
+    /// </summary>
+    private static void KnowTimes(SqliteConnection connection)
+    {
+        var unknown = Sql.Rows(connection, null, """
+            SELECT t.id, t.words, t.day, t.time, p.changed FROM note_todos t JOIN note_pages p ON p.id = t.page
+            WHERE t.done = 0 AND t.day IS NOT NULL AND t.time IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM todo_reminders r WHERE r.id = t.id AND r.day = t.day AND r.time = t.time)
+            ORDER BY t.page, t.line
+            """, row => (Id: row.GetString(0), Words: row.GetString(1), Day: row.GetString(2), Time: row.GetString(3), Changed: row.GetInt64(4)));
+        if (unknown.Count == 0) return;
+        using var transaction = connection.BeginTransaction();
+        foreach (var (id, words, day, time, changed) in unknown)
+        {
+            (string, object?)[] values = [("$id", id), ("$words", words), ("$day", day), ("$time", time), ("$known", Milliseconds(changed))];
+            // Of several, one that hasn't been seen: better told of twice than not at all.
+            if (Sql.Run(connection, transaction, """
+                    UPDATE todo_reminders SET id = $id WHERE rowid = (
+                        SELECT r.rowid FROM todo_reminders r WHERE r.words = $words AND r.day = $day AND r.time = $time
+                            AND NOT EXISTS (SELECT 1 FROM note_todos t WHERE t.id = r.id)
+                        ORDER BY r.seen, r.known LIMIT 1)
+                    """, values) == 0)
+                Sql.Run(connection, transaction,
+                    "INSERT OR IGNORE INTO todo_reminders(id, words, day, time, known) VALUES ($id, $words, $day, $time, $known)", values);
+        }
+        transaction.Commit();
+    }
+
     /// <summary>A page read, only its name where it's too long or isn't text, or null when it can't be opened now.</summary>
     private NoteReading? Read(string path)
     {
@@ -402,6 +435,15 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             // An index from before there were these. What was read of each page is read again, since reading has changed too.
             Columns(connection, "note_pages", "favorite INTEGER NOT NULL DEFAULT 0", "archived INTEGER NOT NULL DEFAULT 0", "place INTEGER");
             Columns(connection, "note_todos", "time TEXT", "repeat TEXT", "placed TEXT", "turn TEXT");
+            // Since when each to-do with a time has had it, in milliseconds, and whether its reminder has been seen (KnowTimes).
+            // Apart from the to-dos, which are written again each time their page is read.
+            Sql.Run(connection, null, """
+                CREATE TABLE IF NOT EXISTS todo_reminders (
+                    id TEXT NOT NULL, day TEXT NOT NULL, time TEXT NOT NULL, words TEXT NOT NULL,
+                    known INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (id, day, time)
+                );
+                """);
             return connection;
         }
         catch

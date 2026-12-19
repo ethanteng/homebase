@@ -21,7 +21,8 @@ kept on the phone and new-mail notifications are built. What it does, and why, i
 - [What the first version does](#what-the-first-version-does)
 - [How the phone reaches the host](#how-the-phone-reaches-the-host)
 - [Connecting](#connecting) and [signing in](#signing-in)
-- [Settings](#settings): who's signed in, mail and calendar accounts, notifications
+- [Settings](#settings): who's signed in, mail and calendar accounts, notifications; and [the number on the
+  icon](#the-number-on-the-icon)
 - [Browsing](#browsing) and [opening a file](#opening-a-file)
 - [The code](#the-code)
 - [Testing and shipping](#testing-and-shipping), and [building it](#building-it)
@@ -179,8 +180,8 @@ sheet, opened by a gear on Files. On iPad the tabs can become a sidebar.
   ([mail.md](mail.md#the-iphone-app)).
 - **Calendar Accounts**, for whoever has a calendar: each by its address alone, opening to how its copy is
   getting on and its calendars, and **Add Account** ([calendar.md](calendar.md#the-iphone-app)).
-- **Notifications:** a switch for Mail, one for Chat and one for bookings. If they're off for Uncloud in iOS Settings,
-  a button that opens it takes their place.
+- **Notifications:** a switch for Mail, one for Chat, one for bookings, and one for reminders, which everybody has, since
+  everybody has to-dos. If they're off for Uncloud in iOS Settings, a button that opens it takes their place.
 - **Open Uncloud in Safari**, for what the app doesn't do, **Licenses**, for what the note editor is made of, and
   the app's version.
 
@@ -188,6 +189,28 @@ These used to be an **Account** sheet behind a person button on Files, and the m
 sheet behind the same button on Mail. One button meant two things, Chat had neither, and the
 notification switches sat in the profile. Then Settings was a tab, until Notes needed the room: an iPhone shows
 five, and puts any more under **More**.
+
+## The number on the icon
+
+The app's icon has a number on it: unread mail in the inboxes, messages and bookings that have come since the person last
+looked at Mail, Chat and Calendar. Looking at one takes its share away, read or not, so mail left unread for years is never
+in it. The user chose this over everything unread, and over clearing it all whenever the app is opened, in December 2026.
+
+- **It's of what the phone is told of.** With Mail's notifications off there's no mail in the number, and a message is in it
+  only if the phone would be told of it ([chat.md](chat.md#notifications)). Mail is in it on the same terms as
+  [a notification](mail.md#notifications), by when it came to the host rather than its provider.
+- **Looking anywhere counts**, in the app or on the web. Each says so as Mail, Chat or Calendar comes on screen and as it's
+  left, for what came meanwhile (`POST /api/badge/looked`, with `section`). The host keeps when, in `looked`.
+- **The host counts** (`Badge.cs`), and `GET /api/badge` answers for the phone whose session asks.
+- **With the app open** it asks (`PhoneBadge`). **With it closed**, its extension does (`UncloudNotifications`): iOS hands that
+  each notification before showing it, and it asks the host, with the app's sign-in from the Keychain. So the number never
+  goes through uncloud.life or Apple. It waits six seconds at most, and shows the notification without a new number if the host
+  can't be reached.
+- **It goes down by itself only with the app open** or with the next notification: mail read on a computer is still in it until
+  then.
+- **Reminders aren't in it.** iOS shows them without running anything that could count them.
+
+Somebody who allowed notifications before there was a number isn't asked again: iOS adds it when the app asks for it.
 
 ## Browsing
 
@@ -270,7 +293,8 @@ src/Uncloud.iOS/
     Compose.swift            a message being written: who it goes to and from, drafts, sending
     ComposeView.swift        the sheet it's written in
     PhoneNotifications.swift notifications of new mail, messages and bookings: asking, the push address, what a tap opens
-    PhoneReminders.swift     reminders of the person's own events, made on the phone from what the host says is coming
+    PhoneReminders.swift     reminders of the person's own events and to-dos, made on the phone from what the host says is coming
+    PhoneBadge.swift         the number on the icon while the app is open, and saying what's been looked at
     CalendarModel.swift      the Calendar tab's state: what's on, calendars and accounts, booking links, staying current
     CalendarScreen.swift     the tab, and the schedule by day, week, list and month
     CalendarEventSheet.swift an event opened: answering it, changing or deleting one of Uncloud's own, and cancelling a booking
@@ -282,6 +306,7 @@ src/Uncloud.iOS/
     ChatModel.swift          the Chat tab's state: the list, conversations opened, writing, staying current
     ChatView.swift           the tab, its list of conversations, and starting or finding them
     ChatConversationScreen.swift  a conversation, writing in it, and its details
+  UncloudNotifications/   the extension that puts the number on the icon as a notification comes
   UncloudKit/         a Swift package: everything that talks to the host, and none of UIKit
     Sources/UncloudKit/
       UncloudClient.swift    one method per endpoint, async
@@ -289,6 +314,7 @@ src/Uncloud.iOS/
       MailWriting.swift      drafts, sending, people to offer, and the web's rules for replies
       MailCache.swift        mail kept on the phone, to read without the host
       MailDevice.swift       this iPhone registered with the host to be told of new mail
+      Reminders.swift        to-dos' reminders, this iPhone registered to be woken for them, and the number on the icon
       Calendars.swift        the calendar endpoints and their types (docs/calendar.md)
       CalendarTime.swift     days, and where events fall in them, by the web app's rules
       CalendarMonths.swift   the schedule as it's been read, and which month to believe when two differ
@@ -306,14 +332,15 @@ src/Uncloud.iOS/
       FileCache.swift        what's downloaded
       HostAddress.swift      reading a typed address
     Tests/UncloudKitTests/
-  Uncloud-Info.plist  the keys Xcode doesn't write itself, and the background look that keeps reminders current
+  Uncloud-Info.plist  the keys Xcode doesn't write itself, and the background looks that keep reminders current
   Uncloud.entitlements  push notifications (aps-environment)
+  UncloudNotifications-Info.plist, UncloudNotifications.entitlements  the extension's: what it is, and the app's part of the Keychain
 ```
 
 `Uncloud/PrivacyInfo.xcprivacy` declares the two APIs on Apple's required-reason list the app uses:
 `UserDefaults`, for its own settings, and the dates and sizes of its own files. App Store Connect refuses an
 upload that uses one of those without declaring it, so anything that starts reading disk space or the time
-since the device started adds it there too.
+since the device started adds it there too. The extension has one of its own, for the code it shares with the app.
 
 The project uses Xcode 16's synchronised folders, so a file added under `Uncloud/` is in the app
 without touching `project.pbxproj`.
@@ -426,7 +453,7 @@ Once, in this order:
 5. Run **CI** by hand from the Actions tab to upload the first build, then add the household as
    internal testers in App Store Connect under **TestFlight**. After that every push to `main`
    that changes the app uploads a build, numbered by the run.
-   Each build carries `MARKETING_VERSION` from the Xcode project as its version. Once App Review
+   Each build carries `MARKETING_VERSION` from the Xcode project as its version, the app and its extension alike. Once App Review
    approves a version, App Store Connect takes no more builds of it ("the train version is closed"),
    so raise `MARKETING_VERSION` then, and give the store's next version the same number; until it's
    raised, every upload from `main` fails. 0.1 has been approved, so the app is at 0.2.
@@ -436,6 +463,10 @@ Once, in this order:
    gives it a push address. With it, the app is signed ad hoc with `Uncloud.entitlements` before it's
    exported, and nothing is uploaded unless the App Store signature says `production`. Run CI by hand
    on a branch first, as for any change to signing.
+
+   The app's extension is signed the same way, with the app's part of the Keychain, and nothing is uploaded without it.
+   Its App ID, `life.uncloud.ios.notifications`, is made by automatic signing the first time, with the same key. If
+   that's refused, register it by hand where `life.uncloud.ios` is. It needs nothing ticked.
 
 ## Server changes worth making
 

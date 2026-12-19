@@ -218,6 +218,14 @@ internal sealed partial class MailIndex : IDisposable
             _connection.Open();
             Execute(Schema);
             if ((Scalar("PRAGMA user_version") ?? 0) < Version) Upgrade();
+            // messages gained came after the table first shipped in this layout. What's there by then isn't new.
+            if (Scalar("SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'came'") == 0)
+            {
+                using var transaction = Begin();
+                if (Scalar("SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'came'") == 0)
+                    Execute("ALTER TABLE messages ADD COLUMN came INTEGER NOT NULL DEFAULT 0");
+                transaction.Commit();
+            }
             // sent_as gained seen_from after the table first shipped in this layout. A copy opened from then gets the
             // column; one made with it already has it.
             if (Scalar("SELECT COUNT(*) FROM pragma_table_info('sent_as') WHERE name = 'seen_from'") == 0)
@@ -261,6 +269,8 @@ internal sealed partial class MailIndex : IDisposable
             -- 1 once Uncloud takes it off the server and keeps it, whatever the server says after; 2 when it was put back
             -- from its file and the account's list said Uncloud may have (MailRemoval.cs). 0 follows the server.
             removed INTEGER NOT NULL DEFAULT 0,
+            -- When the copy first counted it as new mail, in milliseconds since 1970: 0 for mail nobody was told of as new.
+            came INTEGER NOT NULL DEFAULT 0,
             -- When it was named in the account's list of messages Uncloud may take off the server, in milliseconds since
             -- 1970 in UTC: it leaves only after a backup that started later, which holds the list and the message.
             listed_at INTEGER,
@@ -702,6 +712,10 @@ internal sealed partial class MailIndex : IDisposable
         NoteSentFrom(account, folder, details);
         return id;
     }
+
+    /// <summary>Records when this message first qualified as new mail to tell the person of.</summary>
+    internal void MarkNewMail(long id, DateTimeOffset now) =>
+        Execute("UPDATE messages SET came = $now WHERE id = $id AND came = 0", ("$now", now.ToUnixTimeMilliseconds()), ("$id", id));
 
     /// <summary>
     /// The From of a message sent as an alias, taken when the copy reads it in Sent: on Gmail, All Mail labelled

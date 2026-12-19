@@ -190,6 +190,14 @@ internal sealed partial class CalendarIndex
         if (Delete(calendar, remote)) Touch(calendar);
     });
 
+    /// <summary>How many meetings booked since a moment are still to be.</summary>
+    public int BookedSince(DateTimeOffset since, DateTimeOffset now)
+    {
+        using var command = Command($"SELECT COUNT(*) FROM bookings WHERE state = '{StoredBooking.Booked}' AND booked_at > $since AND ends > $now",
+            ("$since", since.ToUniversalTime().ToString("O")), ("$now", now.ToUnixTimeMilliseconds()));
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Every booking's id, to know their events by (<see cref="StoredBooking.IdOf"/>).</summary>
     public IReadOnlySet<string> BookingIds()
     {

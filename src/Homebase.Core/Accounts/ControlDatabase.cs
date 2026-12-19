@@ -308,6 +308,21 @@ public sealed class ControlDatabase(string directory)
                     token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_calendar_devices_user ON calendar_devices(user_id);
+                -- The phones that remind each person themselves (docs/calendar.md, Reminders), to have look again when what's
+                -- coming changes. As the rest are, one for each sign-in, and gone with it.
+                CREATE TABLE IF NOT EXISTS reminder_devices (
+                    session TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_reminder_devices_user ON reminder_devices(user_id);
+                -- When each person last looked at Mail, Chat and Calendar, in milliseconds since 1970: the number on the
+                -- iPhone app's icon is of what has come since (docs/ios.md, The number on the icon).
+                CREATE TABLE IF NOT EXISTS looked (
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    section TEXT NOT NULL, looked_at INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, section)
+                );
                 -- Apps each person has let read their mail, Claude and others like it (docs/connected-apps.md): which app it
                 -- is (client_id, the address of the document that describes it), what it's called, and whose site it's from.
                 CREATE TABLE IF NOT EXISTS connected_apps (
@@ -354,7 +369,7 @@ public sealed class ControlDatabase(string directory)
                     at TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_activity_app ON connected_app_activity(app_id, id);
-                PRAGMA user_version = 17;
+                PRAGMA user_version = 18;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

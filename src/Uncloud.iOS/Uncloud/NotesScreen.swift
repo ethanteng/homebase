@@ -42,6 +42,13 @@ struct NotesScreen: View {
         }
         .environment(notes)
         .environment(notes.todos)
+        // A to-do's reminder tapped: To-Dos, from wherever Notes was. What's being typed in a note is kept as it's left.
+        .onChange(of: PhoneReminders.shared.openedTodo, initial: true) { _, show in
+            guard show else { return }
+            PhoneReminders.shared.openedTodo = false
+            side = .todos
+            path = []
+        }
         // Both are looked at again as the tab comes to the front, and now and then while it's there.
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
