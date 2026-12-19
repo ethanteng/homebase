@@ -63,7 +63,10 @@ function listed(url: URL) {
       isNew: false,
       leaves: false,
       by: byApp?.path === path && !byApp.undone ? { name: "Claude", host: "claude.ai" } : null,
-      ...(theirs.has(path) && { owner: PRIYA, isNew: false, leaves: true, notebook: null, ...theirs.get(path) }),
+      ...(theirs.has(path) && {
+        owner: PRIYA, leaves: true, notebook: null, ...theirs.get(path),
+        isNew: theirs.get(path)?.isNew === true || theirBooks.some((book) => book.path === theirs.get(path)?.notebook && book.isNew),
+      }),
     }))
     .reverse()
     .filter((note) => note.owner || !url.searchParams.has("shared"))
@@ -130,11 +133,11 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     if (method === "PUT") people = people.map((one) => (one.id === body().person ? { ...one, access: body().access } : one));
     return json({ people });
   }
-  if (path === "/notes/shared/new") return json({ notes: [...theirs.values(), ...theirBooks].filter((one) => one.isNew).length, lists: 0 });
+  if (path === "/notes/shared/new") return json({ notes: [...[...theirs.values()].filter((note) => note.leaves !== false), ...theirBooks].filter((one) => one.isNew).length, lists: 0 });
   if (path === "/notes/shared/seen") {
     // A note in a notebook that's new has been looked at as that, and so has every other in it.
     const book = theirBooks.find((one) => one.path === at || one.path === theirs.get(at)?.notebook);
-    for (const one of [theirs.get(at), book, ...[...theirs.values()].filter((note) => book && note.notebook === book.path)]) if (one) one.isNew = false;
+    for (const one of [theirs.get(at), book, ...[...theirs.values()].filter((note) => book && note.notebook === book.path && note.leaves === false)]) if (one) one.isNew = false;
     return json({ seen: true });
   }
   if (path === "/notes/shared") {
@@ -1015,6 +1018,41 @@ describe("Notes shared with people here", () => {
     expect(await screen.findByRole("button", { name: "Notes" })).toBeInTheDocument();
     expect(theirBooks[0].isNew).toBe(false);
     expect(asked.filter((one) => one.startsWith("POST /notes/shared/seen")).length).toBe(1);
+  });
+
+  it("acknowledges a newly shared notebook through an individually shared note opened before", async () => {
+    const home = ".shared/home";
+    await openNotes();
+    fireEvent.click(await screen.findByRole("button", { name: /Printer/ }));
+    const acknowledged = `POST /notes/shared/seen?path=${encodeURIComponent(PRINTER)}`;
+    await waitFor(() => expect(asked).toContain(acknowledged));
+    expect(await screen.findByRole("button", { name: "Notes" })).toBeInTheDocument();
+    fireEvent.click(row("Maine"));
+
+    // The individual share remains seen, but the same note is now new as part of the notebook.
+    theirBooks = [{ path: home, name: "Home", access: "view", isNew: true }];
+    theirs.set(PRINTER, { access: "view", notebook: home });
+    fireEvent.focus(window);
+    await waitFor(() => expect(within(row("Printer")).getByRole("img", { name: "New" })).toBeInTheDocument());
+    fireEvent.click(row("Printer"));
+    await waitFor(() => expect(asked.filter((one) => one === acknowledged)).toHaveLength(2));
+    expect(await screen.findByRole("button", { name: "Notes" })).toBeInTheDocument();
+    expect(theirBooks[0].isNew).toBe(false);
+  });
+
+  it("clears inherited marks but keeps other individually new notes when a notebook is acknowledged", async () => {
+    const home = ".shared/home";
+    theirBooks = [{ path: home, name: "Home", access: "view", isNew: true }];
+    theirs.set(MAINE, { access: "edit", notebook: home });
+    theirs.set(PRINTER, { access: "view", notebook: home, isNew: true });
+    server.put(`${home}/Paint.html`, "<h1>Paint</h1>");
+    theirs.set(`${home}/Paint.html`, { access: "view", notebook: home, leaves: false });
+    server.pages.delete("Notes/Boiler.html");
+    await openNotes();
+    await waitFor(() => expect(asked).toContain(`POST /notes/shared/seen?path=${encodeURIComponent(`${home}/Paint.html`)}`));
+    await waitFor(() => expect(within(row("Maine")).queryByRole("img", { name: "New" })).toBeNull());
+    expect(within(row("Printer")).getByRole("img", { name: "New" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Notes, 1 newly shared" })).toBeInTheDocument();
   });
 
   it("come by the notebook too, which is had off the list whole", async () => {

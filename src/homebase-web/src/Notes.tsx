@@ -451,11 +451,14 @@ export default function Notes({
       all.map((one) => (seen.has(one.path) || (one.notebook && !one.leaves && seen.has(one.notebook)) ? { ...one, isNew: false } : one));
     setNotes((before) => before && unmark(before));
     setNotebooks((before) => before && { ...before, sharedNotebooks: unmark(before.sharedNotebooks) });
-    Promise.all(sees.map(sawShared))
-      // It stays new to the host, and is said to be seen the next time.
-      .catch(() => sees.forEach((path) => seeing.current.delete(path)))
-      .finally(onSawShared);
-  }, [notes, notebooks, openAt, notebook, onSawShared]);
+    void Promise.allSettled(sees.map(sawShared)).then((results) => {
+      // The same note can be new again when its notebook is shared later.
+      sees.forEach((path) => seeing.current.delete(path));
+      // Only the host knows which other notes in the notebook are still new by themselves.
+      if (results.some((result) => result.status === "fulfilled")) again();
+      onSawShared();
+    });
+  }, [notes, notebooks, openAt, notebook, onSawShared, again]);
 
   const start = () => {
     setQuery("");

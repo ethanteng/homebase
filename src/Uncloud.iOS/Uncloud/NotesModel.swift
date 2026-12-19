@@ -170,9 +170,17 @@ final class NotesModel {
         }
         if let at = books?.sharedNotebooks?.firstIndex(where: { seen.contains($0.path) }) { books?.sharedNotebooks?[at].isNew = false }
         Task {
-            // If it can't be said, it's said the next time it's looked at.
-            do { try await client.sawShared(path) } catch { seeing.remove(path) }
-            await readNew(afterChange: true)
+            // The same note can be new again when its notebook is shared later.
+            do {
+                try await client.sawShared(path)
+                seeing.remove(path)
+                await readNew(afterChange: true)
+                // Only the host knows which other notes in the notebook are still new by themselves.
+                await load()
+            } catch {
+                seeing.remove(path)
+                await readNew(afterChange: true)
+            }
         }
     }
 

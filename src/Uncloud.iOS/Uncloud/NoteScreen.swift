@@ -51,8 +51,8 @@ struct NoteScreen: View {
             }
             .sheet(item: $sharing) { ShareSheet(what: $0) }
             // One that's newly shared has been looked at once it's here.
-            .onChange(of: state?.ready == true ? state?.path : nil, initial: true) { _, path in
-                if let path, notes.about(path)?.isNew == true { notes.see(path) }
+            .onChange(of: state?.ready == true ? state?.path.flatMap { notes.about($0)?.isNew == true ? $0 : nil } : nil, initial: true) { _, path in
+                if let path { notes.see(path) }
             }
             .photosPicker(isPresented: adding(.library), selection: $photos, matching: .images, preferredItemEncoding: .current)
             .onChange(of: photos) { _, picked in
