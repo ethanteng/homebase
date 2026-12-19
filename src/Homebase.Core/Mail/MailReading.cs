@@ -873,7 +873,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
         return all.Count == 0 ? null : string.Join(" AND ", all);
     }
 
-    private static List<string> Words(string said) =>
+    internal static List<string> Words(string said) =>
         // A word with no letters or digits in it would be no word at all to the index, and a mistake to FTS5.
         said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .Where(word => word.Any(char.IsLetterOrDigit))

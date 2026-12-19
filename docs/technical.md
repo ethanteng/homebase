@@ -354,9 +354,10 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
 
 **Connected apps**
 
-- Somebody can let Claude, or another AI, search and read the mail accounts they choose, over the Model Context
-  Protocol, with a key that opens nothing else ([connected-apps.md](connected-apps.md)). Off until an administrator
-  turns it on.
+- Somebody can let Claude, or another AI, search and read the mail accounts they choose, read or change their notes, and
+  search their files by name or by what's in them, over the Model Context Protocol, with a key that opens nothing else
+  ([connected-apps.md](connected-apps.md)). What it changes in notes is shown on them and can be undone. Off until an
+  administrator turns it on.
 
 **Reaching the host**
 
@@ -397,6 +398,7 @@ the most exercised, and Linux runs in CI.
 | [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) | Always | `brew install --cask dotnet-sdk` | [Microsoft's packages](https://learn.microsoft.com/dotnet/core/install/linux) |
 | [Node.js](https://nodejs.org/) 22.12+ | Always, to build the interface | `brew install node` | [NodeSource](https://github.com/nodesource/distributions) or `nvm` |
 | [Go](https://go.dev/dl/) | The bundled tunnel, when running from source | `brew install go` | [go.dev/dl](https://go.dev/dl/) |
+| Xcode's command line tools, or poppler | [Connected apps](connected-apps.md#whats-inside-files) finding PDFs by what's in them; on a Mac, scans and photos too | `xcode-select --install` | `sudo apt install poppler-utils` |
 
 `scripts/dotnet.sh` finds an SDK matching the major version in `global.json` on `PATH`, in
 `~/.dotnet`, or in `~/.cache/homebase/dotnet`, and skips an older `dotnet` rather than using it.
@@ -414,6 +416,9 @@ licences and notices of everything in each are in `THIRD_PARTY_SYNCTHING.txt`,
 `THIRD_PARTY_RESTIC.txt` and `THIRD_PARTY_TUNNEL.txt`, which the app carries.
 `scripts/go-notices.sh` writes them from the modules recorded in the binaries themselves; after
 moving a version, run it again, as the publishing and checking scripts insist.
+
+`scripts/build-reader.sh` builds `uncloud-reader`, which reads PDFs, scans and photos with what macOS has. The same two
+scripts call it on a Mac. Without it, those files are found by their names.
 
 The Mac app also carries [Vaultwarden](https://github.com/dani-garcia/vaultwarden) and the web
 vault it serves, for the password vault ([`vault.md`](vault.md)), which an administrator turns on
@@ -475,6 +480,7 @@ is done from **Settings** afterwards, not here:
 | --- | --- |
 | Everyone's files | The host folder you chose: `users/<id>/…` |
 | Each account's metadata cache | `users/<id>/.homebase/index.db` (rebuildable) |
+| What's in each account's files, while a [connected app](connected-apps.md#whats-inside-files) may search it | `users/<id>/.homebase/files.db` (rebuildable) |
 | Each account's bin, 30 days of what they deleted | `users/<id>/.homebase/bin/` (not rebuildable) |
 | Accounts, sessions, settings, sealed tokens, `host.key` | Mac app host: `/Library/Application Support/Uncloud/Host/` · from source on macOS: `~/Library/Application Support/Homebase/` · Linux: `~/.local/share/Homebase/` |
 | Syncthing's configuration and the tunnel's identity | `syncthing/` and `tunnel/` in that same preference directory |
@@ -1532,11 +1538,13 @@ src/Homebase.Core/       Filesystem boundaries, SQLite cache, the import engine
   Accounts/             Accounts, sessions, sealed connector tokens, per-user workspaces
   Providers/            Import sources (Dropbox, folders on the host), import jobs and log
   Pages/, Notes/        Web pages read, saved and changed a line at a time; notes and to-dos among them
+  Apps/, Files/         What connected apps may do, and the words in files for those that may search them
   Sync/                 Syncthing client, per-account ownership, pairing, Bonjour
   Importing/            Contract for future importer adapters
 src/Homebase.Server/     ASP.NET Core API, host binding, tunnel and Syncthing supervision, macOS picker
 src/homebase-web/        React + TypeScript + Vite
 tools/uncloud-tunnel/    The bundled tunnel: a Tailscale node built from tsnet (Go)
+tools/uncloud-reader/    Reads PDFs, scans and photos on a Mac host (Swift)
 tests/Homebase.Tests/    Integration tests against real temporary files and SQLite
 src/homebase-web/src/*.test.tsx   Front-end tests: the app rendered in jsdom, host answers stood in
 landing/, api/           The uncloud.life landing page, and the Dropbox sign-in and new-mail relays it hosts

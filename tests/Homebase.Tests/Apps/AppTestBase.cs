@@ -171,12 +171,12 @@ public abstract class AppTestBase : IAsyncDisposable
             ["client_id"] = client,
         }));
 
-    private protected static async Task<(string Access, string Renew)> KeysAsync(HttpResponseMessage response)
+    private protected static async Task<(string Access, string Renew)> KeysAsync(HttpResponseMessage response, string scope = "mail.read")
     {
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         var keys = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Bearer", keys.GetProperty("token_type").GetString());
-        Assert.Equal("mail.read", keys.GetProperty("scope").GetString());
+        Assert.Equal(scope, keys.GetProperty("scope").GetString());
         return (keys.GetProperty("access_token").GetString()!, keys.GetProperty("refresh_token").GetString()!);
     }
 
@@ -190,6 +190,39 @@ public abstract class AppTestBase : IAsyncDisposable
 
     private protected static async Task<(string Access, string Renew)> ConnectAsync(TestHost app, HttpClient person, params string[] accounts) =>
         await KeysAsync(await TradeAsync(app, CodeIn(await AnswerAsync(person, Query(), true, accounts))));
+
+    /// <summary>Connects an app that may use notes, files or both, and no mail, and opens it.</summary>
+    private protected static async Task<McpClient> UsingAsync(TestHost app, HttpClient person, string notes = "none", string files = "none", params string[] leftOut)
+    {
+        var response = await person.PostAsJsonAsync("/api/apps/ask" + Query(), new { allow = true, notes, files, leftOut });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var back = new Uri((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("back").GetString()!);
+        var scope = string.Join(' ', new[] { notes != "none" ? "notes.read" : null, notes == "change" ? "notes.write" : null, files != "none" ? "files.search" : null }.OfType<string>());
+        return await OpenAsync(app, (await KeysAsync(await TradeAsync(app, CodeIn(back)), scope)).Access);
+    }
+
+    /// <summary>Somebody with no mail at all, on a host where apps can be connected.</summary>
+    private protected async Task<HttpClient> SignUpAsync(TestHost app)
+    {
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        (await client.PutAsJsonAsync("/api/host/apps", new { on = true })).EnsureSuccessStatusCode();
+        return client;
+    }
+
+    private protected static async Task<JsonElement> ReadAsync(HttpClient client, string address)
+    {
+        var response = await client.GetAsync(address);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private protected static async Task<JsonElement> SendAsync(HttpClient client, HttpMethod method, string address, object? body = null)
+    {
+        var response = await client.SendAsync(new HttpRequestMessage(method, address) { Content = JsonContent.Create(body ?? new { }) });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
 
     private protected static HttpClient With(TestHost app, string access)
     {

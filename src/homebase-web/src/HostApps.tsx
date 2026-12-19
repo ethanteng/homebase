@@ -43,7 +43,7 @@ export default function HostApps({ onOpenAccess, onSignedOut }: { onOpenAccess: 
       {state && (
         <SettingRow
           label={<span id="connecting-apps">Connecting apps</span>}
-          value={state.on ? "Each person chooses what theirs can read, in My account." : "No app can read anything here."}
+          value={state.on ? "Each person chooses what theirs can use, in My account." : "No app can use anything here."}
           action={<Switch on={state.on} onChange={(on) => void turn(on)} labelledBy="connecting-apps" disabled={busy} />}
         />
       )}

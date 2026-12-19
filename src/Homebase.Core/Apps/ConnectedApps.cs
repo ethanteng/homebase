@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Homebase.Core.Accounts;
 using Homebase.Core.Chat;
 using Microsoft.Data.Sqlite;
@@ -16,23 +17,67 @@ public sealed class AppOptions
     public HttpMessageHandler? Descriptions { get; init; }
 }
 
+/// <summary>What an app may do with somebody's notes: nothing, read them, or make, change and delete them too.</summary>
+public enum AppNotes { None, Read, Change }
+
+/// <summary>What an app may look for in somebody's files: nothing, names, or what's in them too.</summary>
+public enum AppFiles { None, Names, Contents }
+
+/// <summary>What somebody lets an app use.</summary>
+/// <param name="Mail">The ids of the mail accounts it may read, each one of the person's own.</param>
+/// <param name="LeftOut">Folders in My files it's kept out of, whatever it may do with the rest.</param>
+public sealed record AppMay(
+    IReadOnlyList<string> Mail, AppNotes Notes = AppNotes.None, AppFiles Files = AppFiles.None, IReadOnlyList<string>? LeftOut = null)
+{
+    public IReadOnlyList<string> LeftOut { get; init; } = LeftOut ?? [];
+
+    /// <summary>Whether there'd be nothing for it to do here at all.</summary>
+    public bool Nothing => Mail.Count == 0 && Notes == AppNotes.None && Files == AppFiles.None;
+
+    /// <summary>A path for holding against a folder that's left out: with its accents written the one way.</summary>
+    internal static string Plain(string path) => path.Trim('/').Normalize(System.Text.NormalizationForm.FormC);
+
+    /// <summary>Whether something is a folder, or in it.</summary>
+    internal static bool Within(string path, string folder, StringComparison names) =>
+        path.Equals(folder, names) || path.StartsWith(folder + "/", names);
+
+    /// <summary>One of these as the app's page and the database say it, such as “change”.</summary>
+    public static string Said<T>(T level) where T : struct, Enum => level.ToString().ToLowerInvariant();
+
+    /// <summary>The level a request names, or a refusal of one there isn't. None is said as it is, never by a number.</summary>
+    public static T Level<T>(string? said) where T : struct, Enum =>
+        Enum.GetValues<T>().Cast<T?>().FirstOrDefault(level => Said(level!.Value) == said)
+        ?? throw new LibraryException("That isn’t something an app can be given. Reload the page and try again.", "invalid");
+}
+
 /// <summary>
-/// An app somebody has let read their mail: Claude, or another AI (docs/connected-apps.md).
+/// An app somebody has let use something of theirs: Claude, or another AI (docs/connected-apps.md).
 /// </summary>
 /// <param name="Client">The address of the document that describes it, which is its name to every server it connects to.</param>
 /// <param name="Host">The site it's from, which the document can't make up.</param>
-/// <param name="Mail">The ids of the mail accounts it may read, each one of the person's own.</param>
 public sealed record ConnectedApp(
-    string Id, string UserId, string Client, string Name, string Host, DateTimeOffset ConnectedAt, DateTimeOffset? UsedAt,
-    IReadOnlyList<string> Mail);
-
-/// <summary>Something an app did: a search, a conversation it read, or a message held back from it.</summary>
-public sealed record AppActivity(DateTimeOffset At, string Kind, string What, string Detail)
+    string Id, string UserId, string Client, string Name, string Host, DateTimeOffset ConnectedAt, DateTimeOffset? UsedAt, AppMay May)
 {
+    public IReadOnlyList<string> Mail => May.Mail;
+}
+
+/// <summary>Something an app did: a search, something it read, something held back from it, or a change it made.</summary>
+/// <param name="Area">What it was in: the person's mail, notes or files.</param>
+/// <param name="Change">What it changed, and whether that can be undone, for a change.</param>
+public sealed record AppActivity(DateTimeOffset At, string Kind, string What, string Detail, string Area = AppActivity.Mail, AppChanged? Change = null)
+{
+    public const string Mail = "mail";
+    public const string Notes = "notes";
+    public const string Files = "files";
+
     public const string Searched = "search";
     public const string Read = "read";
     public const string HeldBack = "held";
 }
+
+/// <summary>A change as the person sees it among what an app has done.</summary>
+/// <param name="Diff">What was different, as <see cref="Notes.NoteDiff"/> has it, or null for a change that isn't to a note's words.</param>
+public sealed record AppChanged(string Id, bool Undone, string? Diff);
 
 /// <summary>What an app is handed when it connects, and each time it renews: only their hashes are kept here.</summary>
 /// <param name="Access">What it reads with, until it runs out.</param>
@@ -40,14 +85,22 @@ public sealed record AppActivity(DateTimeOffset At, string Kind, string What, st
 public sealed record AppKeys(string Access, TimeSpan Lasts, string Renew);
 
 /// <summary>An app asking for something, and the person whose app it is.</summary>
-public sealed record AppCaller(ConnectedApp App, UserAccount Person);
+/// <param name="Here">The address it asked at, for links that open things here.</param>
+public sealed record AppCaller(ConnectedApp App, UserAccount Person, string Here = "")
+{
+    /// <summary>Where a note opens in the web app. What it is comes after the hash, which a browser keeps to itself.</summary>
+    public string NoteLink(string id) => $"{Here}/?note#{Uri.EscapeDataString(id)}";
+
+    /// <summary>Where a folder opens in the web app.</summary>
+    public string FolderLink(string path) => $"{Here}/#{Uri.EscapeDataString(path)}";
+}
 
 /// <summary>
-/// The apps each person has connected, what each may read, and the keys they read with (docs/connected-apps.md). A key
+/// The apps each person has connected, what each may use, and the keys they ask with (docs/connected-apps.md). A key
 /// opens only what's under /mcp: it's never a session, so nothing else on the host knows it from a stranger. Off for the
 /// host until an administrator turns it on, and while it's off no key opens anything.
 /// </summary>
-public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
+public sealed partial class ConnectedApps(ControlDatabase database, AppOptions options)
 {
     /// <summary>How long a key reads for before the app has to renew it. A copied one is no use for longer.</summary>
     public static readonly TimeSpan AccessLasts = TimeSpan.FromHours(1);
@@ -64,6 +117,8 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
     private const int MostKeys = 20;
     /// <summary>A connection can keep this many spent token hashes before it must connect again.</summary>
     private const int MostRenewals = 100_000;
+    /// <summary>The most folders an app can be kept out of.</summary>
+    public const int MostLeftOut = 200;
 
     private const string OnKey = "connected_apps";
 
@@ -105,6 +160,8 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
         Sql.Run(connection, transaction, "DELETE FROM connected_app_access WHERE expires_at <= $now", ("$now", now));
         Sql.Run(connection, transaction, "DELETE FROM connected_app_keys WHERE expires_at <= $now", ("$now", now));
         Sql.Run(connection, transaction, "DELETE FROM connected_app_activity WHERE at <= $then", ("$then", Sql.Time(Now - ActivityKept)));
+        // Trash has let go of what they'd be undone with by then too.
+        Sql.Run(connection, transaction, "DELETE FROM connected_app_changes WHERE at <= $then", ("$then", Sql.Time(Now - ActivityKept)));
     }
 
     // ───────────────────────────── For each person ─────────────────────────────
@@ -155,6 +212,94 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
         return updated;
     }
 
+    /// <summary>Changes only what the app may do with notes.</summary>
+    internal ConnectedApp SetNotes(string userId, string id, AppNotes notes) => Set(userId, id, "notes", AppMay.Said(notes));
+
+    /// <summary>Changes only what the app may look for in files.</summary>
+    internal ConnectedApp SetFiles(string userId, string id, AppFiles files) => Set(userId, id, "files", AppMay.Said(files));
+
+    private ConnectedApp Set(string userId, string id, string column, string level)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var app = Find(connection, transaction, userId, id);
+        Sql.Run(connection, transaction, $"UPDATE connected_apps SET {column} = $level WHERE id = $app", ("$level", level), ("$app", app.Id));
+        var updated = Find(connection, transaction, userId, id);
+        transaction.Commit();
+        return updated;
+    }
+
+    /// <summary>Keeps the app out of a folder in My files, or lets it in again.</summary>
+    /// <param name="path">The folder as it's really called, when it's being left out.</param>
+    internal ConnectedApp SetLeftOut(string userId, string id, string path, bool leftOut)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var app = Find(connection, transaction, userId, id);
+        if (leftOut && app.May.LeftOut.Count >= MostLeftOut) throw TooManyLeftOut();
+        Sql.Run(connection, transaction, leftOut
+                ? "INSERT OR IGNORE INTO connected_app_left_out(app_id, path) VALUES ($app, $path)"
+                : "DELETE FROM connected_app_left_out WHERE app_id = $app AND path = $path",
+            ("$app", app.Id), ("$path", path));
+        var updated = Find(connection, transaction, userId, id);
+        transaction.Commit();
+        return updated;
+    }
+
+    internal static LibraryException TooManyLeftOut() =>
+        new($"An app can be kept out of up to {MostLeftOut} folders. Leave out one that holds several of them.", "invalid");
+
+    /// <summary>
+    /// Folders moved or renamed here, from where they were to where they are: an app that's kept out of one is kept out of
+    /// it where it is now, and what it changed is undone there.
+    /// </summary>
+    public void Follow(string userId, IEnumerable<EditedEntry> moved)
+    {
+        var moves = moved.Where(move => move.From != move.To).ToArray();
+        if (moves.Length == 0) return;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        foreach (var (app, path) in Sql.Rows(connection, transaction,
+                     "SELECT app_id, path FROM connected_app_left_out WHERE app_id IN (SELECT id FROM connected_apps WHERE user_id = $user)",
+                     reader => (reader.GetString(0), reader.GetString(1)), ("$user", userId)))
+        {
+            var now = Now(path);
+            var exactly = now != path;
+            // What's left out is told by its name however that's spelled (FilesForApps.May), so it's followed the same way. One
+            // that's only spelled alike can be another folder, on a drive that tells them apart: then both are left out.
+            if (!exactly) now = Now(path, loosely: true);
+            if (now == path) continue;
+            // It can have been kept out of both.
+            Sql.Run(connection, transaction, "INSERT OR IGNORE INTO connected_app_left_out(app_id, path) VALUES ($app, $now)", ("$app", app), ("$now", now));
+            if (exactly) Sql.Run(connection, transaction, "DELETE FROM connected_app_left_out WHERE app_id = $app AND path = $path", ("$app", app), ("$path", path));
+        }
+        foreach (var change in Changes(connection, transaction, "a.user_id = $user", ("$user", userId)))
+        {
+            // What's in Trash goes back to where it was, whatever that's called now.
+            var path = change.InTrash ? change.Path : Now(change.Path);
+            // And a note that was moved goes back to the notebook it was in, by the name that has now.
+            var back = change.Back.Notebook is { Length: > 0 } notebook ? change.Back with { Notebook = Now(notebook) } : change.Back;
+            if (path != change.Path || back != change.Back)
+                Sql.Run(connection, transaction, "UPDATE connected_app_changes SET path = $path, back = $back WHERE id = $id",
+                    ("$path", path), ("$back", JsonSerializer.Serialize(back)), ("$id", change.Id));
+        }
+        transaction.Commit();
+
+        string Now(string path, bool loosely = false) => moves.Aggregate(path, (at, move) =>
+        {
+            var from = loosely ? AppMay.Plain(move.From) : move.From;
+            var whole = loosely ? AppMay.Plain(at) : at;
+            return AppMay.Within(whole, from, loosely ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? move.To + whole[from.Length..] : at;
+        });
+    }
+
+    /// <summary>Whether any of this person's apps may look inside their files, which is all the copy of their words is kept for.</summary>
+    public bool AnyContents(string userId)
+    {
+        using var connection = database.Open();
+        return Sql.Number(connection, null, "SELECT COUNT(*) FROM connected_apps WHERE user_id = $user AND files = 'contents'", ("$user", userId)) > 0;
+    }
+
     /// <summary>Takes an app off and returns its client id if it was connected.</summary>
     internal string? Disconnect(string userId, string id)
     {
@@ -163,11 +308,15 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
             reader => reader.GetString(0), ("$id", id), ("$user", userId)).SingleOrDefault();
     }
 
-    private static void Allow(SqliteConnection connection, SqliteTransaction transaction, string app, string userId,
-        IReadOnlyCollection<string> accounts)
+    private static void Allow(SqliteConnection connection, SqliteTransaction transaction, string app, string userId, AppMay may)
     {
+        Sql.Run(connection, transaction, "UPDATE connected_apps SET notes = $notes, files = $files WHERE id = $app",
+            ("$notes", AppMay.Said(may.Notes)), ("$files", AppMay.Said(may.Files)), ("$app", app));
+        Sql.Run(connection, transaction, "DELETE FROM connected_app_left_out WHERE app_id = $app", ("$app", app));
+        foreach (var path in may.LeftOut.Distinct(StringComparer.Ordinal))
+            Sql.Run(connection, transaction, "INSERT INTO connected_app_left_out(app_id, path) VALUES ($app, $path)", ("$app", app), ("$path", path));
         Sql.Run(connection, transaction, "DELETE FROM connected_app_mail WHERE app_id = $app", ("$app", app));
-        foreach (var account in accounts.Distinct(StringComparer.Ordinal))
+        foreach (var account in may.Mail.Distinct(StringComparer.Ordinal))
             // Only ever the person's own, whatever was asked for.
             if (Sql.Run(connection, transaction, """
                 INSERT INTO connected_app_mail(app_id, account_id)
@@ -179,10 +328,10 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
     // ───────────────────────────── Keys ─────────────────────────────
 
     /// <summary>
-    /// Connects an app somebody has just said yes to, with the mail accounts they chose, and hands it its first keys.
-    /// Connected already, it's the same app with the accounts chosen now, and wherever else it's connected from stays so.
+    /// Connects an app somebody has just said yes to, with what they chose, and hands it its first keys. Connected already,
+    /// it's the same app with what's chosen now, and wherever else it's connected from stays so.
     /// </summary>
-    internal (string Key, AppKeys Keys) Connect(string userId, AppClient client, IReadOnlyCollection<string> accounts)
+    internal (string Key, AppKeys Keys) Connect(string userId, AppClient client, AppMay may)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -193,7 +342,7 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
             """, ("$id", Ids.New()), ("$user", userId), ("$client", client.Id), ("$name", client.Name), ("$host", client.Host),
             ("$now", Sql.Time(Now)));
         var app = Read(connection, transaction, "WHERE a.user_id = $user AND a.client_id = $client", ("$user", userId), ("$client", client.Id)).Single();
-        Allow(connection, transaction, app.Id, userId, accounts);
+        Allow(connection, transaction, app.Id, userId, may);
         var key = Ids.New();
         var renew = NewToken();
         Sql.Run(connection, transaction, """
@@ -213,20 +362,21 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
     /// before is taken for two minutes more, from an app that never got its answer; after that, somebody else has it, and
     /// everything that came of it stops.
     /// </summary>
-    public AppKeys? Renew(string? renew, string? client)
+    /// <returns>What the app may do now as well, to be told of.</returns>
+    public (AppKeys Keys, AppMay May)? Renew(string? renew, string? client)
     {
         if (string.IsNullOrEmpty(renew) || !On) return null;
         var hash = Fingerprint(renew);
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var key = Sql.Rows(connection, transaction, """
-            SELECT k.id, k.renew_hash = $hash, coalesce(k.before_hash = $hash, 0), k.renewed_at, k.expires_at FROM connected_app_keys k
+            SELECT k.id, k.renew_hash = $hash, coalesce(k.before_hash = $hash, 0), k.renewed_at, k.expires_at, a.id FROM connected_app_keys k
             JOIN connected_apps a ON a.id = k.app_id JOIN users u ON u.id = a.user_id
             WHERE (k.renew_hash = $hash OR k.before_hash = $hash OR k.id = (
                 SELECT key_id FROM connected_app_spent WHERE token_hash = $hash))
                 AND a.client_id = $client AND u.disabled_at IS NULL
             """, reader => (Id: reader.GetString(0), Latest: reader.GetInt64(1) != 0, Previous: reader.GetInt64(2) != 0,
-                Renewed: DateTimeOffset.Parse(reader.GetString(3)), Expires: DateTimeOffset.Parse(reader.GetString(4))), ("$hash", hash), ("$client", client)).FirstOrDefault();
+                Renewed: DateTimeOffset.Parse(reader.GetString(3)), Expires: DateTimeOffset.Parse(reader.GetString(4)), App: reader.GetString(5)), ("$hash", hash), ("$client", client)).FirstOrDefault();
         if (key.Id is null || Now >= key.Expires) return null;
         if ((!key.Latest && (!key.Previous || Now - key.Renewed > Grace)) ||
             Sql.Number(connection, transaction, "SELECT COUNT(*) FROM connected_app_spent WHERE key_id = $id", ("$id", key.Id)) >= MostRenewals)
@@ -250,8 +400,9 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
             // Asked again with the one before, its two minutes are still counted from when it was first used.
             ("$renewed", Sql.Time(key.Latest ? Now : key.Renewed)));
         var access = NewAccess(connection, transaction, key.Id);
+        var may = Read(connection, transaction, "WHERE a.id = $id", ("$id", key.App)).Single().May;
         transaction.Commit();
-        return new AppKeys(access, AccessLasts, next);
+        return (new AppKeys(access, AccessLasts, next), may);
     }
 
     /// <summary>Stops one place an app is connected from: what it was given was asked for twice.</summary>
@@ -306,23 +457,30 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
 
     /// <summary>Keeps something an app did for its person to see.</summary>
     /// <param name="once">Not again if it's already there from the last day: a message held back from one search is from the next.</param>
-    public void Note(string app, string kind, string what, string detail, bool once = false)
+    public void Note(string app, string kind, string what, string detail, bool once = false, string area = AppActivity.Mail)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
+        Note(connection, transaction, app, kind, what, detail, once, area, null);
+        transaction.Commit();
+    }
+
+    private void Note(SqliteConnection connection, SqliteTransaction transaction, string app, string kind, string what, string detail,
+        bool once, string area, string? change)
+    {
         if (once && Sql.Number(connection, transaction, """
-            SELECT COUNT(*) FROM connected_app_activity WHERE app_id = $app AND kind = $kind AND what = $what AND at > $then
-            """, ("$app", app), ("$kind", kind), ("$what", Short(what)), ("$then", Sql.Time(Now - TimeSpan.FromDays(1)))) > 0) return;
+            SELECT COUNT(*) FROM connected_app_activity WHERE app_id = $app AND kind = $kind AND area = $area AND what = $what AND at > $then
+            """, ("$app", app), ("$kind", kind), ("$area", area), ("$what", Short(what)), ("$then", Sql.Time(Now - TimeSpan.FromDays(1)))) > 0) return;
         // Nothing to keep it for if it was disconnected in between.
         Sql.Run(connection, transaction, """
-            INSERT INTO connected_app_activity(app_id, at, kind, what, detail)
-            SELECT id, $at, $kind, $what, $detail FROM connected_apps WHERE id = $app
-            """, ("$app", app), ("$at", Sql.Time(Now)), ("$kind", kind), ("$what", Short(what)), ("$detail", Short(detail)));
+            INSERT INTO connected_app_activity(app_id, at, kind, what, detail, area, change_id)
+            SELECT id, $at, $kind, $what, $detail, $area, $change FROM connected_apps WHERE id = $app
+            """, ("$app", app), ("$at", Sql.Time(Now)), ("$kind", kind), ("$what", Short(what)), ("$detail", Short(detail)),
+            ("$area", area), ("$change", change));
         Sql.Run(connection, transaction, """
             DELETE FROM connected_app_activity WHERE app_id = $app AND id <= (
                 SELECT id FROM connected_app_activity WHERE app_id = $app ORDER BY id DESC LIMIT 1 OFFSET $most)
             """, ("$app", app), ("$most", MostActivity));
-        transaction.Commit();
     }
 
     /// <summary>What one of this person's apps has done, the latest first.</summary>
@@ -331,8 +489,11 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
         using var connection = database.Open();
         var app = Find(connection, null, userId, id);
         return Sql.Rows(connection, null, """
-            SELECT at, kind, what, detail FROM connected_app_activity WHERE app_id = $app AND at > $then ORDER BY id DESC LIMIT $most
-            """, reader => new AppActivity(DateTimeOffset.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3)),
+            SELECT a.at, a.kind, a.what, a.detail, a.area, c.id, c.undone, c.diff FROM connected_app_activity a
+            LEFT JOIN connected_app_changes c ON c.id = a.change_id AND c.app_id = a.app_id
+            WHERE a.app_id = $app AND a.at > $then ORDER BY a.id DESC LIMIT $most
+            """, reader => new AppActivity(DateTimeOffset.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetString(4), reader.Text(5) is { } change ? new AppChanged(change, reader.GetInt64(6) != 0, reader.Text(7)) : null),
             ("$app", app.Id), ("$then", Sql.Time(Now - ActivityKept)), ("$most", MostActivity));
     }
 
@@ -344,11 +505,16 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
         params (string Name, object? Value)[] values) =>
         Sql.Rows(connection, transaction, $"""
             SELECT a.id, a.user_id, a.client_id, a.name, a.host, a.connected_at, a.used_at,
-                (SELECT group_concat(m.account_id, ' ') FROM connected_app_mail m WHERE m.app_id = a.id)
+                (SELECT group_concat(m.account_id, ' ') FROM connected_app_mail m WHERE m.app_id = a.id), a.notes, a.files,
+                (SELECT json_group_array(l.path) FROM (SELECT path FROM connected_app_left_out WHERE app_id = a.id ORDER BY path) l)
             FROM connected_apps a {where}
             """, reader => new ConnectedApp(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
                 DateTimeOffset.Parse(reader.GetString(5)), reader.Text(6) is { } used ? DateTimeOffset.Parse(used) : null,
-                reader.Text(7)?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? []), values);
+                new AppMay(reader.Text(7)?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [], Level<AppNotes>(reader.GetString(8)),
+                    Level<AppFiles>(reader.GetString(9)), JsonSerializer.Deserialize<string[]>(reader.GetString(10)))), values);
+
+    /// <summary>A level as it's kept. One a later Uncloud knows and this one doesn't is none.</summary>
+    private static T Level<T>(string said) where T : struct, Enum => Enum.TryParse<T>(said, ignoreCase: true, out var level) ? level : default;
 
     internal static string NewToken() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

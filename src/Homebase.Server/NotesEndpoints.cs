@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Accounts;
+using Homebase.Core.Apps;
 using Homebase.Core.Notes;
 using Homebase.Core.Pages;
 using Homebase.Core.Sharing;
@@ -23,13 +24,14 @@ internal static class NotesEndpoints
         // for an app to ask again in a moment. Other people's are among them only for an app that says it knows what they
         // are (people), since one from before they could be shared would take them for files of the person's own.
         app.MapGet("/api/notes", async (string? notebook, string? q, string? before, int? limit, bool? favorites, bool? people, bool? shared,
-            CurrentUser user, PeopleNotes everybody, UserWorkspaces workspaces, ShareLinks links, CancellationToken cancellationToken) =>
+            CurrentUser user, PeopleNotes everybody, UserWorkspaces workspaces, ShareLinks links, ConnectedApps apps, CancellationToken cancellationToken) =>
         {
             var person = everybody.For(user.Account);
             var page = people == true
                 ? await person.NotesAsync(notebook, q, before, limit, favorites == true, shared == true, cancellationToken)
                 : Alone(await workspaces.For(user.Account).Notes.NotesAsync(notebook, q, before, limit, cancellationToken, favorites == true));
             var (linked, withPeople) = (Linked(links, user), person.WithPeople());
+            var byApps = apps.Unseen(user.Id);
             return Results.Ok(new
             {
                 notes = page.Notes.Select(one => new
@@ -48,7 +50,9 @@ internal static class NotesEndpoints
                     one.Owner,
                     access = Access(one.Access),
                     isNew = one.New,
-                    one.Leaves
+                    one.Leaves,
+                    // The app that changed it last, until the person has put that away (docs/connected-apps.md).
+                    by = one.Owner is null && byApps.GetValueOrDefault(one.Note.Path) is { } change ? new { name = change.AppName, host = change.AppHost } : null
                 }),
                 page.Next,
                 page.Reading
@@ -72,33 +76,32 @@ internal static class NotesEndpoints
         });
 
         // To Trash, with its pictures. It stops being shared, and its comments go with it, as for any file.
-        app.MapDelete("/api/notes", (string? path, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links,
-            ShareComments comments, NoteShares shares, FileFavorites favorites, CancellationToken cancellationToken) =>
-            DeleteAsync(user, links, comments, shares, favorites, deleted =>
+        app.MapDelete("/api/notes", (string? path, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
+            DeleteAsync(user, followers, deleted =>
                 workspaces.For(user.Account).Notes.DeleteAsync(path ?? "", Synced(ownership, user.Id), deleted, cancellationToken), cancellationToken));
 
         // The file named for the note's title, asked for when somebody leaves the note rather than with every letter of it.
         // Somebody else's is named too when it's whoever may change it that leaves it, and it keeps the address they have for
         // it, unless it's in a notebook, where a note goes by its name.
         app.MapPost("/api/notes/name", async (string? path, HttpContext context, CurrentUser user, PeopleNotes everybody, UserWorkspaces workspaces,
-            SyncOwnership ownership, ShareLinks links, ShareComments comments, NoteShares shares, FileFavorites favorites, CancellationToken cancellationToken) =>
+            SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
         {
             if (!PersonNotes.IsShared(path))
-                return await MoveAsync(context, user.Id, links, comments, shares, favorites,
+                return await MoveAsync(context, user.Id, followers,
                     () => workspaces.For(user.Account).Notes.NameAsync(path ?? "", Synced(ownership, user.Id), cancellationToken), cancellationToken);
             var person = everybody.For(user.Account);
             var page = person.Reach(path, ShareAccess.Edit);
-            using var turn = await favorites.TurnAsync(page.Owner.Id, cancellationToken);
+            using var turn = await followers.TurnAsync(page.Owner.Id, cancellationToken);
             var placed = await page.Workspace.Notes.NameAsync(page.Path, Synced(ownership, page.Owner.Id), cancellationToken);
-            Follow(page.Owner.Id, placed.Moved, links, comments, shares, favorites);
+            followers.Follow(page.Owner.Id, placed.Moved);
             var tag = PageAnswers.SharedTag(placed.Tag, editable: true);
             context.Response.Headers.ETag = tag;
             return Results.Ok(new { path = person.Again().AddressOf(page.Owner.Id, placed.Path) ?? page.Address, etag = tag });
         });
 
         app.MapPost("/api/notes/move", (string? path, MoveNote request, HttpContext context, CurrentUser user, UserWorkspaces workspaces,
-            SyncOwnership ownership, ShareLinks links, ShareComments comments, NoteShares shares, FileFavorites favorites, CancellationToken cancellationToken) =>
-            MoveAsync(context, user.Id, links, comments, shares, favorites,
+            SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
+            MoveAsync(context, user.Id, followers,
                 () => workspaces.For(user.Account).Notes.MoveAsync(path ?? "", request.Notebook, Synced(ownership, user.Id), cancellationToken), cancellationToken));
 
         // Kept in the note itself, and no change to it: it has the date it had, and stays saved in an editor it's open in. Of
@@ -153,11 +156,11 @@ internal static class NotesEndpoints
 
         // Everything in it goes with it, and links to any of that, comments and whoever it's shared with follow.
         app.MapPatch("/api/notes/notebooks", async (string? path, NameIt request, CurrentUser user, PeopleNotes everybody, UserWorkspaces workspaces,
-            SyncOwnership ownership, ShareLinks links, ShareComments comments, NoteShares shares, FileFavorites favorites, CancellationToken cancellationToken) =>
+            SyncOwnership ownership, ShareLinks links, FileFollowers followers, CancellationToken cancellationToken) =>
         {
-            using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
+            using var turn = await followers.TurnAsync(user.Id, cancellationToken);
             var (book, moved) = await workspaces.For(user.Account).Notes.RenameNotebookAsync(path, request.Name, Synced(ownership, user.Id), cancellationToken);
-            Follow(user.Id, moved, links, comments, shares, favorites);
+            followers.Follow(user.Id, moved);
             return Results.Ok(new
             {
                 book.Path, book.Name, book.From, book.Notes, shared = Linked(links, user)(book.Path),
@@ -285,13 +288,12 @@ internal static class NotesEndpoints
         });
 
         app.MapPatch("/api/notes/lists", (string? path, NameIt request, HttpContext context, CurrentUser user, UserWorkspaces workspaces,
-            SyncOwnership ownership, ShareLinks links, ShareComments comments, NoteShares shares, FileFavorites favorites, CancellationToken cancellationToken) =>
-            MoveAsync(context, user.Id, links, comments, shares, favorites,
+            SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
+            MoveAsync(context, user.Id, followers,
                 () => workspaces.For(user.Account).Notes.RenameListAsync(path ?? "", request.Name, Synced(ownership, user.Id), cancellationToken), cancellationToken));
 
-        app.MapDelete("/api/notes/lists", (string? path, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links,
-            ShareComments comments, NoteShares shares, FileFavorites favorites, CancellationToken cancellationToken) =>
-            DeleteAsync(user, links, comments, shares, favorites, deleted =>
+        app.MapDelete("/api/notes/lists", (string? path, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
+            DeleteAsync(user, followers, deleted =>
                 workspaces.For(user.Account).Notes.DeleteListAsync(path ?? "", Synced(ownership, user.Id), deleted, cancellationToken), cancellationToken));
 
         MapSharing(app);
@@ -478,40 +480,28 @@ internal static class NotesEndpoints
 
     /// <summary>A page under a new name or in a new place, with the links to it, its comments and whoever it's shared with following.</summary>
     private static async Task<IResult> MoveAsync(
-        HttpContext context, string ownerId, ShareLinks links, ShareComments comments, NoteShares shares, FileFavorites favorites, Func<Task<PlacedPage>> moving, CancellationToken cancellationToken)
+        HttpContext context, string ownerId, FileFollowers followers, Func<Task<PlacedPage>> moving, CancellationToken cancellationToken)
     {
-        using var turn = await favorites.TurnAsync(ownerId, cancellationToken);
+        using var turn = await followers.TurnAsync(ownerId, cancellationToken);
         var placed = await moving();
-        Follow(ownerId, placed.Moved, links, comments, shares, favorites);
+        followers.Follow(ownerId, placed.Moved);
         context.Response.Headers.ETag = placed.Tag;
         return Results.Ok(new { placed.Path, etag = placed.Tag });
-    }
-
-    private static void Follow(string ownerId, IReadOnlyList<EditedEntry> moved, ShareLinks links, ShareComments comments, NoteShares shares,
-        FileFavorites favorites)
-    {
-        links.Follow(ownerId, moved);
-        comments.Follow(ownerId, moved);
-        shares.Follow(ownerId, moved);
-        favorites.Follow(ownerId, moved);
     }
 
     /// <summary>
     /// Things put in Trash, which stop being shared: each as it goes, so that one that fails partway lets go of what did go.
     /// </summary>
     private static async Task<IResult> DeleteAsync(
-        CurrentUser user, ShareLinks links, ShareComments comments, NoteShares shares, FileFavorites favorites,
+        CurrentUser user, FileFollowers followers,
         Func<Action<string>, Task> delete, CancellationToken cancellationToken)
     {
-        using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
+        using var turn = await followers.TurnAsync(user.Id, cancellationToken);
         var deleted = new List<string>();
         try { await delete(deleted.Add); }
         finally
         {
-            links.Forget(user.Id, deleted);
-            comments.Forget(user.Id, deleted);
-            shares.Forget(user.Id, deleted);
-            favorites.Forget(user.Id, deleted);
+            followers.Forget(user.Id, deleted);
         }
         return Results.Ok(new { deleted = true });
     }

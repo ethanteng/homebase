@@ -1,8 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink, MailOpen, Plus, Search, Shield } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  FileSearch,
+  FileText,
+  FolderInput,
+  FolderPen,
+  FolderPlus,
+  MailOpen,
+  NotebookText,
+  Plus,
+  Search,
+  Shield,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
 import { api, SignedOutError } from "./api";
-import { activityWords, appTone, dayOf, onDay, usedWords } from "./appsApi";
+import { activityWords, appTone, dayOf, onDay, usedWords, usesWords } from "./appsApi";
 import type { AppAccount, AppActivity, ConnectedApp, ConnectedAppDetail, ConnectedApps as Apps } from "./appsApi";
+import { AppUse, FILES, LeftOut, Levels, NOTES } from "./AppUses";
+import ChangedLines from "./ChangedLines";
 import { ACCOUNT_COLORS } from "./mailApi";
 import { StatusLine, Switch } from "./Settings";
 import Sheet from "./Sheet";
@@ -31,7 +51,7 @@ export function AccountDot({ account }: { account: AppAccount }) {
   return <span className={`account-mark m${Math.max(0, ACCOUNT_COLORS.indexOf(account.color))}`} aria-hidden="true" />;
 }
 
-/** The apps somebody has connected, in My account: each opens on what it can read and what it has read. */
+/** The apps somebody has connected, in My account: each opens on what it can use and what it has done. */
 export function AppList({ apps, onOpen, onConnect }: { apps: ConnectedApp[]; onOpen: (id: string) => void; onConnect: () => void }) {
   return (
     <section className="account-section" aria-labelledby="connected-apps-title">
@@ -50,11 +70,7 @@ export function AppList({ apps, onOpen, onConnect }: { apps: ConnectedApp[]; onO
                 <AppMark name={app.name} host={app.host} />
                 <span className="app-account">
                   <strong>{app.name}</strong>
-                  <span className="app-small">
-                    {app.accounts === 0
-                      ? "Can’t read anything"
-                      : `Reads ${app.accounts} mail ${app.accounts === 1 ? "account" : "accounts"}`}
-                  </span>
+                  <span className="app-small">{usesWords(app)}</span>
                 </span>
                 <span className="app-small">{usedWords(app.usedAt)}</span>
                 <ChevronRight size={18} aria-hidden="true" />
@@ -63,7 +79,7 @@ export function AppList({ apps, onOpen, onConnect }: { apps: ConnectedApp[]; onO
           ))}
         </ul>
       ) : (
-        <p className="muted">Let Claude, or another AI, search and read your mail.</p>
+        <p className="muted">Let Claude, or another AI, use your mail, notes or files.</p>
       )}
     </section>
   );
@@ -169,7 +185,7 @@ export function ConnectApp({
         {which === "other" ? (
           <p>
             Give the address to any app that connects to MCP servers and can sign in. It sends you back here to choose what it
-            can read.
+            can use.
           </p>
         ) : (
           <>
@@ -194,48 +210,111 @@ export function ConnectApp({
   );
 }
 
-const ICONS = { search: Search, read: MailOpen, held: Shield };
+const ICONS = {
+  held: Shield,
+  made: FileText,
+  changed: SquarePen,
+  deleted: Trash2,
+  moved: FolderInput,
+  "book-made": FolderPlus,
+  "book-named": FolderPen,
+  "book-deleted": Trash2,
+};
+const iconOf = ({ kind, area }: AppActivity) =>
+  kind === "search" ? (area === "files" ? FileSearch : Search) : kind === "read" ? (area === "notes" ? NotebookText : MailOpen) : (ICONS[kind] ?? Search);
 
 const at = (time: string) => new Date(time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-/** What an app has looked for and read, the latest first, under the day it did. */
-function Activity({ activity }: { activity: AppActivity[] }) {
+/** What an app has looked for, read and changed, the latest first, under the day it did. */
+function Activity({ activity, onUndo, busy }: { activity: AppActivity[]; onUndo: (change: string) => void; busy: boolean }) {
   const [all, setAll] = useState(false);
-  const shown = all ? activity : activity.slice(0, FIRST);
-  if (activity.length === 0) return <p className="muted">Nothing yet.</p>;
+  const [which, setWhich] = useState<"all" | "changes">("all");
+  const changes = activity.filter((did) => did.change);
+  const among = which === "changes" && changes.length > 0 ? changes : activity;
+  const shown = all ? among : among.slice(0, FIRST);
   return (
-    <div className="settings-card app-activity">
-      {shown.map((did, index) => {
-        const day = dayOf(did.at);
-        const Icon = ICONS[did.kind] ?? Search;
-        return (
-          <div key={index} className="app-did">
-            {(index === 0 || dayOf(shown[index - 1].at) !== day) && <h4>{day}</h4>}
-            <div className="app-did-row">
-              <span className="status-icon" aria-hidden="true">
-                <Icon size={17} />
-              </span>
-              <span className="app-account">
-                <span>{activityWords(did)}</span>
-                {did.detail && <span className="app-small">{did.detail}</span>}
-              </span>
-              <time className="app-small" dateTime={did.at}>
-                {at(did.at)}
-              </time>
-            </div>
-          </div>
-        );
-      })}
-      {!all && activity.length > FIRST && (
-        <button type="button" className="link-button app-more" onClick={() => setAll(true)}>
-          Show all {activity.length}
-        </button>
+    <section className="account-section" aria-labelledby="app-activity">
+      <div className="account-section-head">
+        <h2 id="app-activity">Activity</h2>
+        {changes.length > 0 && changes.length < activity.length && (
+          <Levels
+            label="Which activity"
+            levels={[
+              ["all", "Everything"],
+              ["changes", "Changes"],
+            ]}
+            level={which}
+            onChange={setWhich}
+          />
+        )}
+      </div>
+      {activity.length === 0 ? (
+        <p className="muted">Nothing yet.</p>
+      ) : (
+        <div className="settings-card app-activity">
+          {shown.map((did, index) => {
+            const day = dayOf(did.at);
+            return (
+              <div key={did.change?.id ?? `${did.at}-${index}`} className="app-did">
+                {(index === 0 || dayOf(shown[index - 1].at) !== day) && <h4>{day}</h4>}
+                <Did did={did} onUndo={onUndo} busy={busy} />
+              </div>
+            );
+          })}
+          {!all && among.length > FIRST && (
+            <button type="button" className="link-button app-more" onClick={() => setAll(true)}>
+              Show all {among.length}
+            </button>
+          )}
+        </div>
       )}
+    </section>
+  );
+}
+
+function Did({ did, onUndo, busy }: { did: AppActivity; onUndo: (change: string) => void; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const Icon = iconOf(did);
+  const { change } = did;
+  const back = did.kind === "deleted" || did.kind === "book-deleted";
+  const diff = change?.diff;
+  const detail = did.kind === "book-named" ? "" : did.detail;
+  return (
+    <div className="app-did-row">
+      <span className="status-icon" aria-hidden="true">
+        <Icon size={17} />
+      </span>
+      <span className="app-account">
+        <span>{activityWords(did)}</span>
+        {(detail || diff) && (
+          <span className="app-small">
+            {detail}
+            {detail && diff && " · "}
+            {diff && (
+              <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+                {open ? "Hide changes" : "See changes"}
+              </button>
+            )}
+          </span>
+        )}
+      </span>
+      {change &&
+        (change.undone ? (
+          <strong className="app-undone">{back ? "Put back" : "Undone"}</strong>
+        ) : (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onUndo(change.id)} aria-label={`${back ? "Put back" : "Undo"}: ${activityWords(did)}`}>
+            {back ? "Put back" : "Undo"}
+          </button>
+        ))}
+      <time className="app-small" dateTime={did.at}>
+        {at(did.at)}
+      </time>
+      {open && diff && <ChangedLines diff={diff} />}
     </div>
   );
 }
 
-/** One connected app: which mail accounts it can read, what it has read, and taking it off. */
+/** One connected app: what it can use, what it has done, and taking it off. */
 export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () => void; onSignedOut: () => void }) {
   const [app, setApp] = useState<ConnectedAppDetail | null>(null);
   const [busy, setBusy] = useState(false);
@@ -259,12 +338,11 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
     return () => controller.abort();
   }, [id, failed]);
 
-  async function allow(account: AppAccount, on: boolean) {
-    if (!app) return;
+  async function doing(work: () => Promise<void>) {
     setBusy(true);
     setProblem("");
     try {
-      setApp(await api<ConnectedAppDetail>(`/apps/${id}`, { method: "PATCH", body: JSON.stringify({ account: account.id, on }) }));
+      await work();
     } catch (failure) {
       failed(failure);
     } finally {
@@ -272,18 +350,23 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
     }
   }
 
-  async function disconnect() {
-    if (!app || !window.confirm(`Disconnect ${app.name}? It won’t be able to read your mail any more.`)) return;
-    setBusy(true);
-    setProblem("");
-    try {
+  /** One thing at a time, as the host takes them. */
+  const change = (what: Record<string, unknown>) =>
+    void doing(async () => setApp(await api<ConnectedAppDetail>(`/apps/${id}`, { method: "PATCH", body: JSON.stringify(what) })));
+
+  const undo = (which: string) =>
+    void doing(async () => {
+      await api(`/apps/changes/${which}/undo`, { method: "POST", body: "{}" });
+      setApp(await api<ConnectedAppDetail>(`/apps/${id}`));
+    });
+
+  const disconnect = () => {
+    if (!app || !window.confirm(`Disconnect ${app.name}? It won’t be able to use anything of yours here any more.`)) return;
+    void doing(async () => {
       await api(`/apps/${id}`, { method: "DELETE" });
       onBack();
-    } catch (failure) {
-      failed(failure);
-      setBusy(false);
-    }
-  }
+    });
+  };
 
   return (
     <div className="account-page">
@@ -306,13 +389,13 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
                 {app.name === app.host ? "" : `${app.host} · `}Connected {onDay(app.connectedAt)}
               </span>
             </div>
-            <button type="button" className="button danger-outline" disabled={busy} onClick={() => void disconnect()}>
+            <button type="button" className="button danger-outline" disabled={busy} onClick={disconnect}>
               Disconnect
             </button>
           </header>
-          <section className="account-section" aria-labelledby="app-reads">
-            <h2 id="app-reads">Can read</h2>
-            {app.accounts.length > 0 ? (
+          {app.accounts.length > 0 && (
+            <section className="account-section" aria-labelledby="app-mail">
+              <h2 id="app-mail">Mail</h2>
               <ul className="settings-card app-list">
                 {app.accounts.map((account) => (
                   <li key={account.id} className="app-row">
@@ -321,23 +404,47 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
                       <strong>{account.address}</strong>
                       <span className="app-small">{account.service}</span>
                     </span>
-                    <Switch
-                      on={account.on}
-                      onChange={(on) => void allow(account, on)}
-                      labelledBy={`reads-${account.id}`}
-                      disabled={busy}
-                    />
+                    <Switch on={account.on} onChange={(on) => change({ account: account.id, on })} labelledBy={`reads-${account.id}`} disabled={busy} />
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="muted">You have no mail accounts in Uncloud.</p>
-            )}
-          </section>
-          <section className="account-section" aria-labelledby="app-activity">
-            <h2 id="app-activity">Activity</h2>
-            <Activity activity={app.activity} />
-          </section>
+            </section>
+          )}
+          {app.notes !== undefined && app.files !== undefined && (
+            <section className="account-section" aria-labelledby="app-notes-files">
+              <h2 id="app-notes-files">Notes and files</h2>
+              <div className="settings-card app-list">
+                <AppUse
+                  choose={<strong id="app-notes">Notes</strong>}
+                  levels={
+                    <>
+                      {app.notes !== "none" && (
+                        <Levels label="What it can do with notes" levels={NOTES} level={app.notes} onChange={(notes) => change({ notes })} disabled={busy} />
+                      )}
+                      <Switch on={app.notes !== "none"} onChange={(on) => change({ notes: on ? "read" : "none" })} labelledBy="app-notes" disabled={busy} />
+                    </>
+                  }
+                />
+                <AppUse
+                  choose={<strong id="app-files">Files</strong>}
+                  levels={
+                    <>
+                      {app.files !== "none" && (
+                        <Levels label="What it can search in files" levels={FILES} level={app.files} onChange={(files) => change({ files })} disabled={busy} />
+                      )}
+                      <Switch on={app.files !== "none"} onChange={(on) => change({ files: on ? "names" : "none" })} labelledBy="app-files" disabled={busy} />
+                    </>
+                  }
+                  under={
+                    app.files !== "none" && (
+                      <LeftOut folders={app.leftOut ?? []} onChange={(folder, leftOut) => change({ folder, leftOut })} disabled={busy} />
+                    )
+                  }
+                />
+              </div>
+            </section>
+          )}
+          <Activity activity={app.activity} onUndo={undo} busy={busy} />
         </>
       )}
     </div>

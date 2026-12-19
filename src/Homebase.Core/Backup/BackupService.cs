@@ -1,3 +1,4 @@
+using Homebase.Core.Files;
 using Homebase.Core.Mail;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -323,6 +324,7 @@ public sealed partial class BackupService
             // What's rebuilt from the files themselves, and uploads still arriving, which are
             // either finished into place by the next backup or thrown away.
             "--exclude", "**/.homebase/index.db", "--exclude", "**/.homebase/index.db-*",
+            "--exclude", $"**/.homebase/{FilesIndex.FileName}", "--exclude", $"**/.homebase/{FilesIndex.FileName}-*",
             "--exclude", "**/.homebase/uploads", "--exclude", $"**/.homebase/{PhotoPreviews.FolderName}",
             // A zip unpacked from inside an export, made again from the zip the person added.
             "--exclude", $"**/.homebase/{ExportSource.UnpackedDirectory}",

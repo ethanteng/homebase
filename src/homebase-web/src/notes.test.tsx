@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
+import { TextSelection } from "prosemirror-state";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
 import { ProblemError, SignedOutError, StalePageError } from "./api";
@@ -36,6 +37,8 @@ let theirBooks: { path: string; name: string; access: string; isNew: boolean }[]
 let people: { id: string; name: string; access: string | null; notebook: string | null }[];
 let links: { id: string; url: string; access: string; createdAt: string; items: object[] }[];
 const PRIYA = { id: "u-priya", name: "Priya" };
+/** What an app did to a note, and how the note was before, until that's been put away. */
+let byApp: { path: string; kind: "made" | "changed"; before: string; undone: boolean } | null;
 
 const evernote = (title: string, body: string) =>
   `<html><head><meta name="generator" content="Uncloud, from an Evernote export"></head><body><article class="page"><h1>${title}</h1>${body}</article></body></html>`;
@@ -59,6 +62,7 @@ function listed(url: URL) {
       access: null as string | null,
       isNew: false,
       leaves: false,
+      by: byApp?.path === path && !byApp.undone ? { name: "Claude", host: "claude.ai" } : null,
       ...(theirs.has(path) && { owner: PRIYA, isNew: false, leaves: true, notebook: null, ...theirs.get(path) }),
     }))
     .reverse()
@@ -106,6 +110,22 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     return json(links[0] ?? {});
   }
   if (path === "/shares") return json({ reachable: true, links });
+  if (path === "/apps/changes/seen") {
+    byApp = null;
+    return json({ seen: true });
+  }
+  if (path.startsWith("/apps/changes")) {
+    const diff = { lines: [{ at: 1, words: [{ text: "March " }, { text: "9", op: "-" }, { text: "11", op: "+" }, { text: " to 16." }] }] };
+    const change = () => byApp && { id: "c1", name: "Claude", host: "claude.ai", at: new Date().toISOString(), kind: byApp.kind, undone: byApp.undone, diff: byApp.kind === "made" ? null : diff };
+    if (method === "POST" && byApp) {
+      const now = server.says(byApp.path);
+      if (byApp.kind === "made") server.pages.delete(byApp.path);
+      else server.put(byApp.path, byApp.before);
+      byApp = { ...byApp, before: now, undone: path.endsWith("/undo") };
+      return json({ path: byApp.path, change: change() });
+    }
+    return json({ change: byApp?.path === at && !byApp.undone ? change() : null });
+  }
   if (path === "/notes/people") {
     if (method === "PUT") people = people.map((one) => (one.id === body().person ? { ...one, access: body().access } : one));
     return json({ people });
@@ -229,6 +249,7 @@ beforeEach(() => {
   theirBooks = [];
   people = [];
   links = [];
+  byApp = null;
   vi.stubGlobal("fetch", vi.fn(serve));
 });
 
@@ -749,6 +770,91 @@ describe("a note", () => {
     await waitFor(() => expect(asked).toContain("GET /files?path=Notes%2FTravel"));
     expect((await screen.findAllByText("Two weeks: Lisbon in March.html")).length).toBeGreaterThan(0);
     expect(document.querySelector(".viewer-dialog")).not.toHaveAttribute("open");
+  });
+});
+
+describe("a note an app changed", () => {
+  const LISBON = "Notes/Travel/Lisbon in March.html";
+  beforeEach(() => {
+    some();
+    byApp = { path: LISBON, kind: "changed", before: "<h1>Lisbon in March</h1><p>March 9 to 16.</p>", undone: false };
+  });
+
+  it("says so in the list and over it, and shows what's different when that's asked for", async () => {
+    await openNotes();
+    expect(await screen.findByRole("img", { name: "Changed by Claude" })).toBeInTheDocument();
+    await screen.findByText(/^Claude changed this at/);
+    expect(document.querySelector(".by-app-new")).toBeNull();
+    fireEvent.click(within(document.querySelector<HTMLElement>(".by-app")!).getByRole("button", { name: "See changes" }));
+    const page = await editor();
+    expect(page.querySelector(".by-app-gone")).toHaveTextContent("9");
+    expect(page.querySelector(".by-app-new")).toHaveTextContent("11");
+    fireEvent.click(screen.getByRole("button", { name: "Hide changes" }));
+    expect(page.querySelector(".by-app-new")).toBeNull();
+
+    // Another note hasn't anything to say.
+    fireEvent.click(screen.getByRole("button", { name: /Boiler service/ }));
+    await waitFor(() => expect(screen.queryByText(/^Claude changed this/)).toBeNull());
+  });
+
+  it("is put back as it was, and done again", async () => {
+    await openNotes();
+    await screen.findByText(/^Claude changed this at/);
+    const line = () => document.querySelector<HTMLElement>(".by-app")!;
+    // Having looked at what's different, and been in the note, which draws it again.
+    fireEvent.click(within(line()).getByRole("button", { name: "See changes" }));
+    await act(async () => {
+      const [open] = openSittings("own").filter((one) => one.attached);
+      for (const at of [3, 5]) open.dispatch(open.state!.tr.setSelection(TextSelection.create(open.state!.doc, at)));
+    });
+    expect((await editor()).querySelectorAll(".by-app-new")).toHaveLength(1);
+    fireEvent.click(within(line()).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Back as it was")).toBeInTheDocument();
+    await waitFor(async () => expect(await editor()).toHaveTextContent("March 9 to 16."));
+    expect(screen.queryByRole("img", { name: "Changed by Claude" })).toBeNull();
+    await waitFor(() => expect(within(line()).getByRole("button", { name: "Redo" })).toBeEnabled());
+    fireEvent.click(within(line()).getByRole("button", { name: "Redo" }));
+    await waitFor(async () => expect(await editor()).toHaveTextContent("March 11 to 16."));
+    expect(await screen.findByText(/^Claude changed this at/)).toBeInTheDocument();
+  });
+
+  it("is said no more once it's put away, or typed in", async () => {
+    await openNotes();
+    await screen.findByText(/^Claude changed this at/);
+    fireEvent.click(within(document.querySelector<HTMLElement>(".by-app")!).getByRole("button", { name: "See changes" }));
+    const page = await editor();
+    await type("Hello ");
+    expect(page.querySelector(".by-app-new")).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/^Claude changed this/)).toBeNull(), { timeout: 4000 });
+    expect(screen.queryByRole("img", { name: "Changed by Claude" })).toBeNull();
+    cleanup();
+
+    byApp = { path: LISBON, kind: "changed", before: "<h1>x</h1>", undone: false };
+    person++;
+    await openNotes();
+    await screen.findByText(/^Claude changed this at/);
+    fireEvent.click(within(document.querySelector<HTMLElement>(".by-app")!).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(asked).toContainEqual(expect.stringContaining("POST /apps/changes/seen")));
+    expect(document.querySelector(".by-app")).toBeNull();
+    expect(screen.queryByRole("img", { name: "Changed by Claude" })).toBeNull();
+  });
+
+  it("goes to Trash when it was the app that made it", async () => {
+    byApp = { path: LISBON, kind: "made", before: "", undone: false };
+    await openNotes();
+    await screen.findByText(/^Claude made this at/);
+    expect(within(document.querySelector<HTMLElement>(".by-app")!).queryByRole("button", { name: "See changes" })).toBeNull();
+    fireEvent.click(within(document.querySelector<HTMLElement>(".by-app")!).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Moved to Trash.")).toBeInTheDocument();
+    await waitFor(() => expect(rows()).not.toContain("Lisbon in March"));
+  });
+
+  it("opens from a link an app gave, with nothing of which note left in the address", async () => {
+    window.history.replaceState(null, "", `/?note#${encodeURIComponent("Notes/Boiler service.html")}`);
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Notes", level: 1 })).toBeInTheDocument();
+    await waitFor(async () => expect(await editor()).toHaveTextContent("The model number"));
+    expect(window.location.href).not.toContain("oiler");
   });
 });
 

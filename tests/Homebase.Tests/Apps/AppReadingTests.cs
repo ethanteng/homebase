@@ -34,7 +34,7 @@ public sealed class AppReadingTests : AppTestBase
 
         var refused = await stranger.PostAsJsonAsync("/mcp", new { });
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
-        Assert.Equal("Bearer resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/mcp\", scope=\"mail.read\"",
+        Assert.Equal("Bearer resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/mcp\", scope=\"mail.read notes.read notes.write files.search\"",
             refused.Headers.WwwAuthenticate.ToString());
 
         var about = await stranger.GetFromJsonAsync<JsonElement>("/.well-known/oauth-protected-resource/mcp");
@@ -53,6 +53,34 @@ public sealed class AppReadingTests : AppTestBase
         // Nothing else is there, rather than the web app's page.
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync("/.well-known/openid-configuration")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync("/oauth/token")).StatusCode);
+    }
+
+    [Fact]
+    public void An_app_connected_when_there_was_only_mail_may_do_no_more_until_its_person_says_so()
+    {
+        var (config, id) = (Path.Combine(_temporary, "Before"), Homebase.Core.Chat.Ids.New());
+        Directory.CreateDirectory(config);
+        using (var connection = new Homebase.Core.Accounts.ControlDatabase(config).Open())
+        using (var command = connection.CreateCommand())
+        {
+            // As version 19 had it.
+            command.CommandText = $"""
+                DROP TABLE connected_app_changes; DROP TABLE connected_app_left_out;
+                ALTER TABLE connected_apps DROP COLUMN notes; ALTER TABLE connected_apps DROP COLUMN files;
+                ALTER TABLE connected_app_activity DROP COLUMN area; ALTER TABLE connected_app_activity DROP COLUMN change_id;
+                INSERT INTO users(id, username, display_name, password_hash, is_admin, created_at) VALUES ('ada', 'ada', 'Ada', 'x', 1, '2026-12-01T00:00:00+00:00');
+                INSERT INTO connected_apps VALUES ('{id}', 'ada', 'https://claude.ai/x', 'Claude', 'claude.ai', '2026-12-18T00:00:00+00:00', NULL);
+                INSERT INTO connected_app_activity(app_id, at, kind, what, detail) VALUES ('{id}', '2099-12-18T00:00:00.0000000+00:00', 'searched', 'roof', '1 conversation');
+                PRAGMA user_version = 19;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var apps = new ConnectedApps(new Homebase.Core.Accounts.ControlDatabase(config), new AppOptions());
+        var app = Assert.Single(apps.For("ada"));
+        Assert.Equal((AppNotes.None, AppFiles.None, 0), (app.May.Notes, app.May.Files, app.May.LeftOut.Count));
+        var did = Assert.Single(apps.Activity("ada", id));
+        Assert.Equal((AppActivity.Mail, null), (did.Area, did.Change));
     }
 
     [Fact]
@@ -79,8 +107,12 @@ public sealed class AppReadingTests : AppTestBase
 
         await using var claude = await OpenAsync(app, access);
         var tools = await claude.ListToolsAsync();
-        Assert.Equal(["read_mail_conversation", "search_mail"], tools.Select(tool => tool.Name).Order());
-        Assert.All(tools, tool => Assert.True(tool.ProtocolTool.Annotations!.ReadOnlyHint));
+        Assert.Equal(["list_notebooks", "read_mail_conversation", "read_note", "search_files", "search_mail", "search_notes"],
+            tools.Where(tool => tool.ProtocolTool.Annotations!.ReadOnlyHint == true).Select(tool => tool.Name).Order());
+        // An app asks its person before one that could lose something, if it says that's what it is.
+        Assert.Equal(["delete_note", "delete_notebook", "edit_note"],
+            tools.Where(tool => tool.ProtocolTool.Annotations!.DestructiveHint == true).Select(tool => tool.Name).Order());
+        Assert.Equal(13, tools.Count);
 
         var found = await CallAsync(claude, "search_mail", ("query", "roof"));
         // Not the other account's, nor what's in Junk.

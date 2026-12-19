@@ -92,13 +92,15 @@ calendar_accounts(id, user_id → users.id, provider, address, name, server, use
 booking_names(name, user_id → users.id, current, created_at)
 booking_manage(token_hash, user_id → users.id, booking_id)
 
-connected_apps(id, user_id → users.id, client_id, name, host, connected_at, used_at)
+connected_apps(id, user_id → users.id, client_id, name, host, connected_at, used_at, notes, files)
   UNIQUE (user_id, client_id)                   -- docs/connected-apps.md
 connected_app_mail(app_id → connected_apps.id, account_id → mail_accounts.id)
 connected_app_keys(id, app_id → connected_apps.id, renew_hash, before_hash, renewed_at, expires_at)
 connected_app_spent(token_hash, key_id → connected_app_keys.id)
 connected_app_access(token_hash, key_id → connected_app_keys.id, expires_at)
-connected_app_activity(id, app_id → connected_apps.id, at, kind, what, detail)
+connected_app_left_out(app_id → connected_apps.id, path)
+connected_app_activity(id, app_id → connected_apps.id, at, kind, what, detail, area, change_id)
+connected_app_changes(id, app_id → connected_apps.id, at, kind, path, back, left_as, diff, undone, seen)
 ```
 
 The child tables cascade on user delete, so removing an account cannot strand a live session
@@ -291,8 +293,8 @@ without a certificate.
   belongs to a tool built for it; the README says which.
 - **No invitations, e-mail, or password reset by mail.** An admin sets a password and hands it
   over. Self-service recovery needs a mail path Uncloud doesn't have.
-- **No audit log** of who read what, but for what a [connected app](connected-apps.md#activity) read of somebody's mail,
-  which they alone see.
+- **No audit log** of who read what, but for what a [connected app](connected-apps.md#activity) read and changed of
+  somebody's, which they alone see.
 
 ## Syncing with your own computers
 

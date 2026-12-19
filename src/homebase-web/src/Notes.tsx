@@ -25,9 +25,12 @@ import {
   X,
 } from "lucide-react";
 import { downloadUrl, ProblemError, SignedOutError } from "./api";
+import type { AppOnNote } from "./appsApi";
+import { ByApp, changeOnNote, seenChange, undoChange } from "./ByApp";
 import { ownComments } from "./comments";
 import type { CommentHost } from "./comments";
 import { Commented } from "./CommentsPanel";
+import { AppMark } from "./ConnectedApps";
 import Menu, { MenuItem } from "./Menu";
 import { changedWords, noteWords, UNTITLED } from "./noteWords";
 import NameIt from "./NameIt";
@@ -482,6 +485,8 @@ export default function Notes({
           changed: new Date(savedAt).toISOString(),
           kind: "uncloud" as const,
           editable: true,
+          // It isn't as an app left it any more.
+          by: null,
         };
         setNotes((before) => {
           if (!before) return before;
@@ -735,6 +740,53 @@ export default function Notes({
   const foreign = openAt !== null && isShared(openAt);
   const owner = foreign ? (about?.owner ?? null) : null;
   // For their owner, comments are shown once there are any, or somebody can leave one.
+  // What an app did to the open note last, said over it until it's put away or typed in. The list says there is something.
+  const [byApp, setByApp] = useState<{ path: string; change: AppOnNote } | null>(null);
+  const [seeingApp, setSeeingApp] = useState(false);
+  const by = openAt !== null && !foreign && about?.by ? `${about.by.name} ${about.changed}` : null;
+  useEffect(() => setSeeingApp(false), [openAt]);
+  useEffect(() => {
+    if (openAt === null || by === null) {
+      // One that's just been undone can still be done again.
+      setByApp((now) => (now?.change.undone && now.path === openAt ? now : null));
+      return;
+    }
+    const controller = new AbortController();
+    void open?.look();
+    changeOnNote(openAt, controller.signal)
+      .then((change) => setByApp(change && { path: openAt, change }))
+      // It's only not said: the note is what it is all the same.
+      .catch(() => undefined);
+    return () => controller.abort();
+    // The sitting is looked at again when there's something new to say, and not whenever it's another one for the same note.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAt, by]);
+  const undoApp = (redoing: boolean) => {
+    if (!byApp) return;
+    const { change } = byApp;
+    setSeeingApp(false);
+    if (change.kind === "made" && !redoing) {
+      setByApp(null);
+      return void remove(() => undoChange(change.id).then(() => undefined));
+    }
+    void act(async () => {
+      const { path, change: now } = await undoChange(change.id, redoing);
+      changes.current++;
+      setByApp({ path, change: now });
+      setNotes((before) => before && before.map((note) => (note.path === byApp.path ? { ...note, path, by: null } : note)));
+      again();
+      return path;
+    });
+  };
+  const dismissApp = () => {
+    if (!byApp) return;
+    const { path, change } = byApp;
+    setByApp(null);
+    setSeeingApp(false);
+    setNotes((before) => before && before.map((note) => (note.path === path ? { ...note, by: null } : note)));
+    if (!change.undone) seenChange(path).catch(() => undefined);
+  };
+
   const comments = openAt === null || open?.failure != null ? noComments : !foreign ? ownComments : (about?.access ?? "view") === "view" ? noComments : sharedNoteComments;
   const downloads = !foreign || open?.editable === true;
 
@@ -951,6 +1003,7 @@ export default function Notes({
                   favorite={note.favorite}
                   owner={note.owner}
                   isNew={note.isNew}
+                  by={note.by}
                   active={note.path === openAt}
                   onOpen={() => show(note.path)}
                 />
@@ -1001,6 +1054,13 @@ export default function Notes({
                       annotations={annotations}
                       focus={open.path === null}
                       onOpen={show}
+                      changed={seeingApp && byApp?.path === openAt ? byApp?.change.diff : null}
+                      notice={
+                        byApp !== null &&
+                        byApp.path === openAt && (
+                          <ByApp change={byApp.change} seeing={seeingApp} busy={busy} onSee={setSeeingApp} onUndo={undoApp} onDismiss={dismissApp} />
+                        )
+                      }
                       lead={
                         <>
                           <Back onBack={() => setReading(false)} />
@@ -1180,6 +1240,7 @@ function Row({
   favorite = false,
   owner = null,
   isNew = false,
+  by = null,
   active,
   onOpen,
 }: {
@@ -1191,6 +1252,8 @@ function Row({
   /** Whose it is, when it's somebody else's. */
   owner?: Owner | null;
   isNew?: boolean;
+  /** The app that changed it last, until that's been put away. */
+  by?: Note["by"];
   active: boolean;
   onOpen: () => void;
 }) {
@@ -1200,6 +1263,11 @@ function Row({
         {isNew && <NewMark />}
         <strong>{title}</strong>
         {favorite && <Star size={13} className="mail-star" fill="currentColor" role="img" aria-label="Favorite" />}
+        {by && (
+          <span role="img" aria-label={`Changed by ${by.name}`} title={`Changed by ${by.name}`}>
+            <AppMark name={by.name} host={by.host} />
+          </span>
+        )}
         <span>{when}</span>
       </span>
       {owner && <Whose owner={owner} />}

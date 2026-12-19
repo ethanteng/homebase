@@ -51,6 +51,12 @@ web_vault_version="$(sed -n 2p <<<"$vault_said")"
 [[ "$web_vault_version" == Web-Vault\ [0-9]* ]] || fail "Vaultwarden can't read the web vault in Contents/Resources: ${web_vault_version:-it said nothing of one}."
 echo "Carries $vault_version, and reads its $web_vault_version from Contents/Resources."
 
+# What reads PDFs, scans and photos. It answers a line with a line, whatever it's asked, and ends when
+# there's no more to read.
+reader_said="$(echo '{"path":"/nowhere.pdf"}' | "$app/Contents/MacOS/uncloud-reader" 2>/dev/null)" || true
+[[ "$reader_said" == *'"problem"'* ]] || fail "The uncloud-reader in the app doesn't run: ${reader_said:-it answered nothing}."
+echo "Carries an uncloud-reader that answers."
+
 open_app
 sleep 20
 kill -0 "$pid" 2>/dev/null || fail "Uncloud quit on opening."

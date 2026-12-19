@@ -162,7 +162,7 @@ internal static partial class TaskLines
         Say("repeat", marks.Repeat);
         Say("turn", marks.Turn is { } turn ? Text(turn) : null);
         Say("order", marks.Order is { } order ? Text(order) : null);
-        Say("done", marks.DoneAt?.UtcDateTime.ToString(MomentFormat, CultureInfo.InvariantCulture));
+        Say("done", marks.DoneAt is { } at ? Text(at) : null);
         return tag.Append('>').ToString();
     }
 
@@ -186,6 +186,8 @@ internal static partial class TaskLines
             && long.TryParse(text.AsSpan(11), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var at) && Math.Abs((double)at) <= 1L << 52
             ? new LineOrder(on, at)
             : null;
+
+    public static string Text(DateTimeOffset moment) => moment.UtcDateTime.ToString(MomentFormat, CultureInfo.InvariantCulture);
 
     /// <summary>A moment in UTC, to the second or finer, as a browser writes one, or null when it isn't one.</summary>
     public static DateTimeOffset? Moment(string? text) =>

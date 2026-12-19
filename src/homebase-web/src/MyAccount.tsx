@@ -4,8 +4,8 @@ import AccountPanel from "./AccountPanel";
 import { AppDetail, AppList, ConnectApp, useApps } from "./ConnectedApps";
 
 /**
- * Somebody's own account: the apps they've let read their mail (docs/connected-apps.md), and their password. The apps
- * are there once an administrator lets people connect them, for whoever has mail to read.
+ * Somebody's own account: the apps they've let use something of theirs (docs/connected-apps.md), and their password. The apps
+ * are there once an administrator lets people connect them.
  */
 export default function MyAccount({
   me,
@@ -40,7 +40,7 @@ export default function MyAccount({
       <div className="page-heading">
         <h1>My account</h1>
       </div>
-      {apps?.on && (apps.mail || apps.apps.length > 0) && (
+      {apps?.on && (
         <AppList apps={apps.apps} onOpen={setOpen} onConnect={() => setConnecting(true)} />
       )}
       <section className="account-section" aria-labelledby="password-title">

@@ -38,6 +38,12 @@
     "notice_files": []
   },
   {
+    "package": "Markdig/1.8.0",
+    "license": "BSD-2-Clause",
+    "copyright": "Alexandre Mutel",
+    "notice_files": []
+  },
+  {
     "package": "Microsoft.Data.Sqlite/10.0.12",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",

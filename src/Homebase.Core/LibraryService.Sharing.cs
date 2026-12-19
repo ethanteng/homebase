@@ -21,29 +21,39 @@ public sealed partial class LibraryService
     /// Where one file or folder a request names is: there, inside My files, and not the whole of it. Spelled as the drive
     /// has it and so as browsing lists it, since a drive that ignores capitals finds it however they were sent.
     /// </summary>
-    public string PathOf(string? path)
+    public string PathOf(string? path) => Items(path is null ? null : [path]).Single().Relative;
+
+    /// <param name="listed">Folders looked in already for the same request, which can name thousands of things in one.</param>
+    private string SpelledPath(string fullPath, Dictionary<string, FolderNames>? listed = null)
     {
-        var relative = Items(path is null ? null : [path]).Single().Relative;
-        if (PathPolicy.NamesAt(root) == StringComparison.Ordinal) return relative;
+        if (PathPolicy.NamesAt(root) == StringComparison.Ordinal) return fullPath;
+        listed ??= new Dictionary<string, FolderNames>(StringComparer.Ordinal);
         var at = root;
-        foreach (var part in relative.Split('/')) at = Path.Combine(at, Spelled(at, part));
-        return Relative(at);
+        foreach (var part in Relative(fullPath).Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!listed.TryGetValue(at, out var names)) listed.Add(at, names = new FolderNames(at));
+            at = Path.Combine(at, names.Spelled(part)
+                ?? throw new LibraryException("That file or folder is no longer here. Refresh and try again.", "not_found"));
+        }
+        return at;
     }
 
-    private static string Spelled(string folder, string name)
+    /// <summary>What everything in a folder is called, for finding one by a name spelled another way.</summary>
+    private sealed class FolderNames
     {
-        string? found = null;
-        try
+        private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _loosely = new(StringComparer.OrdinalIgnoreCase);
+
+        public FolderNames(string folder)
         {
             foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", Children))
             {
-                if (entry.Name == name) return name;
-                if (found is null && Normalized(entry.Name).Equals(Normalized(name), StringComparison.OrdinalIgnoreCase)) found = entry.Name;
+                _names.Add(entry.Name);
+                _loosely.TryAdd(Normalized(entry.Name), entry.Name);
             }
         }
-        // It's there, whatever its folder will say of it.
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
-        return found ?? name;
+
+        public string? Spelled(string name) => _names.Contains(name) ? name : _loosely.GetValueOrDefault(Normalized(name));
     }
 
     /// <summary>What is at this path in My files now, or null when nothing is, or nothing may be.</summary>

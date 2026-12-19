@@ -107,7 +107,7 @@ const SECTIONS: Section[] = [
     id: "apps",
     label: "Connected apps",
     icon: <Plug size={19} />,
-    intro: "Lets people connect AI apps, like Claude, to their own mail.",
+    intro: "Lets people connect AI apps, like Claude, to their own mail, notes and files.",
     group: "Apps",
   },
 ];
@@ -560,7 +560,7 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
       label: "Connected apps",
       section: "apps",
       value: !apps.on
-        ? "No app can read anything here"
+        ? "No app can use anything here"
         : apps.people.length === 0
           ? "Nobody has connected one"
           : `${apps.people.length} ${apps.people.length === 1 ? "person uses" : "people use"} them`,

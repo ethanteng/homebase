@@ -341,6 +341,10 @@ public sealed partial class LibraryService
         return [await RenameAsync(path, name, synced, cancellationToken, notebook: true)];
     }
 
+    /// <summary>Whether a folder is what a page beside it keeps under it, as a page from Notion does.</summary>
+    internal async Task<bool> IsKeptByPageAsync(string folder, CancellationToken cancellationToken) =>
+        await KeepsFolderAsync(folder + ".html", cancellationToken) || await KeepsFolderAsync(folder + ".htm", cancellationToken);
+
     /// <summary>Whether there's a page here that the folder of its own name belongs to.</summary>
     private async Task<bool> KeepsFolderAsync(string page, CancellationToken cancellationToken)
     {
@@ -516,7 +520,8 @@ public sealed partial class LibraryService
 
     /// <summary>Trashes a page and its companion folders together, leaving folders that hold other notes in place.</summary>
     internal async Task DeletePageAsync(
-        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken)
+        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken,
+        ICollection<string>? kept = null, Action<IReadOnlyList<string>>? validate = null)
     {
         await _edits.WaitAsync(cancellationToken);
         try
@@ -533,7 +538,8 @@ public sealed partial class LibraryService
             foreach (var suffix in Beside(fullPath, html))
                 if (suffix == PicturesSuffix || !HoldsPages(Path.Combine(folder, stem + suffix)))
                     paths.Add(Join(folder, stem + suffix));
-            DeleteLocked(paths, synced, cancellationToken, deleted);
+            validate?.Invoke(paths);
+            DeleteLocked(paths, synced, cancellationToken, deleted, kept);
         }
         finally { _edits.Release(); }
     }
