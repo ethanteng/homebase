@@ -87,7 +87,8 @@ jobs:
   check:
     name: check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # On macOS this takes most of twenty minutes, and running out of time skips publishing the Mac app.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
