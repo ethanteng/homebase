@@ -338,7 +338,8 @@ A favorite says so in its head, as it says when it was made and changed:
 ```
 
 So it goes with the note wherever the note goes, syncs and is backed up with it, and needs nothing kept anywhere
-else. Making a note one isn't a change to it. It keeps the date it's listed by, and its file's, which is what a
+else. It's apart from a favorite in My files, which the host keeps for files of any kind
+([technical.md](technical.md#whats-built)). Making a note one isn't a change to it. It keeps the date it's listed by, and its file's, which is what a
 page from Notion goes by; and an editor it's open in goes on saving from the version it has, since nothing it
 holds is different. A copy kept beside a note isn't one because the note is.
 

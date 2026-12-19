@@ -1,12 +1,14 @@
 import SwiftUI
 import UncloudKit
 
-/// A folder in My files, as the navigation stack holds it.
+/// A folder in My files, as the navigation stack holds it; or the favorites from all of them, listed as one.
 struct Folder: Hashable {
     let path: String
     let name: String
+    var isFavorites = false
 
     static let top = Folder(path: "", name: "My files")
+    static let favorites = Folder(path: "", name: "Favorites", isFavorites: true)
 }
 
 /// My files: a folder per screen, and a file opened in Quick Look. Settings is behind a gear at the top.
@@ -17,6 +19,7 @@ struct FilesView: View {
     @State private var showingSettings = false
 
     var body: some View {
+        @Bindable var model = model
         NavigationStack(path: $folders) {
             FolderView(folder: .top) { showingSettings = true }
                 .navigationDestination(for: Folder.self) { folder in
@@ -29,6 +32,11 @@ struct FilesView: View {
             }
         }
         .sheet(isPresented: $showingSettings) { SettingsView(account: account) }
+        .alert("Can’t Change Favorites", isPresented: $model.showingStarFailure, presenting: model.starFailure) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { failure in
+            Text(failure)
+        }
     }
 }
 
@@ -65,19 +73,20 @@ struct FolderView: View {
                     .foregroundStyle(.secondary)
             }
             Section {
+                if offersFavorites {
+                    NavigationLink(value: Folder.favorites) { FavoritesRow() }
+                }
                 ForEach(shown) { entry in
-                    if entry.isDirectory {
-                        NavigationLink(value: Folder(path: entry.path, name: entry.name)) {
-                            EntryRow(entry: entry, location: location(of: entry))
+                    Group {
+                        if entry.isDirectory {
+                            NavigationLink(value: Folder(path: entry.path, name: entry.name)) { row(entry) }
+                        } else {
+                            Button { model.open(entry) } label: { row(entry) }
+                                .tint(.primary)
                         }
-                    } else {
-                        Button {
-                            model.open(entry)
-                        } label: {
-                            EntryRow(entry: entry, location: location(of: entry))
-                        }
-                        .tint(.primary)
                     }
+                    .swipeActions(edge: .leading) { favorite(entry).tint(.favorite) }
+                    .contextMenu { favorite(entry) }
                 }
             } footer: {
                 if !term.isEmpty {
@@ -93,7 +102,7 @@ struct FolderView: View {
         }
         .listStyle(.plain)
         .navigationTitle(folder.name)
-        .searchable(text: $query, prompt: "Search \(folder.name)")
+        .modifier(Searching(folder: folder, query: $query))
         .refreshable {
             await load()
             if !term.isEmpty { await search(waiting: false) }
@@ -124,7 +133,7 @@ struct FolderView: View {
         if listing == nil {
             if let failure {
                 ContentUnavailableView {
-                    Label("Can’t Show This Folder", systemImage: "exclamationmark.triangle")
+                    Label(folder.isFavorites ? "Can’t Show Your Favorites" : "Can’t Show This Folder", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(failure)
                 } actions: {
@@ -134,7 +143,9 @@ struct FolderView: View {
                 ProgressView()
             }
         } else if shown.isEmpty {
-            if term.isEmpty {
+            if folder.isFavorites {
+                ContentUnavailableView("No Favorites Yet", systemImage: "star")
+            } else if term.isEmpty {
                 ContentUnavailableView("Nothing Here Yet", systemImage: "folder",
                                        description: Text("Files you add to this folder in Uncloud will show up here."))
             } else if searching {
@@ -158,6 +169,10 @@ struct FolderView: View {
     /// found, or until the first one answers, what's in this folder — keeps only what has every word
     /// typed in its name, so it narrows as soon as it's typed.
     private var shown: [LibraryEntry] {
+        // One that's let go of leaves them at once.
+        if folder.isFavorites {
+            return (listing?.entries ?? []).filter { model.stars.isFavorite($0) != false }.sorted(by: sort.ordersBefore)
+        }
         if !term.isEmpty, let found, foundFor == term { return found.entries.sorted(by: sort.ordersBefore) }
         let words = term.split(whereSeparator: \.isWhitespace).map(String.init)
         return ((term.isEmpty ? nil : found?.entries) ?? listing?.entries ?? [])
@@ -165,10 +180,29 @@ struct FolderView: View {
             .sorted(by: sort.ordersBefore)
     }
 
-    /// Where something search found is, from this folder; nil when it's right here.
+    /// The way to the favorites, over the files at the top, from a host that keeps them.
+    private var offersFavorites: Bool { folder == .top && term.isEmpty && listing?.favorite != nil && !shown.isEmpty }
+
+    private func row(_ entry: LibraryEntry) -> some View {
+        // Every one of the favorites is one: a star on each would say nothing.
+        EntryRow(entry: entry, location: location(of: entry), favorite: !folder.isFavorites && model.stars.isFavorite(entry) == true)
+    }
+
+    /// Nothing where the host is too old to keep favorites.
+    @ViewBuilder
+    private func favorite(_ entry: LibraryEntry) -> some View {
+        if let on = model.stars.isFavorite(entry) {
+            Button(on ? "Remove Favorite" : "Favorite", systemImage: on ? "star.slash" : "star") {
+                withAnimation { model.favorite(entry.path, !on) }
+            }
+        }
+    }
+
+    /// Where something search found is, from this folder; nil when it's right here. A favorite's always said.
     private func location(of entry: LibraryEntry) -> String? {
-        guard !term.isEmpty else { return nil }
         let parent = entry.path.split(separator: "/").dropLast().joined(separator: "/")
+        if folder.isFavorites { return parent.isEmpty ? Folder.top.name : parent.split(separator: "/").joined(separator: " › ") }
+        guard !term.isEmpty else { return nil }
         guard parent != folder.path else { return nil }
         let below = folder.path.isEmpty ? parent : String(parent.dropFirst(folder.path.count + 1))
         return below.split(separator: "/").joined(separator: " › ")
@@ -201,14 +235,40 @@ struct FolderView: View {
     }
 
     private func load() async {
-        if listing == nil { listing = model.lastListing(of: folder.path) }
+        if listing == nil { listing = folder.isFavorites ? model.lastFavorites : model.lastListing(of: folder.path) }
         do {
-            listing = try await model.listing(of: folder.path)
+            listing = folder.isFavorites ? try await model.favorites() : try await model.listing(of: folder.path)
             failure = nil
         } catch is CancellationError {
         } catch {
             failure = error.localizedDescription
         }
+    }
+}
+
+/// A folder is searched, with every folder under it. The favorites aren't: there's no folder to search.
+private struct Searching: ViewModifier {
+    let folder: Folder
+    @Binding var query: String
+
+    func body(content: Content) -> some View {
+        if folder.isFavorites { content } else { content.searchable(text: $query, prompt: "Search \(folder.name)") }
+    }
+}
+
+/// The way to the favorites, lined up with the files under it.
+private struct FavoritesRow: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "star.fill")
+                .font(.title2)
+                .foregroundStyle(.favorite)
+                .frame(width: 32)
+            Text("Favorites")
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        }
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -250,6 +310,7 @@ struct EntryRow: View {
     let entry: LibraryEntry
     /// The folders it's in below the one on screen, when search found it there.
     var location: String?
+    var favorite = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -258,8 +319,13 @@ struct EntryRow: View {
                 .foregroundStyle(entry.isDirectory ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name)
-                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    Text(entry.name)
+                        .lineLimit(2)
+                    if favorite {
+                        Image(systemName: "star.fill").font(.caption).foregroundStyle(.favorite).accessibilityLabel("Favorite")
+                    }
+                }
                 // Not a Label: a list lines a row's divider up with a label's title, and spaces its
                 // icon as if it led the row.
                 if let location {

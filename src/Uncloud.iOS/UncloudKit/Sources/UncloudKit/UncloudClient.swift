@@ -108,6 +108,18 @@ public struct UncloudClient: Sendable {
         try await get("/api/files/search", query: ["path": path, "q": query])
     }
 
+    /// The files and folders the person has made favorites, wherever in My files each is.
+    public func favoriteFiles() async throws -> [LibraryEntry] {
+        let found: FavoriteFiles = try await get("/api/files/favorites")
+        return found.entries
+    }
+
+    /// Makes a file or folder a favorite, or no longer one. It's no change to the file.
+    public func favoriteFile(_ path: String, _ favorite: Bool) async throws {
+        let _: [String: Bool] = try await get(
+            request("POST", "/api/files/favorite", items: [("path", path)], body: try JSONEncoder().encode(["favorite": favorite])))
+    }
+
     /// The request that downloads one file, for `Transfers` to carry out.
     public func downloadRequest(for path: String) -> URLRequest {
         var request = request("GET", "/api/files/download", query: ["path": path])

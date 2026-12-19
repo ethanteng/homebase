@@ -2853,6 +2853,26 @@ tbody tr.selected {
   min-width: 0;
   padding-left: 8px;
 }
+/* A favorite's star always shows; one to make something a favorite waits for the pointer, or the keyboard, to be
+   on its row. Not among the favorites, where one let go of can be taken back, nor where there's no pointer. */
+.name-cell .star-button {
+  margin-right: 8px;
+}
+@media (hover: hover) {
+  .name-cell .star-button[aria-pressed="false"] {
+    opacity: 0;
+  }
+  tr:hover .star-button[aria-pressed="false"],
+  tr:focus-within .star-button[aria-pressed="false"],
+  .favorites .star-button[aria-pressed="false"] {
+    opacity: 1;
+  }
+}
+.page-title .star-button {
+  width: 44px;
+  height: 44px;
+  margin-left: -8px;
+}
 .selection-bar,
 .edit-notice {
   display: flex;
@@ -2991,6 +3011,10 @@ tbody tr.selected {
   }
   .name-cell .file-name {
     padding-left: 6px;
+  }
+  .name-cell .star-button {
+    width: 34px;
+    margin-right: 0;
   }
   .selection-bar,
   .edit-notice {
@@ -4390,7 +4414,8 @@ dialog.side-sheet::backdrop {
   font-size: 14px;
 }
 .file-panel + .edit-notice,
-.page-heading + .edit-notice {
+.page-heading + .edit-notice,
+.main-content > .edit-notice {
   margin-bottom: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -5657,7 +5682,9 @@ button.day-chip.overdue:hover {
 .mail-row-subject .mail-star,
 .mail-chip .mail-star,
 .notes-row .mail-star,
-.page-bar .mail-star {
+.page-bar .mail-star,
+.star-button[aria-pressed="true"],
+.star-button[aria-pressed="true"]:hover {
   color: #e8a800;
 }
 .mail-row-snippet {

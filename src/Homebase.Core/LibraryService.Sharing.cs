@@ -17,6 +17,35 @@ public sealed partial class LibraryService
     public IReadOnlyList<string> ShareablePaths(IReadOnlyList<string>? paths) =>
         Items(paths).Select(item => item.Relative).ToArray();
 
+    /// <summary>
+    /// Where one file or folder a request names is: there, inside My files, and not the whole of it. Spelled as the drive
+    /// has it and so as browsing lists it, since a drive that ignores capitals finds it however they were sent.
+    /// </summary>
+    public string PathOf(string? path)
+    {
+        var relative = Items(path is null ? null : [path]).Single().Relative;
+        if (PathPolicy.NamesAt(root) == StringComparison.Ordinal) return relative;
+        var at = root;
+        foreach (var part in relative.Split('/')) at = Path.Combine(at, Spelled(at, part));
+        return Relative(at);
+    }
+
+    private static string Spelled(string folder, string name)
+    {
+        string? found = null;
+        try
+        {
+            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", Children))
+            {
+                if (entry.Name == name) return name;
+                if (found is null && Normalized(entry.Name).Equals(Normalized(name), StringComparison.OrdinalIgnoreCase)) found = entry.Name;
+            }
+        }
+        // It's there, whatever its folder will say of it.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
+        return found ?? name;
+    }
+
     /// <summary>What is at this path in My files now, or null when nothing is, or nothing may be.</summary>
     public LibraryEntry? Find(string path)
     {
@@ -38,6 +67,19 @@ public sealed partial class LibraryService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// What is at each of these now, leaving out any with nothing there, and any that can't be read, which mustn't hide the
+    /// rest. A drive that isn't connected, or goes while they're being looked for, is said to be, rather than everything on
+    /// it seeming to have gone.
+    /// </summary>
+    public IReadOnlyList<LibraryEntry> FindAll(IEnumerable<string> paths)
+    {
+        PathPolicy.Resolve(root, "");
+        var entries = paths.Select(Find).OfType<LibraryEntry>().ToArray();
+        PathPolicy.Resolve(root, "");
+        return entries;
     }
 
     // What's already squeezed gains nothing from being squeezed again, and a slow host has better things to do.

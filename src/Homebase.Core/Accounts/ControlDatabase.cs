@@ -172,6 +172,13 @@ public sealed class ControlDatabase(string directory)
                     favorite INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, place INTEGER,
                     PRIMARY KEY (person_id, owner_id, path)
                 );
+                -- What each person has made a favorite of in My files (docs/technical.md, Favorites): where it is in
+                -- their own folder, which goes with it when it's moved or renamed here.
+                CREATE TABLE IF NOT EXISTS file_favorites (
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL, added_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, path)
+                );
                 -- Whose each account in the password vault is (docs/vault.md). Vaultwarden knows an
                 -- account by an id of its own and an email address; this says which person here it
                 -- is. Turned off for them, a row keeps when. A person deleted here leaves their row
@@ -369,7 +376,7 @@ public sealed class ControlDatabase(string directory)
                     at TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_activity_app ON connected_app_activity(app_id, id);
-                PRAGMA user_version = 18;
+                PRAGMA user_version = 19;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

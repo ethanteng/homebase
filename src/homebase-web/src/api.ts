@@ -131,6 +131,8 @@ export interface LibraryEntry {
   modifiedAt: string;
   /// How the page can show this file without it being downloaded, or null when it can't.
   preview: PreviewKind | null;
+  /// Whether whoever's signed in has made it a favorite.
+  favorite?: boolean;
 }
 /// What a folder holds, however deep: its bytes and how many files.
 export interface FolderSize {
@@ -140,6 +142,8 @@ export interface FolderSize {
 
 export interface DirectoryListing {
   path: string;
+  /// Whether the folder itself is a favorite.
+  favorite?: boolean;
   entries: LibraryEntry[];
   skippedCount: number;
   indexedAt: string;
@@ -730,7 +734,7 @@ export function askAs(id: string | null) {
  * cookie that says who's asking is the whole browser's, and another tab can change it under this one while
  * something typed here is still waiting to be saved.
  */
-const whose = (): Record<string, string> => (asking === null ? {} : { "X-Homebase-User": asking });
+export const whose = (): Record<string, string> => (asking === null ? {} : { "X-Homebase-User": asking });
 
 /** As api(), for what's somebody's own and can wait to be sent. */
 export const ownApi = <T>(path: string, init?: RequestInit) => api<T>(path, { ...init, headers: { ...whose(), ...init?.headers } });

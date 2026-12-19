@@ -21,6 +21,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings2,
+  Star,
   Sun,
   Trash2,
   TriangleAlert,
@@ -36,6 +37,7 @@ import ImportStatus, { useImportJob } from "./ImportStatus";
 import UploadStatus, { UnfinishedStatus, useUpload } from "./Uploads";
 import { StorageCard, StoragePill } from "./StorageMeter";
 import FileBrowser from "./FileBrowser";
+import { StarsContext, useStarState } from "./stars";
 import Bin from "./Bin";
 import SharedLinks from "./SharedLinks";
 import Backups from "./Backups";
@@ -77,6 +79,7 @@ const Todos = later(() => import("./Todos"));
 
 type View =
   | "files"
+  | "favorites"
   | "notes"
   | "todos"
   | "shares"
@@ -94,8 +97,9 @@ type View =
   | "settings"
   | "account";
 
-/** Pages that belong to another, under it in the sidebar: what's done to files, what's to be done in notes, Mail's accounts, and Calendar's booking links and accounts. */
+/** Pages that belong to another, under it in the sidebar: the favorites among files and what's done to them, what's to be done in notes, Mail's accounts, and Calendar's booking links and accounts. */
 const UNDER: Partial<Record<View, View>> = {
+  favorites: "files",
   shares: "files",
   sync: "files",
   backups: "files",
@@ -234,6 +238,25 @@ function AccountMenu({
         </div>
       )}
     </div>
+  );
+}
+
+function AccountStars({ children }: { children: ReactNode }) {
+  const [problem, setProblem] = useState("");
+  const stars = useStarState(setProblem);
+  return (
+    <StarsContext.Provider value={stars}>
+      {problem && (
+        <div className="edit-notice failed" role="alert">
+          <TriangleAlert size={16} />
+          <span>{problem}</span>
+          <button className="icon-button" aria-label="Dismiss" onClick={() => setProblem("")}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+      {children}
+    </StarsContext.Provider>
   );
 }
 
@@ -934,7 +957,8 @@ export default function App() {
         <aside className={`sidebar${sidebar.compact ? " compact" : ""}`} id="sidebar">
           <nav className="sidebar-section" aria-label="Main">
             {navItem("files", <Files size={20} />, "My files")}
-            {/* What's done to files, under them: each one opens a folder in My files. */}
+            {/* The favorites among them and what's done to files, under them: each one opens a folder in My files. */}
+            {navItem("favorites", <Star size={18} />, "Favorites", { disabled: !hasFolder })}
             {navItem("shares", <Link2 size={18} />, "Shared links", {
               disabled: !hasFolder,
               unread: view === "shares" ? null : commentsUnseen,
@@ -1001,6 +1025,7 @@ export default function App() {
         <main>
           <PlaceContext value={{ user: me.id, view, note: openingNote, reminder: view === "calendar" ? reminded : null }}>
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
+            <AccountStars key={me.id}>
             <PageDrafts host="own" account={me.id} />
             {view === "account" ? (
               <MyAccount
@@ -1192,8 +1217,23 @@ export default function App() {
                   navigate(folder);
                 }}
               />
+            ) : hasFolder && view === "favorites" ? (
+              <FileBrowser
+                key="favorites"
+                favorites
+                rootPath={library!.rootPath!}
+                path=""
+                revision={revision}
+                navigate={browse}
+                isAdmin={me.isAdmin}
+                onShowLinks={() => show("shares")}
+                onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
+                onSignedOut={signedOut}
+                onChanged={() => setRevision((value) => value + 1)}
+              />
             ) : hasFolder ? (
               <FileBrowser
+                key="files"
                 rootPath={library!.rootPath!}
                 path={path}
                 revision={revision}
@@ -1220,6 +1260,7 @@ export default function App() {
                 <p className="muted">Your files will be here once they do.</p>
               </div>
             )}
+            </AccountStars>
           </div>
           </PlaceContext>
         </main>

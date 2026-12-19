@@ -217,6 +217,8 @@ Somebody who allowed notifications before there was a number isn't asked again: 
 | Endpoint | Answers | Used for |
 | --- | --- | --- |
 | `GET /api/files?path=` | `{ path, entries: [{ name, path, isDirectory, size, modifiedAt }], skippedCount, indexedAt }` | A folder |
+| `GET /api/files/favorites` | `{ entries }` | The favorites, from every folder |
+| `POST /api/files/favorite?path=` | `{ favorite }` | Making something one, or no longer one |
 | `GET /api/storage` | `{ freeBytes, totalBytes, usedBytes, capped }` | Room left, in Settings |
 | `GET /api/session` | `{ setupNeeded, hostConfigured, user }` | Who is signed in, at launch |
 
@@ -234,6 +236,11 @@ Somebody who allowed notifications before there was a number isn't asked again: 
   (`GET /api/files/size?path=`), and each one walks that folder on the host. A phone scrolling a
   long folder would fire dozens of those across the tunnel for a number nobody asked for. A folder's
   size is shown when its details are opened.
+- **Favorites are a row over the files at the top,** which opens them like a folder, each with the folder it's in.
+  Swiping a row to the right, or holding it, makes it one or stops it being one, as in Notes; a star beside its name says
+  it is. It shows at once and is put back, with an alert, if the host can't be told. `FileStars` in UncloudKit keeps what's
+  been said here right until a list that knows of it arrives. A host from before favorites says nothing of them in its
+  listings, and the app then shows none of this.
 - **Icons come from the file's type** (`UTType(filenameExtension:)`) until there are thumbnails.
 
 ## Opening a file
@@ -310,6 +317,7 @@ src/Uncloud.iOS/
   UncloudKit/         a Swift package: everything that talks to the host, and none of UIKit
     Sources/UncloudKit/
       UncloudClient.swift    one method per endpoint, async
+      FileStars.swift        which files are favorites, as the lists say and as has been said here since
       Mail.swift             the mail endpoints and their types
       MailWriting.swift      drafts, sending, people to offer, and the web's rules for replies
       MailCache.swift        mail kept on the phone, to read without the host
