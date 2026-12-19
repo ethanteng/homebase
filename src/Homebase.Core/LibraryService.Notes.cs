@@ -520,7 +520,8 @@ public sealed partial class LibraryService
 
     /// <summary>Trashes a page and its companion folders together, leaving folders that hold other notes in place.</summary>
     internal async Task DeletePageAsync(
-        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken, ICollection<string>? kept = null)
+        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken,
+        ICollection<string>? kept = null, Action<IReadOnlyList<string>>? validate = null)
     {
         await _edits.WaitAsync(cancellationToken);
         try
@@ -537,6 +538,7 @@ public sealed partial class LibraryService
             foreach (var suffix in Beside(fullPath, html))
                 if (suffix == PicturesSuffix || !HoldsPages(Path.Combine(folder, stem + suffix)))
                     paths.Add(Join(folder, stem + suffix));
+            validate?.Invoke(paths);
             DeleteLocked(paths, synced, cancellationToken, deleted, kept);
         }
         finally { _edits.Release(); }

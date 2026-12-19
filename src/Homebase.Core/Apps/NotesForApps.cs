@@ -217,10 +217,10 @@ public sealed class NotesForApps(
         var workspace = workspaces.For(caller.Person);
         using var turn = await followers.TurnAsync(caller.Person.Id, cancellationToken);
         var title = TitleOf((await workspace.Notes.ReadAsync(path, cancellationToken)).Html, path);
-        if (followers.HasMore(caller.Person.Id, path)) throw MoreThanAFile("note", title);
         var kept = new List<string>();
         await DeletingAsync(caller.Person.Id, workspace, deleted =>
-            workspace.Notes.DeleteAsync(path, Synced(caller.Person.Id), deleted, cancellationToken, kept));
+            workspace.Notes.DeleteAsync(path, Synced(caller.Person.Id), deleted, cancellationToken, kept,
+                paths => CheckDeletion(caller.Person.Id, paths, title)));
         apps.Changed(caller.App.Id, AppChange.Deleted, path, new AppBack(kept), null, null, title, Called(BookOf(path)));
         return title;
     }
@@ -306,7 +306,8 @@ public sealed class NotesForApps(
                 if (LibraryService.Says((await workspace.Notes.ReadAsync(path, cancellationToken)).Html) != change.LeftAs)
                     throw new LibraryException("This note has been changed since, so it’s still here. Delete it if you don’t want it.", "stale");
                 var kept = new List<string>();
-                await DeletingAsync(person.Id, workspace, deleted => workspace.Notes.DeleteAsync(path, Synced(person.Id), deleted, cancellationToken, kept));
+                await DeletingAsync(person.Id, workspace, deleted => workspace.Notes.DeleteAsync(path, Synced(person.Id), deleted, cancellationToken, kept,
+                    paths => CheckDeletion(person.Id, paths, Path.GetFileNameWithoutExtension(path))));
                 (back, left) = (new AppBack(kept), change.LeftAs);
                 break;
             }
@@ -493,6 +494,11 @@ public sealed class NotesForApps(
             $"It’s still as {kind} left it. Once its person has opened it in Uncloud, pressed Edit and changed something, it can be changed here too. It can be moved or deleted now.",
         _ => "It’s a web page that was saved here, which can only be read."
     };
+
+    private void CheckDeletion(string person, IReadOnlyList<string> paths, string title)
+    {
+        if (paths.Any(path => followers.HasMore(person, path))) throw MoreThanAFile("note", title);
+    }
 
     private static LibraryException MoreThanAFile(string what, string name) =>
         new($"“{name}” is shared, or has comments on it, and putting it back from Trash wouldn’t bring those back. Its person can delete this {what} in Uncloud.", "forbidden");

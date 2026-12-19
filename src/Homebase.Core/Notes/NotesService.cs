@@ -308,8 +308,9 @@ public sealed partial class NotesService : IDisposable
     /// <param name="deleted">Told of each thing as it goes, as <see cref="LibraryService.DeleteAsync"/> tells.</param>
     /// <param name="kept">Given what each goes by in Trash, for putting back just those.</param>
     public Task DeleteAsync(
-        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken, ICollection<string>? kept = null) =>
-        DeletePageAsync(path, list: false, synced, deleted, cancellationToken, kept);
+        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken,
+        ICollection<string>? kept = null, Action<IReadOnlyList<string>>? validate = null) =>
+        DeletePageAsync(path, list: false, synced, deleted, cancellationToken, kept, validate);
 
     /// <summary>A note as its page is now, by a path that's known to be one's.</summary>
     internal async Task<PageRead> ReadAsync(string path, CancellationToken cancellationToken) =>
@@ -710,8 +711,8 @@ public sealed partial class NotesService : IDisposable
 
     private async Task DeletePageAsync(
         string path, bool list, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken,
-        ICollection<string>? kept = null) =>
-        await _library.DeletePageAsync(await PageAsync(path, list, cancellationToken), synced, deleted, cancellationToken, kept);
+        ICollection<string>? kept = null, Action<IReadOnlyList<string>>? validate = null) =>
+        await _library.DeletePageAsync(await PageAsync(path, list, cancellationToken), synced, deleted, cancellationToken, kept, validate);
 
     /// <summary>
     /// A page a request names, once it's known to be a note, or a list. Only one the index has is, by its path exactly

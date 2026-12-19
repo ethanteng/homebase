@@ -282,6 +282,24 @@ public sealed class AppNotesTests : AppTestBase
     }
 
     [Fact]
+    public async Task Deleting_a_note_with_a_separately_shared_attachment_is_refused()
+    {
+        await using var host = CreateApp();
+        var ada = await SignUpAsync(host);
+        var path = await WriteAsync(ada, "<h1>Report</h1><p>Research</p>");
+        var root = await TestHost.UserRootAsync(ada);
+        var companion = path[..^5] + " files";
+        Directory.CreateDirectory(Path.Combine(root, companion));
+        var attachment = companion + "/results.txt";
+        await File.WriteAllTextAsync(Path.Combine(root, attachment), "Results");
+        await SendAsync(ada, HttpMethod.Post, "/api/shares", new { paths = new[] { attachment }, access = "comment" });
+        await using var app = await UsingAsync(host, ada, notes: "change");
+        Assert.Contains("is shared", await ProblemAsync(app, "delete_note", ("id", path)));
+        Assert.True(File.Exists(Path.Combine(root, path)));
+        Assert.True(File.Exists(Path.Combine(root, attachment)));
+    }
+
+    [Fact]
     public async Task Nothing_but_a_note_is_reached_and_one_Uncloud_didnt_write_isnt_changed()
     {
         await using var host = CreateApp();
