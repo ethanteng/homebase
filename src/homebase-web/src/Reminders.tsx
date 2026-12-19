@@ -8,6 +8,8 @@ import { zoneHere } from "./calendarTime";
 
 /** How often the host is asked, for what was made or seen somewhere else. What it says is coming is shown on time by itself. */
 const ASK_EVERY = 60_000;
+/** Neither request should still be waiting when the next periodic look begins. */
+const ASK_TIMEOUT = 45_000;
 /** How often what's shown is said again, while it says how long there is. */
 const SAY_EVERY = 15_000;
 /** How long a tab that's out of sight waits for one that isn't to say it has shown a reminder. */
@@ -51,7 +53,6 @@ interface Answer<One> {
   now: string;
   reminders?: One[];
 }
-const none = async () => null;
 
 /**
  * Reminders of events of the person's own calendar (docs/calendar.md, Reminders) and of their to-dos with a time
@@ -101,30 +102,42 @@ export default function Reminders({
     }
   }, []);
 
-  const asked = useRef(0);
+  const asking = useRef<AbortController | null>(null);
   const ask = useCallback(async () => {
-    const mine = ++asked.current;
+    asking.current?.abort();
+    const controller = new AbortController();
+    asking.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), ASK_TIMEOUT);
     const zone = encodeURIComponent(zoneHere());
-    const [events, todos] = await Promise.allSettled([
-      calendar ? ownApi<Answer<EventReminder>>(`/calendar/reminders?zone=${zone}`) : none(),
-      ownApi<Answer<Parameters<typeof ofTodo>[0]>>(`/notes/reminders?zone=${zone}`),
-    ]);
-    if (mine !== asked.current) return;
-    for (const answer of [events, todos])
-      if (answer.status === "rejected" && answer.reason instanceof SignedOutError) return latest.current.onSignedOut();
-    const said = (events.status === "fulfilled" && events.value?.now) || (todos.status === "fulfilled" && todos.value.now);
-    if (said) ahead.current = (Date.parse(said) || Date.now()) - Date.now();
-    const found = {
-      events: events.status === "fulfilled" ? (events.value?.reminders ?? []) : null,
-      todos: todos.status === "fulfilled" ? (todos.value.reminders ?? []).map(ofTodo) : null,
+    const init = { signal: controller.signal };
+    const current = () => asking.current === controller && !controller.signal.aborted;
+    const failed = (failure: unknown) => {
+      if (current() && failure instanceof SignedOutError) {
+        controller.abort();
+        latest.current.onSignedOut();
+      }
     };
-    for (const reminder of [...(found.events ?? []), ...(found.todos ?? [])]) if (isSeen(reminder)) void tell(reminder);
-    // What one of them couldn't be asked for just now stays as it was: out of reach, what's known of still comes on time,
-    // after a sleep that stopped every clock here too.
-    setReminders((current) =>
-      [...(found.events ?? current.filter((each) => !each.todo)), ...(found.todos ?? current.filter((each) => each.todo))].filter((each) => !isSeen(each)),
-    );
-    setNow(Date.now() + ahead.current);
+    const apply = (found: Reminder[], todo: boolean, said?: string) => {
+      if (!current()) return;
+      if (said) ahead.current = (Date.parse(said) || Date.now()) - Date.now();
+      for (const reminder of found) if (isSeen(reminder)) void tell(reminder);
+      // Each kind is updated as soon as it answers. A slow or unreachable endpoint doesn't hold up the other,
+      // and what's already known of the missing kind still comes on time.
+      setReminders((previous) =>
+        [...previous.filter((each) => Boolean(each.todo) !== todo), ...found].filter((each) => !isSeen(each)),
+      );
+      setNow(Date.now() + ahead.current);
+    };
+    try {
+      await Promise.all([
+        calendar ? ownApi<Answer<EventReminder>>(`/calendar/reminders?zone=${zone}`, init)
+          .then((answer) => apply(answer.reminders ?? [], false, answer.now), failed) : apply([], false),
+        ownApi<Answer<Parameters<typeof ofTodo>[0]>>(`/notes/reminders?zone=${zone}`, init)
+          .then((answer) => apply((answer.reminders ?? []).map(ofTodo), true, answer.now), failed),
+      ]);
+    } finally {
+      window.clearTimeout(timeout);
+    }
   }, [tell, calendar]);
 
   useEffect(() => {
@@ -141,7 +154,8 @@ export default function Reminders({
     const changed = () => void ask();
     todosChanged.addEventListener("change", changed);
     return () => {
-      asked.current += 1;
+      asking.current?.abort();
+      asking.current = null;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", back);
       todosChanged.removeEventListener("change", changed);

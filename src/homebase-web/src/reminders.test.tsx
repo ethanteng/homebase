@@ -694,6 +694,18 @@ describe("a to-do's reminder", () => {
     await card("Call the plumber");
   });
 
+  it.each(["notes", "calendar"])("shows the other kind while the %s endpoint is stuck", async (stuck) => {
+    reminders = [reminder("2026-12-15T16:00:00Z")];
+    const previous = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (String(input).startsWith(`/api/${stuck}/reminders?`)) return new Promise<Response>(() => {});
+      return previous(input, init);
+    });
+    await start();
+    await card(stuck === "notes" ? "Dentist" : "Call the plumber");
+    expect(screen.queryByRole("region", { name: `Reminder: ${stuck === "notes" ? "Call the plumber" : "Dentist"}` })).toBeNull();
+  });
+
   it("goes as soon as it's done", async () => {
     await start();
     await card("Call the plumber");
