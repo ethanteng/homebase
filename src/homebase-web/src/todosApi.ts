@@ -1,6 +1,7 @@
 import { ownApi } from "./api";
 import { today } from "./calendarTime";
 import type { When } from "./days";
+import type { Theirs } from "./notesApi";
 import { within } from "./patience";
 
 /** To-dos and their lists, as the host gathers them (docs/notes.md, To-dos). */
@@ -24,11 +25,13 @@ export interface Todo extends When {
   line: number;
 }
 
-export interface TodoList {
+export interface TodoList extends Theirs {
   path: string;
   name: string;
   /** Whether a link reaches it. */
   shared: boolean;
+  /** Whether it's shared with anybody here. */
+  withPeople: boolean;
   /** How many in it are still to do. */
   open: number;
   /** Whether it's where to-dos are kept that were put in no list. */
@@ -51,6 +54,9 @@ export interface DonePage {
   next: string | null;
 }
 
+/** Whether whoever's signed in can change what's in a list: their own, or one they were given to. */
+export const canChange = (list: TodoList) => !list.owner || list.access === "edit";
+
 /** What to change about one. What isn't said stays as it is. */
 export type TodoChange = Partial<When & { done: boolean; text: string; list: string }>;
 
@@ -61,12 +67,12 @@ const at = (path: string) => new URLSearchParams({ path }).toString();
 
 /** Everything still to do, what's been ticked since a moment, and every list. */
 export const listTodos = (since: Date) =>
-  ask<TodosPage>(`/notes/todos?${new URLSearchParams({ since: since.toISOString(), today: today() })}`);
+  ask<TodosPage>(`/notes/todos?${new URLSearchParams({ since: since.toISOString(), today: today(), people: "true" })}`);
 
 /** What's been done, the last first: what was in one list, or what had a day. */
 export const listDone = (of: { list: string } | { dated: true }, before: string | null) =>
   ask<DonePage>(
-    `/notes/todos/done?${new URLSearchParams({ ...("list" in of ? { list: of.list } : { dated: "true" }), ...(before && { before }) })}`,
+    `/notes/todos/done?${new URLSearchParams({ people: "true", ...("list" in of ? { list: of.list } : { dated: "true" }), ...(before && { before }) })}`,
   );
 
 /**

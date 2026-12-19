@@ -831,6 +831,8 @@ export interface PageData {
   editable: boolean;
   /// Which version this is, sent back when it's saved so a newer one is never overwritten.
   etag: string;
+  /// Whether somebody has made it a favorite, where that isn't said in the page: one that's another person's.
+  favorite?: boolean;
 }
 
 /** A page saved from a version that has changed since. */
@@ -975,7 +977,7 @@ export async function saveSharedPageCopy(token: string, path: string, content: s
   return { name: saved.name, inLink: saved.path != null };
 }
 
-async function putPage(url: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
+export async function putPage(url: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
   const answer = (await (await sendPage(url, "PUT", { content }, save, etag)).json()) as SavedPage;
   return { etag: answer.etag, merged: answer.merged === true };
 }

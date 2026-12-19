@@ -55,6 +55,8 @@ struct SignedInView: View {
                 Tab("Notes", systemImage: "note.text", value: Shown.notes) {
                     NotesScreen(notes: notes)
                 }
+                // What other people here have shared that's yet to be looked at.
+                .badge(notes.newlyShared.notes + notes.newlyShared.lists)
             }
             if let mail = model.mail {
                 Tab("Mail", systemImage: "envelope", value: Shown.mail) {
@@ -89,6 +91,12 @@ struct SignedInView: View {
         }
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await model.refreshSession() }
+        }
+        .task(id: scenePhase == .active) {
+            while scenePhase == .active, !Task.isCancelled {
+                await model.notes?.readNew()
+                try? await Task.sleep(for: .seconds(60))
+            }
         }
         // A new-mail notification tapped: Mail, which shows the Inbox.
         .onChange(of: PhoneNotifications.mail.opened, initial: true) { _, show in

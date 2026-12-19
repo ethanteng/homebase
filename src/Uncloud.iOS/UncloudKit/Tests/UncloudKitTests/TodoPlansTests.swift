@@ -194,14 +194,14 @@ struct TodoPlansTests {
                 : .json(#"{"notes":[{"path":"Notes/Tea.html","title":"Tea","words":"","notebook":null,"changed":"2026-12-16T18:00:00Z","kind":"uncloud","editable":true,"shared":false,"favorite":true}],"next":null,"reading":0}"#)
         }
         let client = host.client()
-        #expect(try await client.notes(favorites: true).notes[0].favorite == true)
-        #expect(query(host.requests[0]) == ["favorites": "true"])
+        #expect(try await client.notes(NotesAsked(favorites: true)).notes[0].favorite == true)
+        #expect(query(host.requests[0]) == ["people": "true", "favorites": "true"])
         try await client.favoriteNote("Notes/Tea.html", false)
         #expect(host.requests[1].url!.path == "/api/notes/favorite")
         #expect(try sent(host.requests[1])["favorite"] as? Bool == false)
         _ = try await client.doneTodos()
         _ = try await client.doneTodos(in: "To-dos/House.html", before: "x")
-        #expect(query(host.requests[2]) == ["dated": "true"])
-        #expect(query(host.requests[3]) == ["list": "To-dos/House.html", "before": "x"])
+        #expect(query(host.requests[2]) == ["people": "true", "dated": "true"])
+        #expect(query(host.requests[3]) == ["people": "true", "list": "To-dos/House.html", "before": "x"])
     }
 }

@@ -29,7 +29,13 @@ let signedIn: boolean;
 let reading: number;
 let favorites: Set<string>;
 let refuse: boolean;
-let books: { path: string; name: string; from: string; notes: number }[];
+let books: { path: string; name: string; from: string; notes: number; withPeople?: boolean }[];
+/** What's somebody else's, by its address: whose, and what can be done with it. */
+let theirs: Map<string, { access: string; isNew?: boolean; leaves?: boolean; notebook?: string }>;
+let theirBooks: { path: string; name: string; access: string; isNew: boolean }[];
+let people: { id: string; name: string; access: string | null; notebook: string | null }[];
+let links: { id: string; url: string; access: string; createdAt: string; items: object[] }[];
+const PRIYA = { id: "u-priya", name: "Priya" };
 
 const evernote = (title: string, body: string) =>
   `<html><head><meta name="generator" content="Uncloud, from an Evernote export"></head><body><article class="page"><h1>${title}</h1>${body}</article></body></html>`;
@@ -49,8 +55,14 @@ function listed(url: URL) {
       shared: false,
       conflict: path.includes("sync-conflict"),
       favorite: favorites.has(path),
+      owner: null as typeof PRIYA | null,
+      access: null as string | null,
+      isNew: false,
+      leaves: false,
+      ...(theirs.has(path) && { owner: PRIYA, isNew: false, leaves: true, notebook: null, ...theirs.get(path) }),
     }))
     .reverse()
+    .filter((note) => note.owner || !url.searchParams.has("shared"))
     .filter((note) => !notebook || note.notebook === notebook)
     .filter((note) => note.favorite || !url.searchParams.has("favorites"))
     .filter((note) => !words || `${note.title} ${note.words}`.toLowerCase().includes(words));
@@ -82,11 +94,56 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (path === "/imports/job") return json({ job: null });
   if (path === "/imports/sources") return json({ accounts: [], places: [], suggestions: [], canAddFolders: false, canPickFolder: false, evernote: { folder: "Evernote" }, exports: [{ id: "notion", folder: "Notion" }] });
   if (path === "/uploads") return json([]);
-  if (path === "/shares") return json({ reachable: true, links: [] });
+  if (path === "/shares" && method === "POST") {
+    const [path] = body().paths;
+    const link = { id: "l1", url: "https://ada.example.com/s/abc", access: body().access, createdAt: "", items: [{ path, name: path, isDirectory: false, here: true }] };
+    links.push(link);
+    return json(link);
+  }
+  if (path.startsWith("/shares/")) {
+    if (method === "DELETE") links = [];
+    else links[0].access = body().access;
+    return json(links[0] ?? {});
+  }
+  if (path === "/shares") return json({ reachable: true, links });
+  if (path === "/notes/people") {
+    if (method === "PUT") people = people.map((one) => (one.id === body().person ? { ...one, access: body().access } : one));
+    return json({ people });
+  }
+  if (path === "/notes/shared/new") return json({ notes: [...theirs.values(), ...theirBooks].filter((one) => one.isNew).length, lists: 0 });
+  if (path === "/notes/shared/seen") {
+    for (const one of [theirs.get(at), theirBooks.find((book) => book.path === at)]) if (one) one.isNew = false;
+    return json({ seen: true });
+  }
+  if (path === "/notes/shared") {
+    server.pages.delete(at);
+    theirs.delete(at);
+    theirBooks = theirBooks.filter((book) => book.path !== at);
+    return json({ removed: true });
+  }
+  if (path.endsWith("/comments")) return json({ comments: [], commenting: true });
   if (path === "/files") return json({ path: at, entries: [...server.pages.keys()].filter((one) => one.startsWith(`${at}/`)).map((one) => ({ name: one.split("/").at(-1), path: one, isDirectory: false, size: 10, modifiedAt: "2026-01-01T00:00:00Z", preview: "page" })), skippedCount: 0, indexedAt: "" });
   try {
     if (path === "/notes" && method === "GET") return json(listed(url));
-    if (path === "/notes/notebooks" && method === "GET") return json({ notebooks: books, notes: server.pages.size, reading });
+    if (path === "/notes/notebooks" && method === "GET")
+      return json({
+        notebooks: books, notes: server.pages.size - theirs.size, reading, anyShared: theirs.size + theirBooks.length > 0, others: people.length > 0,
+        sharedNotebooks: theirBooks.map((book) => ({ ...book, owner: PRIYA })),
+      });
+    if (path === "/notes/notebooks" && method === "PATCH") {
+      const { name } = body();
+      const book = books.find((one) => one.path === at);
+      if (!book) return json({ detail: "That notebook is no longer here." }, 404);
+      const to = `${at.split("/")[0]}/${name}`;
+      if (books.some((one) => one.path === to)) return json({ detail: `There’s already something called “${name}” here. Choose another name.` }, 409);
+      for (const [page, says] of [...server.pages]) {
+        if (!page.startsWith(`${at}/`)) continue;
+        server.pages.delete(page);
+        server.pages.set(to + page.slice(at.length), says);
+      }
+      Object.assign(book, { path: to, name });
+      return json(book);
+    }
     if (path === "/notes/notebooks") {
       const made = { path: `Notes/${body().name}`, name: body().name, from: "notes", notes: 0 };
       books.push(made);
@@ -114,6 +171,13 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
       server.pages.delete(at);
       return json({ path: to, etag: "" });
     }
+    if (path === "/notes/shared/page" && method === "GET") {
+      const page = await host.load(at, new Headers(init?.headers).get("If-None-Match") ?? undefined);
+      if (!page) return new Response(null, { status: 304 });
+      const { etag, ...rest } = page;
+      return json({ ...rest, editable: theirs.get(at)!.access === "edit", favorite: favorites.has(at) }, 200, { ETag: etag });
+    }
+    if (path === "/notes/shared/page") return json(await host.save!(at, body().content, new Headers(init!.headers).get("If-Match")!, body()));
     if (path === "/files/page" && method === "GET") {
       const page = await host.load(at, new Headers(init?.headers).get("If-None-Match") ?? undefined);
       if (!page) return new Response(null, { status: 304 });
@@ -159,6 +223,10 @@ beforeEach(() => {
   favorites = new Set();
   refuse = false;
   books = [];
+  theirs = new Map();
+  theirBooks = [];
+  people = [];
+  links = [];
   vi.stubGlobal("fetch", vi.fn(serve));
 });
 
@@ -197,6 +265,27 @@ describe("Notes", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add files" });
     expect(await within(dialog).findAllByText(/Evernote/)).not.toHaveLength(0);
     expect(asked).toContainEqual(expect.stringContaining("GET /imports/sources/evernote/files"));
+  });
+
+  it("lists notes and manages share links on an older host without person sharing", async () => {
+    some();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/notes/notebooks") return json({ notebooks: books, notes: server.pages.size, reading });
+      if (url.pathname === "/api/notes/people") return json({ detail: "Not available here." }, 404);
+      return serve(input, init);
+    });
+    await openNotes();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(await screen.findByRole("button", { name: /Boiler service/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share “Boiler service”" });
+    const link = await within(dialog).findByRole("combobox", { name: "What anyone with the link can do" });
+    fireEvent.change(link, { target: { value: "view" } });
+    expect(await within(dialog).findByLabelText("Link")).toHaveValue("https://ada.example.com/s/abc");
+    fireEvent.change(link, { target: { value: "" } });
+    await waitFor(() => expect(within(dialog).queryByLabelText("Link")).toBeNull());
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("/api/notes/people"))).toBe(false);
   });
 
   it("lists them, the last changed first, with the first one open beside them", async () => {
@@ -267,6 +356,63 @@ describe("Notes", () => {
     await editor();
     await type("Beans");
     await waitFor(() => expect([...server.pages.keys()]).toContain("Notes/Garden/Beans.html"));
+  });
+
+  it("renames a notebook, with what's being typed in it saved first and open again where it is now", async () => {
+    some();
+    books.push({ path: "Evernote", name: "Evernote", from: "evernote", notes: 0 });
+    await openNotes();
+    await choose("All notes", "Travel");
+    await waitFor(() => expect(rows()).toEqual(["Lisbon in March"]));
+    await editor();
+    await type("Soon: ");
+    await choose("More for Travel", "Rename…");
+    const dialog = screen.getByRole("dialog", { name: "Rename “Travel”" });
+    const name = within(dialog).getByLabelText("Name");
+    expect(name).toHaveValue("Travel");
+    const rename = within(dialog).getByRole("button", { name: "Rename" });
+
+    // A name that can't be had is said where it was typed, and the note is still there to go on with.
+    books.push({ path: "Notes/Garden", name: "Garden", from: "notes", notes: 0 });
+    fireEvent.change(name, { target: { value: "Garden" } });
+    fireEvent.click(rename);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("already something called “Garden”");
+    await waitFor(() => expect(openSittings("own").find((one) => one.attached)?.state).toBeTruthy());
+    expect(server.says("Notes/Travel/Soon: Lisbon in March.html")).toContain("<h1>Soon: Lisbon in March</h1>");
+
+    fireEvent.change(name, { target: { value: "Trips" } });
+    fireEvent.click(rename);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "Trips" })).toBeInTheDocument();
+    await waitFor(() => expect(openSittings("own").find((one) => one.attached)?.path).toBe("Notes/Trips/Soon: Lisbon in March.html"));
+    await waitFor(() => expect(openSittings("own").find((one) => one.attached)?.state).toBeTruthy());
+    await type("Very ");
+    await waitFor(() => expect(server.says("Notes/Trips/Soon: Lisbon in March.html")).toContain("Very "));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect([...server.pages.keys()].filter((path) => path.startsWith("Notes/Travel"))).toEqual([]);
+
+    // Where more from Evernote is added keeps its name.
+    fireEvent.click(screen.getByRole("button", { name: "Trips" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Evernote" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More for Evernote" }));
+    expect(within(screen.getByRole("menu")).queryByText("Rename…")).toBeNull();
+  });
+
+  it("doesn't rename a notebook while something in it can't be saved", async () => {
+    some();
+    await openNotes();
+    await choose("All notes", "Travel");
+    await editor();
+    const sitting = openSittings("own").find((one) => one.attached)!;
+    const ending = vi.spyOn(sitting, "end").mockResolvedValue(null);
+    await choose("More for Travel", "Rename…");
+    const dialog = screen.getByRole("dialog", { name: "Rename “Travel”" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Trips" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("aren’t saved yet");
+    expect(asked.some((one) => one.startsWith("PATCH"))).toBe(false);
+    expect(openSittings("own")).toContain(sitting);
+    ending.mockRestore();
   });
 
   it("keeps a new note that's started the moment a notebook's list comes", async () => {
@@ -592,6 +738,120 @@ describe("signing out with something typed", () => {
     // Saved by then, and left, so it's named for its title too.
     await waitFor(() => expect([...server.pages.keys()]).toContain("Notes/Travel/Soon: Lisbon in March.html"), { timeout: 5000 });
     expect(server.says("Notes/Travel/Soon: Lisbon in March.html")).toContain("<h1>Soon: Lisbon in March</h1>");
+  });
+});
+
+describe("Notes shared with people here", () => {
+  const MAINE = ".shared/maine.html";
+  const PRINTER = ".shared/printer.html";
+  beforeEach(() => {
+    people = [{ ...PRIYA, access: null, notebook: null }, { id: "u-theo", name: "Theo", access: null, notebook: "view" }];
+    server.put("Notes/Boiler.html", "<h1>Boiler</h1><p>In the cellar.</p>");
+    server.put(PRINTER, "<h1>Printer</h1><p>Hold the button.</p>");
+    server.put(MAINE, "<h1>Maine</h1><p>July 3 to 10.</p>");
+    theirs.set(PRINTER, { access: "view", isNew: true });
+    theirs.set(MAINE, { access: "edit" });
+  });
+  const row = (name: string) => within(document.querySelector<HTMLElement>(".notes-rows")!).getByRole("button", { name: new RegExp(name) });
+
+  it("are among one's own, say whose they are, and are by themselves in the menu", async () => {
+    await openNotes();
+    await waitFor(() => expect(rows()).toEqual(["Maine", "Printer", "Boiler"]));
+    expect(row("Printer")).toHaveTextContent("Priya");
+    expect(within(row("Printer")).getByRole("img", { name: "New" })).toBeInTheDocument();
+    expect(row("Boiler")).not.toHaveTextContent("Priya");
+    expect(await screen.findByRole("button", { name: "Notes, 1 newly shared" })).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "All notes" }));
+    const item = within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: /Shared with me/ });
+    expect(within(item).getByLabelText("1 new")).toBeInTheDocument();
+    fireEvent.click(item);
+    await waitFor(() => expect(rows()).toEqual(["Maine", "Printer"]));
+
+    // Looked at, it isn't new.
+    fireEvent.click(row("Printer"));
+    await waitFor(() => expect(within(row("Printer")).queryByRole("img", { name: "New" })).toBeNull());
+    expect(await screen.findByRole("button", { name: "Notes" })).toBeInTheDocument();
+    expect(asked).toContain(`POST /notes/shared/seen?path=${encodeURIComponent(PRINTER)}`);
+  });
+
+  it("are typed in by whoever can, and only looked at by whoever can't", async () => {
+    await openNotes();
+    await editor();
+    const bar = () => document.querySelector<HTMLElement>(".page-bar")!;
+    await waitFor(() => expect(bar()).toHaveTextContent("Priya"));
+    expect(within(bar()).queryByRole("button", { name: "Share" })).toBeNull();
+    await type("Bring the lantern");
+    await waitFor(() => expect(server.says(MAINE)).toContain("Bring the lantern"));
+    expect(asked.some((one) => one.startsWith("PUT /files/page"))).toBe(false);
+    fireEvent.click(within(bar()).getByRole("button", { name: "More" }));
+    expect(within(await screen.findByRole("menu")).getAllByRole("menuitem").map((one) => one.textContent)).toEqual(["Download", "Remove from Shared with me"]);
+
+    fireEvent.click(row("Printer"));
+    await waitFor(() => expect(bar()).toHaveTextContent("View only"));
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+    // A favorite all the same, which is nobody's business but theirs.
+    fireEvent.click(within(bar()).getByRole("button", { name: "Favorite" }));
+    await waitFor(() => expect(favorites.has(PRINTER)).toBe(true));
+    fireEvent.click(within(bar()).getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from Shared with me" }));
+    await waitFor(() => expect(rows()).toEqual([expect.stringContaining("Maine"), "Boiler"]));
+    expect(await screen.findByText("Removed.")).toBeInTheDocument();
+  });
+
+  it("come by the notebook too, which is had off the list whole", async () => {
+    const home = ".shared/home";
+    theirBooks = [{ path: home, name: "Home", access: "edit", isNew: true }];
+    server.put(`${home}/Paint.html`, "<h1>Paint</h1>");
+    theirs.set(`${home}/Paint.html`, { access: "edit", notebook: home, leaves: false });
+    await openNotes();
+    await waitFor(() => expect(rows()).toContain("Paint"));
+    fireEvent.click(await screen.findByRole("button", { name: "All notes" }));
+    fireEvent.click(within(await screen.findByRole("group", { name: "Shared notebooks" })).getByRole("menuitemradio"));
+    await waitFor(() => expect(rows()).toEqual(["Paint"]));
+    await waitFor(() => expect(theirBooks[0].isNew).toBe(false));
+    // A note of one's own in it is made there.
+    fireEvent.click(screen.getByRole("button", { name: "New note" }));
+    await editor();
+    theirs.set(`${home}/Gutters.html`, { access: "edit", notebook: home, leaves: false });
+    await type("Gutters");
+    await waitFor(() => expect([...server.pages.keys()]).toContain(`${home}/Gutters.html`));
+
+    fireEvent.click(screen.getByRole("button", { name: "More for Home" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from Shared with me" }));
+    expect(await screen.findByText("Home removed.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "All notes" })).toBeInTheDocument();
+  });
+
+  it("are shared with each person as they're chosen, and with whoever has a link", async () => {
+    books = [{ path: "Notes/Travel", name: "Travel", from: "notes", notes: 0 }];
+    await openNotes();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(row("Boiler"));
+    fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share “Boiler”" });
+    const priya = await within(dialog).findByRole("combobox", { name: "What Priya can do" });
+    expect(within(priya).getAllByRole("option").map((one) => one.textContent)).toEqual(["Not shared", "Viewer", "Commenter", "Editor"]);
+    expect(dialog).toHaveTextContent("Viewer of its notebook");
+    fireEvent.change(priya, { target: { value: "edit" } });
+    await waitFor(() => expect(priya).toHaveValue("edit"));
+    expect(people[0].access).toBe("edit");
+    fireEvent.change(priya, { target: { value: "" } });
+    await waitFor(() => expect(people[0].access).toBeNull());
+
+    const link = within(dialog).getByRole("combobox", { name: "What anyone with the link can do" });
+    expect(link).toHaveValue("");
+    fireEvent.change(link, { target: { value: "view" } });
+    expect(await within(dialog).findByLabelText("Link")).toHaveValue("https://ada.example.com/s/abc");
+    fireEvent.change(link, { target: { value: "" } });
+    await waitFor(() => expect(within(dialog).queryByLabelText("Link")).toBeNull());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await choose("All notes", "Travel");
+    await choose("More for Travel", "Share…");
+    expect(await screen.findByRole("dialog", { name: "Share “Travel”" })).toBeInTheDocument();
+    expect(asked).toContain("GET /notes/people?path=Notes%2FTravel");
   });
 });
 

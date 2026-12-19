@@ -87,6 +87,7 @@ export function MenuItem({
   onClick,
   checked,
   look,
+  after,
   children,
 }: {
   icon?: ReactNode;
@@ -94,6 +95,8 @@ export function MenuItem({
   checked?: boolean;
   /** In red, for something that takes something away; or in the accent, for something new at the end of a list. */
   look?: "danger" | "accent";
+  /** What's at the end of its line, such as how many are new. */
+  after?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -107,6 +110,7 @@ export function MenuItem({
     >
       {icon}
       <span>{children}</span>
+      {after}
     </button>
   );
 }

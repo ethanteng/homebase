@@ -51,6 +51,7 @@ import AccountPanel from "./AccountPanel";
 import { forgetOutgoing } from "./mailOutbox";
 import { useMailUnread } from "./mailUnread";
 import { useChatAttention } from "./chatAttention";
+import { useNewShared } from "./newShared";
 import { useUnseenComments } from "./comments";
 import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
@@ -498,6 +499,8 @@ export default function App() {
     library?.rootPath != null ? (signedIn ?? null) : null,
     signedOut,
   );
+  // Notes and lists people here have shared that are yet to be looked at, beside Notes and To-dos.
+  const [newShared, sawShared] = useNewShared(library?.rootPath != null ? (signedIn ?? null) : null, signedOut);
   // A file to open in My files once its folder is listed, from a comment on it.
   const [opening, setOpening] = useState<string | null>(null);
   const opened = useCallback(() => setOpening(null), []);
@@ -936,8 +939,8 @@ export default function App() {
             })}
             {navItem("sync", <Laptop size={18} />, "Computers", { disabled: !hasFolder })}
             {backupsAvailable && navItem("backups", <History size={18} />, "Backups", { disabled: !hasFolder })}
-            {navItem("notes", <NotebookPen size={20} />, "Notes", { disabled: !hasFolder })}
-            {navItem("todos", <ListTodo size={18} />, "To-dos", { disabled: !hasFolder })}
+            {navItem("notes", <NotebookPen size={20} />, "Notes", { disabled: !hasFolder, unread: newShared.notes, kind: "newly shared" })}
+            {navItem("todos", <ListTodo size={18} />, "To-dos", { disabled: !hasFolder, unread: newShared.lists, kind: "newly shared" })}
             {(mailOn || view === "mail" || view === "mailAccounts") && (
               <>
                 {navItem("mail", <MailIcon size={20} />, "Mail", { disabled: !hasFolder, unread: mailUnread })}
@@ -1112,6 +1115,8 @@ export default function App() {
                   onShowLinks={() => show("shares")}
                   onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
                   onChanged={filesChanged}
+                  newShared={newShared.notes}
+                  onSawShared={sawShared}
                   revision={revision}
                   status={arrivals}
                 />
@@ -1137,6 +1142,7 @@ export default function App() {
                   isAdmin={me.isAdmin}
                   onShowLinks={() => show("shares")}
                   onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
+                  onSawShared={sawShared}
                 />
               </Later>
             ) : view === "passwords" ? (
