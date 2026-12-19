@@ -40,7 +40,7 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
     {
         calendars.PersonChanged += Poke;
         push.Unreached += Owe;
-        _looking = Task.Run(LookNowAndThenAsync);
+        _looking = LookNowAndThenAsync();
     }
 
     /// <summary>Something of this person's has changed that they could be reminded of. It's looked at in a moment.</summary>
@@ -65,11 +65,21 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
 
     private async Task LookNowAndThenAsync()
     {
+        var reconcile = true;
         while (!_stop.IsCancellationRequested)
         {
             try
             {
-                foreach (var person in devices.People(options.Clock.GetUtcNow())) await LookAsync(person);
+                var people = devices.People(options.Clock.GetUtcNow());
+                if (reconcile)
+                {
+                    // A phone registered before this run may still have reminders that were cancelled before we stopped.
+                    // Make it look once even if there is nothing left, and keep retrying if the wake fails.
+                    lock (_lock) _owed.UnionWith(people);
+                    reconcile = false;
+                    await Task.Yield();
+                }
+                foreach (var person in people) await LookAsync(person);
             }
             catch (Exception error) when (error is SqliteException or LibraryException or IOException or UnauthorizedAccessException)
             {

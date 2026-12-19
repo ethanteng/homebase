@@ -201,6 +201,26 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         Assert.Empty(await _relay.ToldAsync(0));
     }
 
+    [Fact]
+    public async Task A_phone_with_a_failed_cancellation_is_woken_when_the_host_starts_again()
+    {
+        await using (var host = Host())
+        {
+            var owner = await _home.OwnerAsync(host);
+            await Ok(await owner.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+            var todo = (await AddTodoAsync(owner, "Call the plumber", Tomorrow, "15:00")).GetProperty("id").GetString()!;
+            Assert.Equal(Woken, await _relay.ToldAsync(1));
+            _relay.Answer = HttpStatusCode.BadGateway;
+            await Ok(await owner.DeleteAsync($"/api/notes/todos/{todo}"));
+            Assert.Equal(Woken, await _relay.ToldAsync(1));
+        }
+
+        _relay.Answer = HttpStatusCode.OK;
+        await using var again = Host();
+        _ = again.Services;
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+    }
+
     private static async Task<string> BadgeAsync(HttpClient client)
     {
         var badge = await Ok(await client.GetAsync("/api/badge"));
