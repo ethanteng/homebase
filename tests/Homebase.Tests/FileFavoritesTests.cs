@@ -284,6 +284,69 @@ public sealed class FileFavoritesTests : IDisposable
         }
     }
 
+    /// <summary>What to copy, asked for only once it's let go of: a copy that's under way until then, however long it takes.</summary>
+    private sealed class HeldUp(string path) : IReadOnlyList<string>, IDisposable
+    {
+        private readonly ManualResetEventSlim _go = new(), _asked = new();
+
+        public int Count => 1;
+        public string this[int index] => path;
+        public void Asked() => Assert.True(_asked.Wait(TimeSpan.FromSeconds(30)));
+        public void Dispose() => _go.Set();
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            _asked.Set();
+            _go.Wait(TimeSpan.FromSeconds(60));
+            yield return path;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public async Task They_are_listed_and_starred_while_a_rename_waits_for_a_long_copy()
+    {
+        var (owner, _) = await StartAsync("big.mov", "old.txt", "a.txt", "b.txt");
+        (await StarAsync(owner, "a.txt")).EnsureSuccessStatusCode();
+        (await StarAsync(owner, "old.txt")).EnsureSuccessStatusCode();
+        var userId = _app.Services.GetRequiredService<UserStore>().List().Single().Id;
+        var library = _app.Services.GetRequiredService<UserWorkspaces>().For(userId).Library;
+        Task copy;
+        Task<HttpResponseMessage> rename;
+        using (var copied = new HeldUp("big.mov"))
+        {
+            copy = Task.Run(() => library.CopyAsync(copied, "", CancellationToken.None));
+            copied.Asked();
+            rename = owner.PostAsJsonAsync("/api/files/rename", new { path = "old.txt", name = "new.txt" });
+            Assert.NotSame(rename, await Task.WhenAny(rename, Task.Delay(300)));
+
+            Assert.Equal(["a.txt", "old.txt"], await FavoritesAsync(owner).WaitAsync(TimeSpan.FromSeconds(10)));
+            (await StarAsync(owner, "b.txt").WaitAsync(TimeSpan.FromSeconds(10))).EnsureSuccessStatusCode();
+        }
+        await copy;
+        (await rename).EnsureSuccessStatusCode();
+        Assert.Equal(["a.txt", "b.txt", "new.txt"], await FavoritesAsync(owner));
+    }
+
+    [Fact]
+    public async Task One_that_cannot_be_read_does_not_hide_the_others()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (owner, root) = await StartAsync("Shut/a.txt", "b.txt");
+        foreach (var path in new[] { "Shut/a.txt", "b.txt" }) (await StarAsync(owner, path)).EnsureSuccessStatusCode();
+        var shut = Path.Combine(root, "Shut");
+        File.SetUnixFileMode(shut, UnixFileMode.None);
+        try
+        {
+            // Nothing is shut to an administrator.
+            if (Environment.IsPrivilegedProcess) return;
+            Assert.Equal(["b.txt"], await FavoritesAsync(owner));
+        }
+        finally { File.SetUnixFileMode(shut, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+        Assert.Equal(["Shut/a.txt", "b.txt"], await FavoritesAsync(owner));
+    }
+
     [Fact]
     public async Task A_drive_that_is_not_connected_is_said_to_be_rather_than_having_no_favorites()
     {

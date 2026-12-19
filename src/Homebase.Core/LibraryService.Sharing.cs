@@ -70,38 +70,14 @@ public sealed partial class LibraryService
     }
 
     /// <summary>
-    /// What is at each of these now, leaving out any with nothing there. A drive that isn't connected is said to be, rather
-    /// than everything on it seeming to have gone.
+    /// What is at each of these now, leaving out any with nothing there, and any that can't be read, which mustn't hide the
+    /// rest. A drive that isn't connected, or goes while they're being looked for, is said to be, rather than everything on
+    /// it seeming to have gone.
     /// </summary>
     public IReadOnlyList<LibraryEntry> FindAll(IEnumerable<string> paths)
     {
         PathPolicy.Resolve(root, "");
-        var entries = new List<LibraryEntry>();
-        foreach (var path in paths)
-        {
-            try
-            {
-                var fullPath = PathPolicy.Resolve(root, path);
-                var relative = Relative(fullPath);
-                if (relative.Length == 0) continue;
-                // Exists returns false for I/O and access failures as well as for missing files.
-                // Reading attributes lets us distinguish those cases rather than show an empty list.
-                var attributes = File.GetAttributes(fullPath);
-                if (attributes.HasFlag(FileAttributes.Directory))
-                    entries.Add(new LibraryEntry(Path.GetFileName(fullPath), relative, true, null, Directory.GetLastWriteTimeUtc(fullPath)));
-                else
-                {
-                    var file = new FileInfo(fullPath);
-                    entries.Add(new LibraryEntry(file.Name, relative, false, file.Length, file.LastWriteTimeUtc));
-                }
-            }
-            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
-                || error is LibraryException { Code: "invalid_path" })
-            {
-                // A missing file, or one replaced by a path we cannot expose, is left out.
-            }
-        }
-        // The volume may have disappeared during the last lookup (or while paths were enumerated).
+        var entries = paths.Select(Find).OfType<LibraryEntry>().ToArray();
         PathPolicy.Resolve(root, "");
         return entries;
     }

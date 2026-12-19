@@ -946,7 +946,7 @@ app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, User
 // say, is left out, and is one again if it comes back.
 app.MapGet("/api/files/favorites", async (CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
-    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
+    using var turn = await favorites.BriefTurnAsync(user.Id, cancellationToken);
     var starred = favorites.Paths(user.Id);
     // In the same order each time, which the apps then sort by name: two in different folders can share one.
     var paths = starred.Order(StringComparer.OrdinalIgnoreCase);
@@ -955,7 +955,7 @@ app.MapGet("/api/files/favorites", async (CurrentUser user, UserWorkspaces works
 
 app.MapPost("/api/files/favorite", async (string? path, FavoriteFile request, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
-    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
+    using var turn = await favorites.BriefTurnAsync(user.Id, cancellationToken);
     // Only something there can be made one; anything can stop being one.
     if (request.Favorite) favorites.Add(user.Id, workspaces.For(user.Account).Library.PathOf(path));
     else favorites.Remove(user.Id, path ?? "");

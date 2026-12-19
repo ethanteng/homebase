@@ -4414,7 +4414,8 @@ dialog.side-sheet::backdrop {
   font-size: 14px;
 }
 .file-panel + .edit-notice,
-.page-heading + .edit-notice {
+.page-heading + .edit-notice,
+.main-content > .edit-notice {
   margin-bottom: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;

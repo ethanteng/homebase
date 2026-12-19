@@ -15,20 +15,35 @@ public sealed class FileFavorites(ControlDatabase database, HostService host)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
 
+    /// <summary>How long listing favorites, or changing one, waits for files being moved or deleted.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2);
+
     /// <summary>
-    /// Take a turn before changing a favorite or moving/deleting its file, and hold it through updating favorites.
-    /// Otherwise a star of the new path could be mistaken for a stale favorite of the destination.
+    /// A turn at moving or deleting this account's files, held until their favorites have followed. Otherwise a star given
+    /// to a file where it has just gone could be taken for one left there by something else.
     /// </summary>
     public async Task<IDisposable> TurnAsync(string userId, CancellationToken cancellationToken)
     {
-        var turns = _turns.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        var turns = Turns(userId);
         await turns.WaitAsync(cancellationToken);
         return new Turn(turns);
     }
 
-    private sealed class Turn(SemaphoreSlim turns) : IDisposable
+    /// <summary>
+    /// The same for listing favorites or changing one, but only for as long as a move takes. Files wait their turn behind a
+    /// copy, which can take an hour, and nothing has been moved until it's over, so there's nothing to wait for.
+    /// </summary>
+    public async Task<IDisposable> BriefTurnAsync(string userId, CancellationToken cancellationToken)
     {
-        public void Dispose() => turns.Release();
+        var turns = Turns(userId);
+        return new Turn(await turns.WaitAsync(Patience, cancellationToken) ? turns : null);
+    }
+
+    private SemaphoreSlim Turns(string userId) => _turns.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+
+    private sealed class Turn(SemaphoreSlim? turns) : IDisposable
+    {
+        public void Dispose() => turns?.Release();
     }
 
     /// <summary>Where each of this account's favorites is, whether or not anything is there just now.</summary>
