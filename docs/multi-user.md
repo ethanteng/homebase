@@ -91,6 +91,13 @@ calendar_accounts(id, user_id → users.id, provider, address, name, server, use
   google_app, created_at, status)               -- docs/calendar.md
 booking_names(name, user_id → users.id, current, created_at)
 booking_manage(token_hash, user_id → users.id, booking_id)
+
+connected_apps(id, user_id → users.id, client_id, name, host, connected_at, used_at)
+  UNIQUE (user_id, client_id)                   -- docs/connected-apps.md
+connected_app_mail(app_id → connected_apps.id, account_id → mail_accounts.id)
+connected_app_keys(id, app_id → connected_apps.id, renew_hash, before_hash, renewed_at, expires_at)
+connected_app_access(token_hash, key_id → connected_app_keys.id, expires_at)
+connected_app_activity(id, app_id → connected_apps.id, at, kind, what, detail)
 ```
 
 The child tables cascade on user delete, so removing an account cannot strand a live session
@@ -283,7 +290,8 @@ without a certificate.
   belongs to a tool built for it; the README says which.
 - **No invitations, e-mail, or password reset by mail.** An admin sets a password and hands it
   over. Self-service recovery needs a mail path Uncloud doesn't have.
-- **No audit log** of who read what.
+- **No audit log** of who read what, but for what a [connected app](connected-apps.md#activity) read of somebody's mail,
+  which they alone see.
 
 ## Syncing with your own computers
 

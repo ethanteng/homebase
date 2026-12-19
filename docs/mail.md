@@ -961,6 +961,8 @@ What's built: every word typed has to be found, each as the start of a word (`in
 across everything but Trash, or within one mailbox. The apps search everything but Trash from any
 mailbox except All Mail, where they search what's in it.
 
+Claude, or another AI, can search and read it too, where somebody lets it: [connected apps](connected-apps.md).
+
 ## Everybody's own
 
 - **Each mail account belongs to one Uncloud account.** Its password, its copy and its index are
