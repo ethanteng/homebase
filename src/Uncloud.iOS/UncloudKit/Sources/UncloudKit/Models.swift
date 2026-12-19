@@ -118,6 +118,9 @@ public struct DirectoryListing: Decodable, Sendable, Equatable {
     /// people here.
     public let isNew: Bool?
 
+    /// A host that supports sharing can have shared favorites even with no files of one's own.
+    public var canBrowseFavorites: Bool { favorite != nil && (isNew != nil || !entries.isEmpty) }
+
     public init(path: String, entries: [LibraryEntry], skippedCount: Int, favorite: Bool? = nil, owner: NoteOwner? = nil,
                 access: String? = nil, isNew: Bool? = nil) {
         self.path = path

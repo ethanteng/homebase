@@ -225,7 +225,7 @@ struct FolderView: View {
     }
 
     /// The way to the favorites, over the files at the top, from a host that keeps them.
-    private var offersFavorites: Bool { folder == .top && term.isEmpty && listing?.favorite != nil && !shown.isEmpty }
+    private var offersFavorites: Bool { folder == .top && term.isEmpty && listing?.canBrowseFavorites == true }
 
     /// The way to what other people here share, even with nothing of one's own, from a host that lets them.
     private var offersShared: Bool { folder == .top && term.isEmpty && listing?.isNew != nil }

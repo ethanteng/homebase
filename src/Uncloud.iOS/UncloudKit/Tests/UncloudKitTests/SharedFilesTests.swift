@@ -39,6 +39,15 @@ struct SharedFilesTests {
         #expect(try JSONDecoder.uncloud().decode(NewlyShared.self, from: Data(#"{"notes":1,"lists":0}"#.utf8)).files == nil)
     }
 
+    @Test func anEmptyFolderCanHaveSharedFavorites() {
+        let shared = DirectoryListing(path: "", entries: [], skippedCount: 0, favorite: false, isNew: false)
+        let older = DirectoryListing(path: "", entries: [], skippedCount: 0, favorite: false)
+        let noFavorites = DirectoryListing(path: "", entries: [], skippedCount: 0, isNew: false)
+        #expect(shared.canBrowseFavorites)
+        #expect(!older.canBrowseFavorites)
+        #expect(!noFavorites.canBrowseFavorites)
+    }
+
     @Test func sharesOnesOwnAndSaysWhatsBeenLookedAt() async throws {
         let host = StubHost { request in
             request.url!.path == "/api/files/people"
