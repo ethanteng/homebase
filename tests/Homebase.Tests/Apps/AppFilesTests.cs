@@ -177,6 +177,25 @@ public sealed class AppFilesTests : AppTestBase
     }
 
     [Fact]
+    public async Task An_exclusion_follows_however_the_folder_was_spelled_when_it_was_left_out()
+    {
+        await using var host = CreateApp();
+        var (ada, root) = await FilesAsync(this, host);
+        if (!Directory.Exists(Path.Combine(root, "medical"))) return;
+        // Kept as it's really called, whatever was sent.
+        await using var app = await UsingAsync(host, ada, files: "names", leftOut: "medical");
+        var id = await AppAsync(ada);
+        Assert.Equal("Medical", (await ReadAsync(ada, $"/api/apps/{id}")).GetProperty("leftOut")[0].GetString());
+
+        // Given capitals in the Finder, it's the same folder, and still is once it's renamed here.
+        Directory.Move(Path.Combine(root, "Medical"), Path.Combine(root, "MEDICAL"));
+        Assert.DoesNotContain("Results.txt", Names(await CallAsync(app, "search_files", ("query", "results"))));
+        await SendAsync(ada, HttpMethod.Post, "/api/files/rename", new { path = "MEDICAL", name = "Health" });
+        Assert.Contains("Health", (await ReadAsync(ada, $"/api/apps/{id}")).GetProperty("leftOut").EnumerateArray().Select(folder => folder.GetString()));
+        Assert.DoesNotContain("Results.txt", Names(await CallAsync(app, "search_files", ("query", "results"))));
+    }
+
+    [Fact]
     public async Task New_paths_and_redacted_files_never_inherit_cached_words()
     {
         await using var host = CreateApp();

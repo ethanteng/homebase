@@ -129,20 +129,18 @@ public sealed class FilesForApps(HostService host, UserWorkspaces workspaces, Us
     /// </summary>
     private static Func<string, bool> May(LibraryService library, AppMay may)
     {
-        var areas = NotesService.Areas.Select(area => library.TopFolder(area.Folder)).OfType<string>().Select(Fold).ToArray();
-        var leftOut = may.LeftOut.Select(Fold).ToArray();
+        var areas = NotesService.Areas.Select(area => library.TopFolder(area.Folder)).OfType<string>().Select(AppMay.Plain).ToArray();
+        var leftOut = may.LeftOut.Select(AppMay.Plain).ToArray();
         return path =>
         {
-            var at = Fold(path);
+            var at = AppMay.Plain(path);
             if (leftOut.Any(folder => Within(at, folder))) return false;
             if (!areas.Any(area => Within(at, area))) return true;
             return may.Notes != AppNotes.None && !PageSource.IsPage(path) && library.Find(path) is { IsDirectory: false };
         };
 
-        static bool Within(string path, string folder) =>
-            path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
         // However the drive tells names apart, one that could be the folder that's left out is taken for it.
-        static string Fold(string path) => path.Trim('/').Normalize(NormalizationForm.FormC);
+        static bool Within(string path, string folder) => AppMay.Within(path, folder, StringComparison.OrdinalIgnoreCase);
     }
 
     // ───────────────────────────── Keeping up ─────────────────────────────

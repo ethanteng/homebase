@@ -310,6 +310,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     {
         if (paths is null || paths.Count == 0) throw new LibraryException("Choose at least one file or folder.");
         var items = new List<Item>();
+        var listed = new Dictionary<string, FolderNames>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
             var fullPath = PathPolicy.Resolve(root, path);
@@ -318,7 +319,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             var isDirectory = Directory.Exists(fullPath);
             if (!isDirectory && !File.Exists(fullPath))
                 throw new LibraryException($"“{Path.GetFileName(fullPath)}” is no longer here. Refresh and try again.", "not_found");
-            fullPath = SpelledPath(fullPath);
+            fullPath = SpelledPath(fullPath, listed);
             relative = Relative(fullPath);
             if (items.All(item => item.FullPath != fullPath)) items.Add(new Item(relative, fullPath, isDirectory));
         }

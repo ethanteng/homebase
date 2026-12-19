@@ -34,6 +34,13 @@ public sealed record AppMay(
     /// <summary>Whether there'd be nothing for it to do here at all.</summary>
     public bool Nothing => Mail.Count == 0 && Notes == AppNotes.None && Files == AppFiles.None;
 
+    /// <summary>A path for holding against a folder that's left out: with its accents written the one way.</summary>
+    internal static string Plain(string path) => path.Trim('/').Normalize(System.Text.NormalizationForm.FormC);
+
+    /// <summary>Whether something is a folder, or in it.</summary>
+    internal static bool Within(string path, string folder, StringComparison names) =>
+        path.Equals(folder, names) || path.StartsWith(folder + "/", names);
+
     /// <summary>One of these as the app's page and the database say it, such as “change”.</summary>
     public static string Said<T>(T level) where T : struct, Enum => level.ToString().ToLowerInvariant();
 
@@ -256,10 +263,15 @@ public sealed partial class ConnectedApps(ControlDatabase database, AppOptions o
                      "SELECT app_id, path FROM connected_app_left_out WHERE app_id IN (SELECT id FROM connected_apps WHERE user_id = $user)",
                      reader => (reader.GetString(0), reader.GetString(1)), ("$user", userId)))
         {
-            if (Now(path) is var now && now == path) continue;
+            var now = Now(path);
+            var exactly = now != path;
+            // What's left out is told by its name however that's spelled (FilesForApps.May), so it's followed the same way. One
+            // that's only spelled alike can be another folder, on a drive that tells them apart: then both are left out.
+            if (!exactly) now = Now(path, loosely: true);
+            if (now == path) continue;
             // It can have been kept out of both.
             Sql.Run(connection, transaction, "INSERT OR IGNORE INTO connected_app_left_out(app_id, path) VALUES ($app, $now)", ("$app", app), ("$now", now));
-            Sql.Run(connection, transaction, "DELETE FROM connected_app_left_out WHERE app_id = $app AND path = $path", ("$app", app), ("$path", path));
+            if (exactly) Sql.Run(connection, transaction, "DELETE FROM connected_app_left_out WHERE app_id = $app AND path = $path", ("$app", app), ("$path", path));
         }
         foreach (var change in Changes(connection, transaction, "a.user_id = $user", ("$user", userId)))
         {
@@ -273,8 +285,12 @@ public sealed partial class ConnectedApps(ControlDatabase database, AppOptions o
         }
         transaction.Commit();
 
-        string Now(string path) => moves.Aggregate(path, (at, move) => at == move.From ? move.To
-            : at.StartsWith(move.From + "/", StringComparison.Ordinal) ? move.To + at[move.From.Length..] : at);
+        string Now(string path, bool loosely = false) => moves.Aggregate(path, (at, move) =>
+        {
+            var from = loosely ? AppMay.Plain(move.From) : move.From;
+            var whole = loosely ? AppMay.Plain(at) : at;
+            return AppMay.Within(whole, from, loosely ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? move.To + whole[from.Length..] : at;
+        });
     }
 
     /// <summary>Whether any of this person's apps may look inside their files, which is all the copy of their words is kept for.</summary>

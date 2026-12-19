@@ -190,7 +190,8 @@ and a hash of what the note said once the app was done with it. What it said bef
   again. Only while the note says what the app left. Once somebody has typed in it, undoing would lose that, so it's
   refused, and the line over the note goes.
 - **Changes an app makes one after another** to a note nobody else has touched, within an hour of each other, are one
-  change: one line, one thing to undo, and one version in Trash. An app often takes several goes at one thing.
+  change: one line, one thing to undo, and one version in Trash. An app often takes several goes at one thing. If that
+  version has gone from Trash, the next one starts a change of its own.
 - **A note or notebook it made** goes to Trash, if nobody has added to it, shared it or commented on it since: Trash wouldn't
   bring that back. **One it deleted** comes back from there. **One it moved or renamed** goes back, to its notebook by whatever
   name that has now.
@@ -198,7 +199,8 @@ and a hash of what the note said once the app was done with it. What it said bef
 The line is over the note in the web app until it's put away, undone and put away, or the person types in the note. Until
 then the list of notes has the app's letter beside it. **See changes** marks the words that are new and shows those that
 went, in the note itself, without changing it: `NoteDiff.cs` works it out by lines and then by words, and the editor draws it
-over the page. An app's page under My account has the same for every change, and **Changes** to see only those.
+over the page. An app's page under My account has the same for every change, and **Changes** to see only those. It also says
+what the words don't: where a link went and goes now, which picture it is, and a line's day, time and repeat.
 
 ### Files
 
@@ -213,10 +215,11 @@ carry off a folder of documents, only look things up in them a little at a time,
 
 Notes and to-do lists aren't files here. What's attached to a note is, for an app that may read notes.
 
-**Folders left out.** Nothing in one is found or counted, by name or by what's in it, not even among files still to be read, and asking for the folder itself is
-answered as if there were none. They're followed when they're renamed or moved in Uncloud. One that's deleted stays on the
-list, so that it's still left out if it's put back. One that's renamed on a laptop is a new folder to Uncloud, and isn't left
-out. Two names that differ only in capitals or in how an accent is written count as one. At most 200 for an app.
+**Folders left out.** Nothing in one is found or counted, by name or by what's in it, not even among files still to be
+read, and asking for the folder itself is answered as if there were none. They're followed when they're renamed or moved
+in Uncloud, however they're spelled. One that's deleted stays on the list, so that it's still left out if it's put back.
+One that's renamed on a laptop is a new folder to Uncloud, and isn't left out. Two names that differ only in capitals or
+in how an accent is written count as one. At most 200 for an app.
 
 **Held back**, as sign-in codes in mail are: saved passwords exported from a browser or a password manager, recovery codes,
 private keys, recovery phrases, and saved messages with a sign-in code in them (`SecretFiles`). They're found by their names
@@ -252,8 +255,10 @@ file_search(name, words)                                 -- what to find it by
 - It's made when an app is first let look inside files, and **deleted when none may any more**. Nothing is read for anybody
   who hasn't. It's left out of backups, and readable only by the account Uncloud runs as.
 - The files are looked over, and none opened, every six hours and whenever an app searches, at most every ten seconds. Those
-  that are new or changed are read: documents first, then PDFs, then pictures, the newest of each first. One that's been
-  moved isn't read again.
+  that are new or changed are read: documents first, then PDFs, then pictures, the newest of each first. One
+  that's been moved or renamed, or is in a folder that has, is read again: nothing about a file says for sure that it's the
+  one that was somewhere else, and taking another for it would show an app words from a folder it's kept out of. What was read
+  of a file goes as soon as it's seen to have changed.
 - A search says how many files are still to be read (`stillReading`). If it's only a few, it waits up to two seconds for them.
 - At most 1,000,000 characters of a file are kept, and none are read when the drive has less than a gigabyte to spare.
 
@@ -285,7 +290,7 @@ For the person signed in, under the same rules as the rest of `/api`:
 | `POST /api/apps/changes/{id}/undo`, `…/redo` | Undoes a change, or does it again, and says where the note is now. |
 | `DELETE /api/apps/{id}` | Disconnects it. |
 | `GET /api/apps/ask?…` | What `/connect` shows, from its own query: `name`, `host`, `onThisComputer`, `accounts`, and `notes`, `files` and `leftOut` as they were chosen the last time. Or `back`, where to send the browser for the app to hear what it got wrong. |
-| `POST /api/apps/ask?…` | `{ allow, accounts, notes, files, leftOut }`, answered with `back`. |
+| `POST /api/apps/ask?…` | `{ allow, accounts, notes, files, leftOut }`, answered with `back`. Any of the last three that isn't there stays as it was. |
 | `GET`, `PUT /api/host/apps` | For an administrator: `{ on }`, whether it's `reachable`, and the names of the `people` with an app. |
 
 ## Still open

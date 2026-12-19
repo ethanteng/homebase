@@ -314,11 +314,14 @@ internal static class AppEndpoints
         app.Id, app.Name, app.Host, app.ConnectedAt, app.UsedAt, accounts = app.Mail.Count, notes = AppMay.Said(app.May.Notes), files = AppMay.Said(app.May.Files)
     };
 
-    /// <summary>A folder to keep an app out of, which has to be one of the person's own.</summary>
-    private static string Folder(UserWorkspaces workspaces, CurrentUser user, string path) =>
-        workspaces.For(user.Account).Library.Find(path) is { IsDirectory: true } folder
-            ? folder.Path
+    /// <summary>A folder to keep an app out of, which has to be one of the person's own, as it's really called: it's followed by that.</summary>
+    private static string Folder(UserWorkspaces workspaces, CurrentUser user, string path)
+    {
+        var library = workspaces.For(user.Account).Library;
+        return library.Find(path) is { IsDirectory: true }
+            ? library.PathOf(path)
             : throw new LibraryException("That folder is no longer here. Choose another.", "not_found");
+    }
 
     private static object Describe(MailAccount account, bool on) => new { account.Id, account.Address, service = account.ProviderName, account.Color, on };
 
