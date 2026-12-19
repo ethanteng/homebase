@@ -146,17 +146,18 @@ public sealed class AppReadingTests : AppTestBase
         var office = (await CallAsync(claude, "search_mail", ("query", "leaks"))).GetProperty("conversations")[0].GetProperty("id").GetString();
 
         var id = (await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps")[0].GetProperty("id").GetString();
-        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { accounts = new[] { home } })).EnsureSuccessStatusCode();
+        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { account = work, on = false })).EnsureSuccessStatusCode();
         Assert.Empty(Subjects(await CallAsync(claude, "search_mail", ("query", "leaks"))));
         Assert.Contains("can’t read it", await ProblemAsync(claude, "read_mail_conversation", ("id", office)));
         var refused = await ProblemAsync(claude, "search_mail", ("account", _work.Address));
         Assert.Contains($"It can read {_home.Address}", refused);
 
-        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { accounts = Array.Empty<string>() })).EnsureSuccessStatusCode();
+        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { account = home, on = false })).EnsureSuccessStatusCode();
         Assert.Contains("isn’t allowed to read any mail account", await ProblemAsync(claude, "search_mail"));
 
         // An account that's disconnected goes from the app too, with the copy that's kept.
-        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { accounts = new[] { home, work } })).EnsureSuccessStatusCode();
+        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { account = home, on = true })).EnsureSuccessStatusCode();
+        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { account = work, on = true })).EnsureSuccessStatusCode();
         (await ada.DeleteAsync($"/api/mail/accounts/{work}?keep=true")).EnsureSuccessStatusCode();
         Assert.Contains("can’t read it", await ProblemAsync(claude, "read_mail_conversation", ("id", office)));
         Assert.Equal(1, (await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps")[0].GetProperty("accounts").GetInt32());

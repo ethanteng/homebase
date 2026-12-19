@@ -34,7 +34,7 @@ public sealed class AppOwnerTests : AppTestBase
         var bo = await app.AddUserAsync(ada, "bo", isAdmin: true, mail: true);
         Assert.Empty((await bo.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await bo.GetAsync($"/api/apps/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await bo.PatchAsJsonAsync($"/api/apps/{id}", new { accounts = new[] { home } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bo.PatchAsJsonAsync($"/api/apps/{id}", new { account = home, on = true })).StatusCode);
         (await bo.DeleteAsync($"/api/apps/{id}")).EnsureSuccessStatusCode();
         Assert.Single((await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps").EnumerateArray());
         // Nor can an app be given somebody else's mail.
@@ -112,6 +112,58 @@ public sealed class AppOwnerTests : AppTestBase
         Assert.Single((await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps").EnumerateArray());
         await using var claude = await OpenAsync(app, first);
         Assert.Equal(["Roof of the office"], Subjects(await CallAsync(claude, "search_mail")));
+    }
+
+    [Fact]
+    public async Task Account_edits_from_stale_tabs_do_not_restore_other_grants()
+    {
+        await using var app = CreateApp();
+        var (ada, home, work) = await SetUpAsync(app);
+        var (access, _) = await ConnectAsync(app, ada, home, work);
+        var id = (await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps")[0].GetProperty("id").GetString();
+        (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { account = work, on = false })).EnsureSuccessStatusCode();
+        // The other tab still shows both accounts as enabled, but only switches Home off.
+        var reply = await ada.PatchAsJsonAsync($"/api/apps/{id}", new { account = home, on = false });
+        reply.EnsureSuccessStatusCode();
+        Assert.All((await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accounts").EnumerateArray(),
+            account => Assert.False(account.GetProperty("on").GetBoolean()));
+        await using var claude = await OpenAsync(app, access);
+        Assert.Contains("isn’t allowed to read any mail account", await ProblemAsync(claude, "search_mail"));
+        // A cached client sending the old whole-list shape must fail closed.
+        Assert.Equal(HttpStatusCode.BadRequest, (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { accounts = new[] { work } })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pending_approvals_cannot_undo_later_permission_changes(bool disconnect)
+    {
+        await using var app = CreateApp();
+        var (ada, home, work) = await SetUpAsync(app);
+        var (access, _) = await ConnectAsync(app, ada, home, work);
+        var code = CodeIn(await AnswerAsync(ada, Query(), true, home, work));
+        var id = (await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps")[0].GetProperty("id").GetString();
+        if (disconnect) (await ada.DeleteAsync($"/api/apps/{id}")).EnsureSuccessStatusCode();
+        else (await ada.PatchAsJsonAsync($"/api/apps/{id}", new { account = work, on = false })).EnsureSuccessStatusCode();
+        await RefusedAsync("invalid_grant", await TradeAsync(app, code));
+        var connected = (await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps").EnumerateArray().ToList();
+        if (disconnect) Assert.Empty(connected);
+        else Assert.Equal(1, Assert.Single(connected).GetProperty("accounts").GetInt32());
+        // Fresh consent is still honored.
+        await ConnectAsync(app, ada, work);
+        Assert.Single((await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Trading_a_code_invalidates_other_pending_approvals_for_the_same_app()
+    {
+        await using var app = CreateApp();
+        var (ada, home, work) = await SetUpAsync(app);
+        var old = CodeIn(await AnswerAsync(ada, Query(), true, home, work));
+        await ConnectAsync(app, ada, home);
+        await RefusedAsync("invalid_grant", await TradeAsync(app, old));
+        var connected = Assert.Single((await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps").EnumerateArray());
+        Assert.Equal(1, connected.GetProperty("accounts").GetInt32());
     }
 
     [Fact]

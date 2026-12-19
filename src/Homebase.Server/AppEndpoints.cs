@@ -179,13 +179,16 @@ internal static class AppEndpoints
         app.MapGet("/api/apps/{id}", (string id, CurrentUser user, ConnectedApps apps, MailAccountStore accounts) =>
             Results.Ok(Whole(apps.Find(user.Id, id), user, apps, accounts)));
 
-        app.MapPatch("/api/apps/{id}", (string id, ChangeApp request, CurrentUser user, ConnectedApps apps, MailAccountStore accounts) =>
-            Results.Ok(Whole(apps.SetMail(user.Id, id, request.Accounts
-                ?? throw new LibraryException("Say which mail accounts it can read.", "invalid")), user, apps, accounts)));
-
-        app.MapDelete("/api/apps/{id}", (string id, CurrentUser user, ConnectedApps apps) =>
+        app.MapPatch("/api/apps/{id}", (string id, ChangeApp request, CurrentUser user, AppRequests requests, ConnectedApps apps, MailAccountStore accounts) =>
         {
-            apps.Disconnect(user.Id, id);
+            if (string.IsNullOrEmpty(request.Account) || request.On is not { } on)
+                throw new LibraryException("Choose a mail account and whether the app may read it. Reload the page and try again.", "invalid");
+            return Results.Ok(Whole(requests.SetMail(user.Id, id, request.Account, on), user, apps, accounts));
+        });
+
+        app.MapDelete("/api/apps/{id}", (string id, CurrentUser user, AppRequests requests) =>
+        {
+            requests.Disconnect(user.Id, id);
             return Results.Ok(new { disconnected = true });
         });
 
@@ -270,7 +273,7 @@ internal static class AppEndpoints
 }
 
 /// <summary>Which of the person's mail accounts an app can read from now on.</summary>
-public sealed record ChangeApp(IReadOnlyList<string>? Accounts);
+public sealed record ChangeApp(string? Account, bool? On);
 
 /// <summary>Somebody's answer to an app asking to be let in, and for a yes, the mail accounts it can read.</summary>
 public sealed record AnswerApp(bool Allow, IReadOnlyList<string>? Accounts = null);

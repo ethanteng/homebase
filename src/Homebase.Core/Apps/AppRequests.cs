@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -43,12 +42,15 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
         public AppRequest Request { get; } = request;
         public IReadOnlyCollection<string> Mail { get; } = mail;
         public DateTimeOffset Until { get; } = until;
-        /// <summary>Set once it's traded, under the lock: whether it was, and the keys that came of it.</summary>
+        /// <summary>Set once it's traded, under the grant lock: whether it was, and the keys that came of it.</summary>
         public bool Used { get; set; }
         public string? Key { get; set; }
     }
 
-    private readonly ConcurrentDictionary<string, Pending> _codes = new(StringComparer.Ordinal);
+    // A code is a grant that hasn't been installed yet. Serialize approval, exchange and owner edits,
+    // so an outstanding approval cannot undo a later change to the same app.
+    private readonly object _grants = new();
+    private readonly Dictionary<string, Pending> _codes = new(StringComparer.Ordinal);
 
     private DateTimeOffset Now => options.Clock.GetUtcNow();
 
@@ -95,12 +97,15 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
     public string Allow(string userId, AppRequest request, IReadOnlyCollection<string> mail)
     {
         if (mail.Count == 0) throw new LibraryException("Choose at least one mail account.", "invalid");
-        foreach (var (old, pending) in _codes)
-            if (Now >= pending.Until) _codes.TryRemove(old, out _);
-        if (_codes.Count >= MostCodes) throw new LibraryException("Too many apps are being connected. Try again in a few minutes.", "too_many_attempts");
-        var code = ConnectedApps.NewToken();
-        _codes[ConnectedApps.Fingerprint(code)] = new Pending(userId, request, mail, Now + CodeLasts);
-        return Back(request.Return, request.Issuer, request.State, ("code", code));
+        lock (_grants)
+        {
+            foreach (var (old, pending) in _codes)
+                if (Now >= pending.Until) _codes.Remove(old);
+            if (_codes.Count >= MostCodes) throw new LibraryException("Too many apps are being connected. Try again in a few minutes.", "too_many_attempts");
+            var code = ConnectedApps.NewToken();
+            _codes[ConnectedApps.Fingerprint(code)] = new Pending(userId, request, mail.ToArray(), Now + CodeLasts);
+            return Back(request.Return, request.Issuer, request.State, ("code", code));
+        }
     }
 
     /// <summary>Somebody's no: where to send their browser, for the app to hear it.</summary>
@@ -113,9 +118,10 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
     /// </summary>
     public AppKeys? Trade(string? code, string? client, string? back, string? verifier)
     {
-        if (string.IsNullOrEmpty(code) || !_codes.TryGetValue(ConnectedApps.Fingerprint(code), out var pending)) return null;
-        lock (pending)
+        if (string.IsNullOrEmpty(code)) return null;
+        lock (_grants)
         {
+            if (!_codes.TryGetValue(ConnectedApps.Fingerprint(code), out var pending)) return null;
             if (pending.Used)
             {
                 if (pending.Key is { } key) apps.Forget(key);
@@ -124,11 +130,38 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
             if (Now >= pending.Until || !apps.On || client != pending.Request.Client.Id || back != pending.Request.Return
                 || verifier is null || !VerifierPattern.IsMatch(verifier) || !Proves(verifier, pending.Request.Challenge))
                 return null;
-            pending.Used = true;
             var (made, keys) = apps.Connect(pending.User, pending.Request.Client, pending.Mail);
+            pending.Used = true;
             pending.Key = made;
+            Invalidate(pending.User, pending.Request.Client.Id);
             return keys;
         }
+    }
+
+    public ConnectedApp SetMail(string userId, string id, string account, bool on)
+    {
+        lock (_grants)
+        {
+            var app = apps.SetMail(userId, id, account, on);
+            Invalidate(userId, app.Client);
+            return app;
+        }
+    }
+
+    public void Disconnect(string userId, string id)
+    {
+        lock (_grants)
+        {
+            if (apps.Disconnect(userId, id) is { } client) Invalidate(userId, client);
+        }
+    }
+
+    /// <summary>Forget untraded approvals while retaining used codes for replay detection.</summary>
+    private void Invalidate(string userId, string client)
+    {
+        foreach (var (code, pending) in _codes)
+            if (!pending.Used && pending.User == userId && pending.Request.Client.Id == client)
+                _codes.Remove(code);
     }
 
     private static bool Proves(string verifier, string challenge)

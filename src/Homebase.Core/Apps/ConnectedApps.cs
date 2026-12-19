@@ -137,22 +137,30 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
         return Read(connection, null, "WHERE a.user_id = $user AND a.client_id = $client", ("$user", userId), ("$client", client)).FirstOrDefault();
     }
 
-    /// <summary>Which of the person's mail accounts an app may read from now on. None is none: it stays connected, and reads nothing.</summary>
-    public ConnectedApp SetMail(string userId, string id, IReadOnlyCollection<string> accounts)
+    /// <summary>Changes only the chosen account, so a stale page cannot change the other grants.</summary>
+    internal ConnectedApp SetMail(string userId, string id, string account, bool on)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var app = Find(connection, transaction, userId, id);
-        Allow(connection, transaction, app.Id, userId, accounts);
+        if (Sql.Number(connection, transaction, "SELECT COUNT(*) FROM mail_accounts WHERE id = $account AND user_id = $user",
+                ("$account", account), ("$user", userId)) == 0)
+            throw new LibraryException("That mail account isn’t connected any more.", "not_found");
+        Sql.Run(connection, transaction, on
+                ? "INSERT OR IGNORE INTO connected_app_mail(app_id, account_id) VALUES ($app, $account)"
+                : "DELETE FROM connected_app_mail WHERE app_id = $app AND account_id = $account",
+            ("$app", app.Id), ("$account", account));
+        var updated = Find(connection, transaction, userId, id);
         transaction.Commit();
-        return Find(connection, null, userId, id);
+        return updated;
     }
 
-    /// <summary>Takes an app off: its keys stop working at once, and what it did is forgotten.</summary>
-    public void Disconnect(string userId, string id)
+    /// <summary>Takes an app off and returns its client id if it was connected.</summary>
+    internal string? Disconnect(string userId, string id)
     {
         using var connection = database.Open();
-        Sql.Run(connection, null, "DELETE FROM connected_apps WHERE id = $id AND user_id = $user", ("$id", id), ("$user", userId));
+        return Sql.Rows(connection, null, "DELETE FROM connected_apps WHERE id = $id AND user_id = $user RETURNING client_id",
+            reader => reader.GetString(0), ("$id", id), ("$user", userId)).SingleOrDefault();
     }
 
     private static void Allow(SqliteConnection connection, SqliteTransaction transaction, string app, string userId,
@@ -174,7 +182,7 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
     /// Connects an app somebody has just said yes to, with the mail accounts they chose, and hands it its first keys.
     /// Connected already, it's the same app with the accounts chosen now, and wherever else it's connected from stays so.
     /// </summary>
-    public (string Key, AppKeys Keys) Connect(string userId, AppClient client, IReadOnlyCollection<string> accounts)
+    internal (string Key, AppKeys Keys) Connect(string userId, AppClient client, IReadOnlyCollection<string> accounts)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);

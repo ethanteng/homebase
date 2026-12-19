@@ -43,8 +43,7 @@ function serve(method: string, path: string, body: Record<string, unknown> | und
   if (path === "/apps") return json(apps);
   if (path === "/apps/claude") {
     if (method === "PATCH") {
-      const accounts = body?.accounts as string[];
-      detail = { ...detail, accounts: detail.accounts.map((account) => ({ ...account, on: accounts.includes(account.id) })) };
+      detail = { ...detail, accounts: detail.accounts.map((account) => account.id === body?.account ? { ...account, on: body.on === true } : account) };
     }
     if (method === "DELETE") apps = { ...apps, apps: [] };
     return json(detail);
@@ -218,7 +217,7 @@ describe("My account", () => {
     await act(async () => {
       fireEvent.click(work);
     });
-    expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/apps/claude", body: { accounts: ["a1", "a2"] } });
+    expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/apps/claude", body: { account: "a2", on: true } });
     expect(screen.getByRole("switch", { name: /ada@work\.example/ })).toHaveAttribute("aria-checked", "true");
   });
 

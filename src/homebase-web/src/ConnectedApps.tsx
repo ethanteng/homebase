@@ -264,8 +264,7 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
     setBusy(true);
     setProblem("");
     try {
-      const accounts = app.accounts.filter((one) => (one.id === account.id ? on : one.on)).map((one) => one.id);
-      setApp(await api<ConnectedAppDetail>(`/apps/${id}`, { method: "PATCH", body: JSON.stringify({ accounts }) }));
+      setApp(await api<ConnectedAppDetail>(`/apps/${id}`, { method: "PATCH", body: JSON.stringify({ account: account.id, on }) }));
     } catch (failure) {
       failed(failure);
     } finally {
