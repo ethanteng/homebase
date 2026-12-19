@@ -269,8 +269,7 @@ internal sealed partial class MailIndex : IDisposable
             -- 1 once Uncloud takes it off the server and keeps it, whatever the server says after; 2 when it was put back
             -- from its file and the account's list said Uncloud may have (MailRemoval.cs). 0 follows the server.
             removed INTEGER NOT NULL DEFAULT 0,
-            -- When the copy first had it, in milliseconds since 1970, for one that came once its folder had been read: 0 for
-            -- what was there already, which nobody was told of as new.
+            -- When the copy first counted it as new mail, in milliseconds since 1970: 0 for mail nobody was told of as new.
             came INTEGER NOT NULL DEFAULT 0,
             -- When it was named in the account's list of messages Uncloud may take off the server, in milliseconds since
             -- 1970 in UTC: it leaves only after a backup that started later, which holds the list and the message.
@@ -633,9 +632,7 @@ internal sealed partial class MailIndex : IDisposable
 
     /// <inheritdoc cref="Record(string, string, uint, MessageDetails, bool)"/>
     /// <param name="added">Whether the message is new to the copy, rather than one found again.</param>
-    /// <param name="came">When it came, for one that has since the folder was first read; null for what was there already.</param>
-    public long Record(string account, string folder, uint uidValidity, MessageDetails details, out bool added, bool linkOnly = false,
-        DateTimeOffset? came = null)
+    public long Record(string account, string folder, uint uidValidity, MessageDetails details, out bool added, bool linkOnly = false)
     {
         added = false;
         // A message Uncloud sent itself to check an address, deleted at the provider once it's been read there.
@@ -688,12 +685,11 @@ internal sealed partial class MailIndex : IDisposable
         {
             id = Scalar("""
                 INSERT INTO messages(account, file, message_id, in_reply_to, gmail_id, gmail_thread, subject, sender,
-                    recipients, cc, sent_at, received_at, received, size, flags, keywords, came)
+                    recipients, cc, sent_at, received_at, received, size, flags, keywords)
                 VALUES ($account, $file, $mid, $reply, $gmail, $thread, $subject, $sender, $recipients, $cc, $sent, $received_at,
-                    $received, $size, $flags, $keywords, $came)
+                    $received, $size, $flags, $keywords)
                 RETURNING id
                 """,
-                ("$came", came?.ToUnixTimeMilliseconds() ?? 0),
                 ("$account", account), ("$file", file), ("$mid", details.MessageId), ("$reply", details.InReplyTo),
                 ("$gmail", (long?)details.GmailId), ("$thread", (long?)details.GmailThread), ("$subject", details.Subject),
                 ("$sender", details.Sender), ("$recipients", details.Recipients), ("$cc", details.Cc),
@@ -716,6 +712,10 @@ internal sealed partial class MailIndex : IDisposable
         NoteSentFrom(account, folder, details);
         return id;
     }
+
+    /// <summary>Records when this message first qualified as new mail to tell the person of.</summary>
+    internal void MarkNewMail(long id, DateTimeOffset now) =>
+        Execute("UPDATE messages SET came = $now WHERE id = $id AND came = 0", ("$now", now.ToUnixTimeMilliseconds()), ("$id", id));
 
     /// <summary>
     /// The From of a message sent as an alias, taken when the copy reads it in Sent: on Gmail, All Mail labelled

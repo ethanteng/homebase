@@ -1083,11 +1083,14 @@ internal sealed class MailCopy : IAsyncDisposable
         foreach (var summary in summaries)
         {
             var details = Details(summary);
-            var id = index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly, arriving is null ? null : Now);
+            var id = index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly);
             // Added in another folder earlier this look, or added here: either way this is its first look.
             if (arriving is not null && id != 0 && (added || _newThisPass.Contains(id))
                 && IsNewMail(arriving, details, own ??= OwnAddresses()))
+            {
+                index.MarkNewMail(id, Now);
                 arrived++;
+            }
             if (added && id != 0) fresh.Add(id);
         }
         transaction.Commit();

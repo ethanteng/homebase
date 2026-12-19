@@ -29,12 +29,8 @@ public sealed class Badge(ControlDatabase database, MailDevices mailDevices, Cha
     public BadgeCount For(string userId, string session)
     {
         var (mailed, said, booked) = (0, 0, 0);
-        if (mailDevices.Has(session) && mailPeople.IsOn(userId) && mailAccounts.For(userId) is { Count: > 0 } accounts)
-        {
-            var own = accounts.Select(account => account.Address)
-                .Concat(mailAccounts.AliasesFor(userId).SelectMany(aliases => aliases).Select(alias => alias.Address)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            mailed = mail.ReaderFor(userId).NewSince(LookedAt(userId, Mail), own, Most);
-        }
+        if (mailDevices.Has(session) && mailPeople.IsOn(userId) && mailAccounts.For(userId) is { Count: > 0 })
+            mailed = mail.ReaderFor(userId).NewSince(LookedAt(userId, Mail), Most);
         if (chatDevices.Has(session) && chatPeople.IsOn(userId)) said = chat.NewSince(userId, LookedAt(userId, Chat));
         if (bookingDevices.Has(session) && calendarPeople.IsOn(userId)) booked = calendars.ReaderFor(userId).BookedSince(LookedAt(userId, Calendar));
         return new BadgeCount(mailed + said + booked, mailed, said, booked);
