@@ -27,6 +27,9 @@ public sealed record AppChange(
     public const string BookMade = "book-made";
     public const string BookNamed = "book-named";
     public const string BookDeleted = "book-deleted";
+
+    /// <summary>Whether what it was done to is in Trash: deleted by the app, or made by it and then undone.</summary>
+    public bool InTrash => Undone ? Kind is Made or BookMade : Kind is Deleted or BookDeleted;
 }
 
 /// <summary>What apps have changed, kept as long as it can be undone (docs/connected-apps.md, Undoing).</summary>
@@ -97,12 +100,15 @@ public sealed partial class ConnectedApps
     private List<AppChange> Changes(string where, params (string, object?)[] values)
     {
         using var connection = database.Open();
-        return Sql.Rows(connection, null, $"""
+        return Changes(connection, null, where, values);
+    }
+
+    private static List<AppChange> Changes(SqliteConnection connection, SqliteTransaction? transaction, string where, params (string, object?)[] values) =>
+        Sql.Rows(connection, transaction, $"""
             SELECT c.id, c.app_id, a.name, a.host, c.at, c.kind, c.path, c.back, c.left_as, c.diff, c.undone, c.seen
             FROM connected_app_changes c JOIN connected_apps a ON a.id = c.app_id WHERE {where}
             """, reader => new AppChange(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
                 DateTimeOffset.Parse(reader.GetString(4)), reader.GetString(5), reader.GetString(6),
                 JsonSerializer.Deserialize<AppBack>(reader.GetString(7)) ?? new AppBack(), reader.Text(8), reader.Text(9),
                 reader.GetInt64(10) != 0, reader.GetInt64(11) != 0), values);
-    }
 }

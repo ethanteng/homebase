@@ -305,6 +305,7 @@ public sealed class NotesForApps(
             {
                 if (LibraryService.Says((await workspace.Notes.ReadAsync(path, cancellationToken)).Html) != change.LeftAs)
                     throw new LibraryException("This note has been changed since, so it’s still here. Delete it if you don’t want it.", "stale");
+                if (followers.HasItsOwn(person.Id, path)) throw StillHere("note");
                 var kept = new List<string>();
                 await DeletingAsync(person.Id, workspace, deleted => workspace.Notes.DeleteAsync(path, Synced(person.Id), deleted, cancellationToken, kept));
                 (back, left) = (new AppBack(kept), change.LeftAs);
@@ -331,6 +332,7 @@ public sealed class NotesForApps(
             {
                 if ((await workspace.Notes.NotebookAsync(path, cancellationToken)).Notes > 0 || !workspace.Library.IsEmpty(path))
                     throw new LibraryException("There’s something in this notebook now, so it’s still here.", "stale");
+                if (followers.HasItsOwn(person.Id, path)) throw StillHere("notebook");
                 var kept = new List<string>();
                 await DeletingAsync(person.Id, workspace, deleted => workspace.Notes.DeleteNotebookAsync(path, Synced(person.Id), deleted, kept, cancellationToken));
                 break;
@@ -348,6 +350,10 @@ public sealed class NotesForApps(
         usage.Invalidate(workspace.Root);
         apps.Undone(change.Id, !again, path, back, left);
         return (path, Shown(change with { Undone = !again }));
+
+        // Trash wouldn't bring that back, so it's for its person to delete, knowing so.
+        static LibraryException StillHere(string what) =>
+            new($"This {what} is shared now, or has comments on it, so it’s still here. Delete it if you don’t want it.", "conflict");
 
         static LibraryException Gone() => new("How it was before isn’t in Trash any more, so that can’t be undone.", "not_found");
 

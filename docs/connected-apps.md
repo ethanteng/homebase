@@ -191,8 +191,9 @@ and a hash of what the note said once the app was done with it. What it said bef
   refused, and the line over the note goes.
 - **Changes an app makes one after another** to a note nobody else has touched, within an hour of each other, are one
   change: one line, one thing to undo, and one version in Trash. An app often takes several goes at one thing.
-- **A note or notebook it made** goes to Trash, if nobody has added to it. **One it deleted** comes back from there. **One it
-  moved or renamed** goes back.
+- **A note or notebook it made** goes to Trash, if nobody has added to it, shared it or commented on it since: Trash wouldn't
+  bring that back. **One it deleted** comes back from there. **One it moved or renamed** goes back, to its notebook by whatever
+  name that has now.
 
 The line is over the note in the web app until it's put away, undone and put away, or the person types in the note. Until
 then the list of notes has the app's letter beside it. **See changes** marks the words that are new and shows those that
@@ -212,7 +213,7 @@ carry off a folder of documents, only look things up in them a little at a time,
 
 Notes and to-do lists aren't files here. What's attached to a note is, for an app that may read notes.
 
-**Folders left out.** Nothing in one is found or counted, by name or by what's in it, and asking for the folder itself is
+**Folders left out.** Nothing in one is found or counted, by name or by what's in it, not even among files still to be read, and asking for the folder itself is
 answered as if there were none. They're followed when they're renamed or moved in Uncloud. One that's deleted stays on the
 list, so that it's still left out if it's put back. One that's renamed on a laptop is a new folder to Uncloud, and isn't left
 out. Two names that differ only in capitals or in how an accent is written count as one. At most 200 for an app.

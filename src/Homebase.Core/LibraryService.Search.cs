@@ -22,7 +22,8 @@ public sealed partial class LibraryService
     /// first, so when there are more than <see cref="SearchLimit"/> it's the deepest that are left out.
     /// Walked afresh each time, as sizes are, since files arrive by routes Uncloud never sees.
     /// </summary>
-    public SearchResults Search(string? path, string? query, CancellationToken cancellationToken)
+    /// <param name="may">Whether whoever asks may have something, by where it is. What they may not isn't among the most there are.</param>
+    public SearchResults Search(string? path, string? query, CancellationToken cancellationToken, Func<string, bool>? may = null)
     {
         var words = Normalized(query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) throw new LibraryException("Type part of a name to search for.");
@@ -49,7 +50,7 @@ public sealed partial class LibraryService
                     if (Unseen(entry)) continue;
                     var isDirectory = entry is DirectoryInfo;
                     if (isDirectory) folders.Enqueue((DirectoryInfo)entry);
-                    if (!Holds(entry.Name, words)) continue;
+                    if (!Holds(entry.Name, words) || may?.Invoke(Relative(entry.FullName)) == false) continue;
                     if (found.Count == SearchLimit) return new SearchResults(Relative(fullPath), found, Complete: false);
                     found.Add(new(entry.Name, Relative(entry.FullName), isDirectory,
                         isDirectory ? null : ((FileInfo)entry).Length, entry.LastWriteTimeUtc));

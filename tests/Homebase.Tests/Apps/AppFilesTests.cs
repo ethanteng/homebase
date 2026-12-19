@@ -164,6 +164,31 @@ public sealed class AppFilesTests : AppTestBase
     }
 
     [Fact]
+    public async Task Nothing_is_told_of_a_folder_thats_left_out_not_even_that_theres_more_in_it()
+    {
+        await using var host = CreateApp();
+        var (ada, root) = await FilesAsync(this, host);
+        // More than a search by name gives, and all nearer the top than what the app may find.
+        for (var at = 0; at <= LibraryService.SearchLimit; at++) await File.WriteAllTextAsync(Path.Combine(root, "Medical", $"Warranty {at}.txt"), "x");
+        await using (var byName = await UsingAsync(host, ada, files: "names", leftOut: "Medical"))
+            Assert.Equal(["Roof warranty.docx"], Names(await CallAsync(byName, "search_files", ("query", "warranty"))));
+        await using var app = await UsingAsync(host, ada, files: "contents", leftOut: "Medical");
+        await UntilReadAsync(app, "harbor");
+
+        // Read by nothing, so whatever's new stays to be read: the app hears of its own, and not of the rest.
+        var files = host.Services.GetRequiredService<FilesForApps>();
+        files.WaitForNew = TimeSpan.Zero;
+        foreach (var hosted in host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().Where(one => one.GetType().Name == "FilesHost"))
+            await hosted.StopAsync(CancellationToken.None);
+        await File.WriteAllTextAsync(Path.Combine(root, "Medical", "New results.txt"), "Harbor Clinic again");
+        await LookAgainAsync(host);
+        Assert.Equal(0, (await CallAsync(app, "search_files", ("query", "harbor"))).GetProperty("stillReading").GetInt32());
+        await File.WriteAllTextAsync(Path.Combine(root, "House", "New quote.txt"), "Harbor again");
+        await LookAgainAsync(host);
+        Assert.Equal(1, (await CallAsync(app, "search_files", ("query", "harbor"))).GetProperty("stillReading").GetInt32());
+    }
+
+    [Fact]
     public async Task Pages_of_files_go_on_from_one_another()
     {
         await using var host = CreateApp();

@@ -245,6 +245,69 @@ public sealed class AppNotesTests : AppTestBase
     }
 
     [Fact]
+    public async Task Undoing_what_an_app_made_never_loses_who_its_shared_with()
+    {
+        await using var host = CreateApp();
+        var ada = await SignUpAsync(host);
+        await host.AddUserAsync(ada, "bo");
+        await using var app = await UsingAsync(host, ada, notes: "change");
+        async Task<string> ChangeAsync(string kind, string what) =>
+            Of((await ActivityAsync(ada)).EnumerateArray().Single(one => Of(one, "kind") == kind && Of(one, "what") == what).GetProperty("change"), "id");
+        async Task ShareAsync(string path)
+        {
+            var people = $"/api/notes/people?path={Uri.EscapeDataString(path)}";
+            var bo = (await ReadAsync(ada, people)).GetProperty("people")[0].GetProperty("id").GetString();
+            await SendAsync(ada, HttpMethod.Put, people, new { person = bo, access = "view" });
+        }
+        async Task StaysAsync(string kind, string what)
+        {
+            var refused = await ada.PostAsJsonAsync($"/api/apps/changes/{await ChangeAsync(kind, what)}/undo", new { });
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Contains("still here", await refused.Content.ReadAsStringAsync());
+        }
+
+        // Made by the app, and then shared by its person: putting it in Trash would lose that for good.
+        var trip = Of(await CallAsync(app, "create_note", ("title", "Trip")), "id");
+        await ShareAsync(trip);
+        await StaysAsync("made", "Trip");
+        var linked = Of(await CallAsync(app, "create_note", ("title", "Linked")), "id");
+        await SendAsync(ada, HttpMethod.Post, "/api/shares", new { paths = new[] { linked }, access = "view" });
+        await StaysAsync("made", "Linked");
+        var family = Of(await CallAsync(app, "create_notebook", ("name", "Family")), "id");
+        await ShareAsync(family);
+        await StaysAsync("book-made", "Family");
+        Assert.Equal(["Linked", "Trip"], await TitlesAsync(ada));
+
+        // One made in a notebook that's shared has nothing of its own to lose.
+        await CallAsync(app, "create_note", ("title", "Inside"), ("notebook", family));
+        await SendAsync(ada, HttpMethod.Post, $"/api/apps/changes/{await ChangeAsync("made", "Inside")}/undo");
+        Assert.Equal(["Linked", "Trip"], await TitlesAsync(ada));
+    }
+
+    [Fact]
+    public async Task Whats_undone_goes_to_where_its_notebook_is_now()
+    {
+        await using var host = CreateApp();
+        var ada = await SignUpAsync(host);
+        var travel = await BookAsync(ada, "Travel");
+        var lisbon = await WriteAsync(ada, "<h1>Lisbon</h1><p>x</p>", travel);
+        var packing = await WriteAsync(ada, "<h1>Packing</h1><p>y</p>", travel);
+        await using var app = await UsingAsync(host, ada, notes: "change");
+        await CallAsync(app, "move_note", ("id", lisbon));
+        await app.CallToolAsync("delete_note", new Dictionary<string, object?> { ["id"] = packing });
+        var did = await ActivityAsync(ada);
+
+        await SendAsync(ada, HttpMethod.Patch, $"/api/notes/notebooks?path={Uri.EscapeDataString(travel)}", new { name = "Trips" });
+        var back = await SendAsync(ada, HttpMethod.Post, $"/api/apps/changes/{Of(did[1].GetProperty("change"), "id")}/undo");
+        Assert.Equal("Notes/Trips/Lisbon.html", Of(back, "path"));
+        Assert.Contains("Lisbon", await PageAsync(ada, "Notes/Trips/Lisbon.html"));
+
+        // What's in Trash goes back to where it was, which hasn't moved, and that's where it says it is.
+        back = await SendAsync(ada, HttpMethod.Post, $"/api/apps/changes/{Of(did[0].GetProperty("change"), "id")}/undo");
+        Assert.Contains("Packing", await PageAsync(ada, Of(back, "path")));
+    }
+
+    [Fact]
     public async Task What_shares_a_note_is_never_lost_to_an_app_nor_made_by_one()
     {
         await using var host = CreateApp();

@@ -72,7 +72,11 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
     }
 
     /// <summary>Brings the list of files up to date with the folder, and says how many are still to be read.</summary>
-    public async Task<int> LookAsync(CancellationToken cancellationToken)
+    public async Task<int> LookAsync(CancellationToken cancellationToken) => (await LookAsync(_ => true, cancellationToken)).All;
+
+    /// <param name="may">Whether whoever asks may have a file.</param>
+    /// <returns>How many are still to be read of all there are, and of those they may have.</returns>
+    public async Task<(int All, int Allowed)> LookAsync(Func<string, bool> may, CancellationToken cancellationToken)
     {
         await _turn.WaitAsync(cancellationToken);
         try
@@ -83,13 +87,17 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
                 Match(connection, cancellationToken);
                 _lookedAt = Environment.TickCount64;
             }
-            return Unread(connection);
+            return Unread(connection, may);
         }
         finally { _turn.Release(); }
     }
 
-    private int Unread(SqliteConnection connection) => (int)Sql.Number(connection, null, $"SELECT COUNT(*) FROM files WHERE {StillToRead}",
-        ("$by", Version), ("$not", NotJustNow), ("$then", (DateTimeOffset.UtcNow - TryAgainAfter).ToUnixTimeMilliseconds()));
+    private static (int All, int Allowed) Unread(SqliteConnection connection, Func<string, bool> may)
+    {
+        var unread = Sql.Rows(connection, null, $"SELECT path FROM files WHERE {StillToRead}", row => row.GetString(0),
+            ("$by", Version), ("$not", NotJustNow), ("$then", (DateTimeOffset.UtcNow - TryAgainAfter).ToUnixTimeMilliseconds()));
+        return (unread.Count, unread.Count(may));
+    }
 
     private const string StillToRead = "(read_by / 10 != $by AND (read_by != $not OR read_at < $then))";
 

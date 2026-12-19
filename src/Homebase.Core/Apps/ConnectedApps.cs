@@ -252,21 +252,29 @@ public sealed partial class ConnectedApps(ControlDatabase database, AppOptions o
         if (moves.Length == 0) return;
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
-        foreach (var table in new[] { "connected_app_left_out", "connected_app_changes" })
-            foreach (var (app, path, row) in Sql.Rows(connection, transaction,
-                         $"SELECT app_id, path, rowid FROM {table} WHERE app_id IN (SELECT id FROM connected_apps WHERE user_id = $user)",
-                         reader => (reader.GetString(0), reader.GetString(1), reader.GetInt64(2)), ("$user", userId)))
-            {
-                var now = moves.Aggregate(path, (at, move) => at == move.From ? move.To
-                    : at.StartsWith(move.From + "/", StringComparison.Ordinal) ? move.To + at[move.From.Length..] : at);
-                if (now == path) continue;
-                // It can have been kept out of both.
-                if (table == "connected_app_left_out" && Sql.Number(connection, transaction,
-                        $"SELECT COUNT(*) FROM {table} WHERE app_id = $app AND path = $now", ("$app", app), ("$now", now)) > 0)
-                    Sql.Run(connection, transaction, $"DELETE FROM {table} WHERE rowid = $row", ("$row", row));
-                else Sql.Run(connection, transaction, $"UPDATE {table} SET path = $now WHERE rowid = $row", ("$now", now), ("$row", row));
-            }
+        foreach (var (app, path) in Sql.Rows(connection, transaction,
+                     "SELECT app_id, path FROM connected_app_left_out WHERE app_id IN (SELECT id FROM connected_apps WHERE user_id = $user)",
+                     reader => (reader.GetString(0), reader.GetString(1)), ("$user", userId)))
+        {
+            if (Now(path) is var now && now == path) continue;
+            // It can have been kept out of both.
+            Sql.Run(connection, transaction, "INSERT OR IGNORE INTO connected_app_left_out(app_id, path) VALUES ($app, $now)", ("$app", app), ("$now", now));
+            Sql.Run(connection, transaction, "DELETE FROM connected_app_left_out WHERE app_id = $app AND path = $path", ("$app", app), ("$path", path));
+        }
+        foreach (var change in Changes(connection, transaction, "a.user_id = $user", ("$user", userId)))
+        {
+            // What's in Trash goes back to where it was, whatever that's called now.
+            var path = change.InTrash ? change.Path : Now(change.Path);
+            // And a note that was moved goes back to the notebook it was in, by the name that has now.
+            var back = change.Back.Notebook is { Length: > 0 } notebook ? change.Back with { Notebook = Now(notebook) } : change.Back;
+            if (path != change.Path || back != change.Back)
+                Sql.Run(connection, transaction, "UPDATE connected_app_changes SET path = $path, back = $back WHERE id = $id",
+                    ("$path", path), ("$back", JsonSerializer.Serialize(back)), ("$id", change.Id));
+        }
         transaction.Commit();
+
+        string Now(string path) => moves.Aggregate(path, (at, move) => at == move.From ? move.To
+            : at.StartsWith(move.From + "/", StringComparison.Ordinal) ? move.To + at[move.From.Length..] : at);
     }
 
     /// <summary>Whether any of this person's apps may look inside their files, which is all the copy of their words is kept for.</summary>
