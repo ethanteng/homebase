@@ -5,7 +5,8 @@ namespace Homebase.Server;
 /// <summary>
 /// What keeps the iPhone app up with things while it isn't open: the phones that remind people of their events and to-dos,
 /// which are woken when what's coming changes (docs/calendar.md, Reminders), and the number on its icon (docs/ios.md, The
-/// number on the icon). For everybody signed in, as to-dos are: what Mail, Chat and Calendar add is only for who has them.
+/// number on the icon). For everybody signed in, as notes and to-dos are: what Mail, Chat and Calendar add is only for who
+/// has them.
 /// </summary>
 internal static class ReminderEndpoints
 {
@@ -24,13 +25,13 @@ internal static class ReminderEndpoints
             Results.Ok(new { removed = devices.Forget(user.Token) }));
 
         // The number for the phone asking, of what it's told of and the person hasn't looked at since.
-        app.MapGet("/api/badge", (CurrentUser user, Badge badge) => Results.Ok(badge.For(user.Id, user.Token)));
+        app.MapGet("/api/badge", (CurrentUser user, Badge badge) => Results.Ok(badge.For(user.Account, user.Token)));
 
         // They've looked at Mail, Chat or Calendar, here or in the web app. It answers with what the number is then.
         app.MapPost("/api/badge/looked", (Looked request, CurrentUser user, Badge badge) =>
         {
             badge.Looked(user.Id, request.Section);
-            return Results.Ok(badge.For(user.Id, user.Token));
+            return Results.Ok(badge.For(user.Account, user.Token));
         });
     }
 }

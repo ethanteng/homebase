@@ -49,6 +49,8 @@ public struct BadgeCount: Decodable, Sendable, Equatable {
     public let mail: Int
     public let chat: Int
     public let calendar: Int
+    /// What others have newly shared. Nil from a host from before it was in the number.
+    public let notes: Int?
 
     /// What somebody can have looked at.
     public enum Section: String, Encodable, Sendable {

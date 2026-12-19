@@ -3,7 +3,7 @@ import UncloudKit
 import UserNotifications
 
 /// The number on the app's icon (docs/ios.md, The number on the icon): what has come to Mail, Chat and Calendar since the
-/// person last looked at each, of what this phone's told of. The host counts it. With the app open it's asked for here, and
+/// person last looked at each, of what this phone's told of, and what's newly shared in Notes. The host counts it. With the app open it's asked for here, and
 /// with it closed by the app's extension, as each notification comes. Each one's share of it is on its tab.
 @MainActor
 @Observable

@@ -835,7 +835,7 @@ times, can't save a page whose lines have a time, a repeat or an order, as that 
   on the web, which is also where **Favorites** and **Shared with Me** are and where a new one is made. A note is made
   a favorite by swiping it, or with the star over it when it's open. With a notebook listed, **•••** has **Share…** and
   **Rename…**, or **Remove from Shared with Me** for somebody else's. How much has been shared and not looked at is on the
-  tab.
+  tab, and in [the number on the app's icon](ios.md#the-number-on-the-icon).
 - **Sharing** is a sheet with everybody here, each with a menu, and the link under them, for a note, a notebook and a
   list alike. Comments are only on the web, so a Commenter reads a note in the app.
 - **A note** has **Share** and, under **More**, **Move to…** and **Delete**. Over the keyboard are how the text

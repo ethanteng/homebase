@@ -193,12 +193,16 @@ five, and puts any more under **More**.
 ## The number on the icon
 
 The app's icon has a number on it: unread mail in the inboxes, messages and bookings that have come since the person last
-looked at Mail, Chat and Calendar. Looking at one takes its share away, read or not, so mail left unread for years is never
-in it. The user chose this over everything unread, and over clearing it all whenever the app is opened, in December 2026.
+looked at Mail, Chat and Calendar, and notes, notebooks and lists newly shared with them. Looking at Mail, Chat or Calendar
+takes its share away, read or not, so mail left unread for years is never in it. The user chose this over everything unread,
+and over clearing it all whenever the app is opened, in December 2026.
 
 - **It's of what the phone is told of.** With Mail's notifications off there's no mail in the number, and a message is in it
   only if the phone would be told of it ([chat.md](chat.md#notifications)). Mail is in it on the same terms as
   [a notification](mail.md#notifications), by when it came to the host rather than its provider.
+- **What's newly shared goes as each is opened**, as [its mark in Notes](notes.md#sharing-with-people) does, rather than all at
+  once. Nothing is sent when something's shared, so with the app closed it's in the number from the next notification of
+  something else. It's in the number of every phone that's told of anything, reminders included, and of none that isn't.
 - **Looking anywhere counts**, in the app or on the web. Each says so as Mail, Chat or Calendar comes on screen and as it's
   left, for what came meanwhile (`POST /api/badge/looked`, with `section`). The host keeps when, in `looked`.
 - **The host counts** (`Badge.cs`), and `GET /api/badge` answers for the phone whose session asks.
@@ -206,9 +210,8 @@ in it. The user chose this over everything unread, and over clearing it all when
   each notification before showing it, and it asks the host, with the app's sign-in from the Keychain. So the number never
   goes through uncloud.life or Apple. It waits six seconds at most, and shows the notification without a new number if the host
   can't be reached.
-- **The Mail, Calendar and Chat tabs each show their share of it**, from the same answer, so what's on the icon can be found.
-  Chat's shows what's unread instead on a phone that isn't told of messages, as none are in the icon's number there. A number
-  on Notes is what others have newly shared, which isn't in the icon's.
+- **The Notes, Mail, Calendar and Chat tabs each show their share of it**, from the same answer, so what's on the icon can be
+  found. Chat's shows what's unread instead on a phone that isn't told of messages, as none are in the icon's number there.
 - **It goes down by itself only with the app open**, where it's asked for again each minute, or with the next notification: mail
   read on a computer is still in it until then.
 - **Reminders aren't in it.** iOS shows them without running anything that could count them.

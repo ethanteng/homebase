@@ -325,6 +325,42 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         Assert.Equal("0: 0 0 0", await BadgeAsync(owner));
     }
 
+    [Fact]
+    public async Task A_note_and_a_list_newly_shared_are_in_the_number_until_each_is_opened()
+    {
+        await using var host = Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member");
+        var other = await IdAsync(member);
+        async Task<string> NumberAsync(HttpClient client)
+        {
+            var badge = await Ok(await client.GetAsync("/api/badge"));
+            return $"{badge.GetProperty("count")}: {badge.GetProperty("notes")}";
+        }
+        async Task ShareAsync(string path) =>
+            await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(path)}", new { person = other, access = "view" }));
+
+        var note = (await Ok(await owner.PostAsJsonAsync("/api/notes", new { content = "<h1>Boiler</h1>" }))).GetProperty("path").GetString()!;
+        var list = (await Ok(await owner.PostAsJsonAsync("/api/notes/lists", new { name = "Groceries" }))).GetProperty("path").GetString()!;
+        await ShareAsync(note);
+        await ShareAsync(list);
+        // On the tab of any phone, and in the number of one that's told of something, whatever that is.
+        Assert.Equal("0: 2", await NumberAsync(member));
+        await Ok(await member.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        Assert.Equal("0: 0", await NumberAsync(owner));
+
+        // Looking at anything else leaves them, and opening one leaves the other.
+        await Ok(await member.PostAsJsonAsync("/api/badge/looked", new { section = "chat" }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        var theirs = (await Ok(await member.GetAsync("/api/notes?people=true&shared=true"))).GetProperty("notes")[0].GetProperty("path").GetString()!;
+        await Ok(await member.PostAsync($"/api/notes/shared/seen?path={Uri.EscapeDataString(theirs)}", null));
+        Assert.Equal("1: 1", await NumberAsync(member));
+        // One that's no longer shared isn't there to open.
+        await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(list)}", new { person = other, access = (string?)null }));
+        Assert.Equal("0: 0", await NumberAsync(member));
+    }
+
     private static async Task<string> IdAsync(HttpClient client) => (await Ok(await client.GetAsync("/api/chat"))).GetProperty("me").GetProperty("id").GetString()!;
 
     private static async Task SayAsync(HttpClient client, string conversation, string body) =>

@@ -146,10 +146,12 @@ final class NotesModel {
 
     // MARK: What's shared
 
-    /// Reads how much is newly shared, for the mark on the tab.
+    /// Reads how much is newly shared, for the mark on the tab. That's in the number on the icon, which is asked for again
+    /// if it says otherwise.
     func readNew() async {
         guard let now = try? await client.newlyShared() else { return }
         newlyShared = now
+        if let counted = PhoneBadge.shared.counts?.notes, counted != now.notes + now.lists { PhoneBadge.shared.refresh() }
     }
 
     /// Something shared has been looked at: it isn't new here at once, or to the host from now on.

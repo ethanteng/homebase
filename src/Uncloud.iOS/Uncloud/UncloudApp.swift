@@ -66,14 +66,14 @@ struct SignedInView: View {
                 Tab("Notes", systemImage: "note.text", value: Shown.notes) {
                     NotesScreen(notes: notes)
                 }
-                // What other people here have shared that's yet to be looked at.
-                .badge(notes.newlyShared.notes + notes.newlyShared.lists)
+                // What other people here have shared that's yet to be looked at: its share of the number on the icon, as
+                // Mail's, Calendar's and Chat's are. An Uncloud from before it was in that number says it by itself.
+                .badge(PhoneBadge.shared.counts?.notes ?? notes.newlyShared.notes + notes.newlyShared.lists)
             }
             if let mail = model.mail {
                 Tab("Mail", systemImage: "envelope", value: Shown.mail) {
                     MailView(account: account, mail: mail)
                 }
-                // Its share of the number on the icon, as Calendar's and Chat's are.
                 .badge(PhoneBadge.shared.counts?.mail ?? 0)
             }
             if let calendar = model.calendar {
