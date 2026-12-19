@@ -47,7 +47,7 @@ import SignIn from "./SignIn";
 import PairApproval from "./PairApproval";
 import UsersPanel from "./UsersPanel";
 import Passwords from "./Passwords";
-import AccountPanel from "./AccountPanel";
+import MyAccount from "./MyAccount";
 import { forgetOutgoing } from "./mailOutbox";
 import { useMailUnread } from "./mailUnread";
 import { useChatAttention } from "./chatAttention";
@@ -981,12 +981,12 @@ export default function App() {
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
             <PageDrafts host="own" account={me.id} />
             {view === "account" ? (
-              <>
-                <div className="page-heading">
-                  <h1>My account</h1>
-                </div>
-                <AccountPanel me={me} />
-              </>
+              <MyAccount
+                key={me.id}
+                me={me}
+                onOpenAccess={me.isAdmin ? () => openSettings("access") : undefined}
+                onSignedOut={signedOut}
+              />
             ) : view === "settings" && me.isAdmin ? (
               <>
                 <div className="page-heading">

@@ -113,6 +113,7 @@ beforeEach(() => {
     "/host/chat/guests": { on: true, guests: [], invitations: [] },
     "/host/chat/gifs": { available: true, on: true, rating: "pg" },
     "/host/power": power,
+    "/host/apps": { on: true, reachable: true, people: ["Bo"] },
   };
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const path = String(input).replace(/^.*\/api/, "");
@@ -158,6 +159,7 @@ const empty: Summary = {
   gifs: null,
   bridge: null,
   power: null,
+  apps: null,
 };
 
 describe("what needs attention", () => {

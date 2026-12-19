@@ -13,6 +13,7 @@ import App from "./App";
 import SharedPage from "./SharedPage";
 import { guestRoute } from "./chatGuestRoute";
 import { bookingRoute } from "./bookingApi";
+import { isConnectRoute } from "./appsApi";
 import { applyTheme, savedTheme } from "./theme";
 import "./styles.css";
 
@@ -28,6 +29,8 @@ const ChatGuestPage = lazy(() => import("./ChatGuestPage"));
 // And somebody's booking pages, with a booker's own link to what they booked (docs/calendar.md, Booking links).
 const booking = bookingRoute(window.location.pathname);
 const BookPage = lazy(() => import("./BookPage"));
+// And an app asking to read somebody's mail, who may have to sign in first (docs/connected-apps.md, Connecting).
+const ConnectPage = lazy(() => import("./ConnectPage"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -40,6 +43,10 @@ createRoot(document.getElementById("root")!).render(
     ) : booking ? (
       <Suspense>
         <BookPage route={booking} />
+      </Suspense>
+    ) : isConnectRoute(window.location.pathname) ? (
+      <Suspense>
+        <ConnectPage />
       </Suspense>
     ) : (
       <App />
