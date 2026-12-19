@@ -306,9 +306,38 @@ public sealed partial class NotesService : IDisposable
 
     /// <summary>Puts a note in Trash, with its pictures.</summary>
     /// <param name="deleted">Told of each thing as it goes, as <see cref="LibraryService.DeleteAsync"/> tells.</param>
+    /// <param name="kept">Given what each goes by in Trash, for putting back just those.</param>
     public Task DeleteAsync(
-        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken) =>
-        DeletePageAsync(path, list: false, synced, deleted, cancellationToken);
+        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken, ICollection<string>? kept = null) =>
+        DeletePageAsync(path, list: false, synced, deleted, cancellationToken, kept);
+
+    /// <summary>A note as its page is now, by a path that's known to be one's.</summary>
+    internal async Task<PageRead> ReadAsync(string path, CancellationToken cancellationToken) =>
+        await _library.ReadPageAsync(await PageAsync(path, list: false, cancellationToken), cancellationToken);
+
+    /// <summary>Gives a note another body (<see cref="LibraryService.WriteBodyAsync"/>).</summary>
+    internal async Task<WrittenPage> WriteAsync(
+        string path, Func<string, string> write, Func<string, bool> keep, CancellationToken cancellationToken) =>
+        await _library.WriteBodyAsync(await PageAsync(path, list: false, cancellationToken), write, keep, cancellationToken);
+
+    /// <summary>One of the person's notebooks, by its folder.</summary>
+    internal async Task<Notebook> NotebookAsync(string? path, CancellationToken cancellationToken)
+    {
+        var asked = (path ?? "").Trim('/');
+        return (await NotebooksAsync(cancellationToken)).Notebooks.FirstOrDefault(one => one.Path == asked) ?? throw NoSuchNotebook();
+    }
+
+    /// <summary>Puts a notebook in Trash, with everything in it.</summary>
+    internal async Task DeleteNotebookAsync(
+        string path, IReadOnlyCollection<string> synced, Action<string> deleted, ICollection<string> kept, CancellationToken cancellationToken)
+    {
+        var book = await NotebookAsync(path, cancellationToken);
+        if (!book.Path.Contains('/')) throw new LibraryException($"Notes from {book.Name} are added here, so it stays.", "conflict");
+        // A page from Notion keeps what's under it in a folder of its own name, and shows its pictures from there.
+        if (await _library.IsKeptByPageAsync(book.Path, cancellationToken))
+            throw new LibraryException($"This notebook is what’s under the note “{book.Name}”, so it can’t be deleted by itself.", "conflict");
+        await _library.DeleteAsync([book.Path], synced, cancellationToken, deleted, kept);
+    }
 
     /// <summary>Makes a note a favorite, or stops it being one, which isn't a change to it.</summary>
     public async Task FavoriteAsync(string path, bool favorite, CancellationToken cancellationToken) =>
@@ -680,8 +709,9 @@ public sealed partial class NotesService : IDisposable
     // ───────────────────────────── Both ─────────────────────────────
 
     private async Task DeletePageAsync(
-        string path, bool list, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken) =>
-        await _library.DeletePageAsync(await PageAsync(path, list, cancellationToken), synced, deleted, cancellationToken);
+        string path, bool list, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken,
+        ICollection<string>? kept = null) =>
+        await _library.DeletePageAsync(await PageAsync(path, list, cancellationToken), synced, deleted, cancellationToken, kept);
 
     /// <summary>
     /// A page a request names, once it's known to be a note, or a list. Only one the index has is, by its path exactly

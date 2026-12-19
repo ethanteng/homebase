@@ -47,6 +47,8 @@ export interface Note extends Theirs {
   /** Whether it's the copy Syncthing keeps of a note changed in two places. */
   conflict: boolean;
   favorite: boolean;
+  /** The connected app that changed it last, until that's been put away or somebody has gone on typing. */
+  by?: { name: string; host: string } | null;
 }
 
 export interface NotesPage {

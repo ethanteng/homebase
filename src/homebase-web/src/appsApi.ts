@@ -1,11 +1,15 @@
 import type { AccountColor } from "./mailApi";
 
-/** What /api/apps answers with (docs/connected-apps.md): the apps somebody has let read their mail. */
+/** What /api/apps answers with (docs/connected-apps.md): the apps somebody has let use something of theirs. */
+
+/** What an app may do with notes, and what it may look for in files. */
+export type AppNotes = "none" | "read" | "change";
+export type AppFiles = "none" | "names" | "contents";
 
 export interface ConnectedApps {
   /** Whether apps can be connected here at all, which is an administrator's to say. */
   on: boolean;
-  /** Whether this person has Mail, which is all an app can read. */
+  /** Whether this person has Mail, for an app to read. */
   mail: boolean;
   /** What's given to an app to connect it. */
   address: string;
@@ -23,6 +27,8 @@ export interface ConnectedApp {
   usedAt: string | null;
   /** How many mail accounts it can read. */
   accounts: number;
+  notes: AppNotes;
+  files: AppFiles;
 }
 
 export interface AppAccount {
@@ -33,23 +39,72 @@ export interface AppAccount {
   on: boolean;
 }
 
-/** Something an app did: searched, read a conversation, or had a message held back from it. */
+/** Some of a line's words: there before and after, put in, or taken out. */
+export interface DiffWords {
+  text: string;
+  op?: "+" | "-";
+}
+
+export interface DiffLine {
+  /** Which of the note's lines it is, or for one that's gone, the one it was ahead of (Homebase.Core/Notes/NoteDiff). */
+  at: number;
+  words: DiffWords[];
+  gone?: boolean;
+  /** Whether its box is ticked, for a line of a checklist. */
+  box?: boolean;
+  /** Whether it's only what the line is that's different, and not what it says: a heading now, or ticked. */
+  marked?: boolean;
+}
+
+export interface AppDiff {
+  lines: DiffLine[];
+  /** How many more lines are different. */
+  more?: number;
+}
+
+/** Something an app did: searched, read something, had something held back from it, or changed something. */
 export interface AppActivity {
   at: string;
-  kind: "search" | "read" | "held";
+  kind: "search" | "read" | "held" | "made" | "changed" | "deleted" | "moved" | "book-made" | "book-named" | "book-deleted";
   what: string;
   detail: string;
+  area: "mail" | "notes" | "files";
+  /** For a change: what was different, and whether it's been undone. */
+  change: { id: string; undone: boolean; diff: AppDiff | null } | null;
 }
 
 export interface ConnectedAppDetail extends Omit<ConnectedApp, "accounts"> {
   accounts: AppAccount[];
+  /** Folders in My files it's kept out of. */
+  leftOut: string[];
   activity: AppActivity[];
+}
+
+/** What an app did to a note last, for the line over it. */
+export interface AppOnNote {
+  id: string;
+  name: string;
+  host: string;
+  at: string;
+  kind: "made" | "changed";
+  undone: boolean;
+  diff: AppDiff | null;
 }
 
 /** An app asking to be let in; or, when it asked wrongly, where to send the browser for it to hear so. */
 export type AppAsk =
   | { back: string }
-  | { name: string; host: string; onThisComputer: boolean; mail: boolean; accounts: AppAccount[] };
+  | {
+      name: string;
+      host: string;
+      onThisComputer: boolean;
+      mail: boolean;
+      accounts: AppAccount[];
+      /** What it was let use the last time, for one that's back. */
+      notes: AppNotes;
+      files: AppFiles;
+      leftOut: string[];
+    };
 
 export interface HostApps {
   on: boolean;
@@ -88,6 +143,41 @@ export function onDay(time: string) {
 
 export const usedWords = (usedAt: string | null) => (usedAt ? `Used ${onDay(usedAt)}` : "Not used yet");
 
-export function activityWords({ kind, what }: AppActivity) {
-  return kind === "search" ? `Searched ${what}` : kind === "read" ? `Read “${what}”` : `Held back “${what}”`;
+/** What an app may use, in a few words: “2 mail accounts, notes and files”. */
+export function usesWords({ accounts, notes, files }: ConnectedApp) {
+  const uses = [
+    accounts === 0 ? null : accounts === 1 ? "1 mail account" : `${accounts} mail accounts`,
+    notes === "none" ? null : "notes",
+    files === "none" ? null : "files",
+  ].filter((one): one is string => one !== null);
+  if (uses.length === 0) return "Can’t use anything";
+  const said = uses.length === 1 ? uses[0] : `${uses.slice(0, -1).join(", ")} and ${uses[uses.length - 1]}`;
+  return said[0].toUpperCase() + said.slice(1);
+}
+
+export function activityWords({ kind, what, area, detail }: Pick<AppActivity, "kind" | "what" | "area" | "detail">) {
+  switch (kind) {
+    case "search":
+      // With words it looked for, where; without, what it says is where.
+      return what.startsWith("“") ? `Searched ${area} for ${what}` : `Searched ${what}`;
+    case "read":
+      return `Read “${what}”`;
+    case "held":
+      return `Held back “${what}”`;
+    case "made":
+      return `Made “${what}”`;
+    case "changed":
+      return `Changed “${what}”`;
+    case "deleted":
+      return `Deleted “${what}”`;
+    case "moved":
+      return `Moved “${what}”`;
+    case "book-made":
+      return `Made the notebook “${what}”`;
+    case "book-named":
+      // What it was called is said with it, and not under it as where something is.
+      return `Renamed the notebook “${detail}” to “${what}”`;
+    case "book-deleted":
+      return `Deleted the notebook “${what}”`;
+  }
 }

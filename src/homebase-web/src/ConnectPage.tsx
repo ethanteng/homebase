@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { CornerUpLeft, LoaderCircle, TriangleAlert } from "lucide-react";
 import { api, SignedOutError } from "./api";
 import type { Session, User } from "./api";
-import type { AppAsk } from "./appsApi";
+import type { AppAsk, AppFiles, AppNotes } from "./appsApi";
+import { AppUse, FILES, LeftOut, Levels, NOTES } from "./AppUses";
 import { AccountDot, AccountName, AppMark } from "./ConnectedApps";
 import { SignedInAs } from "./PairApproval";
 import PublicFrame from "./PublicFrame";
@@ -13,8 +14,8 @@ const words = (failure: unknown) => (failure instanceof Error ? failure.message 
 const goTo = (to: string) => window.location.assign(to);
 
 /**
- * An app asking to read somebody's mail, at /connect, where the app sent their browser (docs/connected-apps.md,
- * Connecting). It's this question and nothing else: who's asking, which accounts, yes or no. They sign in first if this
+ * An app asking to be let in, at /connect, where the app sent somebody's browser (docs/connected-apps.md, Connecting).
+ * It's this question and nothing else: who's asking, what it can use, yes or no. They sign in first if this
  * browser isn't, and go back to the app with the answer.
  */
 export default function ConnectPage({ leave = goTo }: { leave?: (to: string) => void }) {
@@ -61,7 +62,7 @@ export default function ConnectPage({ leave = goTo }: { leave?: (to: string) => 
           onSignedIn={(user) => setSession({ ...session, setupNeeded: false, user })}
           purpose={{
             title: "Sign in to connect an app",
-            lead: "An app is asking to read your mail. Sign in, then choose whether to let it.",
+            lead: "An app wants to use something of yours here. Sign in, then choose what.",
           }}
         />
       )}
@@ -104,6 +105,9 @@ function Question({
 }) {
   const [ask, setAsk] = useState<Extract<AppAsk, { name: string }> | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [notes, setNotes] = useState<AppNotes>("none");
+  const [files, setFiles] = useState<AppFiles>("none");
+  const [leftOut, setLeftOut] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState<"yes" | "no" | null>(null);
   const [refused, setRefused] = useState("");
@@ -119,6 +123,9 @@ function Question({
         if ("back" in found) return leave(found.back);
         setAsk(found);
         setChosen(new Set(found.accounts.filter((account) => account.on).map((account) => account.id)));
+        setNotes(found.notes);
+        setFiles(found.files);
+        setLeftOut(found.leftOut);
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
@@ -134,7 +141,7 @@ function Question({
     try {
       const { back } = await api<{ back: string }>(`/apps/ask${query}`, {
         method: "POST",
-        body: JSON.stringify({ allow, accounts: allow ? [...chosen] : [] }),
+        body: JSON.stringify(allow ? { allow, accounts: [...chosen], notes, files, leftOut } : { allow }),
       });
       setAnswered(allow ? "yes" : "no");
       leave(back);
@@ -170,20 +177,20 @@ function Question({
             <CornerUpLeft size={28} />
           </span>
           <div className="wizard-title">
-            <h1>{answered === "yes" ? `${ask.name} can read your mail` : `${ask.name} wasn’t connected`}</h1>
+            <h1>{answered === "yes" ? `${ask.name} is connected` : `${ask.name} wasn’t connected`}</h1>
             <p>Taking you back…</p>
           </div>
         </section>
       </div>
     );
 
-  const none = ask.accounts.length === 0;
+  const nothing = chosen.size === 0 && notes === "none" && files === "none";
   return (
     <div className="wizard">
       <section className="wizard-card connect-ask">
         <AppMark name={ask.name} host={ask.host} large />
         <div className="wizard-title">
-          <h1>Let {ask.name} read your mail?</h1>
+          <h1>What can {ask.name} use?</h1>
           <p>
             {ask.onThisComputer ? (
               <>
@@ -197,46 +204,69 @@ function Question({
           </p>
           <SignedInAs me={me} onSignOut={onSignOut} disabled={busy} />
         </div>
-        {none ? (
-          <p>
-            {ask.mail
-              ? "You have no mail accounts in Uncloud yet. Connect one in Mail, then try again."
-              : "Mail isn’t turned on for you. An admin can turn it on under People."}
-          </p>
-        ) : (
-          <>
-            <fieldset className="connect-accounts">
-              <legend>Which accounts?</legend>
-              <div className="settings-card app-list">
-                {ask.accounts.map((account) => (
-                  <label key={account.id} className="app-row">
-                    <input type="checkbox" checked={chosen.has(account.id)} onChange={() => turn(account.id)} disabled={busy} />
-                    <AccountName account={account} />
-                    <AccountDot account={account} />
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <p>
-              {ask.name} can search and read. It can’t send, move or delete.
-              <br />
-              What it reads leaves your Uncloud and goes to {ask.host}.
-            </p>
-          </>
+        {ask.accounts.length > 0 && (
+          <fieldset className="connect-accounts">
+            <legend>Mail</legend>
+            <div className="settings-card app-list">
+              {ask.accounts.map((account) => (
+                <label key={account.id} className="app-row">
+                  <input type="checkbox" checked={chosen.has(account.id)} onChange={() => turn(account.id)} disabled={busy} />
+                  <AccountName account={account} />
+                  <AccountDot account={account} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
         )}
+        <fieldset className="connect-accounts">
+          <legend>Notes and files</legend>
+          <div className="settings-card app-list">
+            <AppUse
+              choose={
+                <label className="app-choose">
+                  <input type="checkbox" checked={notes !== "none"} onChange={() => setNotes(notes === "none" ? "read" : "none")} disabled={busy} />
+                  <strong>Notes</strong>
+                </label>
+              }
+              levels={notes !== "none" && <Levels label="What it can do with notes" levels={NOTES} level={notes} onChange={setNotes} disabled={busy} />}
+            />
+            <AppUse
+              choose={
+                <label className="app-choose">
+                  <input type="checkbox" checked={files !== "none"} onChange={() => setFiles(files === "none" ? "names" : "none")} disabled={busy} />
+                  <strong>Files</strong>
+                </label>
+              }
+              levels={files !== "none" && <Levels label="What it can search in files" levels={FILES} level={files} onChange={setFiles} disabled={busy} />}
+              under={
+                files !== "none" && (
+                  <LeftOut
+                    folders={leftOut}
+                    onChange={(folder, out) => setLeftOut((now) => (out ? [...now.filter((one) => one !== folder), folder] : now.filter((one) => one !== folder)))}
+                    disabled={busy}
+                  />
+                )
+              }
+            />
+          </div>
+        </fieldset>
+        <p>
+          {ask.accounts.length > 0 && "It can’t send, move or delete mail. "}
+          {notes === "change" && "Notes it changes or deletes can be put back for 30 days. "}
+          {(ask.accounts.length > 0 || notes === "change") && <br />}
+          What it finds and reads leaves your Uncloud and goes to {ask.host}.
+        </p>
         {problem && (
           <p className="error-message" role="alert">
             {problem}
           </p>
         )}
         <div className="pair-actions">
-          {!none && (
-            <button type="button" className="button primary" onClick={() => void answer(true)} disabled={busy || chosen.size === 0}>
-              Allow
-            </button>
-          )}
+          <button type="button" className="button primary" onClick={() => void answer(true)} disabled={busy || nothing}>
+            Allow
+          </button>
           <button type="button" className="button secondary" onClick={() => void answer(false)} disabled={busy}>
-            {none ? "Go back" : "Don’t allow"}
+            Don’t allow
           </button>
         </div>
       </section>

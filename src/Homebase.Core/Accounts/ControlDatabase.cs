@@ -330,14 +330,23 @@ public sealed class ControlDatabase(string directory)
                     section TEXT NOT NULL, looked_at INTEGER NOT NULL,
                     PRIMARY KEY (user_id, section)
                 );
-                -- Apps each person has let read their mail, Claude and others like it (docs/connected-apps.md): which app it
-                -- is (client_id, the address of the document that describes it), what it's called, and whose site it's from.
+                -- Apps each person has let use something of theirs, Claude and others like it (docs/connected-apps.md): which
+                -- app it is (client_id, the address of the document that describes it), what it's called, whose site it's
+                -- from, and what it may do with their notes (none, read or change) and files (none, names or contents).
                 CREATE TABLE IF NOT EXISTS connected_apps (
                     id TEXT PRIMARY KEY,
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     client_id TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL,
                     connected_at TEXT NOT NULL, used_at TEXT,
+                    notes TEXT NOT NULL DEFAULT 'none', files TEXT NOT NULL DEFAULT 'none',
                     UNIQUE (user_id, client_id)
+                );
+                -- Folders in My files that each is kept out of, when it may search files. One that's renamed here is followed;
+                -- one that's deleted stays, so that it's still left out if it's put back.
+                CREATE TABLE IF NOT EXISTS connected_app_left_out (
+                    app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    PRIMARY KEY (app_id, path)
                 );
                 -- The mail accounts each may read. One that's disconnected goes from here too, its kept copy with it.
                 CREATE TABLE IF NOT EXISTS connected_app_mail (
@@ -369,14 +378,26 @@ public sealed class ControlDatabase(string directory)
                     expires_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_access_key ON connected_app_access(key_id);
-                -- What each app has looked for and read, for the person whose mail it is, for 30 days.
+                -- What each app has looked for, read and changed, for the person whose it is, for 30 days: in their mail,
+                -- their notes or their files (area), and which change it was, for one that can be undone.
                 CREATE TABLE IF NOT EXISTS connected_app_activity (
                     id INTEGER PRIMARY KEY,
                     app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
-                    at TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL
+                    at TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL,
+                    area TEXT NOT NULL DEFAULT 'mail', change_id TEXT
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_activity_app ON connected_app_activity(app_id, id);
-                PRAGMA user_version = 19;
+                -- What each has done to the person's notes and notebooks, for undoing it: where the thing is now (path),
+                -- what it takes to put it back (back, as JSON), how the app left the note (left_as, a hash of what it says),
+                -- and what was different (diff). What a note said before is in Trash, and nowhere else.
+                CREATE TABLE IF NOT EXISTS connected_app_changes (
+                    id TEXT PRIMARY KEY,
+                    app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
+                    at TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL, back TEXT NOT NULL,
+                    left_as TEXT, diff TEXT, undone INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS ix_connected_app_changes_app ON connected_app_changes(app_id, at);
+                PRAGMA user_version = 20;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
@@ -384,6 +405,7 @@ public sealed class ControlDatabase(string directory)
             KeepMailOn(connection);
             RemoveMail(connection);
             ColorMail(connection);
+            MoreForApps(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
             if (!OperatingSystem.IsWindows() && File.Exists(_path))
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -468,6 +490,31 @@ public sealed class ControlDatabase(string directory)
             ALTER TABLE mail_accounts ADD COLUMN remove_unit TEXT NOT NULL DEFAULT 'never';
             ALTER TABLE mail_accounts ADD COLUMN remove_amount INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE mail_accounts ADD COLUMN remove_since TEXT;
+            """;
+        migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Apps could only read mail at first. One connected then may do no more until its person says so, and all it had done
+    /// was in their mail.
+    /// </summary>
+    private static void MoreForApps(SqliteConnection connection)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('connected_apps') WHERE name = 'notes'";
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        columns.Transaction = transaction;
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = """
+            ALTER TABLE connected_apps ADD COLUMN notes TEXT NOT NULL DEFAULT 'none';
+            ALTER TABLE connected_apps ADD COLUMN files TEXT NOT NULL DEFAULT 'none';
+            ALTER TABLE connected_app_activity ADD COLUMN area TEXT NOT NULL DEFAULT 'mail';
+            ALTER TABLE connected_app_activity ADD COLUMN change_id TEXT;
             """;
         migrate.ExecuteNonQuery();
         transaction.Commit();

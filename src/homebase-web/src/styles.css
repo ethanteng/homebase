@@ -32,6 +32,10 @@
   --ok: #17663a;
   --warn: #8a4b00;
   --warn-bg: #fdf0dc;
+  --diff-new: #14532d;
+  --diff-new-bg: #d9f2e3;
+  --diff-gone: #8a1c14;
+  --diff-gone-bg: #fde3e1;
   --danger-bg: #fdeeee;
   --danger-line: #f1b5b5;
   --danger-text: #b42318;
@@ -61,6 +65,10 @@
   --ok: #74d49f;
   --warn: #f5c46b;
   --warn-bg: #3b2c14;
+  --diff-new: #a5e8c1;
+  --diff-new-bg: #173a28;
+  --diff-gone: #ffb8b0;
+  --diff-gone-bg: #45211f;
   --danger-bg: #2b171c;
   --danger-line: #6b2e38;
   --danger-text: #ff9c94;
@@ -11820,6 +11828,191 @@ label.app-row {
 }
 .app-tabs label:has(input:focus-visible) {
   outline: 3px solid var(--accent-text);
+}
+/* Beside what they're about, and only as wide as they need. */
+.app-levels {
+  width: auto;
+  padding: 3px;
+  border-radius: 11px;
+}
+.app-levels label {
+  flex: 0 1 auto;
+  min-height: 38px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.app-use-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-height: 64px;
+  padding: 10px 20px;
+}
+.app-use-row > :first-child {
+  flex: 1 1 120px;
+}
+/* With no room for all of it side by side, the switch stays by the name and the choice goes under them. */
+@media (max-width: 580px) {
+  .app-use-row > :first-child:has(~ .switch) {
+    flex-basis: calc(100% - 90px);
+  }
+  .app-use-row > .app-levels:has(~ .switch) {
+    order: 1;
+  }
+}
+.app-choose {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.app-choose input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.app-left-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px 16px;
+}
+.connect-ask .app-left-out {
+  padding-left: 56px;
+}
+.app-left-out > ul {
+  display: contents;
+  list-style: none;
+}
+.app-left-out > ul > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 4px 2px 12px;
+  border-radius: 999px;
+  background: var(--field);
+  font-size: 16px;
+}
+.app-left-out > ul > li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-left-out > ul > li > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.app-left-out > ul > li > button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.app-left-out > .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  font-weight: 700;
+}
+/* Over a note, what an app did to it. */
+.by-app {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  flex-shrink: 0;
+  min-height: 52px;
+  padding: 7px 10px 7px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 16px;
+}
+.by-app > span:not(.app-mark) {
+  flex: 1 1 160px;
+}
+.by-app > .by-app-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+}
+.by-app-done {
+  color: var(--ok);
+}
+.by-app .app-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.notes-row .app-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  font-size: 10px;
+}
+.notes-row-head span[role="img"] {
+  align-self: center;
+}
+.page-content .by-app-line {
+  margin: 7px 0;
+}
+/* Beside what an app did, smaller than what a page is for. */
+.app-did-row .button,
+.by-app .button {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+.app-undone {
+  color: var(--ok);
+  font-size: 15px;
+}
+.app-diff {
+  flex-basis: 100%;
+  margin: 4px 0 6px 46px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.app-diff p {
+  margin: 0;
+}
+.app-diff p + p {
+  margin-top: 8px;
+}
+.app-diff ins,
+.page-content .by-app-new {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--diff-new-bg);
+  color: var(--diff-new);
+  text-decoration: none;
+}
+.app-diff del,
+.page-content .by-app-gone {
+  margin-right: 0.25em;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--diff-gone-bg);
+  color: var(--diff-gone);
+  text-decoration: line-through;
 }
 .app-steps {
   display: flex;

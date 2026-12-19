@@ -29,6 +29,7 @@ import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import { wrapInList } from "prosemirror-schema-list";
 import { nameTogether } from "../api";
 import { today } from "../calendarTime";
+import type { AppDiff } from "../appsApi";
 import type { Passage } from "../comments";
 import DayPicker from "../DayPicker";
 import { chosenOver } from "../days";
@@ -37,6 +38,7 @@ import Menu, { MenuItem } from "../Menu";
 import PickFiles from "../PickFiles";
 import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
 import { AttachedFiles } from "./AttachedFiles";
+import { changedMarks } from "./changed";
 import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
 import { atTitle, checklist, within } from "./commands";
@@ -155,6 +157,8 @@ export function PageEditor({
   annotations,
   lead,
   actions,
+  notice,
+  changed,
   focus = false,
   around,
 }: {
@@ -166,6 +170,10 @@ export function PageEditor({
   lead?: ReactNode;
   /** After them. */
   actions?: ReactNode;
+  /** Over the page, under the buttons. */
+  notice?: ReactNode;
+  /** What an app changed in it, to mark where that is, for as long as the page is as it was left. */
+  changed?: AppDiff | null;
   /** Starts with the cursor in it. */
   focus?: boolean;
   /** Does without buttons and days of its own. */
@@ -183,6 +191,8 @@ export function PageEditor({
   const focusing = useRef(focus);
   // The highlights on the page, read by the editor whenever it draws.
   const highlights = useRef<DecorationSet>(DecorationSet.empty);
+  // What an app changed, marked in the page it was worked out for and no other.
+  const byApp = useRef<{ doc: EditorState["doc"]; marks: Decoration[] } | null>(null);
   const notes = useRef(annotations);
   notes.current = annotations;
   // Words picked to comment on, and where the button to do it goes.
@@ -317,7 +327,11 @@ export function PageEditor({
     const editor: EditorView = new EditorView(mount.current, {
       state: sitting.state!,
       editable: () => sitting.editing && !sitting.locked,
-      decorations: (state) => (outside.current ? lineHere(state) : highlights.current),
+      decorations: (state) =>
+        outside.current ? lineHere(state)
+        // A copy, since the list that's added is emptied.
+        : byApp.current?.doc === state.doc ? highlights.current.add(state.doc, [...byApp.current.marks])
+        : highlights.current,
       attributes: { class: "page-content", "aria-label": "Page", ...(editing ? { role: "textbox", "aria-multiline": "true" } : {}) },
       nodeViews: views(),
       // A picture or a file is copied with the page it's in, which is the only one its address means anything from.
@@ -459,6 +473,14 @@ export function PageEditor({
     paint(view.current.state);
     view.current.setProps({});
   }, [ready, editing, commentMarks, active, paint]);
+
+  // What an app changed, marked when somebody asks to see it, and no longer once they type.
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor) return;
+    byApp.current = changed ? { doc: editor.state.doc, marks: changedMarks(editor.state.doc, changed) } : null;
+    editor.setProps({});
+  }, [ready, editing, changed]);
 
   // The passage of the comment picked in the list, brought into sight.
   useEffect(() => {
@@ -730,6 +752,7 @@ export function PageEditor({
             : " The page as it is now goes to Trash, where you can get it back for 30 days."}
         </p>
       )}
+      {notice}
       {trouble?.kind === "changed" && (
         <div className="page-notice page-warning" role="alert">
           <p>This page changed on another computer or in another window, so your changes to it aren’t saved yet.</p>

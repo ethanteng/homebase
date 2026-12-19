@@ -62,7 +62,7 @@ order it's built in. What pages already do, such as how they're shown and what a
 | What a to-do list is | A page too, in a **To-dos** folder in My files, so a list is shared, synced and backed up as a note is. |
 | Where the work is done | On the host: finding notes, reading them, searching them, gathering to-dos and changing one line of a page. Both apps draw their screens from one API. |
 | Who has it | Everybody. There's nothing to connect and nobody else's server involved, so there's no switch under **People**. |
-| Libraries | None new but [`marked`](https://github.com/markedjs/marked), which reads Markdown that's pasted. |
+| Libraries | None new but [`marked`](https://github.com/markedjs/marked), which reads Markdown that's pasted, and on the host [Markdig](https://github.com/xoofx/markdig), which reads Markdown a [connected app](connected-apps.md#notes) writes. |
 
 The layouts, named as they were drawn, were chosen from drawn options on 2026-12-16, the second drawings' that
 night and the third and fourth drawings' on 2026-12-18.
@@ -891,6 +891,8 @@ needs the host, and says so. What's still to do is [still open](#still-open).
   `place` in the head.
 - **The page routes**, a person's own and a shared link's: `If-None-Match`, `sitting` and `number`.
 - **The bin**: nothing. A version from a sitting is kept as any version of a page is.
+- **[Connected apps](connected-apps.md#notes)**: an AI somebody lets can search, read and change their notes. A note it
+  changed says so until that's put away.
 - **Backups and synced folders**: nothing. Notes are files, and the index is in `.homebase`, which both
   leave out.
 

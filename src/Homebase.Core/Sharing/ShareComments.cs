@@ -108,6 +108,17 @@ public sealed partial class ShareComments(ControlDatabase database)
         return ReadAll(command);
     }
 
+    /// <summary>Whether there's a comment on this file of this account's, or on anything in this folder.</summary>
+    public bool Any(string userId, string path)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM share_comments WHERE user_id = $user AND (path = $path OR substr(path, 1, length($path) + 1) = $path || '/')";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$path", path);
+        return Convert.ToInt64(command.ExecuteScalar()) > 0;
+    }
+
     /// <summary>A comment on the file at <paramref name="path"/>, which the caller has made sure is a file of this account's.</summary>
     public ShareComment Add(string userId, string path, CommentDraft draft, CommentWriter writer)
     {

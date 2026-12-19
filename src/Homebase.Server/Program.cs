@@ -1,6 +1,7 @@
 using System.Net;
 using Homebase.Core;
 using Homebase.Core.Accounts;
+using Homebase.Core.Apps;
 using Homebase.Core.Backup;
 using Homebase.Core.Pages;
 using Homebase.Core.Providers;
@@ -117,6 +118,7 @@ builder.Services.AddSingleton<ShareComments>();
 builder.Services.AddSingleton<NoteShares>();
 builder.Services.AddSingleton<Homebase.Core.Notes.PeopleNotes>();
 builder.Services.AddSingleton<FileFavorites>();
+builder.Services.AddSingleton<FileFollowers>();
 builder.Services.AddSingleton<ConnectorStore>();
 // Mail (docs/mail.md): each person's own mail accounts. Mail servers this computer runs itself are refused unless
 // their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
@@ -215,7 +217,8 @@ builder.Services.AddSingleton<Homebase.Core.Reminders.ReminderWatch>();
 builder.Services.AddSingleton<Homebase.Core.Reminders.Badge>();
 builder.Services.AddHostedService<ReminderHost>();
 // Claude, and others like it, reading what somebody lets them (docs/connected-apps.md).
-builder.Services.AddApps();
+builder.Services.AddApps(provider =>
+    Homebase.Core.Files.FileReaderPrograms.Find(AppContext.BaseDirectory, ConfigDirectory(provider, defaultConfig)));
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
 builder.Services.AddSingleton<IImageConverter, SipsImageConverter>();
@@ -994,7 +997,7 @@ app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUs
 
 // A page saved from the editor, in place of the version it was opened as, named in If-Match. One that saves as it's typed
 // says which sitting it is and which of its saves this is.
-app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext context, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext context, CurrentUser user, UserWorkspaces workspaces, UsageService usage, ConnectedApps apps, CancellationToken cancellationToken) =>
 {
     var workspace = workspaces.For(user.Account);
     var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()),
@@ -1002,6 +1005,8 @@ app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext 
         supportsTaskPlans: request.SupportsTaskPlans,
         supportsTaskTurns: request.SupportsTaskTurns, supportsColumnWidths: request.SupportsColumnWidths);
     usage.Invalidate(workspace.Root);
+    // Written on by its person, it isn't as an app left it any more, so there's no line about that over it.
+    apps.See(user.Id, path);
     context.Response.Headers.ETag = saved.Tag;
     return Results.Ok(new { etag = saved.Tag, saved.Merged, supportsColumnWidths = true });
 });
@@ -1031,9 +1036,9 @@ app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, UserW
 
 // A link to something moved or renamed here goes with it, so the address somebody was sent still works.
 // Each item is followed as it moves, so a move that fails partway still takes along what did go.
-app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
 {
-    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
+    using var turn = await followers.TurnAsync(user.Id, cancellationToken);
     var moved = new List<EditedEntry>();
     try
     {
@@ -1045,22 +1050,16 @@ app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserW
     }
     finally
     {
-        links.Follow(user.Id, moved);
-        comments.Follow(user.Id, moved);
-        noteShares.Follow(user.Id, moved);
-        favorites.Follow(user.Id, moved);
+        followers.Follow(user.Id, moved);
     }
 });
 
-app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
 {
-    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
+    using var turn = await followers.TurnAsync(user.Id, cancellationToken);
     var renamed = await workspaces.For(user.Account).Library.RenameAsync(
         request.Path, request.Name, Synced(ownership, user), cancellationToken);
-    links.Follow(user.Id, [renamed]);
-    comments.Follow(user.Id, [renamed]);
-    noteShares.Follow(user.Id, [renamed]);
-    favorites.Follow(user.Id, [renamed]);
+    followers.Follow(user.Id, [renamed]);
     return Results.Ok(renamed);
 });
 
@@ -1071,9 +1070,9 @@ app.MapPost("/api/files/folder", async (NewFolder request, CurrentUser user, Use
 // so nothing is freed until the bin lets go of it. Whatever was deleted stops being shared: a new
 // file given its name later is a different file, and nobody chose to share that. Its comments go
 // with it, so they aren't read as being about whatever is given its name next.
-app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
 {
-    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
+    using var turn = await followers.TurnAsync(user.Id, cancellationToken);
     // Only what the library says went into the bin, as it goes: a delete that stops partway lets go
     // of what did go, and one that never starts — the drive unplugged, say — leaves every link alone.
     var deleted = new List<string>();
@@ -1087,10 +1086,7 @@ app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, Use
     }
     finally
     {
-        links.Forget(user.Id, deleted);
-        comments.Forget(user.Id, deleted);
-        noteShares.Forget(user.Id, deleted);
-        favorites.Forget(user.Id, deleted);
+        followers.Forget(user.Id, deleted);
     }
 });
 

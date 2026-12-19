@@ -268,6 +268,14 @@ export default function App() {
   const [backupsAvailable, setBackupsAvailable] = useState(false);
   const [storage, setStorage] = useState<StorageReport | null>(null);
   const [error, setError] = useState("");
+  // A link to a note, as a connected app gives one (docs/connected-apps.md). Which note it is comes after the hash, which no
+  // browser sends to the host, nor keeps in what it says of where somebody came from. Taken off the address, like the others.
+  const [askedForNote] = useState(() => {
+    if (!new URLSearchParams(window.location.search).has("note")) return null;
+    const note = readPath();
+    window.history.replaceState(null, "", window.location.pathname);
+    return note || null;
+  });
   const [path, setPath] = useState(readPath);
   const [revision, setRevision] = useState(0);
   // Coming back from signing in to Dropbox means picking up where they were: adding files, at the
@@ -353,7 +361,7 @@ export default function App() {
   });
   const googleSaid = useCallback(() => setGoogled(null), []);
   const [view, setView] = useState<View>(() =>
-    googled ? "calendarAccounts" : approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : "files",
+    googled ? "calendarAccounts" : approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : askedForNote ? "notes" : "files",
   );
   // Held in state rather than a ref alone: the dialog is only rendered once there is a session to
   // show, so an "open" decided before that — arriving back from Dropbox, say — would otherwise be
@@ -533,7 +541,7 @@ export default function App() {
   // Or only to show there, from Notes and To-dos.
   const [onlyShow, setOnlyShow] = useState(false);
   // A note to open in Notes, from a to-do that's in it.
-  const [openingNote, setOpeningNote] = useState<string | null>(null);
+  const [openingNote, setOpeningNote] = useState<string | null>(askedForNote);
   const openedNote = useCallback(() => setOpeningNote(null), []);
   // Where they were going when the page had to start again as a newer version of itself.
   const [returning, setReturning] = useState(takePlace);

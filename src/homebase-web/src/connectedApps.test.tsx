@@ -7,8 +7,8 @@ import HostApps from "./HostApps";
 import MyAccount from "./MyAccount";
 
 /**
- * Connected apps on the web: the page that asks somebody whether an app can read their mail, the apps in My account with
- * what each can read and has read, and the administrator's switch. What the host answers is stood in for.
+ * Connected apps on the web: the page that asks somebody what an app can use, the apps in My account with what each can use
+ * and has done, and the administrator's switch. What the host answers is stood in for.
  */
 
 const ADA = { id: "u1", username: "ada", displayName: "Ada", isAdmin: false, createdAt: "2026-01-01T00:00:00Z", disabledAt: null };
@@ -22,6 +22,7 @@ let ask: AppAsk | { detail: string };
 let apps: ConnectedApps;
 let detail: ConnectedAppDetail;
 let host: { on: boolean; reachable: boolean; people: string[] };
+let undoing: string;
 let sent: { method: string; path: string; body: unknown }[];
 
 const json = (body: unknown, status = 200) =>
@@ -43,10 +44,26 @@ function serve(method: string, path: string, body: Record<string, unknown> | und
   if (path === "/apps") return json(apps);
   if (path === "/apps/claude") {
     if (method === "PATCH") {
-      detail = { ...detail, accounts: detail.accounts.map((account) => account.id === body?.account ? { ...account, on: body.on === true } : account) };
+      const { account, on, folder, leftOut, ...levels } = body ?? {};
+      detail = {
+        ...detail,
+        ...levels,
+        accounts: detail.accounts.map((one) => (one.id === account ? { ...one, on: on === true } : one)),
+        leftOut: folder ? [...detail.leftOut.filter((one) => one !== folder), ...(leftOut ? [String(folder)] : [])] : detail.leftOut,
+      };
     }
     if (method === "DELETE") apps = { ...apps, apps: [] };
     return json(detail);
+  }
+  if (path === "/apps/changes/c1/undo") {
+    if (undoing) return json({ detail: undoing }, 412);
+    detail = { ...detail, activity: detail.activity.map((did) => (did.change?.id === "c1" ? { ...did, change: { ...did.change, undone: true } } : did)) };
+    return json({ path: "Notes/Lisbon.html", change: null });
+  }
+  if (path.startsWith("/files?")) {
+    const at = new URLSearchParams(path.slice(7)).get("path");
+    const folders = at === "" ? ["House", "Notes", "Work"] : at === "House" ? ["House/Medical", "House/Roof"] : [];
+    return json({ path: at, skippedCount: 0, entries: [...folders.map((one) => ({ name: one.split("/").at(-1), path: one, isDirectory: true, size: null, modifiedAt: "" })), { name: "a.txt", path: "a.txt", isDirectory: false, size: 1, modifiedAt: "" }] });
   }
   if (path === "/host/apps") {
     if (method === "PUT") host = { ...host, on: body?.on === true };
@@ -57,13 +74,13 @@ function serve(method: string, path: string, body: Record<string, unknown> | und
 
 beforeEach(() => {
   signedIn = ADA;
-  ask = { name: "Claude", host: "claude.ai", onThisComputer: false, mail: true, accounts: [HOME, WORK] };
+  ask = { name: "Claude", host: "claude.ai", onThisComputer: false, mail: true, accounts: [HOME, WORK], notes: "none", files: "none", leftOut: [] };
   apps = {
     on: true,
     mail: true,
     address: "https://home.example.ts.net/mcp",
     reachable: true,
-    apps: [{ id: "claude", name: "Claude", host: "claude.ai", connectedAt: "2026-12-12T10:00:00Z", usedAt: new Date().toISOString(), accounts: 1 }],
+    apps: [{ id: "claude", name: "Claude", host: "claude.ai", connectedAt: "2026-12-12T10:00:00Z", usedAt: new Date().toISOString(), accounts: 1, notes: "change", files: "names" }],
   };
   detail = {
     id: "claude",
@@ -72,14 +89,18 @@ beforeEach(() => {
     connectedAt: "2026-12-12T10:00:00Z",
     usedAt: null,
     accounts: [{ ...HOME, on: true }, WORK],
+    notes: "change",
+    files: "contents",
+    leftOut: ["House/Medical"],
     activity: [
-      { at: new Date().toISOString(), kind: "read", what: "Estimate for the roof", detail: "Harbor Roofing" },
-      { at: new Date().toISOString(), kind: "search", what: "“roof”", detail: "4 conversations" },
-      { at: "2026-01-09T10:00:00", kind: "held", what: "Your code", detail: "Looks like a sign-in code" },
+      { at: new Date().toISOString(), kind: "read", what: "Estimate for the roof", detail: "Harbor Roofing", area: "mail", change: null },
+      { at: new Date().toISOString(), kind: "search", what: "“roof”", detail: "4 conversations", area: "mail", change: null },
+      { at: "2026-01-09T10:00:00", kind: "held", what: "Your code", detail: "Looks like a sign-in code", area: "mail", change: null },
     ],
   };
   host = { on: false, reachable: true, people: [] };
   sent = [];
+  undoing = "";
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
@@ -111,9 +132,10 @@ describe("an app asking", () => {
 
   it("says who's asking, allows only what's chosen, and goes back with the answer", async () => {
     const left = await arrive();
-    expect(await screen.findByRole("heading", { name: "Let Claude read your mail?" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "What can Claude use?" })).toBeVisible();
     expect(screen.getByText("claude.ai")).toBeVisible();
-    expect(screen.getByText(/It can’t send, move or delete\./)).toBeVisible();
+    expect(screen.getByText(/It can’t send, move or delete mail\./)).toBeVisible();
+    expect(screen.getByText(/goes to claude\.ai\./)).toBeVisible();
     // Nothing is chosen for them, and there's nothing to allow until something is.
     expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
 
@@ -124,19 +146,19 @@ describe("an app asking", () => {
     // Asked and answered with exactly what the app sent.
     expect(sent.filter(({ path }) => path.startsWith("/apps/ask"))).toEqual([
       { method: "GET", path: `/apps/ask${QUERY}`, body: undefined },
-      { method: "POST", path: `/apps/ask${QUERY}`, body: { allow: true, accounts: ["a2"] } },
+      { method: "POST", path: `/apps/ask${QUERY}`, body: { allow: true, accounts: ["a2"], notes: "none", files: "none", leftOut: [] } },
     ]);
     expect(left).toHaveBeenCalledExactlyOnceWith(BACK);
-    expect(screen.getByRole("heading", { name: "Claude can read your mail" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Claude is connected" })).toBeVisible();
   });
 
-  it("tells the app no, with no accounts", async () => {
+  it("tells the app no, and nothing of what was chosen", async () => {
     const left = await arrive();
     fireEvent.click(await screen.findByRole("checkbox", { name: /ada@gmail\.com/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Don’t allow" }));
     });
-    expect(sent.at(-1)?.body).toEqual({ allow: false, accounts: [] });
+    expect(sent.at(-1)?.body).toEqual({ allow: false });
     expect(left).toHaveBeenCalledWith("https://claude.ai/api/mcp/auth_callback?error=access_denied");
   });
 
@@ -148,7 +170,7 @@ describe("an app asking", () => {
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "ada" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
     fireEvent.submit(screen.getByLabelText("Password").closest("form")!);
-    expect(await screen.findByRole("heading", { name: "Let Claude read your mail?" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "What can Claude use?" })).toBeVisible();
     // Not them: signed out, to sign in as themselves and be asked again.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -157,7 +179,7 @@ describe("an app asking", () => {
   });
 
   it("warns that an app on this computer could be any there", async () => {
-    ask = { name: "Claude Code", host: "claude.ai", onThisComputer: true, mail: true, accounts: [{ ...HOME, on: true }] };
+    ask = { name: "Claude Code", host: "claude.ai", onThisComputer: true, mail: true, accounts: [{ ...HOME, on: true }], notes: "none", files: "none", leftOut: [] };
     await arrive();
     expect(await screen.findByText("an app on this computer")).toBeVisible();
     expect(screen.getByText(/Only allow it if you’re connecting one now/)).toBeVisible();
@@ -178,11 +200,53 @@ describe("an app asking", () => {
     await waitFor(() => expect(left).toHaveBeenCalledWith("https://claude.ai/api/mcp/auth_callback?error=invalid_request"));
   });
 
-  it("has nothing to allow somebody without mail", async () => {
-    ask = { name: "Claude", host: "claude.ai", onThisComputer: false, mail: true, accounts: [] };
+  it("lets somebody without mail give it notes and files, as far as they choose, and folders to stay out of", async () => {
+    ask = { name: "Claude", host: "claude.ai", onThisComputer: false, mail: false, accounts: [], notes: "none", files: "none", leftOut: [] };
     await arrive();
-    expect(await screen.findByText(/You have no mail accounts in Uncloud yet/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Allow" })).toBeDisabled();
+    expect(screen.queryByText("Mail")).toBeNull();
+    expect(screen.queryByText(/delete mail/)).toBeNull();
+    // The lesser of the two until they say otherwise.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Notes" }));
+    expect(screen.getByRole("radio", { name: "Read" })).toBeChecked();
+    expect(screen.queryByText(/put back for 30 days/)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Read and change" }));
+    expect(screen.getByText(/Notes it changes or deletes can be put back for 30 days/)).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Files" }));
+    expect(screen.getByRole("radio", { name: "Names" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "Names and contents" }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Leave out a folder" }));
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Leave out" })).toBeDisabled();
+    expect(within(dialog).queryByText("a.txt")).toBeNull();
+    // Notes are let or not by themselves, so leaving their folder out would mean nothing.
+    expect(await within(dialog).findByText("Work")).toBeVisible();
+    expect(within(dialog).queryByText("Notes")).toBeNull();
+    for (const folder of ["House", "Medical"])
+      await act(async () => {
+        fireEvent.click(await within(dialog).findByRole("button", { name: folder }));
+      });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Leave out “Medical”" }));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    });
+    expect(sent.at(-1)?.body).toEqual({ allow: true, accounts: [], notes: "change", files: "contents", leftOut: ["House/Medical"] });
+  });
+
+  it("starts from what was chosen before, for an app that's back", async () => {
+    ask = { name: "Claude", host: "claude.ai", onThisComputer: false, mail: true, accounts: [HOME], notes: "change", files: "contents", leftOut: ["Taxes"] };
+    await arrive();
+    expect(await screen.findByRole("radio", { name: "Read and change" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Names and contents" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Stop leaving out Taxes" }));
+    expect(screen.queryByText("Taxes")).toBeNull();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
   });
 
   it("is at /connect alone", () => {
@@ -200,14 +264,14 @@ describe("My account", () => {
   it("lists the apps, and opens one on what it can read and has read", async () => {
     await show();
     const row = screen.getByRole("button", { name: /Claude/ });
-    expect(row).toHaveTextContent("Reads 1 mail account");
+    expect(row).toHaveTextContent("1 mail account, notes and files");
     expect(row).toHaveTextContent("Used today");
     await act(async () => {
       fireEvent.click(row);
     });
     expect(screen.getByRole("heading", { name: "Claude" })).toBeVisible();
     expect(screen.getByText("Read “Estimate for the roof”")).toBeVisible();
-    expect(screen.getByText("Searched “roof”")).toBeVisible();
+    expect(screen.getByText("Searched mail for “roof”")).toBeVisible();
     expect(screen.getByText("Held back “Your code”")).toBeVisible();
     // Each day is said once.
     expect(screen.getAllByText("Today")).toHaveLength(1);
@@ -219,6 +283,65 @@ describe("My account", () => {
     });
     expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/apps/claude", body: { account: "a2", on: true } });
     expect(screen.getByRole("switch", { name: /ada@work\.example/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  const open = async () => {
+    await show();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Claude/ }));
+    });
+  };
+
+  it("changes one thing at a time of what it can do with notes and files", async () => {
+    await open();
+    for (const [press, body] of [
+      [() => screen.getByRole("radio", { name: "Read" }), { notes: "read" }],
+      [() => screen.getByRole("switch", { name: "Notes" }), { notes: "none" }],
+      [() => screen.getByRole("switch", { name: "Notes" }), { notes: "read" }],
+      [() => screen.getByRole("radio", { name: "Names" }), { files: "names" }],
+      [() => screen.getByRole("button", { name: "Stop leaving out Medical" }), { folder: "House/Medical", leftOut: false }],
+      [() => screen.getByRole("switch", { name: "Files" }), { files: "none" }],
+    ] as const) {
+      await act(async () => {
+        fireEvent.click(press());
+      });
+      expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/apps/claude", body });
+    }
+    expect(screen.queryByRole("button", { name: "Leave out a folder" })).toBeNull();
+  });
+
+  it("shows what it changed, and undoes it", async () => {
+    const now = new Date().toISOString();
+    detail.activity = [
+      { at: now, kind: "deleted", what: "Old list", detail: "Travel", area: "notes", change: { id: "c2", undone: false, diff: null } },
+      {
+        at: now, kind: "changed", what: "Lisbon", detail: "Travel", area: "notes",
+        change: { id: "c1", undone: false, diff: { lines: [{ at: 1, words: [{ text: "We land at " }, { text: "10:40", op: "-" }, { text: "11:25", op: "+" }] }, { at: 4, words: [{ text: "Check in", op: "+" }], box: false }], more: 2 } },
+      },
+      { at: now, kind: "search", what: "“roof warranty”", detail: "Saw parts of Roof.pdf", area: "files", change: null },
+    ];
+    await open();
+    expect(screen.getByText("Searched files for “roof warranty”")).toBeVisible();
+    expect(screen.queryByText("11:25")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "See changes" }));
+    expect(screen.getByText("10:40").tagName).toBe("DEL");
+    expect(screen.getByText("11:25").tagName).toBe("INS");
+    expect(screen.getByText("and 2 more")).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "Changes" }));
+    expect(screen.queryByText(/roof warranty/)).toBeNull();
+    expect(screen.getByRole("button", { name: /^Put back/ })).toBeVisible();
+
+    undoing = "This note has been changed since, so that can’t be undone here.";
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("changed since");
+    undoing = "";
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+    });
+    expect(screen.getByText("Undone")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
   });
 
   it("disconnects one only once that's confirmed", async () => {
@@ -257,7 +380,6 @@ describe("My account", () => {
 
   it.each([
     ["apps are off here", { on: false }],
-    ["they have no mail and nothing connected", { mail: false, apps: [] }],
   ])("is only the password when %s", async (_, change) => {
     apps = { ...apps, ...change };
     await show();
@@ -275,7 +397,7 @@ describe("the administrator's switch", () => {
     });
     const turn = screen.getByRole("switch", { name: "Connecting apps" });
     expect(turn).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText("No app can read anything here.")).toBeVisible();
+    expect(screen.getByText("No app can use anything here.")).toBeVisible();
     expect(screen.queryByText("Ada, Bo")).toBeNull();
     await act(async () => {
       fireEvent.click(turn);
@@ -297,6 +419,7 @@ describe("saying when", () => {
     expect(usedWords(null)).toBe("Not used yet");
   });
   it("quotes what was read, and not a search, which says its own", () => {
-    expect(activityWords({ at: "", kind: "search", what: "all mail from Bo", detail: "" })).toBe("Searched all mail from Bo");
+    expect(activityWords({ kind: "search", what: "all mail from Bo", area: "mail", detail: "" })).toBe("Searched all mail from Bo");
+    expect(activityWords({ kind: "book-named", what: "Kitchen", area: "notes", detail: "Recipes" })).toBe("Renamed the notebook “Recipes” to “Kitchen”");
   });
 });

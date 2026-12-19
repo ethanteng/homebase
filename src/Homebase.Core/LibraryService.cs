@@ -272,17 +272,19 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     /// Told of each item, by where it was, the moment it is in the bin: only those, so a delete that
     /// fails partway, or never starts because the drive is gone, reports only what really went.
     /// </param>
+    /// <param name="kept">Given what each goes by in the bin, for putting back just those.</param>
     public async Task<int> DeleteAsync(
         IReadOnlyList<string>? paths, IReadOnlyCollection<string> synced, CancellationToken cancellationToken,
-        Action<string>? deleted = null)
+        Action<string>? deleted = null, ICollection<string>? kept = null)
     {
         await _edits.WaitAsync(cancellationToken);
-        try { return DeleteLocked(paths, synced, cancellationToken, deleted); }
+        try { return DeleteLocked(paths, synced, cancellationToken, deleted, kept); }
         finally { _edits.Release(); }
     }
 
     private int DeleteLocked(
-        IReadOnlyList<string>? paths, IReadOnlyCollection<string> synced, CancellationToken cancellationToken, Action<string>? deleted)
+        IReadOnlyList<string>? paths, IReadOnlyCollection<string> synced, CancellationToken cancellationToken, Action<string>? deleted,
+        ICollection<string>? kept)
     {
         var items = Items(paths);
         AwayFromImport(items, null, "deleted");
@@ -292,7 +294,8 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         foreach (var item in items)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ToBin(bin, item);
+            var id = ToBin(bin, item);
+            kept?.Add(id);
             deleted?.Invoke(item.Relative);
         }
         return items.Count;

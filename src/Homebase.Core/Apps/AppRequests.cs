@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Homebase.Core.Apps;
 
-/// <summary>An app asking somebody to let it read their mail, checked, and waiting for their answer.</summary>
+/// <summary>An app asking somebody to let it in, checked, and waiting for their answer.</summary>
 public sealed record AppRequest(AppClient Client, string Return, string? State, string Challenge, string Issuer)
 {
     /// <summary>Whether the answer goes to a program on the computer the browser is on, which could be any there.</summary>
@@ -25,8 +25,22 @@ public sealed class AppRefusedException(string back) : Exception
 /// </summary>
 public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, AppOptions options)
 {
-    /// <summary>The one thing an app can ask for: to search and read mail.</summary>
-    public const string Scope = "mail.read";
+    /// <summary>
+    /// What an app can ask for. Whatever it asks for, its person is asked about all of it, and it's what they choose that
+    /// counts, then and from then on: they can change it later, with no need for the app to ask again.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Scopes = ["mail.read", "notes.read", "notes.write", "files.search"];
+    public static readonly string Scope = string.Join(' ', Scopes);
+
+    /// <summary>What an app has been let do, as the protocol says it.</summary>
+    public static string Granted(AppMay may) => string.Join(' ', new[]
+    {
+        may.Mail.Count > 0 ? "mail.read" : null,
+        may.Notes != AppNotes.None ? "notes.read" : null,
+        may.Notes == AppNotes.Change ? "notes.write" : null,
+        may.Files != AppFiles.None ? "files.search" : null
+    }.OfType<string>());
+
     public static readonly TimeSpan CodeLasts = TimeSpan.FromMinutes(2);
     private const int MostCodes = 1000;
 
@@ -36,11 +50,11 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
     [GeneratedRegex("^[A-Za-z0-9._~-]{43,128}$")]
     private static partial Regex VerifierPattern { get; }
 
-    private sealed class Pending(string user, AppRequest request, IReadOnlyCollection<string> mail, DateTimeOffset until)
+    private sealed class Pending(string user, AppRequest request, AppMay may, DateTimeOffset until)
     {
         public string User { get; } = user;
         public AppRequest Request { get; } = request;
-        public IReadOnlyCollection<string> Mail { get; } = mail;
+        public AppMay May { get; } = may;
         public DateTimeOffset Until { get; } = until;
         /// <summary>Set once it's traded, under the grant lock: whether it was, and the keys that came of it.</summary>
         public bool Used { get; set; }
@@ -83,8 +97,8 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
             throw Refused("invalid_request", "Uncloud needs PKCE with S256.");
         if (One("resource") is { Length: > 0 } resource && !IsHere(resource, issuer))
             throw Refused("invalid_target", "That isn’t this Uncloud.");
-        if (One("scope") is { Length: > 0 } scope && !scope.Split(' ').Contains(Scope) && scope.Split(' ').Any(one => one != "offline_access"))
-            throw Refused("invalid_scope", $"Uncloud only has {Scope}.");
+        if (One("scope") is { Length: > 0 } scope && !scope.Split(' ').Any(Scopes.Contains) && scope.Split(' ').Any(one => one != "offline_access"))
+            throw Refused("invalid_scope", $"Uncloud only has {string.Join(", ", Scopes)}.");
         return new AppRequest(client, back!, state, challenge, issuer);
     }
 
@@ -93,17 +107,18 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
         string.Equals(resource.TrimEnd('/'), Resource(issuer), StringComparison.OrdinalIgnoreCase)
         || string.Equals(resource.TrimEnd('/'), issuer, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Somebody's yes, for these mail accounts of theirs: where to send their browser, with the code the app trades in.</summary>
-    public string Allow(string userId, AppRequest request, IReadOnlyCollection<string> mail)
+    /// <summary>Somebody's yes, for what they've chosen: where to send their browser, with the code the app trades in.</summary>
+    public string Allow(string userId, AppRequest request, AppMay may)
     {
-        if (mail.Count == 0) throw new LibraryException("Choose at least one mail account.", "invalid");
+        if (may.Nothing) throw new LibraryException("Choose at least one thing for the app to use.", "invalid");
+        if (may.LeftOut.Count > ConnectedApps.MostLeftOut) throw ConnectedApps.TooManyLeftOut();
         lock (_grants)
         {
             foreach (var (old, pending) in _codes)
                 if (Now >= pending.Until) _codes.Remove(old);
             if (_codes.Count >= MostCodes) throw new LibraryException("Too many apps are being connected. Try again in a few minutes.", "too_many_attempts");
             var code = ConnectedApps.NewToken();
-            _codes[ConnectedApps.Fingerprint(code)] = new Pending(userId, request, mail.ToArray(), Now + CodeLasts);
+            _codes[ConnectedApps.Fingerprint(code)] = new Pending(userId, request, may, Now + CodeLasts);
             return Back(request.Return, request.Issuer, request.State, ("code", code));
         }
     }
@@ -116,7 +131,8 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
     /// The keys a code is good for, or null when it isn't: used already, run out, or not this app's to use. One used
     /// twice was seen by somebody else, so what it gave the first time stops too.
     /// </summary>
-    public AppKeys? Trade(string? code, string? client, string? back, string? verifier)
+    /// <returns>What the app has been let do as well, to be told of.</returns>
+    public (AppKeys Keys, AppMay May)? Trade(string? code, string? client, string? back, string? verifier)
     {
         if (string.IsNullOrEmpty(code)) return null;
         lock (_grants)
@@ -130,19 +146,28 @@ public sealed partial class AppRequests(AppClients clients, ConnectedApps apps, 
             if (Now >= pending.Until || !apps.On || client != pending.Request.Client.Id || back != pending.Request.Return
                 || verifier is null || !VerifierPattern.IsMatch(verifier) || !Proves(verifier, pending.Request.Challenge))
                 return null;
-            var (made, keys) = apps.Connect(pending.User, pending.Request.Client, pending.Mail);
+            var (made, keys) = apps.Connect(pending.User, pending.Request.Client, pending.May);
             pending.Used = true;
             pending.Key = made;
             Invalidate(pending.User, pending.Request.Client.Id);
-            return keys;
+            return (keys, pending.May);
         }
     }
 
-    public ConnectedApp SetMail(string userId, string id, string account, bool on)
+    public ConnectedApp SetMail(string userId, string id, string account, bool on) => Set(userId, () => apps.SetMail(userId, id, account, on));
+
+    public ConnectedApp SetNotes(string userId, string id, AppNotes notes) => Set(userId, () => apps.SetNotes(userId, id, notes));
+
+    public ConnectedApp SetFiles(string userId, string id, AppFiles files) => Set(userId, () => apps.SetFiles(userId, id, files));
+
+    public ConnectedApp SetLeftOut(string userId, string id, string path, bool leftOut) =>
+        Set(userId, () => apps.SetLeftOut(userId, id, path, leftOut));
+
+    private ConnectedApp Set(string userId, Func<ConnectedApp> change)
     {
         lock (_grants)
         {
-            var app = apps.SetMail(userId, id, account, on);
+            var app = change();
             Invalidate(userId, app.Client);
             return app;
         }

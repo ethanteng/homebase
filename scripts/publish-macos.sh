@@ -31,6 +31,17 @@ GOOS=darwin GOARCH="$homebase_arch" ./scripts/build-vaultwarden.sh "$vault"
 rm -rf -- "artifacts/$homebase_runtime/web-vault"
 cp -- "$vault/vaultwarden" "$vault/vaultwarden-LICENSE.txt" "artifacts/$homebase_runtime/"
 cp -R -- "$vault/web-vault" "artifacts/$homebase_runtime/"
+# And what reads PDFs, scans and photos, for apps that may search what's in files (docs/connected-apps.md).
+# It's ours, with nothing in it but what macOS has, and only a Mac can build it. Without it those are
+# found by their names.
+if [[ "$(uname -s)" == Darwin ]]; then
+  case "$homebase_runtime" in
+    osx-arm64) ./scripts/build-reader.sh "artifacts/$homebase_runtime" arm64 ;;
+    osx-x64) ./scripts/build-reader.sh "artifacts/$homebase_runtime" x86_64 ;;
+  esac
+else
+  echo "Not a Mac, so this has no uncloud-reader: PDFs, scans and photos will be found only by their names." >&2
+fi
 # Each carries the licences and notices of what's compiled into it in a THIRD_PARTY_* file that
 # the app ships, and none goes in that links anything its file doesn't cover.
 ./scripts/go-notices.sh --check tunnel "artifacts/$homebase_runtime/uncloud-tunnel"
