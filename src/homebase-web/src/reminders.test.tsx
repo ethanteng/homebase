@@ -294,7 +294,7 @@ describe("a reminder that has come", () => {
     cookie = "b";
     await back();
     await screen.findByLabelText("Username");
-    expect(FakeNotification.all.map(({ closed, onclick }) => [closed, onclick])).toEqual([[true, null]]);
+    await waitFor(() => expect(FakeNotification.all.map(({ closed, onclick }) => [closed, onclick])).toEqual([[true, null]]));
   });
 
   it("is on top of a dialog, and waits for what's being typed there", async () => {
@@ -376,7 +376,8 @@ describe("a reminder that has come", () => {
       await card();
       other.postMessage({ who: "u", seen: { time: "11 2026-12-15T16:30:00Z", at: Date.parse("2026-12-15T16:00:00Z") } });
       await waitFor(() => expect(screen.queryByRole("region", { name: "Reminder: Plumber" })).toBeNull());
-      expect(FakeNotification.all[0].closed).toBe(true);
+      // Taken down once the card has gone, which can be a moment after.
+      await waitFor(() => expect(FakeNotification.all[0].closed).toBe(true));
       // The tab it was seen in tells the host.
       expect(sent).toEqual([]);
       fireEvent.click(within(await card()).getByRole("button", { name: "Dismiss" }));
