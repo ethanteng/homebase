@@ -2,6 +2,7 @@ import { Component, createContext, lazy, Suspense, useContext, useEffect, useRef
 import type { ComponentType, ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { unsavedWork } from "./unsaved";
+import type { CalendarEvent } from "./calendarApi";
 
 /**
  * Parts of the app that are loaded when they're opened. Each is a file named for the build it's from, and an update takes
@@ -16,6 +17,7 @@ export interface Place {
   view: string;
   note?: string | null;
   file?: string | null;
+  reminder?: CalendarEvent | null;
 }
 
 /** Where what's being opened is, said by whatever knows. */

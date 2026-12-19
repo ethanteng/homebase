@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { api } from "./api";
 import App from "./App";
+import type { CalendarEvent } from "./calendarApi";
 import { Commented } from "./CommentsPanel";
 import { rememberName } from "./comments";
 import type { CommentHost } from "./comments";
@@ -13,6 +14,11 @@ import { keepHere } from "./unsaved";
  * A tab left open since before an update. What it hasn't opened yet went with the old build, so it starts again as the new
  * one: once, where somebody was going, and only when nothing goes with it.
  */
+
+// Calendar hasn't been opened before the build it belongs to went away.
+vi.mock("./Calendar", () => {
+  throw new TypeError("Failed to fetch dynamically imported module");
+});
 
 const OLD = "/assets/index-old.js";
 const NEW = "/assets/index-new.js";
@@ -107,6 +113,25 @@ describe("a tab from before an update", () => {
     expect(takePlace()).toEqual(PLACE);
     // Said once: loading the page again later is only that.
     expect(takePlace()).toBeNull();
+  });
+
+  it("remembers the event when Calendar can't be loaded from a reminder", async () => {
+    const now = Date.now();
+    const event: CalendarEvent = {
+      id: "10", calendar: 1, title: "Dentist", allDay: false,
+      start: new Date(now + 30 * 60_000).toISOString(), end: new Date(now + 60 * 60_000).toISOString(),
+      timeZone: null, location: null, busy: true, tentative: false, answer: null, repeating: false, booking: false, video: null,
+    };
+    answers["/session"] = () => ({ setupNeeded: false, hostConfigured: true, user: USER, calendar: true });
+    answers["/calendar/reminders?"] = () => ({ now: new Date().toISOString(), reminders: [{ event, minutes: 30, at: new Date(now - 1000).toISOString() }] });
+    const seen = vi.fn(() => ({ seen: true }));
+    answers["/calendar/reminders/seen"] = seen;
+    render(<App />);
+    const reminder = await screen.findByRole("region", { name: "Reminder: Dentist" });
+    fireEvent.click(within(reminder).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(takePlace()).toEqual({ user: USER.id, view: "calendar", note: null, reminder: event });
   });
 
   it("does once for a build, whatever is still in the way, and again for the next", async () => {

@@ -514,6 +514,7 @@ export default function App() {
     if (returning.user !== signedIn) return;
     setView(returning.view as View);
     setOpeningNote(returning.note ?? null);
+    if (returning.view === "calendar") setReminded(returning.reminder ?? null);
     if (!returning.file) return;
     // Found by searching, it can be in another folder than the one that was open.
     navigate(returning.file.slice(0, Math.max(0, returning.file.lastIndexOf("/"))));
@@ -992,7 +993,7 @@ export default function App() {
           </div>
         </aside>
         <main>
-          <PlaceContext value={{ user: me.id, view, note: openingNote }}>
+          <PlaceContext value={{ user: me.id, view, note: openingNote, reminder: view === "calendar" ? reminded : null }}>
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
             <PageDrafts host="own" account={me.id} />
             {view === "account" ? (
