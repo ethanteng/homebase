@@ -40,7 +40,7 @@ const tell = (said: object) => window.webkit?.messageHandlers?.note?.postMessage
 // ───────────────────────────── The host ─────────────────────────────
 
 /** Pictures and files the app holds, which it sends itself: this has only their names, and something to show meanwhile. */
-const held = new WeakMap<File, { token: string; preview: string | null }>();
+const held = new WeakMap<File, { token: Promise<string>; preview: string | null }>();
 
 /** Gives the app something that was pasted here, since a web view doesn't hand over a file it sends. */
 async function give(picture: File): Promise<string> {
@@ -54,11 +54,33 @@ async function give(picture: File): Promise<string> {
   return ((await response.json()) as { token: string }).token;
 }
 
+/** Releases even a file that was being staged when it was discarded. Native release is idempotent. */
+function discard(file: File) {
+  const entry = held.get(file);
+  if (!entry) return;
+  held.delete(file);
+  void entry.token.then((token) => tell({ kind: "releasePicked", token }), () => {});
+}
+
 /** Has the app send one to the host, to be kept beside a note. */
 async function send(as: "pictures" | "files", path: string, file: File, id: string, signal: AbortSignal) {
-  const token = held.get(file)?.token ?? (await give(file));
+  let entry = held.get(file);
+  if (!entry) {
+    entry = { token: give(file), preview: null };
+    held.set(file, entry);
+  }
+  let token: string;
+  try {
+    token = await entry.token;
+  } catch (error) {
+    if (held.get(file) === entry) held.delete(file);
+    throw error;
+  }
+  signal.throwIfAborted();
   const query = new URLSearchParams({ path, name: file.name, uploadId: id });
-  return ownApi<{ src: string; size: number }>(`/notes/${as}?${query}`, { method: "POST", signal, headers: { "X-Picked": token } });
+  const result = await ownApi<{ src: string; size: number }>(`/notes/${as}?${query}`, { method: "POST", signal, headers: { "X-Picked": token } });
+  discard(file);
+  return result;
 }
 
 const host: PageHost = {
@@ -69,6 +91,7 @@ const host: PageHost = {
     ...ownNotes.notes!,
     addPicture: async (path, picture, id, signal) => (await send("pictures", path, picture, id, signal)).src,
     addFile: (path, file, id, signal) => send("files", path, file, id, signal),
+    discard,
     preview: async (picture) => held.get(picture)?.preview ?? null,
   },
 };
@@ -196,7 +219,7 @@ const phone = {
       const file = new File([], name, { type });
       // How long it may take to send goes by how large it is.
       Object.defineProperty(file, "size", { value: size });
-      held.set(file, { token, preview });
+      held.set(file, { token: Promise.resolve(token), preview });
       return file;
     });
     shown.sitting.add(files, editor.state.selection.to);

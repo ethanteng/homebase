@@ -215,14 +215,25 @@ public sealed class NoteSharesTests : IAsyncLifetime
         await Read(await Share(_sam, path, "priya", "edit"));
         var hers = await Note(_priya, "Tickets");
         await Read(await _priya.PostAsync($"/api/notes/files?path={Query(hers)}&name=ferry.docx", Pdf()));
-        var added = await Read(await _priya.PostAsync($"/api/notes/files?path={Query(address)}&from={Query("Notes/Tickets files/ferry.docx")}", null));
+        var copy = $"/api/notes/files?path={Query(address)}&from={Query("Notes/Tickets files/ferry.docx")}&uploadId={Guid.NewGuid()}";
+        var added = await Read(await _priya.PostAsync(copy, null));
+        await Read(await _priya.DeleteAsync($"/api/notes?path={Query(hers)}"));
+        Assert.Equal(Text(added, "src"), Text(await Read(await _priya.PostAsync(copy, null)), "src"));
         Assert.Equal(["src", "size"], added.EnumerateObject().Select(one => one.Name));
         Assert.False((await _priya.PostAsync($"/api/notes/files?path={Query(address)}&from={Query("Notes/Trip files/ferry.docx")}", null)).IsSuccessStatusCode);
 
         var (_, tag, _) = await Open(_priya, address);
         await Read(await Save(_priya, $"/api/notes/shared/page?path={Query(address)}", $"<h1>Trip</h1><p><a href=\"{Text(added, "src")}\">ferry.docx</a></p>", tag));
-        var file = Assert.Single((await Open(_priya, address)).Page.GetProperty("files").EnumerateArray());
+        var (_, withFiles, opened) = await Open(_priya, address);
+        var file = Assert.Single(opened.GetProperty("files").EnumerateArray());
         Assert.Equal((Text(added, "src"), 8), (Text(file, "href"), file.GetProperty("size").GetInt64()));
+        Assert.Equal("Trip files", Text(opened, "attachmentFolder"));
+        await File.WriteAllTextAsync(Path.Combine(await TestHost.UserRootAsync(_sam), "Notes", "Trip files", "ferry.docx"), "%PDF-1.7 revised");
+        using var look = new HttpRequestMessage(HttpMethod.Get, $"/api/notes/shared/page?path={Query(address)}");
+        look.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(withFiles));
+        var refreshed = await Read(await _priya.SendAsync(look));
+        Assert.Equal(16, Assert.Single(refreshed.GetProperty("files").EnumerateArray()).GetProperty("size").GetInt64());
+        await File.WriteAllTextAsync(Path.Combine(await TestHost.UserRootAsync(_sam), "Notes", "Trip files", "ferry.docx"), "%PDF-1.7");
         var download = $"/api/notes/shared/page-file?page={Query(address)}&src={Query(Text(added, "src"))}&download=true";
         Assert.Equal("%PDF-1.7", await _priya.GetStringAsync(download));
         await Read(await Share(_sam, path, "priya", "view"));

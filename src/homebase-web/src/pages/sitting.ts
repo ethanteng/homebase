@@ -11,7 +11,7 @@ import { editing } from "./commands";
 import type { Simplified } from "./clean";
 import { pageDrafts } from "./drafts";
 import { bring } from "./merge";
-import { attachedName } from "./files";
+import { attachedName, attachedTo, attachmentFolderOf, folderOfAttachment } from "./files";
 import { afterBlock, arrivingPictures, dropArriving, inWords, isPicture, previewOf, putFile, putPicture, showArriving } from "./pictures";
 import type { Arriving, MyFile } from "./pictures";
 import { readPage, readWritten, says } from "./read";
@@ -62,6 +62,8 @@ export interface NoteHost {
   addFile?: (path: string, file: File, id: string, signal: AbortSignal) => Promise<{ src: string; size: number }>;
   /** Copies one out of My files, as a picture or as a file. */
   copyMine?: (path: string, from: MyFile, what: Arriving["what"], id: string, signal: AbortSignal) => Promise<{ src: string; size?: number }>;
+  /** Lets go of a locally staged file when the editor no longer needs it. */
+  discard?: (file: File) => void;
   /** A picture to show while it's added, as an address of its own, where that isn't just the file. */
   preview?: (picture: File) => Promise<string | null>;
   /** Names the note's file for its title once the note is left, and says where it is then. */
@@ -93,6 +95,7 @@ export interface Draft {
   /** The page the host has, as far as anybody here knew, and the page as it's typed. */
   base: string;
   content: string;
+  attachmentFolder?: string | null;
 }
 
 /** How long after the last key a page is saved, and how long somebody can go on typing before it is anyway. */
@@ -108,6 +111,13 @@ const LATE = 8000;
 
 /** A page as a new note starts: a title to type, and nothing else. */
 const blank = () => pageSchema.nodes.doc.create(null, pageSchema.nodes.heading.create({ level: 1 }));
+
+/** The save version is the content tag, without the separately changing attachment snapshot. */
+const contentVersion = (tag: string) => tag.replace(/-files-[0-9a-f]{64}"$/, '"');
+
+/** Before the host sent the folder separately, a confirmed attachment was enough to identify it. */
+const companionOf = (data: PageData): string | null =>
+  data.attachmentFolder !== undefined ? data.attachmentFolder : data.files?.length ? folderOfAttachment(data.files[0].href) : null;
 
 const HOLDS = new Set(["image", "file", "horizontal_rule"]);
 
@@ -171,6 +181,10 @@ export class Sitting {
   pictures: Arriving[] = [];
   /** How large each file attached to it is, by what the page calls it, of those known to be there. */
   sizes: ReadonlyMap<string, number> = new Map();
+  private companion: string | null = null;
+  get attachmentFolder(): string | null {
+    return this.companion ?? attachmentFolderOf(this.path);
+  }
   /** Whose it is, so that what one person typed is never sent as somebody else. */
   readonly account = account;
 
@@ -244,9 +258,10 @@ export class Sitting {
     this.kind = draft.kind;
     this.editable = true;
     this.length = draft.content.length;
-    const doc = readWritten(draft.content);
+    this.companion = draft.attachmentFolder ?? null;
+    const doc = readWritten(draft.content, this.attachmentFolder);
     this.start(doc, true);
-    this.base = readWritten(draft.base);
+    this.base = readWritten(draft.base, this.attachmentFolder);
     this.maybe = [doc];
     this.uncertain = true;
     this.leaving = true;
@@ -257,7 +272,7 @@ export class Sitting {
   draft(): Draft | null {
     if (!this.state || !this.base || !this.ahead || this.closed) return null;
     const { path, notebook, id: sitting, number, etag, kind } = this;
-    return { path, notebook, sitting, number, etag, kind, base: toXhtml(this.base), content: toXhtml(this.state.doc) };
+    return { path, notebook, sitting, number, etag, kind, ...(this.companion && { attachmentFolder: this.companion }), base: toXhtml(this.base), content: toXhtml(this.state.doc) };
   }
 
   /** Whether a save is on its way. */
@@ -336,7 +351,8 @@ export class Sitting {
   }
 
   private take(data: PageData) {
-    const { doc, simplified } = readPage(data.html);
+    this.companion = companionOf(data);
+    const { doc, simplified } = readPage(data.html, this.attachmentFolder);
     this.length = data.html.length;
     this.kind = data.kind;
     this.editable = data.editable && !!this.host.save;
@@ -351,7 +367,7 @@ export class Sitting {
   }
 
   private measure(files: PageData["files"] = []) {
-    this.sizes = new Map([...this.sizes, ...files.map(({ href, size }) => [href, size] as const)]);
+    this.sizes = new Map(files.map(({ href, size }) => [href, size] as const));
   }
 
   private start(doc: PageNode, editing: boolean) {
@@ -540,7 +556,7 @@ export class Sitting {
     if (!latest() || !data) return false;
     // Something else has happened to it since, and more has been typed here: what to do about that is the
     // host's to say, when it's sent what's here from the version before both.
-    if (data.etag !== answer.etag && !this.state!.doc.eq(doc)) {
+    if (contentVersion(data.etag) !== contentVersion(answer.etag) && !this.state!.doc.eq(doc)) {
       this.retryAt = Date.now() + PAUSE;
       return false;
     }
@@ -551,7 +567,8 @@ export class Sitting {
 
   /** Takes in the page as the host has it, given what it was when the two last said the same. */
   private adopt(before: PageNode, data: PageData) {
-    const theirs = readPage(data.html).doc;
+    this.companion = companionOf(data);
+    const theirs = readPage(data.html, this.attachmentFolder).doc;
     const same = this.state!.doc.eq(before);
     let tr = bring(this.state!, before, theirs, same ? null : this.since);
     // With nothing typed since, it's shown just as it is.
@@ -600,8 +617,8 @@ export class Sitting {
     try {
       const data = this.refusals > 3 ? null : await this.ask(this.length, () => this.host.load(this.path!));
       if (!latest()) return;
-      const theirs = data && readPage(data.html).doc;
-      const ours = theirs && [this.base!, ...this.maybe].reverse().find((one) => says(theirs, one));
+      const theirs = data && readPage(data.html, companionOf(data) ?? this.attachmentFolder).doc;
+      const ours = data && theirs && [this.base!, ...this.maybe].reverse().find((one) => says(theirs, one, companionOf(data) ?? this.attachmentFolder));
       if (data && ours) this.known(ours, data.etag);
       else {
         this.trouble = { kind: "changed" };
@@ -652,9 +669,11 @@ export class Sitting {
     this.looking = true;
     try {
       const { path } = this;
-      const data = await this.ask(this.length, () => this.host.load(path, known));
-      if (!data || data.etag === known || this.unsaved || this.etag !== known || this.closed || this.locked) return;
-      this.adopt(this.base!, data);
+      // An older host (or the answer to a save) has a content-only tag. Ask for the sizes as well.
+      const version = contentVersion(known) === known && attachedTo(this.base!).length > 0 ? undefined : known;
+      const data = await this.ask(this.length, () => this.host.load(path, version));
+      if (!data || this.unsaved || this.etag !== known || this.closed || this.locked || path !== this.path) return;
+      if (data.etag !== known || companionOf(data) !== this.companion) this.adopt(this.base!, data);
       this.favorite = data.favorite ?? saysFavorite(data.html);
       this.measure(data.files);
       this.kind = data.kind;
@@ -697,7 +716,7 @@ export class Sitting {
           doc,
           ...(typeof copy === "string" ? { name: copy.slice(copy.lastIndexOf("/") + 1), path: copy } : { name: copy.name, path: null }),
         };
-        this.pictures = [];
+        this.discardPictures();
         this.base = doc;
         this.uncertain = false;
         this.maybe = [];
@@ -723,7 +742,7 @@ export class Sitting {
     this.id = newId();
     this.maybe = [];
     this.trouble = null;
-    this.pictures = [];
+    this.discardPictures();
     this.take(data);
   }
 
@@ -860,13 +879,17 @@ export class Sitting {
         if (!(from instanceof File)) return notes.copyMine!(path, from, what, id, off.signal);
         return what === "file" ? notes.addFile!(path, from, id, off.signal) : { src: await notes.addPicture(path, from, id, off.signal), size: undefined };
       });
-      if (size !== undefined) this.measure([{ href: src, size }]);
+      if (waiting() && size !== undefined) {
+        this.sizes = new Map(this.sizes).set(src, size);
+        if (this.attachmentFolder === null) this.companion = folderOfAttachment(src);
+      }
       const tr = !waiting() || !this.state ? null
         : what === "picture" ? putPicture(this.state, id, src) : putFile(this.state, id, src, attachedName(src) ?? from.name);
       this.pictures = this.pictures.filter((one) => one.id !== id);
       if (tr) this.change(tr);
       else this.emit();
     } catch (error) {
+      if (!waiting()) return;
       if (error instanceof SignedOutError) this.trouble = { kind: "ended" };
       const said = error instanceof ProblemError ? error.message : `This ${what} couldn’t be added. Uncloud can’t be reached.`;
       this.redraw(id, { failed: said });
@@ -881,9 +904,21 @@ export class Sitting {
     if (picture) this.queue(picture);
   };
 
+  private discardPicture(picture: Arriving) {
+    this.calledOff.get(picture.id)?.abort();
+    if (picture.from instanceof File) this.host.notes?.discard?.(picture.from);
+  }
+
+  private discardPictures() {
+    const pictures = this.pictures;
+    this.pictures = [];
+    for (const picture of pictures) this.discardPicture(picture);
+  }
+
   private forgetPicture = (id: string) => {
+    const picture = this.pictures.find((one) => one.id === id);
     this.pictures = this.pictures.filter((one) => one.id !== id);
-    this.calledOff.get(id)?.abort();
+    if (picture) this.discardPicture(picture);
     if (this.state) this.change(dropArriving(this.state.tr, id));
     this.schedule();
   };
@@ -977,7 +1012,7 @@ export class Sitting {
     window.clearTimeout(this.timer);
     window.clearInterval(this.lookTimer);
     this.punctual();
-    this.pictures = [];
+    this.discardPictures();
     this.closed = true;
     sittings.delete(this);
     this.emit();

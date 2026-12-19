@@ -20,7 +20,7 @@ import {
   Redo2,
   Undo2,
 } from "lucide-react";
-import { DOMParser as PageParser, DOMSerializer } from "prosemirror-model";
+import { DOMSerializer } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { DirectEditorProps } from "prosemirror-view";
@@ -45,7 +45,7 @@ import { formatted, fromMarkdown } from "./markdown";
 import { DownloadPageDraft } from "./PageDrafts";
 import { isPicture } from "./pictures";
 import type { MyFile } from "./pictures";
-import { pageSchema } from "./schema";
+import { pageParser, pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
 import { allowedLink, isPage, linkTarget } from "./urls";
 import type { LinkTarget } from "./urls";
@@ -243,7 +243,7 @@ export function PageEditor({
       }
       const url = target?.kind === "path" ? host.file(path, href, target.path) : null;
       if (url) window.open(url, "_blank", "noopener");
-      else if (attachedName(href) !== null) setMessage("This can’t be shown here, and only editors can download it.");
+      else if (attachedName(href, sitting.attachmentFolder) !== null) setMessage("This can’t be shown here, and only editors can download it.");
       else setMessage("That link leads to something that can’t be opened here.");
     },
     [sitting, host],
@@ -309,6 +309,7 @@ export function PageEditor({
     const dayTimer = window.setInterval(checkDay, 60_000);
     // The words alone of what's being pasted or dropped, which an app can send along with the same in its own font.
     let words = "";
+    const parser = pageParser(() => sitting.attachmentFolder);
     const editor: EditorView = new EditorView(mount.current, {
       state: sitting.state!,
       editable: () => sitting.editing && !sitting.locked,
@@ -322,8 +323,13 @@ export function PageEditor({
           image: (node) => ["img", { alt: node.attrs.alt as string, "data-src": node.attrs.src as string, "data-page": sitting.path ?? "" }],
           file: (node) => ["a", { "data-file": node.attrs.href as string, "data-page": sitting.path ?? "" }, node.attrs.name as string],
         },
-        DOMSerializer.marksFromSchema(pageSchema),
+        {
+          ...DOMSerializer.marksFromSchema(pageSchema),
+          link: (mark) => ["a", { href: mark.attrs.href as string }, 0],
+        },
       ),
+      domParser: parser,
+      clipboardParser: parser,
       transformPastedHTML: (html) => {
         const pasted = new DOMParser().parseFromString(unstyled(html), "text/html");
         const meant = formatted(pasted.body) ? null : fromMarkdown(words);
@@ -343,7 +349,7 @@ export function PageEditor({
         // Nothing has the editor put it in as it is, a line to a paragraph, though its types don't say so.
         if (meant === null) return null!;
         const { body } = new DOMParser().parseFromString(meant, "text/html");
-        return PageParser.fromSchema(pageSchema).parseSlice(body, { context: $context });
+        return parser.parseSlice(body, { context: $context });
       },
       handlePaste: (_view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []);

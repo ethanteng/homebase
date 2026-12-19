@@ -263,7 +263,10 @@ final class NoteEditor: NSObject {
         }
         let most = ContinuousClock.now + .seconds(30)
         while holder == screen, ContinuousClock.now < most {
-            if ready, await call("add", [screen.uuidString, payload]) as? Bool == true { return held.count == files.count }
+            if ready, await call("add", [screen.uuidString, payload]) as? Bool == true {
+                parts.gave(held.map(\.token))
+                return held.count == files.count
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
         for one in held { parts.release(one.token) }
@@ -331,6 +334,7 @@ final class NoteEditor: NSObject {
         let turn: CalendarDay?
         let target: Place?
         let theirs: Bool?
+        let token: String?
 
         struct Place: Decodable {
             let kind: String
@@ -372,6 +376,8 @@ final class NoteEditor: NSObject {
             guard let from = said.from, let to = said.to else { return }
             for (screen, place) in places where place.path == from { places[screen]?.path = to }
             happened(.moved(from: from, to: to))
+        case "releasePicked":
+            if let token = said.token { parts.release(token) }
         case "pickDay":
             view.endEditing(true)
             picking = Picking(when: TodoWhen(day: said.day, time: said.time, repeats: said.repeat, turn: said.turn))
@@ -426,6 +432,7 @@ extension NoteEditor: WKNavigationDelegate, WKUIDelegate {
 
     /// iOS takes a web view's memory back when it needs it. What was typed is on this phone, and is gone on from.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        parts.forgetGiven()
         load()
     }
 
@@ -482,6 +489,8 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
     /// Pictures and files on this phone on their way into a note, by what the page knows each as.
     private var held: [String: Held] = [:]
+    /// Ones already handed to the web view, rather than still waiting for its note to open.
+    private var given: Set<String> = []
 
     struct Held {
         let token: String
@@ -505,6 +514,7 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
     /// Lets go of everything here.
     func letGo() {
         held = [:]
+        given = []
         try? FileManager.default.removeItem(at: Self.place)
     }
 
@@ -554,21 +564,23 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
             guard let body = Self.body(of: request), let pasted = Data(base64Encoded: body, options: .ignoreUnknownCharacters) else { throw URLError(.cannotDecodeContentData) }
             let file = try Self.place(for: given("name") ?? "")
             try pasted.write(to: file)
-            guard let held = hold(file) else { throw URLError(.cannotDecodeContentData) }
+            guard let held = hold(file) else {
+                try? FileManager.default.removeItem(at: file)
+                throw URLError(.cannotDecodeContentData)
+            }
+            gave([held.token])
             return (try JSONEncoder().encode(["token": held.token]), Self.response(url, ["Content-Type": "application/json"]))
 
         case ("POST", "/api/notes/pictures"):
             guard let token = request.value(forHTTPHeaderField: "X-Picked"), let picture = held[token], let note = given("path"), let id = given("uploadId")
             else { throw URLError(.fileDoesNotExist) }
             let (data, response) = try await client.addNotePicture(picture.file, named: given("name") ?? picture.name, to: note, id: id)
-            if response.statusCode == 200 { release(token) }
             return passOn(url, data, response)
 
         case ("POST", "/api/notes/files"):
             guard let token = request.value(forHTTPHeaderField: "X-Picked"), let one = held[token], let note = given("path"), let id = given("uploadId")
             else { throw URLError(.fileDoesNotExist) }
             let (data, response) = try await client.addNoteFile(one.file, named: given("name") ?? one.name, to: note, id: id)
-            if response.statusCode == 200 { release(token) }
             return passOn(url, data, response)
 
         default:
@@ -630,7 +642,18 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         return one
     }
 
+    func gave(_ tokens: [String]) {
+        given.formUnion(tokens.filter { held[$0] != nil })
+    }
+
+    /// The web view was reclaimed, so none of the files it knew about can be retried in it.
+    func forgetGiven() {
+        let tokens = given
+        for token in tokens { release(token) }
+    }
+
     func release(_ token: String) {
+        given.remove(token)
         if let one = held.removeValue(forKey: token) { try? FileManager.default.removeItem(at: one.file) }
     }
 

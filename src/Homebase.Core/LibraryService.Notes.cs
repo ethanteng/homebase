@@ -541,35 +541,44 @@ public sealed partial class LibraryService
     /// <summary>Keeps a picture beside a note once it's known to be one, and says what the note is to call it by.</summary>
     /// <param name="uploadId">As for <see cref="KeepBesideAsync"/>.</param>
     public async Task<NotePicture> AddPictureAsync(
-        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null)
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null,
+        Func<Task<(FileStream Stream, string Name)>>? openSource = null)
     {
-        var kept = await KeepBesideAsync(path, content, length, LargestPicture, "A picture in a note", async arrived =>
+        var kept = await KeepBesideAsync(path, name, content, length, LargestPicture, "A picture in a note", called => async arrived =>
             NotePictures.Ending(await NotePictures.StartAsync(arrived, cancellationToken)) is { } ending
-                ? NotePictures.Name(name, ending, LongestTitleName)
+                ? NotePictures.Name(called, ending, LongestTitleName)
                 : throw new LibraryException("Uncloud can’t show this picture. It shows JPEG, PNG, GIF, WebP, AVIF and HEIC.", "unreadable"),
-            uploadId, cancellationToken);
+            uploadId, cancellationToken, openSource);
         return new NotePicture(kept.Path, kept.Src);
     }
 
     /// <summary>Keeps a file of any kind but a web page beside a note, and says what the note is to call it by.</summary>
     /// <param name="uploadId">As for <see cref="KeepBesideAsync"/>.</param>
     public Task<NoteFile> AttachFileAsync(
-        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null)
-    {
-        // Refused before it's sent, when it's to be.
-        var called = NoteFiles.Name(name, LongestTitleName);
-        return KeepBesideAsync(path, content, length, LargestAttached, "A file in a note", _ => Task.FromResult(called), uploadId, cancellationToken);
-    }
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null,
+        Func<Task<(FileStream Stream, string Name)>>? openSource = null) =>
+        KeepBesideAsync(path, name, content, length, LargestAttached, "A file in a note", called =>
+        {
+            // Refused before it's sent, when it's to be.
+            var safe = NoteFiles.Name(called, LongestTitleName);
+            return _ => Task.FromResult(safe);
+        }, uploadId, cancellationToken, openSource);
 
     /// <summary>
     /// The files a page has attached that are there to be opened, with how large each is: those it links to in the folder
     /// that's its own, by the address it has for each.
     /// </summary>
-    public IReadOnlyList<AttachedFile> AttachedTo(string path, string html)
+    public IReadOnlyList<AttachedFile> AttachedTo(string path, string html) => AttachedTo(path, html, out _);
+
+    public IReadOnlyList<AttachedFile> AttachedTo(string path, string html, out string? attachmentFolder)
     {
         var folder = Path.GetFileNameWithoutExtension(path) + PicturesSuffix;
+        attachmentFolder = null;
         // Most pages have none, and needn't be read for it.
-        if (!html.Contains("files/", StringComparison.Ordinal)) return [];
+        if (!html.Contains("href", StringComparison.OrdinalIgnoreCase)) return [];
+        var hrefs = Into(html, folder).Where(address => address.Name == "href").Select(address => address.Value).Distinct().Take(MostAttached).ToArray();
+        if (hrefs.Length == 0) return [];
+        attachmentFolder = folder;
         try
         {
             var page = PathPolicy.Resolve(root, path);
@@ -579,7 +588,7 @@ public sealed partial class LibraryService
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { return []; }
         var found = new List<AttachedFile>();
-        foreach (var href in Into(html, folder).Where(address => address.Name == "href").Select(address => address.Value).Distinct().Take(MostAttached))
+        foreach (var href in hrefs)
             try
             {
                 if (PageSource.Resolve(path, href) is not { } file || !PageSource.Inside(file, PageSource.Companions(path)[1])) continue;
@@ -600,15 +609,18 @@ public sealed partial class LibraryService
     /// </summary>
     /// <param name="what">What's said to be too large, if it is.</param>
     /// <param name="name">What to call it, given where it has arrived, or a refusal of what it turns out to be.</param>
+    /// <param name="openSource">For a copy, opens the original only if this upload hasn't already arrived.</param>
     /// <param name="uploadId">
     /// Which one this is, the same each time it's sent. One sent again by an editor that never heard it had arrived is the
     /// one that's there, rather than another.
     /// </param>
     private async Task<NoteFile> KeepBesideAsync(
-        string path, Stream content, long? length, long largest, string what, Func<string, Task<string>> name, Guid? uploadId,
-        CancellationToken cancellationToken)
+        string path, string? called, Stream content, long? length, long largest, string what,
+        Func<string?, Func<string, Task<string>>> name, Guid? uploadId, CancellationToken cancellationToken,
+        Func<Task<(FileStream Stream, string Name)>>? openSource)
     {
-        if (length > largest) throw TooLarge();
+        var chooseName = openSource is null ? name(called) : null;
+        if (openSource is null && length > largest) throw TooLarge();
         var page = PathPolicy.Resolve(root, path);
         if (!File.Exists(page) || !PageSource.IsPage(page)) throw new LibraryException("This note is no longer here.", "not_found");
         var parent = Path.GetDirectoryName(page)!;
@@ -632,13 +644,22 @@ public sealed partial class LibraryService
             finally { _edits.Release(); }
         }
 
+        var source = openSource is null ? default : await openSource();
+        await using var copied = source.Stream;
+        if (copied is not null)
+        {
+            content = copied;
+            length = copied.Length;
+            chooseName = name(source.Name);
+        }
+        if (length > largest) throw TooLarge();
         var upload = await BeginUploadAsync(Relative(parent), length ?? 0, cancellationToken);
         try
         {
             const string arriving = "file";
             await ReceiveAsync(upload, arriving, new UpTo(content, largest, TooLarge), length, null, cancellationToken);
             var arrived = FileIn(Upload(upload), arriving);
-            var called = await name(arrived);
+            var filename = await chooseName!(arrived);
 
             await _edits.WaitAsync(cancellationToken);
             string? made = null;
@@ -652,7 +673,7 @@ public sealed partial class LibraryService
                     Directory.CreateDirectory(folder);
                     made = folder;
                 }
-                var placed = Place(arrived, folder, called, isDirectory: false, copy: false);
+                var placed = Place(arrived, folder, filename, isDirectory: false, copy: false);
                 made = null;
                 if (uploadId is { } id)
                 {

@@ -1,4 +1,4 @@
-import { Schema } from "prosemirror-model";
+import { DOMParser as PageParser, Schema } from "prosemirror-model";
 import type { DOMOutputSpec, Mark, Node as PageNode } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 import { readRepeat, writeRepeat } from "../repeats";
@@ -200,18 +200,6 @@ export const pageSchema = new Schema({
       draggable: false,
       attrs: { href: { validate: "string" }, name: { validate: "string" } },
       leafText: (node) => node.attrs.name as string,
-      parseDOM: [
-        {
-          tag: "a[href]",
-          priority: 60,
-          getAttrs: (dom) => {
-            const href = dom.getAttribute("href");
-            const its = attachedName(href);
-            if (its === null || dom.querySelector("img")) return false;
-            return { href: allowedLink(href), name: (dom.textContent ?? "").replace(/\s+/g, " ").trim() || its };
-          },
-        },
-      ],
       // Drawn by the page's own view of one, as a picture is.
       toDOM: (node): DOMOutputSpec => ["a", { "data-href": node.attrs.href as string }, node.attrs.name as string],
     },
@@ -269,3 +257,20 @@ export const pageSchema = new Schema({
 });
 
 export type { PageNode };
+
+/** A file link becomes an attachment only when it leads into this page's companion folder. */
+export function pageParser(attachmentFolder: () => string | null): PageParser {
+  return new PageParser(pageSchema, [
+    {
+      tag: "a[href]",
+      node: "file",
+      getAttrs: (dom) => {
+        const href = dom.getAttribute("href");
+        const its = attachedName(href, attachmentFolder());
+        if (its === null || dom.querySelector("img")) return false;
+        return { href: allowedLink(href), name: (dom.textContent ?? "").replace(/\s+/g, " ").trim() || its };
+      },
+    },
+    ...PageParser.fromSchema(pageSchema).rules,
+  ]);
+}

@@ -113,17 +113,17 @@ internal static class NotesEndpoints
         // when this answers, and in it once the note is saved with src.
         app.MapPost("/api/notes/pictures", (string? path, string? name, Guid? uploadId, string? from, HttpContext context, CurrentUser user,
                 PeopleNotes everybody, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
-            AddAsync(path, name, from, context, user, everybody, workspaces, usage, async (notes, page, called, content, length, shared) =>
+            AddAsync(path, name, from, context, user, everybody, workspaces, usage, async (notes, page, called, content, length, shared, openSource) =>
             {
-                var picture = await notes.AddPictureAsync(page, called, content, length, cancellationToken, uploadId);
+                var picture = await notes.AddPictureAsync(page, called, content, length, cancellationToken, uploadId, openSource);
                 return shared ? new { picture.Src } : picture;
             }, cancellationToken));
 
         app.MapPost("/api/notes/files", (string? path, string? name, Guid? uploadId, string? from, HttpContext context, CurrentUser user,
                 PeopleNotes everybody, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
-            AddAsync(path, name, from, context, user, everybody, workspaces, usage, async (notes, page, called, content, length, shared) =>
+            AddAsync(path, name, from, context, user, everybody, workspaces, usage, async (notes, page, called, content, length, shared, openSource) =>
             {
-                var file = await notes.AttachFileAsync(page, called, content, length, cancellationToken, uploadId);
+                var file = await notes.AttachFileAsync(page, called, content, length, cancellationToken, uploadId, openSource);
                 return shared ? new { file.Src, file.Size } : file;
             }, cancellationToken));
 
@@ -336,14 +336,15 @@ internal static class NotesEndpoints
             var read = await page.Workspace.Library.ReadPageAsync(page.Path, cancellationToken);
             var editable = page.CanEdit && read.Editable;
             var favorite = person.IsFavorite(page);
-            var tag = PageAnswers.PersonTag(read.Tag, editable, favorite);
+            var files = page.Workspace.Library.AttachedTo(page.Path, read.Html, out var attachmentFolder);
+            var tag = PageAnswers.WithFiles(PageAnswers.PersonTag(read.Tag, editable, favorite), attachmentFolder, files);
             context.Response.Headers.CacheControl = "private, no-cache";
             context.Response.Headers.ETag = tag;
             if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
             return Results.Ok(new
             {
                 html = PageDocument.Unlabelled(read.Html), kind = PageAnswers.Kind(read.Kind), editable, favorite,
-                files = page.Workspace.Library.AttachedTo(page.Path, read.Html)
+                files, attachmentFolder
             });
         });
 
@@ -435,21 +436,17 @@ internal static class NotesEndpoints
     /// </param>
     private static async Task<IResult> AddAsync(
         string? path, string? name, string? from, HttpContext context, CurrentUser user, PeopleNotes everybody, UserWorkspaces workspaces,
-        UsageService usage, Func<NotesService, string, string?, Stream, long?, bool, Task<object>> add, CancellationToken cancellationToken)
+        UsageService usage, Func<NotesService, string, string?, Stream, long?, bool, Func<Task<(FileStream Stream, string Name)>>?, Task<object>> add, CancellationToken cancellationToken)
     {
         // A photo can be larger than the default limit on a request. The library holds it to its own.
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = null;
         var page = PersonNotes.IsShared(path) ? everybody.For(user.Account).Reach(path, ShareAccess.Edit) : null;
         var workspace = page?.Workspace ?? workspaces.For(user.Account);
         var at = page?.Path ?? path ?? "";
-        object added;
-        if (from is null) added = await add(workspace.Notes, at, name, context.Request.Body, context.Request.ContentLength, page is not null);
-        else
-        {
-            // Always out of the person's own files, whoever's note it's for.
-            var (stream, called) = await workspaces.For(user.Account).Library.OpenFileAsync(from, cancellationToken);
-            await using (stream) added = await add(workspace.Notes, at, called, stream, stream.Length, page is not null);
-        }
+        // Always out of the person's own files, whoever's note it's for. Open it only if the upload hasn't arrived.
+        Func<Task<(FileStream Stream, string Name)>>? openSource = from is null ? null
+            : () => workspaces.For(user.Account).Library.OpenFileAsync(from, cancellationToken);
+        var added = await add(workspace.Notes, at, name, context.Request.Body, context.Request.ContentLength, page is not null, openSource);
         usage.Invalidate(workspace.Root);
         return Results.Ok(added);
     }

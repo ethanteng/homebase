@@ -62,15 +62,25 @@ describe("what's a file attached to a page", () => {
 
   it("is read and written as the link it is, whatever's around it", () => {
     for (const content of [`<p>Print ${LINK} twice</p>`, `<p><strong>${LINK}</strong></p>`, `<ul><li data-checked="false"><p>${LINK}</p></li></ul>`])
-      expect(toXhtml(readPage(content).doc)).toBe(content);
+      expect(toXhtml(readPage(content, "Trip files").doc)).toBe(content);
     // Evernote's own class for one goes, as any does, and a picture that's linked is still a picture.
-    expect(toXhtml(readPage(`<p><a class="attachment" href="Trip files/a.pdf">My  ticket</a></p>`).doc)).toBe('<p><a href="Trip files/a.pdf">My ticket</a></p>');
+    expect(toXhtml(readPage(`<p><a class="attachment" href="Trip files/a.pdf">My  ticket</a></p>`, "Trip files").doc)).toBe('<p><a href="Trip files/a.pdf">My ticket</a></p>');
     const picture = '<p><a href="Trip%20files/a.pdf"><img src="Trip%20files/a.png"/></a></p>';
-    expect(readPage(picture).doc.firstChild!.firstChild!.type.name).toBe("image");
+    expect(readPage(picture, "Trip files").doc.firstChild!.firstChild!.type.name).toBe("image");
+  });
+
+  it("only parses attachments in the actual companion folder", () => {
+    const other = '<a href="Project%20files/reference.pdf">Reference</a>';
+    const { doc } = readPage(`<p>${LINK} ${other}</p>`, "Trip files");
+    expect(doc.firstChild!.firstChild!.type.name).toBe("file");
+    expect(doc.firstChild!.lastChild!.type.name).toBe("text");
+    expect(doc.firstChild!.lastChild!.marks[0].attrs.href).toBe("Project%20files/reference.pdf");
+    expect(toXhtml(doc)).toBe(`<p>${LINK} ${other}</p>`);
+    expect(readPage(`<p>${LINK}</p>`).doc.firstChild!.firstChild!.type.name).toBe("text");
   });
 
   it("is in the note's words, for the list and for comments about it", () => {
-    const { doc } = readPage(`<h1>Trip</h1><p>Print ${LINK} twice</p>`);
+    const { doc } = readPage(`<h1>Trip</h1><p>Print ${LINK} twice</p>`, "Trip files");
     expect(noteWords(doc).words).toBe("Print Boarding passes.pdf twice");
     const text = pageText(doc);
     expect(text.text).toBe("Trip\nPrint Boarding passes.pdf twice");
@@ -160,6 +170,7 @@ describe("attaching files to a note", () => {
     const { sitting, page } = await open("<h1>Trip</h1><p>Print</p>");
     let signal: AbortSignal | null = null;
     const host = sitting.host.notes!;
+    const discard = host.discard = vi.fn();
     vi.spyOn(host, "addFile").mockImplementation((_path, _file, _id, its) => {
       signal = its;
       return new Promise((_, refuse) => its.addEventListener("abort", () => refuse(new Error("off"))));
@@ -168,9 +179,32 @@ describe("attaching files to a note", () => {
     await waitFor(() => expect(signal).not.toBeNull());
     fireEvent.click(within(page).getByRole("button", { name: "Cancel" }));
     expect(signal!.aborted).toBe(true);
+    expect(discard).toHaveBeenCalledWith(expect.any(File));
     await settled(sitting);
     expect(said(sitting)).toBe("<h1>Trip</h1><p>Print</p>");
     expect(sitting.unsaved).toBe(false);
+  });
+
+  it("preserves staged files for retry and releases them when removed or abandoned", async () => {
+    const { sitting, page } = await open("<h1>Trip</h1><p>Print</p>");
+    const discard = sitting.host.notes!.discard = vi.fn();
+    server.before = (what) => {
+      if (what.startsWith("file")) throw new ProblemError("Too large.", 413);
+    };
+    const first = pdf();
+    choose(first);
+    await waitFor(() => within(page).getByRole("alert"));
+    expect(discard).not.toHaveBeenCalled();
+    fireEvent.click(within(page).getByRole("button", { name: "Try again" }));
+    await waitFor(() => within(page).getByRole("alert"));
+    expect(discard).not.toHaveBeenCalled();
+    fireEvent.click(within(page).getByRole("button", { name: "Remove" }));
+    expect(discard).toHaveBeenCalledWith(first);
+    const next = pdf("second.pdf");
+    choose(next);
+    await waitFor(() => within(page).getByRole("alert"));
+    act(() => sitting.abandon());
+    expect(discard).toHaveBeenCalledWith(next);
   });
 
   it("comes out of My files as a copy, pictures as pictures", async () => {
@@ -223,6 +257,41 @@ describe("files a note has", () => {
     expect(within(screen.getByRole("list", { name: "Attached files" })).getAllByRole("listitem")).toHaveLength(1);
     act(() => sitting.dispatch(sitting.state!.tr.delete(7, sitting.state!.doc.content.size - 1)));
     expect(screen.queryByRole("list", { name: "Attached files" })).toBeNull();
+  });
+
+  it("replaces the attachment size snapshot even when the note text is unchanged", async () => {
+    const host = server.host();
+    const load = host.load;
+    let files = [{ href: "Trip%20files/Boarding%20passes.pdf", size: 8 }];
+    // A host that hasn't shipped representation tags yet still answers with the current sizes when asked.
+    host.load = async (path, known) => known === "text" ? null : ({ ...(await load(path))!, etag: "text", files });
+    const { sitting } = await open(`<h1>Trip</h1><p>${LINK}</p>`, host);
+    expect(sitting.sizes.get(files[0].href)).toBe(8);
+    files = [{ ...files[0], size: 32 }];
+    await act(() => sitting.look());
+    expect(sitting.sizes.get(files[0].href)).toBe(32);
+    files = [];
+    await act(() => sitting.look());
+    expect(sitting.sizes.size).toBe(0);
+    expect(said(sitting)).toContain(LINK);
+  });
+
+  it("keeps ordinary sibling-folder links when pasted into a note", async () => {
+    const html = '<p><a href="Project%20files/reference.pdf">Reference</a></p>';
+    const { sitting, page } = await open(`<h1>Trip</h1>${html}`);
+    expect(page.querySelector("a.page-file")).toBeNull();
+    const from = sitting.state!.doc.firstChild!.nodeSize + 1;
+    act(() => sitting.dispatch(sitting.state!.tr.setSelection(TextSelection.create(sitting.state!.doc, from, from + "Reference".length))));
+    const copied = new Map<string, string>();
+    fireEvent.copy(page, { clipboardData: { clearData: () => copied.clear(), setData: (type: string, words: string) => copied.set(type, words) } });
+    expect(copied.get("text/html")).toContain('href="Project%20files/reference.pdf"');
+    leave();
+    cleanup();
+    server.put("Notes/Other.html", "<h1>Other</h1><p></p>");
+    const other = await show(openPage(server.host(), "Notes/Other.html"));
+    act(() => other.sitting.dispatch(other.sitting.state!.tr.setSelection(TextSelection.atEnd(other.sitting.state!.doc))));
+    fireEvent.paste(other.page, { clipboardData: { files: [], getData: (kind: string) => copied.get(kind) ?? "" } });
+    expect(said(other.sitting)).toBe(`<h1>Other</h1>${html}`);
   });
 
   it("are copied within a note, and as their names into another", async () => {

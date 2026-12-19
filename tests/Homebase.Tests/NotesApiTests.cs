@@ -275,9 +275,16 @@ public sealed class NotesApiTests : IAsyncLifetime
 
         // One that's here already is copied, so the note has its own whatever becomes of the other.
         var (other, _) = await Note("<h1>Packing</h1>");
-        var copied = await Read(await _sam.PostAsync($"/api/notes/files?path={Query(other)}&from={Query("Notes/Trip files/Boarding passes.pdf")}", null));
+        await Read(await _sam.PostAsync($"/api/notes/pictures?path={Query(path)}&name=tram.jpg", Picture()));
+        var copyPicture = $"/api/notes/pictures?path={Query(other)}&from={Query("Notes/Trip files/tram.jpg")}&uploadId={Guid.NewGuid()}";
+        var copiedPicture = await Read(await _sam.PostAsync(copyPicture, null));
+        var copy = $"/api/notes/files?path={Query(other)}&from={Query("Notes/Trip files/Boarding passes.pdf")}&uploadId={Guid.NewGuid()}";
+        var copied = await Read(await _sam.PostAsync(copy, null));
         Assert.Equal("Notes/Packing files/Boarding passes.pdf", copied.GetProperty("path").GetString());
         await Read(await _sam.DeleteAsync($"/api/notes?path={Query(path)}"));
+        // If the copy arrived but its response did not, the original no longer needs to exist.
+        Assert.Equal(copied.GetProperty("src").GetString(), (await Read(await _sam.PostAsync(copy, null))).GetProperty("src").GetString());
+        Assert.Equal(copiedPicture.GetProperty("src").GetString(), (await Read(await _sam.PostAsync(copyPicture, null))).GetProperty("src").GetString());
         Assert.Equal("%PDF-1.7", await _sam.GetStringAsync($"/api/files/download?path={Query("Notes/Packing files/Boarding passes.pdf")}"));
 
         foreach (var from in new[] { "Notes/Gone.pdf", "Notes", "../other/secret.pdf", ".homebase/index.db" })
@@ -286,6 +293,45 @@ public sealed class NotesApiTests : IAsyncLifetime
         Assert.False((await _sam.PostAsync($"/api/notes/files?path={Query(other)}&from={Query(other)}", null)).IsSuccessStatusCode);
         Assert.False((await _sam.PostAsync($"/api/notes/pictures?path={Query(other)}&from={Query("Notes/Packing files/Boarding passes.pdf")}", null)).IsSuccessStatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _host.Anonymous().PostAsync($"/api/notes/files?path={Query(other)}&name=a.pdf", Pdf())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Attachment_metadata_has_its_own_version_and_does_not_conflict_with_page_saves()
+    {
+        var (path, tag) = await Note("<h1>Trip</h1>");
+        var added = await Read(await _sam.PostAsync($"/api/notes/files?path={Query(path)}&name=a.pdf", Pdf()));
+        var content = $"<h1>Trip</h1><p><a href=\"{added.GetProperty("src").GetString()}\">a.pdf</a></p>";
+        var own = $"/api/files/page?path={Query(path)}";
+        await Read(await Save(_sam, own, content, tag, "laptop", 1));
+        var link = await Share(path, "edit");
+        var guest = _host.Anonymous();
+        var shared = $"/api/shared/{link}/page?path=Trip.html";
+        var local = Path.Combine(await TestHost.UserRootAsync(_sam), "Notes", "Trip files", "a.pdf");
+
+        async Task<HttpResponseMessage> Since(HttpClient client, string address, string version)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            request.Headers.TryAddWithoutValidation("If-None-Match", version);
+            return await client.SendAsync(request);
+        }
+
+        var opened = await _sam.GetAsync(own);
+        var before = opened.Headers.ETag!.ToString();
+        Assert.Equal("Trip files", (await Read(opened)).GetProperty("attachmentFolder").GetString());
+        var originalShared = (await guest.GetAsync(shared)).Headers.ETag!.ToString();
+        Assert.Equal(HttpStatusCode.NotModified, (await Since(_sam, own, before)).StatusCode);
+        await File.WriteAllTextAsync(local, "replacement");
+        var changed = await Since(_sam, own, before);
+        Assert.Equal(11, Assert.Single((await Read(changed)).GetProperty("files").EnumerateArray()).GetProperty("size").GetInt64());
+        var changedShared = await Since(guest, shared, originalShared);
+        Assert.Equal(11, Assert.Single((await Read(changedShared)).GetProperty("files").EnumerateArray()).GetProperty("size").GetInt64());
+        File.Delete(local);
+        var gone = await Since(_sam, own, changed.Headers.ETag!.ToString());
+        Assert.Empty((await Read(gone)).GetProperty("files").EnumerateArray());
+        var goneShared = await Since(guest, shared, changedShared.Headers.ETag!.ToString());
+        Assert.Empty((await Read(goneShared)).GetProperty("files").EnumerateArray());
+        // The earlier representation is still a valid version of the page's unchanged text.
+        await Read(await Save(guest, shared, content + "<p>New words</p>", originalShared, "guest", 1));
     }
 
     [Fact]
