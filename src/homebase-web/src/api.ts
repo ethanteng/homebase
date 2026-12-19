@@ -142,6 +142,8 @@ export interface LibraryEntry {
   isNew?: boolean;
   /// Whether it's the very thing that's shared, rather than something in it.
   leaves?: boolean;
+  /// Whether only whoever's it is can move, rename or delete it, whatever you can do with what's in it.
+  stays?: boolean;
 }
 /// What a folder holds, however deep: its bytes and how many files.
 export interface FolderSize {

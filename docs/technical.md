@@ -235,7 +235,11 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
 - **What somebody can do** with a thing is the most that any share of it, or of a folder it's in, lets them. Refusals are
   `403`, and a share that has ended, or was never theirs, is `404` whichever it was.
 - **The thing that's shared** is its owner's to move, rename and delete, and to share. What's in a folder is an Editor's
-  too, except a folder that the owner's computers sync, or one with such a folder in it.
+  too, except a folder that the owner's computers sync, or one with such a folder in it. It's the folder something is in that
+  has to be theirs to change, whichever address it's reached by: a folder shared to change, in one that's only to look at,
+  stays where it is (`stays`, in a listing).
+- **A file a page names** is downloaded by whoever can change that file, or can change the page when it's one of the page's own
+  (its pictures and what's attached to it). Being able to change a page gives nothing else of the folder it's in.
 - **Between two people's files**, copying and moving both make a copy where it goes. A move then deletes the original,
   into the Trash of whoever had it, so nobody loses anything by somebody else moving it. Within one person's files a
   move is a rename, and links, comments, shares and favorites follow, as when its owner does it.

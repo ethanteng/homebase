@@ -417,6 +417,55 @@ public sealed class FileSharesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Whats_shared_to_change_in_a_folder_thats_only_to_look_at_stays_where_it_is_however_its_reached()
+    {
+        var address = await FamilyPhotos("view");
+        await Read(await ShareAsync(_priya, "sam", "edit", "Home/Family photos/Maine", "Home/Family photos/List.txt"));
+        var maine = Text((await Shared(_sam)).Single(one => Text(one, "name") == "Maine"), "path");
+        foreach (var path in new[] { maine, $"{address}/Maine", $"{address}/List.txt" })
+        {
+            await Refused(HttpStatusCode.Forbidden, Do(_sam, "delete", new { paths = new[] { path } }), "only they can delete it");
+            await Refused(HttpStatusCode.Forbidden, Do(_sam, "rename", new { path, name = "Mine" }), "only they can rename it");
+            await Refused(HttpStatusCode.Forbidden, Do(_sam, "move", new { paths = new[] { path }, destination = "Papers" }), "only they can move it");
+        }
+        await Refused(HttpStatusCode.Forbidden, Do(_sam, "move", new { paths = new[] { $"{address}/List.txt" }, destination = maine }));
+        Assert.True(Has("priya", "Home/Family photos/Maine/Boat.jpg") && Has("priya", "Home/Family photos/List.txt"));
+        Assert.Empty(await Trash(_priya));
+        // It says so, for an app not to offer it, of those and not of what's in the folder they can change.
+        Assert.All((await Open(_sam, address)).GetProperty("entries").EnumerateArray(), one => Assert.True(one.GetProperty("stays").GetBoolean()));
+        Assert.False((await Open(_sam, $"{address}/Maine")).GetProperty("entries")[0].GetProperty("stays").GetBoolean());
+        await Read(await Do(_sam, "rename", new { path = $"{address}/Maine/Boat.jpg", name = "Ferry.jpg" }));
+        Assert.True(Has("priya", "Home/Family photos/Maine/Ferry.jpg"));
+
+        // With the folder theirs to change too, it's one more thing in there.
+        await FamilyPhotos("edit");
+        Assert.False((await Open(_sam, address)).GetProperty("entries")[0].GetProperty("stays").GetBoolean());
+        await Read(await Do(_sam, "delete", new { paths = new[] { $"{address}/Maine" } }));
+        Assert.Equal(["Maine"], await Trash(_priya));
+    }
+
+    [Fact]
+    public async Task A_page_to_change_gives_only_its_own_files_to_download_from_a_folder_to_look_at()
+    {
+        Put("priya", "Home/Family photos/Trip.html", "<h1>Trip</h1><p><a href=\"Porch.jpg\">Porch</a> <img src=\"Trip%20files/Map.jpg\"></p>");
+        Put("priya", "Home/Family photos/Trip files/Map.jpg", "map");
+        var address = await FamilyPhotos("view");
+        await Read(await ShareAsync(_priya, "sam", "edit", "Home/Family photos/Trip.html"));
+        var alone = Text((await Shared(_sam)).Single(one => Text(one, "name") == "Trip.html"), "path");
+        foreach (var page in new[] { alone, $"{address}/Trip.html" })
+        {
+            Task<HttpResponseMessage> Named(string src, string more = "") => _sam.GetAsync($"/api/files/page-file?page={Query(page)}&src={Query(src)}{more}");
+            Assert.True((await Named("Porch.jpg")).IsSuccessStatusCode);
+            await Refused(HttpStatusCode.Forbidden, Named("Porch.jpg", "&download=true"), "Only editors can download");
+            await Refused(HttpStatusCode.Forbidden, Named("Maine/Boat.jpg", "&download=true"), "Only editors can download");
+            Assert.Equal("map", await (await Named("Trip%20files/Map.jpg", "&download=true")).Content.ReadAsStringAsync());
+        }
+        // What's theirs to download anyway is from a page too.
+        await Read(await ShareAsync(_priya, "sam", "edit", "Home/Family photos/Porch.jpg"));
+        Assert.Equal("porch", await _sam.GetStringAsync($"/api/files/page-file?page={Query(alone)}&src=Porch.jpg&download=true"));
+    }
+
+    [Fact]
     public async Task Several_things_are_shared_together_and_said_to_differ_when_they_do()
     {
         string[] both = ["Home/Family photos", "Home/Diary.txt"];

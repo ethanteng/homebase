@@ -75,7 +75,8 @@ beforeEach(() => {
   window.localStorage.clear();
   const hers = { owner: PRIYA, access: "edit" as const };
   const his = { owner: THEO, access: "view" as const };
-  shared = [entry(FAMILY, { ...hers, isNew: true, leaves: true }), entry(BAND, { ...his, leaves: true }), entry(".shared/ccc/Card.txt", { ...his, isNew: true, leaves: true, preview: "text" })];
+  const itself = { leaves: true, stays: true };
+  shared = [entry(FAMILY, { ...hers, ...itself, isNew: true }), entry(BAND, { ...his, ...itself }), entry(".shared/ccc/Card.txt", { ...his, ...itself, isNew: true, preview: "text" })];
   folders = {
     "": [entry("Papers", { people: ["Priya", "Theo"] }), entry("Taxes"), entry("Lease.txt")],
     Papers: [],
@@ -221,6 +222,20 @@ describe("a folder somebody shares", () => {
     expect(await within(viewer).findByText("words")).toBeInTheDocument();
     expect(within(viewer).queryByRole("link", { name: /Download/ })).toBeNull();
     expect(within(viewer).queryByRole("complementary", { name: "Comments" })).toBeNull();
+  });
+
+  it("doesn't offer to take away what's shared to change in a folder that's only to look at", async () => {
+    folders[BAND] = [entry(`${BAND}/Takes`, { owner: THEO, access: "edit", stays: true }), entry(`${BAND}/Songs.txt`, { owner: THEO, access: "edit", stays: true, preview: "text" })];
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Open Band" }));
+    await screen.findByText("Songs.txt");
+    tick("Takes");
+    expect(actions()).toContain("Copy to…");
+    for (const taking of ["Move to…", "Rename…", "Delete"]) expect(actions()).not.toContain(taking);
+    fireEvent.click(screen.getByRole("button", { name: "Details for Songs.txt" }));
+    const details = await screen.findByRole("complementary", { name: /details/i });
+    expect(within(details).getByRole("button", { name: "Copy to…" })).toBeInTheDocument();
+    expect(within(details).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 
   it("says when it isn't shared any more, with a way back to what is", async () => {

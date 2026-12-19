@@ -929,7 +929,7 @@ static object Listed(PersonFile file)
         ? new
         {
             entry.Name, entry.Path, entry.IsDirectory, entry.Size, entry.ModifiedAt, preview, favorite = file.Favorite,
-            owner, access = ShareAccessNames.Name(file.Access ?? ShareAccess.View), isNew = file.New, file.Leaves
+            owner, access = ShareAccessNames.Name(file.Access ?? ShareAccess.View), isNew = file.New, file.Leaves, file.Stays
         }
         : new
         {
@@ -1050,7 +1050,7 @@ app.MapGet("/api/files/page-file", async (string? page, string? src, bool? downl
             ? resolved
             : throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
     if (download != true) return await ShownFile.AnswerAsync(context, library, target, previews, cancellationToken);
-    if (!place.CanEdit) throw OnlyShared();
+    if (!await person.GivesAsync(place, target, cancellationToken)) throw OnlyShared();
     var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
     return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
 });

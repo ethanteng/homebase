@@ -9,9 +9,10 @@ namespace Homebase.Core.Sharing;
 /// <param name="Access">What they can do with it, when it's somebody else's.</param>
 /// <param name="New">Whether it's been shared with them and they've yet to look at it.</param>
 /// <param name="Leaves">Whether it's the very thing that's shared, and not something in it: they can have it off their list, and can't move, rename or delete it.</param>
+/// <param name="Stays">Whether only its owner can move, rename or delete it, whatever the person can do with what's in it.</param>
 /// <param name="With">Who here their own is shared with, by name.</param>
 public sealed record PersonFile(
-    LibraryEntry Entry, bool Favorite, NoteOwner? Owner, ShareAccess? Access, bool New, bool Leaves, IReadOnlyList<string> With);
+    LibraryEntry Entry, bool Favorite, NoteOwner? Owner, ShareAccess? Access, bool New, bool Leaves, bool Stays, IReadOnlyList<string> With);
 
 /// <summary>Somebody else here, and what they can do with some files of the person's.</summary>
 /// <param name="Access">What they've been given of each by itself, or null when they haven't been.</param>
@@ -22,14 +23,12 @@ public sealed record FilePerson(string Id, string Name, ShareAccess? Access, boo
 /// <summary>Where a path that somebody sent leads, once it's known they may go there.</summary>
 /// <param name="Path">Where it is in its owner's folder, which nobody else is ever told.</param>
 /// <param name="Share">What's shared with them that it's in, or null for their own.</param>
-public sealed record FilePlace(UserAccount Owner, UserWorkspace Workspace, string Path, SharedFile? Share, ShareAccess Access)
+/// <param name="Stays">Whether only its owner can move, rename or delete it.</param>
+public sealed record FilePlace(UserAccount Owner, UserWorkspace Workspace, string Path, SharedFile? Share, ShareAccess Access, bool Stays)
 {
     public LibraryService Library => Workspace.Library;
     public bool IsOwn => Share is null;
     public bool CanEdit => Access == ShareAccess.Edit;
-
-    /// <summary>Whether it's the very thing that's shared, whose place and name are its owner's to choose.</summary>
-    public bool IsTop => Share?.Path == Path;
 
     /// <summary>What something in the same owner's folder, here or under here, is known by to the person.</summary>
     public string Known(string path) => Share is null ? path : PersonFiles.Address(Share, path);
@@ -69,6 +68,13 @@ public sealed class PersonFiles(
 
         /// <summary>The most that's allowed of something by whatever's shared that it is, or is in.</summary>
         public ShareAccess? AccessTo(string path) => Shares.Where(share => Within(path, share.Path)).Max(share => (ShareAccess?)share.Access);
+
+        /// <summary>
+        /// Whether something's place and name are only its owner's to choose, as they are of the very thing that's shared, and of
+        /// anything in a folder the person can't change. One folder can be shared to change in another that's only to look at, and
+        /// be reached through either, so it's the folder it's in that decides.
+        /// </summary>
+        public bool Keeps(string path, SharedFile through) => path == through.Path || AccessTo(FolderOf(path)) != ShareAccess.Edit;
     }
 
     private UserWorkspace Mine => workspaces.For(me);
@@ -93,7 +99,7 @@ public sealed class PersonFiles(
     /// </summary>
     public FilePlace At(string? address, ShareAccess need = ShareAccess.View)
     {
-        if (!IsShared(address)) return new FilePlace(me, Mine, address ?? "", null, ShareAccess.Edit);
+        if (!IsShared(address)) return new FilePlace(me, Mine, address ?? "", null, ShareAccess.Edit, false);
         var (id, inside) = Split(address!);
         foreach (var sharer in Sharers)
         {
@@ -103,7 +109,7 @@ public sealed class PersonFiles(
             if (access < need)
                 throw new LibraryException(need == ShareAccess.Comment ? $"{sharer.Owner.Name} hasn’t shared this for comments."
                     : $"{sharer.Owner.Name} shared this only to look at.", "forbidden");
-            return new FilePlace(sharer.Account, sharer.Workspace, path, share, access);
+            return new FilePlace(sharer.Account, sharer.Workspace, path, share, access, sharer.Keeps(path, share));
         }
         throw NotShared();
     }
@@ -119,6 +125,14 @@ public sealed class PersonFiles(
     /// </summary>
     public async Task<bool> HoldsAsync(FilePlace page, string file, CancellationToken cancellationToken) =>
         AddressOf(page.Owner.Id, file) is not null || await page.Library.HoldsBesidePageAsync(page.Path, file, cancellationToken);
+
+    /// <summary>
+    /// Whether a file a page names can be downloaded: one the person can change, or one of the page's own when they can change
+    /// the page. Being able to change a page says nothing of the rest of the folder it's in.
+    /// </summary>
+    public async Task<bool> GivesAsync(FilePlace page, string file, CancellationToken cancellationToken) =>
+        page.IsOwn || Sharers.Single(sharer => sharer.Account.Id == page.Owner.Id).AccessTo(file) == ShareAccess.Edit
+        || (page.CanEdit && await page.Library.HoldsBesidePageAsync(page.Path, file, cancellationToken));
 
     private static (string Id, string Inside) Split(string address)
     {
@@ -218,7 +232,7 @@ public sealed class PersonFiles(
     private PersonFile[] Of(FilePlace place, IReadOnlyList<LibraryEntry> entries)
     {
         if (place.Share is not { } share)
-            return entries.Select(entry => new PersonFile(entry, OwnFavorites.Contains(entry.Path), null, null, false, false,
+            return entries.Select(entry => new PersonFile(entry, OwnFavorites.Contains(entry.Path), null, null, false, false, false,
                 With[entry.Path].Distinct().Order(StringComparer.OrdinalIgnoreCase).ToArray())).ToArray();
         var sharer = Sharers.Single(one => one.Account.Id == place.Owner.Id);
         return entries.Select(entry => Theirs(sharer, entry, share)).ToArray();
@@ -227,7 +241,7 @@ public sealed class PersonFiles(
     /// <summary>Something of somebody else's as the person has it.</summary>
     private PersonFile Theirs(Sharer sharer, LibraryEntry entry, SharedFile share) => new(
         entry with { Path = Address(share, entry.Path) }, Starred[sharer.Account.Id].Contains(entry.Path), sharer.Owner,
-        sharer.AccessTo(entry.Path), entry.Path == share.Path && !share.Seen, entry.Path == share.Path, []);
+        sharer.AccessTo(entry.Path), entry.Path == share.Path && !share.Seen, entry.Path == share.Path, sharer.Keeps(entry.Path, share), []);
 
     /// <summary>The person has looked at something that was shared with them.</summary>
     public void See(string? address) => shares.See(me.Id, One(address).Id);
@@ -475,13 +489,13 @@ public sealed class PersonFiles(
 
     /// <summary>
     /// Whether something of somebody else's can be moved, renamed or deleted by the person: anything in a folder they may
-    /// change, but not that folder, nor one its owner's computers know by where it is.
+    /// change, but not what's shared itself, nor what its owner's computers know by where it is.
     /// </summary>
     private void MayTake(FilePlace place, string taking)
     {
         if (place.IsOwn) return;
         var (name, owner) = (NameOf(place.Path), place.Owner.DisplayName);
-        if (place.IsTop) throw new LibraryException($"“{name}” is {owner}’s, so only they can {taking} it.", "forbidden");
+        if (place.Stays) throw new LibraryException($"“{name}” is {owner}’s, so only they can {taking} it.", "forbidden");
         if (HasSynced(place.Owner, place.Path))
             throw new LibraryException($"“{name}”, or something in it, syncs with {owner}’s computers, so only they can {taking} it.", "conflict");
     }
@@ -508,6 +522,8 @@ public sealed class PersonFiles(
     private static bool Within(string path, string folder) => path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal);
 
     private static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    private static string FolderOf(string path) => path[..Math.Max(path.LastIndexOf('/'), 0)];
 
     private static LibraryException NotShared() => new("This isn’t shared with you any more.", "not_found");
 }

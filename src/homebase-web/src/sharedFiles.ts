@@ -27,8 +27,11 @@ export const rootOf = (path: string) => (isShared(path) ? "Shared with me" : "My
 /** Whether something can be copied and downloaded: one's own, or what somebody lets one change. */
 export const mayTake = (entry: Pick<LibraryEntry, "owner" | "access">) => !entry.owner || entry.access === "edit";
 
-/** Whether it can be moved, renamed and deleted too, which the very thing that's shared can't be but by whoever's it is. */
-export const mayMove = (entry: Pick<LibraryEntry, "owner" | "access" | "leaves">) => mayTake(entry) && !entry.leaves;
+/**
+ * Whether it can be moved, renamed and deleted too, which only whoever's it is can do with the very thing that's shared, and
+ * with one that's in a folder of theirs that's only to look at.
+ */
+export const mayMove = (entry: Pick<LibraryEntry, "owner" | "access" | "stays">) => mayTake(entry) && !entry.stays;
 
 const at = (path: string) => new URLSearchParams({ path }).toString();
 
