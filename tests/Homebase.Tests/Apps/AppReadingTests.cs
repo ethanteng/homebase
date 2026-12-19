@@ -193,6 +193,28 @@ public sealed class AppReadingTests : AppTestBase
     }
 
     [Fact]
+    public async Task Inline_html_digits_are_held_back_from_search_and_reading()
+    {
+        await using var app = CreateApp();
+        var secret = TestMailServer.Message("Finish signing in", Monday.AddHours(5), body: "", messageId: "html-code@bank.test");
+        secret.Body = new TextPart("html") { Text = "<p>Your verification code is <span>4</span><span>8</span><span>2</span><span>9</span><span>1</span><span>3</span></p>" };
+        _home.Deliver("INBOX", secret);
+        var booking = TestMailServer.Message("Your flight to Lisbon", Monday.AddHours(6), body: "", messageId: "html-booking@travel.test");
+        booking.Body = new TextPart("html") { Text = "<p>Confirmation code: <span>4</span><span>8</span><span>2</span><span>9</span><span>1</span><span>3</span></p>" };
+        _home.Deliver("INBOX", booking);
+        var (ada, home, _) = await SetUpAsync(app);
+        var (access, _) = await ConnectAsync(app, ada, home);
+        await using var claude = await OpenAsync(app, access);
+        Assert.Empty(Subjects(await CallAsync(claude, "search_mail", ("query", "finish"))));
+        Assert.Equal(["Your flight to Lisbon"], Subjects(await CallAsync(claude, "search_mail", ("query", "482913"))));
+        var held = (await ada.GetFromJsonAsync<JsonElement>("/api/mail/search?q=finish")).GetProperty("conversations")[0].GetProperty("id").GetInt64();
+        var read = await CallAsync(claude, "read_mail_conversation", ("id", held.ToString()));
+        Assert.Empty(read.GetProperty("messages").EnumerateArray());
+        Assert.Equal(1, read.GetProperty("heldBack").GetInt32());
+        Assert.DoesNotContain("482913", read.GetRawText());
+    }
+
+    [Fact]
     public async Task Looking_for_a_code_a_little_at_a_time_says_nothing_about_it()
     {
         await using var app = CreateApp();

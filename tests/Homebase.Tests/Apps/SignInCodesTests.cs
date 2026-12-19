@@ -11,6 +11,8 @@ public sealed class SignInCodesTests
     [InlineData("G-482913 is your Google verification code", "Don’t share it.")]
     [InlineData("Your Apple Account code", "Your Apple Account verification code is: 482 913")]
     [InlineData("Finish signing in", "Enter this security code: K7QX29P")]
+    [InlineData("Finish signing in", "Your verification code is 4 8 2 9 1 3")]
+    [InlineData("Finish signing in", "Your verification code is 48 29 13")]
     [InlineData("Your one-time passcode", "4829")]
     [InlineData("Sign in", "482913 is your login code. It expires in ten minutes.")]
     [InlineData("Tu código", "Tu código de verificación es 482913")]
@@ -43,6 +45,9 @@ public sealed class SignInCodesTests
     [InlineData("Invoice 2207", "Invoice 220714 is due. Use offer code SAVE2027 next time.")]
     [InlineData("What we shipped in 2026", "We rewrote how verification codes are sent this year, © 2026.")]
     [InlineData("Dinner on Friday", "The gate code is on the fridge.")]
+    [InlineData("Your flight to Lisbon", "Confirmation code: 4 8 2 9 1 3")]
+    [InlineData("Uncloud security update", "Read about verification code settings in 2026 12 months after release.")]
+    [InlineData("Uncloud support", "For verification code help, call 415-555-0134.")]
     [InlineData("Password manager newsletter", "Ten tips for strong passwords.")]
     [InlineData(null, null)]
     public void Other_mail_isnt(string? subject, string? text) => Assert.Null(SignInCodes.LooksLike(subject, text));

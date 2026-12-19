@@ -26,10 +26,12 @@ internal static partial class SignInCodes
     private static partial Regex Words { get; }
 
     // Four to eight digits on their own, in two threes, or after a letter or two and a dash (G-123456); or six to eight capitals and
-    // digits with a digit among them. Not a price, a date, a time or a year.
+    // digits with a digit among them. Also allow spaces between the digits, since older HTML search indexes
+    // inserted a space for every tag, even between the digits of the same code. Not a price, date, time or year.
     [GeneratedRegex("""
         (?<![\w.,/:$€£\#-])(?:[A-Z]{1,3}-)?(?!(?:19|20)\d\d(?!\d))\d{4,8}(?![\w/:%-]|[.,]\d)
         |(?<![\w.,/:$€£\#-])\d{3}[\ -]\d{3}(?![\w/:%-]|[.,]\d)
+        |(?<![\w.,/:$€£\#-])(?<!\d\ )(?=\d{1,7}\ \d)(?!(?:19|20)\d\d\b)\d(?:\ ?\d){3,7}(?!\ ?\d|[\w/:%-]|[.,]\d)
         |\b(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z0-9]{6,8}\b
         """, RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Code { get; }

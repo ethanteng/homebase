@@ -153,17 +153,21 @@ public sealed class AppMail(MailEngine engine, MailAccountStore accounts, MailPe
         var allowed = Allowed(caller);
         if (!long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) throw NotHere();
         // What it may be told of is settled before the conversation is opened, so one it may not isn't so much as fetched.
-        HashSet<long> readable;
+        Dictionary<long, ReadableMessage> readable;
         using (var index = engine.StoreFor(caller.Person.Id).OpenIndex())
-            readable = index.Readable([number], allowed.Select(account => account.Id).ToList()).Select(message => message.Id).ToHashSet();
+            readable = index.Readable([number], allowed.Select(account => account.Id).ToList()).ToDictionary(message => message.Id);
         if (readable.Count == 0) throw NotHere();
 
         var view = await engine.OpenAsync(caller.Person.Id, number, cancellationToken);
         var told = new List<MailMessageView>();
         var held = new List<(string Subject, string Why)>();
-        foreach (var message in view.Messages.Where(message => readable.Contains(message.Id)))
-            if (SignInCodes.LooksLike(message.Subject, message.Text) is { } why) held.Add((Called(message.Subject), why));
+        foreach (var message in view.Messages.Where(message => readable.ContainsKey(message.Id)))
+        {
+            var indexed = readable[message.Id];
+            if ((SignInCodes.LooksLike(message.Subject, message.Text) ?? SignInCodes.LooksLike(indexed.Subject, indexed.Words)) is { } why)
+                held.Add((Called(message.Subject), why));
             else told.Add(message);
+        }
 
         if (!string.IsNullOrEmpty(before))
         {
