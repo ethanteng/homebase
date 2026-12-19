@@ -5,7 +5,8 @@ import UserNotifications
 
 /// Notifications on this iPhone, of new mail (docs/mail.md, Notifications), of new messages in Chat (docs/chat.md,
 /// Notifications) and of times booked with the person (docs/calendar.md, The iPhone app), each with its own switch in the
-/// Settings tab. iOS asks the person the first time Mail, Chat or Calendar opens. The push address Apple then gives the app
+/// Settings tab. Reminders have one too, though the phone makes those itself (PhoneReminders): what the host has the relay
+/// send for them shows nothing, and only has the app look again at what's coming. iOS asks the person the first time Mail, Chat or Calendar opens. The push address Apple then gives the app
 /// is registered with the host for this sign-in, once for each that's wanted, and the host has the relay at uncloud.life
 /// tell the phone. Every notification says "New mail", "New message" or "New booking", and tapping one opens Mail's Inbox,
 /// Chat, or what's been booked.
@@ -13,12 +14,13 @@ import UserNotifications
 @Observable
 final class PhoneNotifications {
     enum Kind: String {
-        case mail, chat, calendar
+        case mail, chat, calendar, reminders
     }
 
     static let mail = PhoneNotifications(.mail)
     static let chat = PhoneNotifications(.chat)
     static let calendar = PhoneNotifications(.calendar)
+    static let reminders = PhoneNotifications(.reminders)
 
     let kind: Kind
     /// What iOS lets the app do, as last asked.
@@ -88,11 +90,17 @@ final class PhoneNotifications {
         }
         self.client = client
         permission = await Self.currentPermission()
-        if wanted {
-            if allowed { UIApplication.shared.registerForRemoteNotifications() }
+        if wanted, allowed {
+            await Self.askForBadge()
+            UIApplication.shared.registerForRemoteNotifications()
         }
         // Wanted and asked about: registered if iOS shows them, forgotten if it doesn't. Turned off: forgotten.
         if (wanted && permission != .notDetermined) || (!wanted && forgetting) { enqueueHostSync() }
+    }
+
+    /// iOS has just been asked by something else, whose answer is for this too.
+    func beginAgain() async {
+        if let client { await begin(client) }
     }
 
     /// Reads again what iOS lets the app do, which the person can change in Settings at any time.
@@ -172,6 +180,7 @@ final class PhoneNotifications {
                 case .mail: try await client.registerMailDevice(token: token, sandbox: Self.sandbox)
                 case .chat: try await client.registerChatDevice(token: token, sandbox: Self.sandbox)
                 case .calendar: try await client.registerCalendarDevice(token: token, sandbox: Self.sandbox)
+                case .reminders: try await client.registerReminderDevice(token: token, sandbox: Self.sandbox)
                 }
                 // Turned off, signed out, or given a new address while this was being said, so it isn't remembered
                 // as told. The tell already queued for that change is what the switch says now.
@@ -180,6 +189,8 @@ final class PhoneNotifications {
                 registered = key
                 forgotten = nil
                 forgetting = false
+                // The number is of what this phone's told of, which is one thing more.
+                if kind != .reminders { PhoneBadge.shared.refresh() }
             } catch {
                 // Said again the next time the app comes to the front.
             }
@@ -197,7 +208,9 @@ final class PhoneNotifications {
                 case .mail: try await client.forgetMailDevice()
                 case .chat: try await client.forgetChatDevice()
                 case .calendar: try await client.forgetCalendarDevice()
+                case .reminders: try await client.forgetReminderDevice()
                 }
+                if kind != .reminders { PhoneBadge.shared.refresh() }
                 // Turned back on, or allowed again, while the host was being told to stop: the next one registers.
                 guard !(wanted && allowed) else { return }
                 forgotten = session
@@ -225,7 +238,7 @@ final class PhoneNotifications {
     /// How a notification shows while the app is in front: not at all over its own tab, which shows what's new itself,
     /// nor once they're turned off and the host hasn't heard yet.
     var presentation: UNNotificationPresentationOptions {
-        shown || !wanted ? [] : [.banner, .list, .sound]
+        shown || !wanted ? [] : [.banner, .list, .sound, .badge]
     }
 
     private nonisolated static func currentPermission() async -> UNAuthorizationStatus {
@@ -233,7 +246,16 @@ final class PhoneNotifications {
     }
 
     private nonisolated static func askPermission() async -> Bool {
-        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: everything)) ?? false
+    }
+
+    /// What iOS is asked for, whoever asks first.
+    nonisolated static var everything: UNAuthorizationOptions { [.alert, .sound, .badge] }
+
+    /// Somebody who said yes before there was a number on the icon was never asked for it. iOS adds it without asking them.
+    private nonisolated static func askForBadge() async {
+        guard await UNUserNotificationCenter.current().notificationSettings().badgeSetting == .notSupported else { return }
+        _ = await askPermission()
     }
 }
 
@@ -245,7 +267,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         // A reminder is said wherever the app is: nothing in it shows one.
         if notification.request.content.threadIdentifier == PhoneReminders.thread { return [.banner, .list, .sound] }
-        return await PhoneNotifications.of(thread: notification.request.content.threadIdentifier).presentation
+        let kind = await PhoneNotifications.of(thread: notification.request.content.threadIdentifier)
+        // What's come to the tab they're looking at has been looked at.
+        if await kind.shown { await PhoneBadge.shared.looked(at: kind.kind) }
+        return await kind.presentation
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
@@ -254,8 +279,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
         if content.threadIdentifier == PhoneReminders.thread {
             let opened = response.actionIdentifier == UNNotificationDefaultActionIdentifier
             guard opened || response.actionIdentifier == UNNotificationDismissActionIdentifier else { return }
-            guard let event = content.userInfo["event"] as? String, let at = content.userInfo["at"] as? String else { return }
-            await PhoneReminders.shared.answered(event: event, at: at, opened: opened)
+            guard let of = PhoneReminders.Of(content.userInfo) else { return }
+            await PhoneReminders.shared.answered(of, opened: opened)
             return
         }
         // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox, Chat
@@ -284,6 +309,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         PhoneNotifications.mail.received(deviceToken)
         PhoneNotifications.chat.received(deviceToken)
         PhoneNotifications.calendar.received(deviceToken)
+        PhoneNotifications.reminders.received(deviceToken)
+    }
+
+    /// Woken by the host, with nothing shown: what's coming has changed, so what iOS is to remind the person of is made
+    /// again. iOS gives the app half a minute, whether or not it was running.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        let late = Task {
+            try await Task.sleep(for: .seconds(25))
+            PhoneReminders.shared.stop()
+        }
+        PhoneReminders.shared.refresh()
+        await PhoneReminders.shared.settle()
+        late.cancel()
+        return .newData
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {

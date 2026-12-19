@@ -212,6 +212,21 @@ internal sealed partial class MailIndex
             """, parameters) ?? 0;
     }
 
+    /// <summary>Who each unread message in an inbox that has come since a moment is from, the last first, up to a limit.</summary>
+    public IReadOnlyList<string?> NewSince(DateTimeOffset since, int most)
+    {
+        var (source, parameters) = Source(new MailboxKey(null, MailRoles.Inbox, null));
+        using var command = Command($"""
+            SELECT m.sender FROM messages m
+            WHERE m.received > $since AND m.deleted_at IS NULL AND (m.flags & {(int)MessageFlags.Seen}) = 0 AND m.id IN ({source})
+            ORDER BY m.received DESC LIMIT $most
+            """, [.. parameters, ("$since", since.ToUnixTimeMilliseconds()), ("$most", most)]);
+        using var reader = command.ExecuteReader();
+        var from = new List<string?>();
+        while (reader.Read()) from.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
+        return from;
+    }
+
     /// <summary>
     /// A page of the conversations with a message in the mailbox (or, with no mailbox, anywhere but Trash) and, with
     /// <paramref name="match"/>, matching it: newest first by their newest such message, starting after
@@ -565,6 +580,16 @@ internal sealed partial class MailIndex
 public sealed class MailReader(MailStore store, MailPictures? pictures = null)
 {
     public const int LongestPage = 100;
+
+    /// <summary>
+    /// How many messages of somebody's inboxes have come since a moment and are still unread, but for those from
+    /// <paramref name="own"/>, their own addresses: what their phone was told of as new mail, and hasn't been read since.
+    /// </summary>
+    public int NewSince(DateTimeOffset since, IReadOnlySet<string> own, int most)
+    {
+        using var index = store.OpenIndex();
+        return index.NewSince(since, most).Count(sender => !MailCopy.IsFrom(sender, own));
+    }
 
     /// <summary>The most people offered at once.</summary>
     public const int MostSuggested = 8;

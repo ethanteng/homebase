@@ -110,6 +110,15 @@ struct SignedInView: View {
         .onChange(of: PhoneReminders.shared.opened != nil && model.calendar != nil, initial: true) { _, show in
             if show { shown = .calendar }
         }
+        // A to-do's: To-Dos.
+        .onChange(of: PhoneReminders.shared.openedTodo && model.notes != nil, initial: true) { _, show in
+            if show { shown = .notes }
+        }
+        // What's on screen has been looked at, as it comes and again as it's left, for what came meanwhile.
+        .onChange(of: scenePhase == .active ? looking : nil, initial: true) { before, now in
+            if let before, before != now { PhoneBadge.shared.looked(at: before) }
+            if let now { PhoneBadge.shared.looked(at: now) }
+        }
         .onChange(of: shown == .calendar && model.calendar?.showingLinks == true, initial: true) { _, links in
             PhoneNotifications.calendar.shown = links
         }
@@ -118,6 +127,16 @@ struct SignedInView: View {
         }
         .onChange(of: shown == .chat && model.chat != nil, initial: true) { _, chat in
             PhoneNotifications.chat.shown = chat
+        }
+    }
+
+    /// Which of those that have a number on the icon is on screen.
+    private var looking: PhoneNotifications.Kind? {
+        switch shown {
+        case .mail where model.mail != nil: .mail
+        case .chat where model.chat != nil: .chat
+        case .calendar where model.calendar != nil: .calendar
+        default: nil
         }
     }
 

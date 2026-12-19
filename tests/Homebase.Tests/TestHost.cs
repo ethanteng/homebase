@@ -32,6 +32,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly Homebase.Core.Mail.MailOptions? _mail;
     private readonly Homebase.Core.Calendar.CalendarOptions? _calendar;
     private readonly HttpMessageHandler? _mailPush;
+    private readonly Homebase.Core.Reminders.ReminderOptions? _reminders;
 
     static TestHost() =>
         // A real host hashes once a month; this suite signs in hundreds of times a run.
@@ -44,6 +45,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// <param name="backupService">Answers in place of Uncloud Backup's service, at https://backup.test/.</param>
     /// <param name="mail">The mail engine's options, in place of those read from configuration.</param>
     /// <param name="calendar">The calendar engine's options, in place of those read from configuration.</param>
+    /// <param name="reminders">How phones that remind people are kept up, in place of how they usually are.</param>
     /// <param name="mailPush">Answers in place of the new-mail notification relay, at https://push.test/api/mail-push.</param>
     /// <param name="images">
     /// What makes JPEGs of photos browsers can't draw. None unless a test brings one, so the suite
@@ -60,7 +62,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         Homebase.Server.IVault? vault = null,
         Homebase.Core.Mail.MailOptions? mail = null,
         HttpMessageHandler? mailPush = null,
-        Homebase.Core.Calendar.CalendarOptions? calendar = null)
+        Homebase.Core.Calendar.CalendarOptions? calendar = null,
+        Homebase.Core.Reminders.ReminderOptions? reminders = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -83,6 +86,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _mail = mail;
         _calendar = calendar;
         _mailPush = mailPush;
+        _reminders = reminders;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -128,6 +132,18 @@ public sealed class TestHost : WebApplicationFactory<Program>
             new HttpClient(_mailPush ?? new NoRelay(), disposeHandler: false),
             new Uri("https://push.test/api/mail-push"), provider.GetRequiredService<Homebase.Core.Calendar.CalendarOptions>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Homebase.Core.Calendar.BookingPush>>())));
+
+        // And what wakes phones that remind people, at once rather than in a moment. Only tests that are about it have a
+        // look now and then, which would otherwise come in the middle of what they count.
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton(_reminders ?? new Homebase.Core.Reminders.ReminderOptions { Every = Timeout.InfiniteTimeSpan });
+            services.AddSingleton(provider => new Homebase.Core.Reminders.ReminderPush(
+                provider.GetRequiredService<Homebase.Core.Reminders.ReminderDevices>(),
+                new HttpClient(_mailPush ?? new NoRelay(), disposeHandler: false),
+                new Uri("https://push.test/api/mail-push"), provider.GetRequiredService<Homebase.Core.Reminders.ReminderOptions>(),
+                provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Homebase.Core.Reminders.ReminderPush>>()));
+        });
     }
 
     /// <summary>A relay that's never there.</summary>

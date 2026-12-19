@@ -434,6 +434,8 @@ Before Calendar is turned on for anybody who isn't helping to try it, each of th
   Outlook, with the link in its notes.
 - **Reminders from outside the page**: that the browser asks once, and shows them while Uncloud is behind something else, in Safari, Firefox and
   Edge. Chrome on a Mac does.
+- **Waking the iPhone**, on a phone: that a meeting made on the web while the app is closed is reminded of on time, and how
+  often Apple lets that through. The simulator can't be sent a notification that shows nothing.
 - **The iPhone app**, on a phone: signing in to Google from it, with Uncloud's own client, and a **New booking** that
   comes through Apple and opens what's been booked. The relay at uncloud.life has to be the one that knows
   `kind: "booking"`, from the same version or later: an older one says *New mail*.
@@ -482,7 +484,7 @@ it, which is most: none rather than times that may be taken, until the newer ver
 
 ### Reminders
 
-Nothing else reminds anybody of an event that's only in Uncloud, so Uncloud does (`Reminding`, `CalendarReminders`). Built for the web, as
+Nothing else reminds anybody of an event that's only in Uncloud, so Uncloud does (`Reminding`, `CalendarReader.Reminders`). Built for the web, as
 the user chose from drawn options in December 2026.
 
 - **Each event has its own**, up to five, at most 4 weeks before it: when it starts, 5, 10 or 30 minutes, an hour, a day or a week before, or so
@@ -518,6 +520,29 @@ each is due, where the person is (`CalendarReader.Reminders`), and the page asks
 within the hour, so one comes on time, by the host's clock, even when the host can't be reached just then. What has been seen is in
 `reminded`, in `calendar.db`: of each event, or each time of one that repeats, every reminder up to a moment. It goes with its event, or some time after that's over. An
 older version put back on the host leaves reminders be, but for those of an event that's changed there, which it loses.
+
+### Waking the iPhone
+
+iOS says a reminder from what the app last heard is coming. A meeting made on the web, booked, moved or cancelled while
+the app is closed would be missed, or said at the time it had. So the host has the phone look again (`ReminderWatch`):
+
+- **What's coming is looked at** each time something could have changed it: an event, a booking, or any change to the
+  person's notes and files, where their to-dos are ([notes.md](notes.md#reminders)). It's also looked at every 15 minutes,
+  for a file that came from a synced computer.
+- **The phone is woken only when it's different** in something still to come that a reminder says: an event or a to-do, its
+  time, its name or its place. Apple lets through only a few of these an hour, so none is spent on notes, guests or colors.
+  Somebody's phones are woken at most once a minute.
+- **Once a day whatever happens,** if anything is coming: a phone has a week's reminders, and whoever never opens the app
+  would run out of them.
+- **Through the relay** Mail uses, with `kind: "reminders"`, which shows nothing on the phone and says nothing of what
+  changed ([mail-push.md](mail-push.md)). One the relay or Apple couldn't take is sent again at the next look, unlike a
+  notification, since nothing else would make up for it.
+- **Phones** register with `PUT /api/reminders/device` (`reminder_devices`), for everybody, with Calendar or without, and go
+  with the sign-in or with **Reminders** turned off.
+
+**It isn't certain.** iOS doesn't wake an app somebody has swiped away in the app switcher until they open it again, nor one
+with **Background App Refresh** off, and it may hold these back on a low battery. Then a reminder made or moved since the app
+was last open can come late, or as it was.
 
 ### Guests
 
@@ -992,7 +1017,7 @@ And for bookers, needing no session, under `/api/book`, all built:
 
 - **Calendar** in the sidebar, after Mail, for whoever has it on: the schedule, and making and changing events of
   [Uncloud's own calendar](#unclouds-own-calendar) on it (`CalendarEventForm`). Built.
-- **[Reminders](#reminders)** over every page of the app, Calendar's or not (`CalendarReminders`). Built.
+- **[Reminders](#reminders)** over every page of the app, Calendar's or not (`Reminders.tsx`), with those of to-dos. Built.
 - **Accounts**, under it as Mail's is: Uncloud's own calendar, then every account on one page, each with how its copy is getting on and
   its calendars, their colors, whether each is shown and whether it counts as busy. **Connect** starts with
   the service, then asks for what that one needs; an address starts from Mail's account at the same service,
@@ -1032,9 +1057,9 @@ has it on. [Uncloud's own calendar](#unclouds-own-calendar) is made and changed 
 - **Reminders** are said by iOS on the phone, as the user chose: the event's name, when it is and where, on the lock screen
   (`PhoneReminders`). The app asks the host what's coming over the next week (`/reminders?days=7`) and has iOS say each at its time,
   the app open or not, the soonest 56 at most. Nothing about them goes through the relay: they're made on the phone, from the host.
-  It asks again whenever it comes to the front, when something changes while it's open, and when iOS lets it look in the background
-  (`BGAppRefreshTask`), which iOS does as it sees fit: a reminder made or moved elsewhere while the app hasn't been opened since may
-  come late, or as it was. One opened, or cleared from Notification Center, has been seen everywhere; one seen elsewhere is taken back.
+  It asks again whenever it comes to the front, when something changes while it's open, when [the host has it
+  woken](#waking-the-iphone) because something has changed, and when iOS lets it look in the background
+  (`BGAppRefreshTask`), which iOS does as it sees fit. One opened, or cleared from Notification Center, has been seen everywhere; one seen elsewhere is taken back.
   Tapping one opens its event, once whatever form is open over Calendar is closed, so nothing unsaved is lost. They have a switch
   of their own, **Reminders**, under **Notifications**, and go with the sign-in or with Calendar turned off, including when the
   host first says so while the app looks in the background.

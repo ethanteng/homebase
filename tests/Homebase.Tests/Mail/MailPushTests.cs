@@ -295,6 +295,27 @@ public sealed class MailPushTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_number_on_the_icon_is_of_new_mail_that_has_not_been_read_nor_looked_at()
+    {
+        _server.Deliver("INBOX", Letter("There already"));
+        await using var app = CreateApp();
+        var (client, id) = await ConnectAsync(app, Phone);
+        async Task<int> BadgeAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/badge")).GetProperty("mail").GetInt32();
+        Assert.Equal(0, await BadgeAsync());
+
+        // A mail server says when something came to the second, and this looks to the moment.
+        await Task.Delay(1100);
+        _server.Deliver("INBOX", Letter("One"));
+        _server.Deliver("INBOX", Letter("Two"));
+        _server.Deliver("INBOX", Letter("To myself", from: $"Me <{_server.Address}>"));
+        await LookAsync(app, id);
+        Assert.Equal(2, await BadgeAsync());
+
+        (await client.PostAsJsonAsync("/api/badge/looked", new { section = "mail" })).EnsureSuccessStatusCode();
+        Assert.Equal(0, await BadgeAsync());
+    }
+
+    [Fact]
     public async Task Only_a_push_address_is_taken()
     {
         await using var app = CreateApp();

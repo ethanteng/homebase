@@ -110,6 +110,25 @@ final class TodosModel {
         plans = page.archived != nil
         stale.removeAll()
         reads += 1
+        remind()
+    }
+
+    /// Those with a time, as they were last made into reminders.
+    @ObservationIgnored private var reminded: Set<String>?
+
+    /// Has iOS remind of those with a time as they are now, when any isn't as it was; and the first time there's one still to
+    /// come, asks the person whether it may.
+    private func remind() {
+        let timed = (rows ?? []).map(\.todo).filter { !$0.done && $0.day != nil && $0.time != nil }
+        let now = Set(timed.map { "\($0.id) \($0.day!) \($0.time!)" })
+        guard now != reminded else { return }
+        let first = reminded == nil
+        reminded = now
+        if timed.contains(where: { $0.day! >= days.today }) {
+            Task { await PhoneReminders.shared.askFirstTime() }
+        } else if !first {
+            PhoneReminders.shared.refresh()
+        }
     }
 
     private func next() -> Int {

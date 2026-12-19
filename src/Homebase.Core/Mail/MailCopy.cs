@@ -1107,9 +1107,13 @@ internal sealed class MailCopy : IAsyncDisposable
         var inInbox = followed.Role == MailRoles.Inbox
             || (followed.Role == MailRoles.All && details.Labels?.Contains(@"\Inbox", StringComparer.OrdinalIgnoreCase) == true);
         if (!inInbox || details.Flags.HasFlag(MessageFlags.Seen) || details.ReceivedAt < Now - NewMailAge) return false;
-        return !(details.Sender is { } sender && MimeKit.InternetAddressList.TryParse(sender, out var from)
-                 && from.Mailboxes.Any(mailbox => own.Contains(mailbox.Address)));
+        return !IsFrom(details.Sender, own);
     }
+
+    /// <summary>Whether a message's From, as the copy keeps it, has one of these addresses.</summary>
+    internal static bool IsFrom(string? sender, IReadOnlySet<string> addresses) =>
+        sender is not null && MimeKit.InternetAddressList.TryParse(sender, out var from)
+            && from.Mailboxes.Any(mailbox => addresses.Contains(mailbox.Address));
 
     /// <summary>How long ago a message may have come and still be new mail.</summary>
     private static readonly TimeSpan NewMailAge = TimeSpan.FromDays(1);

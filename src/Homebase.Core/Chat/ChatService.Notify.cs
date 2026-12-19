@@ -83,6 +83,30 @@ public sealed partial class ChatService
             notify => shown && notify == NotifyAll, person => mentioned.Contains(person));
     }
 
+    /// <summary>
+    /// How many messages the person's phone was told of have come since a moment and haven't been read: those it would be
+    /// told of as they are now, by what it's told of in each conversation.
+    /// </summary>
+    public int NewSince(string person, DateTimeOffset since)
+    {
+        if (!host.IsConfigured) return 0;
+        using var connection = Store().Open();
+        return (int)Sql.Number(connection, null, $"""
+            SELECT COUNT(*) FROM (
+                SELECT m.id, m.thread, (m.thread IS NULL OR m.shown = 1) AS visible, p.read_to, f.read_to AS thread_read_to,
+                    IFNULL(f.following, 0) AS following,
+                    COALESCE(p.notify, CASE c.kind WHEN '{Direct}' THEN '{NotifyAll}' ELSE '{NotifyMentions}' END) AS notify,
+                    EXISTS (SELECT 1 FROM mentions n WHERE n.message = m.id AND n.person = $me) AS mentioned
+                FROM messages m
+                JOIN conversations c ON c.id = m.conversation
+                JOIN people p ON p.conversation = m.conversation AND p.person = $me AND p.guest = 0
+                LEFT JOIN followers f ON f.message = m.thread AND f.person = $me
+                WHERE m.created_at > $since AND m.author <> $me AND m.deleted_at IS NULL)
+            WHERE notify <> '{NotifyNone}' AND id > CASE WHEN visible THEN read_to ELSE IFNULL(thread_read_to, 0) END
+                AND (mentioned OR (visible AND notify = '{NotifyAll}') OR (thread IS NOT NULL AND following = 1))
+            """, ("$me", person), ("$since", Sql.Time(since)));
+    }
+
     /// <summary>Who a message mentions, as it was recorded.</summary>
     private static HashSet<string> Mentioned(SqliteConnection connection, SqliteTransaction transaction, long messageId) =>
         Sql.Rows(connection, transaction, "SELECT person FROM mentions WHERE message = $message",

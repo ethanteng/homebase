@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
 import type { CalendarEvent, CalendarEventWhole, CalendarGroup } from "./calendarApi";
-import { comingWords, dueAt, reminderWords, remindersFor, whereWords } from "./reminding";
+import { comingWords, dueAt, ofTodo, reminderWords, remindersFor, todosChanged, whereWords } from "./reminding";
 import type { Reminder } from "./reminding";
+import type { Todo } from "./todosApi";
 
 /**
- * Being reminded of events of the person's own calendar in the web app (docs/calendar.md, Reminders): what's said when one
- * comes, over whatever page is open and from outside it, and choosing how long before.
+ * Being reminded of events of the person's own calendar in the web app (docs/calendar.md, Reminders), and of to-dos
+ * (docs/notes.md, Reminders): what's said when one comes, over whatever page is open and from outside it, and choosing how
+ * long before.
  */
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -598,5 +600,118 @@ describe("the words", () => {
   it("are of as many days before when an event becomes all day, and the other way", () => {
     expect(remindersFor(true, [0, 30, 1440, 3000])).toEqual([-540, 900, 2340]);
     expect(remindersFor(false, [-540, 900, 360])).toEqual([10, 1440]);
+  });
+});
+
+describe("a to-do's reminder", () => {
+  const todo = (fields: Partial<Todo> = {}): Todo => ({
+    id: "a1", text: "Call the plumber", done: false, doneAt: null, day: "2026-12-15", time: "08:00", repeat: null, next: null,
+    path: "To-dos/House.html", list: "House", note: null, line: 0, ...fields,
+  });
+  const at8 = "2026-12-15T16:00:00Z";
+  let todos: { todo: Todo; at: string; where: string | null }[];
+  let seen: unknown[];
+  let calendar: boolean;
+
+  beforeEach(() => {
+    [todos, seen, calendar] = [[{ todo: todo(), at: at8, where: "House" }], [], true];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).replace(/^\/api/, "");
+        if (path.startsWith("/notes/reminders/seen")) {
+          seen.push(JSON.parse(String(init!.body)));
+          todos = [];
+          return json({ seen: true });
+        }
+        if (path.startsWith("/notes/reminders?")) return away ? Promise.reject(new TypeError("Load failed")) : json({ now: new Date().toISOString(), reminders: todos });
+        if (path.startsWith("/notes/todos")) return json({ todos: [], lists: [], archived: [], reading: 0 });
+        if (path === "/session") {
+          const session = await (await serve(input, init)).json();
+          return json({ ...session, calendar });
+        }
+        return serve(input, init);
+      }),
+    );
+  });
+  const start = async () => {
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+    await screen.findByRole("button", { name: "To-dos" });
+  };
+
+  it("comes at its time over any page, for somebody without Calendar too, and is gone once it's dismissed", async () => {
+    calendar = false;
+    await start();
+    const shown = within(await card("Call the plumber"));
+    expect(shown.getByText("8 AM")).toBeInTheDocument();
+    expect(shown.getByText("House")).toBeInTheDocument();
+    fireEvent.click(shown.getByRole("button", { name: "Dismiss" }));
+    noCard();
+    await waitFor(() => expect(seen).toEqual([{ id: "a1", day: "2026-12-15", time: "08:00" }]));
+    // Nothing is asked of a calendar they haven't got.
+    expect(meant).toEqual([]);
+  });
+
+  it("opens To-dos", async () => {
+    await start();
+    fireEvent.click(within(await card("Call the plumber")).getByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("heading", { name: "To-dos" })).toBeInTheDocument();
+    expect(seen).toHaveLength(1);
+  });
+
+  it("is beside an event's, and stays when only one of the two can be asked for", async () => {
+    reminders = [reminder("2026-12-15T16:00:00Z")];
+    await start();
+    await card("Call the plumber");
+    await card();
+    away = true;
+    await back();
+    await card("Call the plumber");
+    await card();
+    away = false;
+    reminders = [];
+    await back();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Reminder: Dentist" })).toBeNull());
+    await card("Call the plumber");
+  });
+
+  it("goes as soon as it's done", async () => {
+    await start();
+    await card("Call the plumber");
+    todos = [];
+    await act(async () => void todosChanged.dispatchEvent(new Event("change")));
+    await waitFor(noCard);
+  });
+
+  it("is told of from outside the page, with its time and its list", async () => {
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await start();
+    await waitFor(() => expect(FakeNotification.all).toHaveLength(1), { timeout: 3000 });
+    expect(FakeNotification.all[0]).toMatchObject({ title: "Call the plumber", options: { body: "8 AM\nHouse" } });
+  });
+
+  it("is over with its day", () => {
+    const late = ofTodo({ todo: todo(), at: at8, where: null });
+    expect(dueAt([late], Date.parse("2026-12-16T07:59:00Z")).due).toEqual([late]);
+    expect(dueAt([late], Date.parse("2026-12-16T08:00:00Z")).due).toEqual([]);
+  });
+});
+
+describe("looking at Calendar, Mail or Chat", () => {
+  it("is said as it's opened and as it's left, for the number on the person's phone", async () => {
+    const looked: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === "/api/badge/looked") looked.push(JSON.parse(String(init!.body)));
+        return serve(input, init);
+      }),
+    );
+    await open("Calendar");
+    await waitFor(() => expect(looked).toEqual([{ section: "calendar" }]));
+    fireEvent.click(screen.getByRole("button", { name: "To-dos" }));
+    await waitFor(() => expect(looked).toEqual([{ section: "calendar" }, { section: "calendar" }]));
   });
 });

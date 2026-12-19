@@ -63,6 +63,25 @@ public struct KeychainTokenStore: TokenStore {
         guard added == errSecSuccess else { throw KeychainError(status: added) }
     }
 
+    /// The Uncloud this device is signed in to, the last one if there's been another, with what signs it in there: for the
+    /// app's extension, which is told of a notification and nothing else.
+    public func signedIn() -> UncloudClient? {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnAttributes as String: true,
+        ]
+        if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [[String: Any]] else { return nil }
+        let kept = { (item: [String: Any]) in item[kSecAttrModificationDate as String] as? Date ?? .distantPast }
+        guard let account = items.max(by: { kept($0) < kept($1) })?[kSecAttrAccount as String] as? String,
+              let address = try? HostAddress(parsing: account), let token = token(for: address)
+        else { return nil }
+        return UncloudClient(address: address, token: token)
+    }
+
     private func query(for address: HostAddress) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

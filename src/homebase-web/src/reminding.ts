@@ -1,11 +1,13 @@
 import { webAddress } from "./calendarApi";
 import type { CalendarEvent } from "./calendarApi";
 import { addDays, dateOf, dayOf, dayWords, timeWords } from "./calendarTime";
+import { timeName } from "./days";
+import type { Todo } from "./todosApi";
 
 /**
- * Being reminded of events of the person's own calendar (docs/calendar.md, Reminders). How long before is in minutes
- * before it starts. An all-day event starts as its day does and is reminded of in the morning, so on the day itself
- * that's less than none.
+ * Being reminded of events of the person's own calendar (docs/calendar.md, Reminders), and of their to-dos with a time
+ * (docs/notes.md, Reminders). How long before an event is in minutes before it starts. An all-day event starts as its day
+ * does and is reminded of in the morning, so on the day itself that's less than none. A to-do's is at its time.
  */
 
 const DAY = 24 * 60;
@@ -63,16 +65,44 @@ export const sameReminders = (one: readonly number[] | null, other: readonly num
 export const remindersFor = (allDay: boolean, reminders: readonly number[]) =>
   inOrder(reminders.map((minutes) => (allDay ? Math.floor(minutes / DAY) * DAY - MORNING : minutes > 0 ? Math.ceil(minutes / DAY) * DAY : USUAL[0])));
 
-/** A reminder whose time has come or soon will. */
-export interface Reminder {
+/** As much of what a reminder is of as it says. */
+export type Reminded = Pick<CalendarEvent, "id" | "title" | "allDay" | "start" | "end" | "location">;
+
+/** One of an event, whose time has come or soon will. */
+export interface EventReminder {
   event: CalendarEvent;
   minutes: number;
   /** When it's for, in UTC. */
   at: string;
+  todo?: undefined;
 }
+/** And of a to-do, which is as something that starts at its time and is over with its day. */
+export interface TodoReminder {
+  event: Reminded;
+  at: string;
+  todo: Todo;
+}
+export type Reminder = EventReminder | TodoReminder;
+
+/** One of a to-do, as the host says it: with the list or the note it's in, if it's in one. */
+export const ofTodo = ({ todo, at, where }: { todo: Todo; at: string; where: string | null }): TodoReminder => ({
+  todo,
+  at,
+  event: {
+    id: `todo ${todo.id}`,
+    title: todo.text,
+    allDay: false,
+    start: at,
+    end: dateOf(addDays(todo.day ?? dayOf(new Date(at)), 1)).toISOString(),
+    location: where,
+  },
+});
+
+/** Told when a to-do has been added, changed or done, since what there is to be reminded of may have changed with it. */
+export const todosChanged = new EventTarget();
 
 /** When an event is over: an all-day one at midnight here. */
-export const overAt = (event: CalendarEvent) => (event.allDay ? dateOf(event.end) : new Date(event.end)).getTime();
+export const overAt = (event: Reminded) => (event.allDay ? dateOf(event.end) : new Date(event.end)).getTime();
 
 /**
  * What to show at a moment: of each event that isn't over, the last of its reminders to have come, the soonest event
@@ -96,7 +126,7 @@ function lengthWords(minutes: number) {
 }
 
 /** When the event is, to somebody being reminded of it: "8:30 AM, in 30 minutes", or "Tomorrow". */
-export function comingWords(event: CalendarEvent, now: Date): string {
+export function comingWords(event: Reminded, now: Date): string {
   const day = dayOf(now);
   const named = (on: string) => (on === day ? "Today" : on === addDays(day, 1) ? "Tomorrow" : dayWords(on));
   if (event.allDay) return event.start < day ? "Today" : named(event.start);
@@ -108,8 +138,11 @@ export function comingWords(event: CalendarEvent, now: Date): string {
   return `${when}, ${minutes === 0 ? "now" : minutes > 0 ? `in ${lengthWords(minutes)}` : `started ${lengthWords(-minutes)} ago`}`;
 }
 
+/** When it is, as its card says: a to-do's is only its time, which is when it's told of. */
+export const whenWords = ({ event, todo }: Reminder, now: Date) => (todo?.time ? timeName(todo.time) : comingWords(event, now));
+
 /** Where it is, in as many words as there's room for: a call's address is only the site it's on. */
-export const whereWords = ({ location }: CalendarEvent) => webAddress(location)?.host ?? location;
+export const whereWords = ({ location }: Reminded) => webAddress(location)?.host ?? location;
 
 /** Whether somebody at this computer would miss a card in this page: it's behind another window or tab. */
 export const isOutOfSight = () => document.hidden || !document.hasFocus();
@@ -118,7 +151,7 @@ export const isOutOfSight = () => document.hidden || !document.hasFocus();
  * Asks whether Uncloud may tell them from outside its page, the first time they save something to be reminded of, and
  * only on a computer: a phone's browser won't from a page. It has to be as they press the button, or a browser won't ask.
  */
-export function askToNotify(reminders: readonly number[] | null) {
+export function askToNotify(reminders: readonly unknown[] | null) {
   if (!reminders?.length || typeof Notification === "undefined" || Notification.permission !== "default") return;
   if (!window.isSecureContext || window.matchMedia?.("(hover: hover)").matches !== true) return;
   // An old Safari takes a function instead, and answers nothing.

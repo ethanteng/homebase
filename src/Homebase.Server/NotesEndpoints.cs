@@ -120,6 +120,18 @@ internal static class NotesEndpoints
             UserWorkspaces workspaces, CancellationToken cancellationToken) =>
             Results.Ok(await workspaces.For(user.Account).Notes.DoneAsync(before, limit, cancellationToken, list, dated == true)));
 
+        // What to remind the person of: to-dos with a time that has come today, not yet done nor seen, and those that come
+        // within the hour; or days ahead, for a phone to have its system remind of them, as for events.
+        app.MapGet("/api/notes/reminders", async (string? zone, int? days, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+            Results.Ok(await workspaces.For(user.Account).Notes.RemindersAsync(zone, days, cancellationToken)));
+
+        // One has been seen, so nothing else shows it again.
+        app.MapPost("/api/notes/reminders/seen", async (SeenTodo request, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+        {
+            await workspaces.For(user.Account).Notes.RemindedAsync(request.Id, Day(request.Day), Time(request.Time), cancellationToken);
+            return Results.Ok(new { seen = true });
+        });
+
         app.MapPost("/api/notes/todos", async (NewTodo request, CurrentUser user, UserWorkspaces workspaces, UsageService usage,
             CancellationToken cancellationToken) =>
         {
@@ -283,6 +295,9 @@ internal static class NotesEndpoints
         static LibraryException Unclear() => new("Say what to change: done, day, time, repeat, text or list.");
     }
 }
+
+/// <summary>A to-do's reminder somebody has seen: the to-do, and the day and time it was for.</summary>
+public sealed record SeenTodo(string? Id = null, string? Day = null, string? Time = null);
 
 /// <param name="Notebook">The notebook's folder, or nothing for a note in none.</param>
 /// <param name="Content">What's typed so far, as a page is saved.</param>
