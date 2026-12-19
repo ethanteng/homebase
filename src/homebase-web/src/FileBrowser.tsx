@@ -23,6 +23,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Star,
   Trash2,
   TriangleAlert,
   Upload,
@@ -41,6 +42,7 @@ import type {
 import EditDialog, { describe, summarize } from "./FileEdits";
 import type { Edit } from "./FileEdits";
 import { useFolderSizes } from "./folderSizes";
+import { starsHeard, useStars } from "./stars";
 import { Viewer } from "./Preview";
 import { ownPages } from "./pages/hosts";
 import { ownComments } from "./comments";
@@ -51,9 +53,11 @@ import type { Picked } from "./Uploads";
 interface Props {
   rootPath: string;
   path: string;
+  /** The favorites from every folder, in place of what's in one. Nothing can be added to them, only starred. */
+  favorites?: boolean;
   revision: number;
   navigate: (path: string) => void;
-  onAdd: () => void;
+  onAdd?: () => void;
   /** After files were copied, moved or deleted, so everything showing them reads them again. */
   onChanged: () => void;
   /** Whatever is on its way in, shown above the files it is on its way to. */
@@ -61,9 +65,9 @@ interface Props {
   /**
    * Files and folders dropped onto the list, sent into the folder it shows — or into a folder in
    * it, when they were dropped on that folder's row. They go after whatever is already on its way.
-   * Throws with the reason when there's nothing in them to send.
+   * Throws with the reason when there's nothing in them to send. Without it, none are taken.
    */
-  onDropFiles: (folder: string, picked: Picked[]) => Promise<void>;
+  onDropFiles?: (folder: string, picked: Picked[]) => Promise<void>;
   isAdmin?: boolean;
   /** Opens the list of every shared link. */
   onShowLinks?: () => void;
@@ -84,6 +88,7 @@ interface Target {
   name: string;
 }
 const nameOf = (folder: string) => (folder ? folder.split("/").at(-1)! : "My files");
+const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /**
  * Text as search compares it, as near as a browser comes to the host: case, accents, full-width
  * forms and hiragana against katakana set aside.
@@ -124,6 +129,7 @@ function FileIcon({ entry }: { entry: LibraryEntry }) {
 export default function FileBrowser({
   rootPath,
   path,
+  favorites = false,
   revision,
   navigate,
   onAdd,
@@ -163,6 +169,7 @@ export default function FileBrowser({
   // Why files dropped here weren't taken, such as there being no room for them, or why rows
   // dragged onto a folder couldn't go there.
   const [problem, setProblem] = useState("");
+  const { star, starred, listing: listingStars } = useStars(setProblem);
   // Files held over the list. Counted rather than tracked by where they went: entering a row is
   // also leaving the list, and not every browser says where a drag went when it left.
   const [dropping, setDropping] = useState(false);
@@ -246,25 +253,35 @@ export default function FileBrowser({
     setSelected(null);
     setViewing(null);
     setChecked(new Set());
-    api<DirectoryListing>(`/files?${new URLSearchParams({ path })}`, {
-      signal: controller.signal,
-    })
-      .then((result) => {
-        if (!controller.signal.aborted) setListing(result);
+    // A star just given on the page before this one is on its way, and belongs among the favorites.
+    const heard = starsHeard().then(() => {
+      const listed = listingStars();
+      const asked = favorites
+        ? api<Pick<DirectoryListing, "entries">>("/files/favorites", { signal: controller.signal })
+        : api<DirectoryListing>(`/files?${new URLSearchParams({ path })}`, { signal: controller.signal });
+      return asked.then((result) => ({ result: { path, skippedCount: 0, indexedAt: "", ...result }, listed }));
+    });
+    heard
+      .then(({ result, listed }) => {
+        if (controller.signal.aborted) return;
+        setListing(result);
+        listed();
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
           setError(
             error instanceof Error
               ? error.message
-              : "Couldn’t read this folder.",
+              : favorites
+                ? "Couldn’t read your favorites."
+                : "Couldn’t read this folder.",
           );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [rootPath, path, refresh, revision]);
+  }, [rootPath, path, favorites, refresh, revision, listingStars]);
   // A file asked for from elsewhere, opened once its folder is listed.
   useEffect(() => {
     if (!opening || !listing) return;
@@ -410,13 +427,18 @@ export default function FileBrowser({
     if (entry) setSelected(entry);
   }
   const allChosen = entries.length > 0 && chosen.length === entries.length;
-  /** Where something search found is, from the folder searched; nothing when it's right here. */
+  /** Where something search found is, from the folder searched; nothing when it's right here. A favorite's always said. */
   function foundIn(entry: LibraryEntry) {
-    const folder = entry.path.split("/").slice(0, -1).join("/");
+    const folder = folderOf(entry.path);
+    if (favorites) return folder ? folder.split("/").join(" › ") : nameOf("");
     if (!term || folder === path) return "";
     return (path ? folder.slice(path.length + 1) : folder).split("/").join(" › ");
   }
 
+  function changeStar(which: string, on: boolean) {
+    setProblem("");
+    void star(which, on);
+  }
   function toggle(entry: LibraryEntry) {
     setNotice("");
     setChecked((current) => {
@@ -447,7 +469,7 @@ export default function FileBrowser({
   // Rows picked up here are moving within My files; anything else held over the list is this
   // list's to take only if it carries files from outside the page.
   const holding = (event: DragEvent) =>
-    dragged ? "rows" : event.dataTransfer.types.includes("Files") ? "files" : null;
+    dragged ? "rows" : onDropFiles && event.dataTransfer.types.includes("Files") ? "files" : null;
   /** The folder whose row or path the pointer is on, if it's on one; anywhere else in the list is the folder on screen. */
   const folderUnder = (event: DragEvent): Target | null => {
     const folder = (event.target as Element).closest?.("[data-folder]")?.getAttribute("data-folder");
@@ -471,7 +493,7 @@ export default function FileBrowser({
       )
     )
       return null;
-    const parents = dragged.map((entry) => entry.path.split("/").slice(0, -1).join("/"));
+    const parents = dragged.map((entry) => folderOf(entry.path));
     if (parents.every((parent) => parent === under.path)) return null;
     return under;
   };
@@ -535,7 +557,7 @@ export default function FileBrowser({
       if (into) void put(rows, into, copies(event));
       return;
     }
-    if (kind !== "files") return;
+    if (kind !== "files" || !onDropFiles) return;
     event.preventDefault();
     letGo();
     setNotice("");
@@ -560,73 +582,80 @@ export default function FileBrowser({
     <>
       <div className="page-heading">
         <div className="page-title">
-          <h1>{path ? path.split("/").at(-1) : "My files"}</h1>
-          {!path && (
+          <h1>{favorites ? "Favorites" : nameOf(path)}</h1>
+          {path && listing && (
+            <StarButton name={nameOf(path)} on={starred({ path, favorite: listing.favorite })} size={22} onStar={(on) => changeStar(path, on)} />
+          )}
+          {!path && !favorites && (
             <span className="private-chip">
               <Lock size={15} />
               Private
             </span>
           )}
         </div>
-        <div className="heading-actions">
-          <button
-            className="button secondary refresh-button"
-            onClick={() => setRefresh((value) => value + 1)}
-            disabled={loading}
-            aria-label="Refresh"
-            title="Refresh"
-          >
-            <RefreshCw size={16} className={loading ? "spin" : ""} />
-          </button>
-          <button
-            className="button secondary new-folder-button"
-            onClick={newFolder}
-            disabled={loading || !!error}
-            aria-label="New folder"
-            title="New folder"
-          >
-            <FolderPlus size={16} />
-            <span>New folder</span>
-          </button>
-          {/* Into the folder that's open: from this device, a cloud service, or an export. */}
-          <button className="button primary add-files-button" onClick={onAdd} aria-label="Add files" title="Add files">
-            <Plus size={16} />
-            <span>Add files</span>
-          </button>
-        </div>
-      </div>
-      {status}
-      <div className="library-summary">
-        <span>
-          <FolderOpen size={18} />
-          {loading
-            ? "Reading your folder…"
-            : `${folderCount} ${folderCount === 1 ? "folder" : "folders"}`}
-        </span>
-        <span>
-          {loading || uncounted
-            ? "—"
-            : counting
-              ? "Counting files…"
-              : `${total.files.toLocaleString()} ${total.files === 1 ? "file" : "files"}${soFar}`}
-        </span>
-        <span>
-          {loading || uncounted
-            ? "—"
-            : counting
-              ? "Measuring…"
-              : `${formatSize(total.bytes)} in files${soFar}`}
-        </span>
-        {!loading && total.unmeasured > 0 && (
-          <span className="summary-unmeasured">
-            {`${total.unmeasured} ${total.unmeasured === 1 ? "folder" : "folders"} couldn’t be measured`}
-          </span>
+        {!favorites && (
+          <div className="heading-actions">
+            <button
+              className="button secondary refresh-button"
+              onClick={() => setRefresh((value) => value + 1)}
+              disabled={loading}
+              aria-label="Refresh"
+              title="Refresh"
+            >
+              <RefreshCw size={16} className={loading ? "spin" : ""} />
+            </button>
+            <button
+              className="button secondary new-folder-button"
+              onClick={newFolder}
+              disabled={loading || !!error}
+              aria-label="New folder"
+              title="New folder"
+            >
+              <FolderPlus size={16} />
+              <span>New folder</span>
+            </button>
+            {/* Into the folder that's open: from this device, a cloud service, or an export. */}
+            <button className="button primary add-files-button" onClick={onAdd} aria-label="Add files" title="Add files">
+              <Plus size={16} />
+              <span>Add files</span>
+            </button>
+          </div>
         )}
       </div>
+      {status}
+      {!favorites && (
+        <div className="library-summary">
+          <span>
+            <FolderOpen size={18} />
+            {loading
+              ? "Reading your folder…"
+              : `${folderCount} ${folderCount === 1 ? "folder" : "folders"}`}
+          </span>
+          <span>
+            {loading || uncounted
+              ? "—"
+              : counting
+                ? "Counting files…"
+                : `${total.files.toLocaleString()} ${total.files === 1 ? "file" : "files"}${soFar}`}
+          </span>
+          <span>
+            {loading || uncounted
+              ? "—"
+              : counting
+                ? "Measuring…"
+                : `${formatSize(total.bytes)} in files${soFar}`}
+          </span>
+          {!loading && total.unmeasured > 0 && (
+            <span className="summary-unmeasured">
+              {`${total.unmeasured} ${total.unmeasured === 1 ? "folder" : "folders"} couldn’t be measured`}
+            </span>
+          )}
+        </div>
+      )}
       <div className="browser-layout">
         <section
-          className={`file-panel${dropping ? " dropping" : ""}`}
-          aria-label="File browser"
+          className={`file-panel${dropping ? " dropping" : ""}${favorites ? " favorites" : ""}`}
+          aria-label={favorites ? "Favorites" : "File browser"}
           aria-busy={loading || searching}
           onDragEnter={(event) => {
             const kind = holding(event);
@@ -676,48 +705,50 @@ export default function FileBrowser({
               <span>{banner}</span>
             </div>
           )}
-          <div className="file-toolbar">
-            {/* Each folder above this one is somewhere to drop things too. */}
-            <nav aria-label="Folder path" className="breadcrumbs">
-              <button
-                data-folder={path ? "" : undefined}
-                className={path && dropInto?.path === "" ? "drop-target" : undefined}
-                onClick={() => navigate("")}
-              >
-                My files
-              </button>
-              {path
-                .split("/")
-                .filter(Boolean)
-                .map((part, index, parts) => {
-                  const folder = parts.slice(0, index + 1).join("/");
-                  const current = index === parts.length - 1;
-                  return (
-                    <span key={index}>
-                      <ChevronRight size={14} />
-                      <button
-                        aria-current={current ? "location" : undefined}
-                        data-folder={current ? undefined : folder}
-                        className={!current && dropInto?.path === folder ? "drop-target" : undefined}
-                        onClick={() => navigate(folder)}
-                      >
-                        {part}
-                      </button>
-                    </span>
-                  );
-                })}
-            </nav>
-            <div className="search-input">
-              {searching ? <RefreshCw size={16} className="spin" /> : <Search size={16} />}
-              <input
-                type="search"
-                aria-label="Search this folder and the folders in it"
-                placeholder={`Search ${nameOf(path)}…`}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
+          {!favorites && (
+            <div className="file-toolbar">
+              {/* Each folder above this one is somewhere to drop things too. */}
+              <nav aria-label="Folder path" className="breadcrumbs">
+                <button
+                  data-folder={path ? "" : undefined}
+                  className={path && dropInto?.path === "" ? "drop-target" : undefined}
+                  onClick={() => navigate("")}
+                >
+                  My files
+                </button>
+                {path
+                  .split("/")
+                  .filter(Boolean)
+                  .map((part, index, parts) => {
+                    const folder = parts.slice(0, index + 1).join("/");
+                    const current = index === parts.length - 1;
+                    return (
+                      <span key={index}>
+                        <ChevronRight size={14} />
+                        <button
+                          aria-current={current ? "location" : undefined}
+                          data-folder={current ? undefined : folder}
+                          className={!current && dropInto?.path === folder ? "drop-target" : undefined}
+                          onClick={() => navigate(folder)}
+                        >
+                          {part}
+                        </button>
+                      </span>
+                    );
+                  })}
+              </nav>
+              <div className="search-input">
+                {searching ? <RefreshCw size={16} className="spin" /> : <Search size={16} />}
+                <input
+                  type="search"
+                  aria-label="Search this folder and the folders in it"
+                  placeholder={`Search ${nameOf(path)}…`}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
             </div>
-          </div>
+          )}
           {chosen.length > 0 && !moving ? (
             <div
               className="selection-bar"
@@ -810,8 +841,8 @@ export default function FileBrowser({
           )}
           {error ? (
             <div className="empty-state" role="alert">
-              <FolderOpen size={36} />
-              <h2>Couldn’t open this folder</h2>
+              {favorites ? <Star size={36} /> : <FolderOpen size={36} />}
+              <h2>{favorites ? "Couldn’t open your favorites" : "Couldn’t open this folder"}</h2>
               <p>{error}</p>
               <div className="empty-actions">
                 <button
@@ -856,6 +887,11 @@ export default function FileBrowser({
             <div className="file-loading" role="status">
               <RefreshCw className="spin" size={23} />
               <span>Searching {nameOf(path)}…</span>
+            </div>
+          ) : entries.length === 0 && favorites ? (
+            <div className="empty-state">
+              <Star size={38} />
+              <h2>No favorites yet</h2>
             </div>
           ) : entries.length === 0 ? (
             <div className="empty-state">
@@ -1016,6 +1052,7 @@ export default function FileBrowser({
                               </Link2>
                             )}
                           </button>
+                          <StarButton name={called} on={starred(entry)} onStar={(on) => changeStar(entry.path, on)} />
                         </div>
                       </td>
                       <td className="date-cell">
@@ -1205,6 +1242,31 @@ export default function FileBrowser({
         }}
       />
     </>
+  );
+}
+
+/** Makes a file or folder a favorite, or lets it go: gold once it is one. On a row, it waits for the pointer until then. */
+function StarButton({
+  name,
+  on,
+  size = 18,
+  onStar,
+}: {
+  name: string;
+  on: boolean;
+  size?: number;
+  onStar: (on: boolean) => void;
+}) {
+  return (
+    <button
+      className="icon-button star-button"
+      aria-label={`Favorite ${name}`}
+      title="Favorite"
+      aria-pressed={on}
+      onClick={() => onStar(!on)}
+    >
+      <Star size={size} fill={on ? "currentColor" : "none"} />
+    </button>
   );
 }
 

@@ -17,6 +17,9 @@ public sealed partial class LibraryService
     public IReadOnlyList<string> ShareablePaths(IReadOnlyList<string>? paths) =>
         Items(paths).Select(item => item.Relative).ToArray();
 
+    /// <summary>Where one file or folder a request names is: there, inside My files, and not the whole of it.</summary>
+    public string PathOf(string? path) => Items(path is null ? null : [path]).Single().Relative;
+
     /// <summary>What is at this path in My files now, or null when nothing is, or nothing may be.</summary>
     public LibraryEntry? Find(string path)
     {
@@ -38,6 +41,16 @@ public sealed partial class LibraryService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// What is at each of these now, leaving out any with nothing there. A drive that isn't connected is said to be, rather
+    /// than everything on it seeming to have gone.
+    /// </summary>
+    public IReadOnlyList<LibraryEntry> FindAll(IEnumerable<string> paths)
+    {
+        PathPolicy.Resolve(root, "");
+        return paths.Select(Find).OfType<LibraryEntry>().ToArray();
     }
 
     // What's already squeezed gains nothing from being squeezed again, and a slow host has better things to do.

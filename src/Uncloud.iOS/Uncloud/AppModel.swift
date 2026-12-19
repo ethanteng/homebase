@@ -42,6 +42,16 @@ final class AppModel {
     /// The person's notes and to-dos, which everybody has (docs/notes.md, The iPhone app).
     private(set) var notes: NotesModel?
 
+    /// What's a favorite in My files, as the lists say and as has been said here since.
+    private(set) var stars = FileStars()
+    /// Why the last favorite couldn't be changed.
+    var starFailure: String?
+
+    var showingStarFailure: Bool {
+        get { starFailure != nil }
+        set { if !newValue { starFailure = nil } }
+    }
+
     var showingOpeningFailure: Bool {
         get { openingFailure != nil }
         set { if !newValue { openingFailure = nil } }
@@ -50,6 +60,10 @@ final class AppModel {
     @ObservationIgnored private var client: UncloudClient?
     @ObservationIgnored private var endingSession = false
     @ObservationIgnored private var listings: [String: DirectoryListing] = [:]
+    /// The favorites as they were last time they were asked for, to show while they're asked for again.
+    @ObservationIgnored private(set) var lastFavorites: DirectoryListing?
+    /// What the host is being told of each favorite, one thing after another, so the last said of it is what it keeps.
+    @ObservationIgnored private var starring: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var openTask: Task<Void, Never>?
     private let transfers = Transfers()
     private let tokens: any TokenStore
@@ -122,7 +136,7 @@ final class AppModel {
         let client = UncloudClient(address: address, token: token)
         let account = Account(address: address, user: user)
         self.client = client
-        listings = [:]
+        forgetListings()
         signInNotice = nil
         notes = makeNotes(for: account, client: client)
         phase = .files(account)
@@ -325,7 +339,7 @@ final class AppModel {
         defaults.removeObject(forKey: Key.chat)
         defaults.removeObject(forKey: Key.calendar)
         client = nil
-        listings = [:]
+        forgetListings()
         signInNotice = notice
         phase = .signIn(account.address)
     }
@@ -338,9 +352,11 @@ final class AppModel {
     func listing(of path: String) async throws -> DirectoryListing {
         guard let client else { throw CancellationError() }
         do {
+            let asking = stars.asking()
             let listing = try await client.listing(of: path)
             // Signed out, or in as somebody else, while it was on its way.
             guard self.client?.token == client.token else { throw CancellationError() }
+            stars.learn(listing.entries, since: asking)
             listings[path] = listing
             return listing
         } catch UncloudError.signedOut(let message) {
@@ -353,13 +369,80 @@ final class AppModel {
     func search(_ path: String, for query: String) async throws -> SearchResults {
         guard let client else { throw CancellationError() }
         do {
+            let asking = stars.asking()
             let results = try await client.search(path, for: query)
             guard self.client?.token == client.token else { throw CancellationError() }
+            stars.learn(results.entries, since: asking)
             return results
         } catch UncloudError.signedOut(let message) {
             if self.client?.token == client.token { sessionEnded(message) }
             throw CancellationError()
         }
+    }
+
+    /// The person's favorites, from every folder, as if they were in one.
+    func favorites() async throws -> DirectoryListing {
+        guard let client else { throw CancellationError() }
+        // One just made a favorite is on its way, and belongs among them.
+        await starsHeard()
+        do {
+            let asking = stars.asking()
+            let entries = try await client.favoriteFiles()
+            guard self.client?.token == client.token else { throw CancellationError() }
+            stars.learn(entries, since: asking)
+            let listing = DirectoryListing(path: "", entries: entries, skippedCount: 0)
+            lastFavorites = listing
+            return listing
+        } catch UncloudError.signedOut(let message) {
+            if self.client?.token == client.token { sessionEnded(message) }
+            throw CancellationError()
+        }
+    }
+
+    /// Makes a file or folder a favorite, or no longer one: here at once, and on the host in its turn.
+    func favorite(_ path: String, _ on: Bool) {
+        guard let client else { return }
+        let number = stars.say(path, on)
+        let before = starring[path]
+        starring[path] = Task {
+            await before?.value
+            do {
+                try await client.favoriteFile(path, on)
+                if self.client?.token == client.token { stars.heard(path, number) }
+            } catch UncloudError.signedOut(let message) {
+                if self.client?.token == client.token { sessionEnded(message) }
+            } catch {
+                guard self.client?.token == client.token, stars.takeBack(path, number) else { return }
+                starFailure = error.localizedDescription
+            }
+        }
+    }
+
+    /// Once the host has been told all that's been said of favorites so far, or three seconds: it can still be asked for a
+    /// list while it's slow to answer something else.
+    private func starsHeard() async {
+        let telling = Array(starring.values)
+        guard !telling.isEmpty else { return }
+        let (waiting, done) = AsyncStream.makeStream(of: Void.self)
+        let told = Task {
+            for task in telling { await task.value }
+            done.finish()
+        }
+        let limit = Task {
+            try? await Task.sleep(for: .seconds(3))
+            done.finish()
+        }
+        for await _ in waiting {}
+        told.cancel()
+        limit.cancel()
+    }
+
+    private func forgetListings() {
+        listings = [:]
+        lastFavorites = nil
+        stars = FileStars()
+        starFailure = nil
+        starring = [:]
     }
 
     /// Opens a file in Quick Look, downloading it first unless it's here already and unchanged.

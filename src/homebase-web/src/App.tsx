@@ -21,6 +21,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings2,
+  Star,
   Sun,
   Trash2,
   TriangleAlert,
@@ -76,6 +77,7 @@ const Todos = later(() => import("./Todos"));
 
 type View =
   | "files"
+  | "favorites"
   | "notes"
   | "todos"
   | "shares"
@@ -93,8 +95,9 @@ type View =
   | "settings"
   | "account";
 
-/** Pages that belong to another, under it in the sidebar: what's done to files, what's to be done in notes, Mail's accounts, and Calendar's booking links and accounts. */
+/** Pages that belong to another, under it in the sidebar: the favorites among files and what's done to them, what's to be done in notes, Mail's accounts, and Calendar's booking links and accounts. */
 const UNDER: Partial<Record<View, View>> = {
+  favorites: "files",
   shares: "files",
   sync: "files",
   backups: "files",
@@ -931,7 +934,8 @@ export default function App() {
         <aside className={`sidebar${sidebar.compact ? " compact" : ""}`} id="sidebar">
           <nav className="sidebar-section" aria-label="Main">
             {navItem("files", <Files size={20} />, "My files")}
-            {/* What's done to files, under them: each one opens a folder in My files. */}
+            {/* The favorites among them and what's done to files, under them: each one opens a folder in My files. */}
+            {navItem("favorites", <Star size={18} />, "Favorites", { disabled: !hasFolder })}
             {navItem("shares", <Link2 size={18} />, "Shared links", {
               disabled: !hasFolder,
               unread: view === "shares" ? null : commentsUnseen,
@@ -1189,8 +1193,23 @@ export default function App() {
                   navigate(folder);
                 }}
               />
+            ) : hasFolder && view === "favorites" ? (
+              <FileBrowser
+                key="favorites"
+                favorites
+                rootPath={library!.rootPath!}
+                path=""
+                revision={revision}
+                navigate={browse}
+                isAdmin={me.isAdmin}
+                onShowLinks={() => show("shares")}
+                onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
+                onSignedOut={signedOut}
+                onChanged={() => setRevision((value) => value + 1)}
+              />
             ) : hasFolder ? (
               <FileBrowser
+                key="files"
                 rootPath={library!.rootPath!}
                 path={path}
                 revision={revision}

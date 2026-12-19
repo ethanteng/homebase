@@ -267,9 +267,15 @@ button, filter and sort, and click a file to see its details or download it. A p
 details; click it, or **Preview**, to open photos, videos, music, PDFs and text files on the page, and
 use the arrow keys to go through the rest of the folder. iPhone photos (HEIC) show in any browser when
 the host is a Mac, which makes a JPEG of each the first time it's looked at; on a Linux host they show
-only in Safari. The sidebar and the
-top of every page show how much room is left on the host, and how much of it is yours. They turn
-amber, then red, when it runs low.
+only in Safari.
+
+Point at a file or folder and click its star to make it a **favorite**. **Favorites**, under **My
+files** in the sidebar, has them all together, whichever folder each is in. In the iPhone app, swipe
+one to the right to star it, and open **Favorites** from the top of **My files**. A favorite goes with
+its file when you move or rename it in Uncloud.
+
+The sidebar and the top of every page show how much room is left on the host, and how much of it is
+yours. They turn amber, then red, when it runs low.
 
 **New folder** makes an empty folder in the one you have open. Tick the box beside files and
 folders to **Copy to…**, **Move to…** or **Delete** them, or tick one to **Rename…** it. A file's

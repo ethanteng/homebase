@@ -116,6 +116,7 @@ builder.Services.AddSingleton<ShareLinks>();
 builder.Services.AddSingleton<ShareComments>();
 builder.Services.AddSingleton<NoteShares>();
 builder.Services.AddSingleton<Homebase.Core.Notes.PeopleNotes>();
+builder.Services.AddSingleton<FileFavorites>();
 builder.Services.AddSingleton<ConnectorStore>();
 // Mail (docs/mail.md): each person's own mail accounts. Mail servers this computer runs itself are refused unless
 // their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
@@ -877,33 +878,56 @@ app.MapGet("/api/storage", (CurrentUser user, UserWorkspaces workspaces, HostSer
 });
 
 // Each file says whether, and as what, the page can show it without it being downloaded.
-static object Listed(LibraryEntry entry) => new
+static object Listed(LibraryEntry entry, IReadOnlySet<string> favorites) => new
 {
     entry.Name,
     entry.Path,
     entry.IsDirectory,
     entry.Size,
     entry.ModifiedAt,
-    preview = entry.IsDirectory ? null : SharePreview.Kind(entry.Name)
+    preview = entry.IsDirectory ? null : SharePreview.Kind(entry.Name),
+    favorite = favorites.Contains(entry.Path)
 };
 
-app.MapGet("/api/files", async (string? path, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+app.MapGet("/api/files", async (string? path, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
     var listing = await workspaces.For(user.Account).Library.BrowseAsync(path, cancellationToken);
+    var starred = favorites.Paths(user.Id);
     return Results.Ok(new
     {
         listing.Path,
-        entries = listing.Entries.Select(Listed),
+        // The folder itself, for a star beside its name.
+        favorite = starred.Contains(listing.Path),
+        entries = listing.Entries.Select(entry => Listed(entry, starred)),
         listing.SkippedCount,
         listing.IndexedAt
     });
 });
 
 // What in a folder, or any folder under it, is called something like what was typed.
-app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
     var results = workspaces.For(user.Account).Library.Search(path, q, cancellationToken);
-    return Results.Ok(new { results.Path, entries = results.Entries.Select(Listed), results.Complete });
+    var starred = favorites.Paths(user.Id);
+    return Results.Ok(new { results.Path, entries = results.Entries.Select(entry => Listed(entry, starred)), results.Complete });
+});
+
+// Your favorites, wherever in My files each is. One with nothing there any more, taken away from a computer that syncs it,
+// say, is left out, and is one again if it comes back.
+app.MapGet("/api/files/favorites", (CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites) =>
+{
+    var starred = favorites.Paths(user.Id);
+    // In the same order each time, which the apps then sort by name: two in different folders can share one.
+    var paths = starred.Order(StringComparer.OrdinalIgnoreCase);
+    return Results.Ok(new { entries = workspaces.For(user.Account).Library.FindAll(paths).Select(entry => Listed(entry, starred)) });
+});
+
+app.MapPost("/api/files/favorite", (string? path, FavoriteFile request, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites) =>
+{
+    // Only something there can be made one; anything can stop being one.
+    if (request.Favorite) favorites.Add(user.Id, workspaces.For(user.Account).Library.PathOf(path));
+    else favorites.Remove(user.Id, path ?? "");
+    return Results.Ok(new { request.Favorite });
 });
 
 // The same for a folder in My files, walked afresh each time.
@@ -972,7 +996,7 @@ app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, UserW
 
 // A link to something moved or renamed here goes with it, so the address somebody was sent still works.
 // Each item is followed as it moves, so a move that fails partway still takes along what did go.
-app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
     var moved = new List<EditedEntry>();
     try
@@ -988,16 +1012,18 @@ app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserW
         links.Follow(user.Id, moved);
         comments.Follow(user.Id, moved);
         noteShares.Follow(user.Id, moved);
+        favorites.Follow(user.Id, moved);
     }
 });
 
-app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
     var renamed = await workspaces.For(user.Account).Library.RenameAsync(
         request.Path, request.Name, Synced(ownership, user), cancellationToken);
     links.Follow(user.Id, [renamed]);
     comments.Follow(user.Id, [renamed]);
     noteShares.Follow(user.Id, [renamed]);
+    favorites.Follow(user.Id, [renamed]);
     return Results.Ok(renamed);
 });
 
@@ -1008,7 +1034,7 @@ app.MapPost("/api/files/folder", async (NewFolder request, CurrentUser user, Use
 // so nothing is freed until the bin lets go of it. Whatever was deleted stops being shared: a new
 // file given its name later is a different file, and nobody chose to share that. Its comments go
 // with it, so they aren't read as being about whatever is given its name next.
-app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
     // Only what the library says went into the bin, as it goes: a delete that stops partway lets go
     // of what did go, and one that never starts — the drive unplugged, say — leaves every link alone.
@@ -1026,6 +1052,7 @@ app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, Use
         links.Forget(user.Id, deleted);
         comments.Forget(user.Id, deleted);
         noteShares.Forget(user.Id, deleted);
+        favorites.Forget(user.Id, deleted);
     }
 });
 
@@ -2541,6 +2568,7 @@ public sealed record EditFiles(IReadOnlyList<string>? Paths, string? Destination
 public sealed record RenameFile(string? Path, string? Name);
 /// <param name="Path">The folder to make the new one in. Empty is the top of My files.</param>
 public sealed record NewFolder(string? Path, string? Name);
+public sealed record FavoriteFile(bool Favorite);
 /// <param name="Sitting">Which open editor is saving, for one that saves as it's typed (docs/notes.md).</param>
 /// <param name="Number">Which of its saves this is, each more than the last.</param>
 /// <param name="Today">The day it is where the editor is, as 2026-12-18, for what repeats and was ticked to come back after.</param>

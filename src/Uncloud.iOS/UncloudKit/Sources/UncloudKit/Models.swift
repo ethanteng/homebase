@@ -49,6 +49,8 @@ public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
     /// The file's size; nil for a folder, which the host doesn't measure in a listing.
     public let size: Int64?
     public let modifiedAt: Date
+    /// Whether the person has made it a favorite; nil from a host that's too old to keep them.
+    public let favorite: Bool?
 
     public var id: String { path }
 
@@ -58,12 +60,13 @@ public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
         return String(name[name.index(after: dot)...])
     }
 
-    public init(name: String, path: String, isDirectory: Bool, size: Int64?, modifiedAt: Date) {
+    public init(name: String, path: String, isDirectory: Bool, size: Int64?, modifiedAt: Date, favorite: Bool? = nil) {
         self.name = name
         self.path = path
         self.isDirectory = isDirectory
         self.size = size
         self.modifiedAt = modifiedAt
+        self.favorite = favorite
     }
 }
 
@@ -73,12 +76,20 @@ public struct DirectoryListing: Decodable, Sendable, Equatable {
     public let entries: [LibraryEntry]
     /// Things in the folder the host left out: links, and anything it couldn't read.
     public let skippedCount: Int
+    /// Whether the folder itself is a favorite; nil from a host that's too old to keep them.
+    public let favorite: Bool?
 
-    public init(path: String, entries: [LibraryEntry], skippedCount: Int) {
+    public init(path: String, entries: [LibraryEntry], skippedCount: Int, favorite: Bool? = nil) {
         self.path = path
         self.entries = entries
         self.skippedCount = skippedCount
+        self.favorite = favorite
     }
+}
+
+/// `GET /api/files/favorites`: the person's favorites, from whichever folder each is in.
+public struct FavoriteFiles: Decodable, Sendable, Equatable {
+    public let entries: [LibraryEntry]
 }
 
 /// `GET /api/files/search`: what a folder, and every folder under it, holds with each word typed in

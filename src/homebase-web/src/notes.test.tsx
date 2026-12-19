@@ -209,8 +209,10 @@ async function type(text: string) {
   await act(async () => open.dispatch(open.state!.tr.insertText(text)));
 }
 
+/** The page itself, apart from the sidebar, which has Favorites of its own: those in My files. */
+const onPage = () => within(screen.getByRole("main"));
 async function choose(menu: string | RegExp, item: string) {
-  fireEvent.click(await screen.findByRole("button", { name: menu }));
+  fireEvent.click(await onPage().findByRole("button", { name: menu }));
   fireEvent.click(within(await screen.findByRole("menu")).getByText(item));
 }
 
@@ -253,7 +255,7 @@ describe("Notes", () => {
     render(<App />);
     const main = await screen.findByRole("navigation", { name: "Main" });
     const names = within(main).getAllByRole("button").map((button) => button.textContent);
-    expect(names.slice(0, 4)).toEqual(["My files", "Shared links", "Computers", "Notes"]);
+    expect(names.slice(0, 5)).toEqual(["My files", "Favorites", "Shared links", "Computers", "Notes"]);
   });
 
   it("offers a new note, or Evernote's and Notion's, before there are any", async () => {
@@ -316,7 +318,7 @@ describe("Notes", () => {
 
     await choose("All notes", "Favorites");
     await waitFor(() => expect(rows()).toEqual([expect.stringContaining("Lisbon in March")]));
-    expect(await screen.findByRole("button", { name: "Favorites" })).toBeInTheDocument();
+    expect(await onPage().findByRole("button", { name: "Favorites" })).toBeInTheDocument();
     // Let go of, it stays there until they're looked at again.
     fireEvent.click(screen.getByRole("button", { name: "Favorite" }));
     await waitFor(() => expect(favorites.size).toBe(0));
