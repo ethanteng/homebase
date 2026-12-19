@@ -232,7 +232,8 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
             connection.CreateFunction("may_have", may);
             return Sql.Rows(connection, null, """
                 SELECT f.path, f.size, f.changed, f.held FROM file_search s JOIN files f ON f.id = s.rowid
-                WHERE file_search MATCH $match AND may_have(f.path) ORDER BY bm25(file_search, 4.0, 1.0), f.changed DESC LIMIT $most
+                WHERE file_search MATCH $match AND f.read_by != 0 AND may_have(f.path)
+                ORDER BY bm25(file_search, 4.0, 1.0), f.changed DESC LIMIT $most
                 """, row => new FileFound(row.GetString(0), row.GetInt64(1), new DateTimeOffset(row.GetInt64(2), TimeSpan.Zero),
                     row.Text(3)), ("$match", match), ("$most", most));
         }
