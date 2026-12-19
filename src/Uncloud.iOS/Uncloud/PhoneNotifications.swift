@@ -159,8 +159,10 @@ final class PhoneNotifications {
     /// the host telling this phone after they're turned off, or silent after they're turned back on: the next tell
     /// runs only once that one has finished, and does what the switch says then.
     private func enqueueHostSync() {
+        let awake = Awake("Sync notifications")
         let previous = hostSync
         hostSync = Task {
+            defer { awake.end() }
             await previous?.value
             await applyHost()
         }
@@ -190,7 +192,7 @@ final class PhoneNotifications {
                 forgotten = nil
                 forgetting = false
                 // The number is of what this phone's told of, which is one thing more.
-                if kind != .reminders { PhoneBadge.shared.refresh() }
+                PhoneBadge.shared.refresh()
             } catch {
                 // Said again the next time the app comes to the front.
             }
@@ -210,7 +212,7 @@ final class PhoneNotifications {
                 case .calendar: try await client.forgetCalendarDevice()
                 case .reminders: try await client.forgetReminderDevice()
                 }
-                if kind != .reminders { PhoneBadge.shared.refresh() }
+                PhoneBadge.shared.refresh()
                 // Turned back on, or allowed again, while the host was being told to stop: the next one registers.
                 guard !(wanted && allowed) else { return }
                 forgotten = session

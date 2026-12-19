@@ -42,20 +42,16 @@ final class PhoneBadge {
     /// asked to let this finish.
     func looked(at kind: PhoneNotifications.Kind) {
         guard let section = BadgeCount.Section(rawValue: kind.rawValue) else { return }
-        let awake = Awake("Looked at")
         enqueue { try await $0.looked(at: section) }
-        let mine = working
-        Task {
-            await mine?.value
-            awake.end()
-        }
     }
 
     /// Out of reach, or an Uncloud from before this, the number stays as it is.
     private func enqueue(_ ask: @escaping @Sendable (UncloudClient) async throws -> BadgeCount) {
         guard let client else { return }
+        let awake = Awake("Update badge")
         let previous = working
         working = Task {
+            defer { awake.end() }
             await previous?.finish()
             guard !Task.isCancelled, let badge = try? await ask(client),
                   self.client?.address == client.address, self.client?.token == client.token

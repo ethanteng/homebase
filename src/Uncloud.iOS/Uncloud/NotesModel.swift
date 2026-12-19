@@ -73,7 +73,7 @@ final class NotesModel {
         self.drafts = drafts
         self.signedOut = signedOut
         todos = TodosModel(client: client, cache: cache, signedOut: signedOut)
-        todos.looked = { [weak self] in await self?.readNew() }
+        todos.looked = { [weak self] in await self?.readNew(afterChange: true) }
         // Something typed the last time the app was open never got there: it's gone on from at once.
         if !drafts.isEmpty { _ = editor }
     }
@@ -147,11 +147,12 @@ final class NotesModel {
     // MARK: What's shared
 
     /// Reads how much is newly shared, for the mark on the tab. That's in the number on the icon, which is asked for again
-    /// if it says otherwise.
-    func readNew() async {
+    /// if it says otherwise. After a change, ask even if the last count is missing or matches: another answer can be on its way.
+    func readNew(afterChange: Bool = false) async {
+        if afterChange { PhoneBadge.shared.refresh() }
         guard let now = try? await client.newlyShared() else { return }
         newlyShared = now
-        if let counted = PhoneBadge.shared.counts?.notes, counted != now.notes + now.lists { PhoneBadge.shared.refresh() }
+        if !afterChange, let counted = PhoneBadge.shared.counts?.notes, counted != now.notes + now.lists { PhoneBadge.shared.refresh() }
     }
 
     /// Something shared has been looked at: it isn't new here at once, or to the host from now on.
@@ -162,7 +163,7 @@ final class NotesModel {
         Task {
             // If it can't be said, it's said the next time it's looked at.
             do { try await client.sawShared(path) } catch { seeing.remove(path) }
-            await readNew()
+            await readNew(afterChange: true)
         }
     }
 
@@ -172,8 +173,8 @@ final class NotesModel {
             try await client.leaveShared(book.path)
             notice = String(localized: "\(book.name) removed.")
             show(nil)
+            await readNew(afterChange: true)
             await load()
-            await readNew()
         } catch { say(error) }
     }
 
@@ -334,7 +335,7 @@ final class NotesModel {
     /// Has the open note, which is somebody else's, off the list.
     func leave(_ path: String, key: String) async -> Bool {
         let left = await letGo(of: path, key: key, saying: String(localized: "Removed."), client.leaveShared)
-        if left { await readNew() }
+        if left { await readNew(afterChange: true) }
         return left
     }
 
