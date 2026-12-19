@@ -39,20 +39,27 @@ export function useStars(failed: (message: string) => void) {
   // How many have been said, by which a list can tell whether it was asked for before the latest.
   const count = useRef(0);
   const latest = useRef(new Map<string, number>());
+  // What the host has for each one it's still being told of, to go back to if the last thing said doesn't reach it.
+  const kept = useRef(new Map<string, boolean>());
 
   const star = useCallback(
     async (path: string, favorite: boolean) => {
       const mine = ++count.current;
       latest.current.set(path, mine);
+      // It's only ever pressed to change it, so with nothing on its way the host has the other.
+      if (!kept.current.has(path)) kept.current.set(path, !favorite);
       const show = (on: boolean) => setSaid((before) => new Map(before).set(path, on));
       show(favorite);
       try {
         await favoriteFile(path, favorite);
+        kept.current.set(path, favorite);
       } catch (failure) {
         // Said again since, that's what shows, and how it goes is for that one to say.
         if (latest.current.get(path) !== mine) return;
-        show(!favorite);
+        show(kept.current.get(path) ?? !favorite);
         failed(failure instanceof Error ? failure.message : "Uncloud couldn’t make that change.");
+      } finally {
+        if (latest.current.get(path) === mine) kept.current.delete(path);
       }
     },
     [failed],

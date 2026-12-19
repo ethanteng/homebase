@@ -413,17 +413,17 @@ final class AppModel {
     /// Makes a file or folder a favorite, or no longer one: here at once, and on the host in its turn.
     func favorite(_ path: String, _ on: Bool) {
         guard let client else { return }
-        let number = stars.say(path, on)
+        let saying = stars.say(path, on)
         let before = starring[path]
         starring[path] = Task {
             await before?.value
             do {
                 try await client.favoriteFile(path, on)
-                if self.client?.token == client.token { stars.heard(path, number) }
+                if self.client?.token == client.token { stars.heard(saying) }
             } catch UncloudError.signedOut(let message) {
                 if self.client?.token == client.token { sessionEnded(message) }
             } catch {
-                guard self.client?.token == client.token, stars.takeBack(path, number) else { return }
+                guard self.client?.token == client.token, stars.takeBack(saying) else { return }
                 starFailure = error.localizedDescription
             }
         }

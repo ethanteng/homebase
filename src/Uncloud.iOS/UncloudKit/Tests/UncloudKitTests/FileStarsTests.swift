@@ -26,7 +26,7 @@ struct FileStarsTests {
         #expect(stars.isFavorite(entry("a", false)) == true)
         // Asked for while it was still on its way, and answered after.
         let during = stars.asking()
-        stars.heard("a", saying)
+        stars.heard(saying)
         stars.learn([entry("a", false)], since: during)
         #expect(stars.isFavorite(entry("a", false)) == true)
         // From then on the host's word is the last, as when it's been changed in a browser.
@@ -37,16 +37,34 @@ struct FileStarsTests {
     @Test func oneTheHostCouldNotBeToldOfIsAsItWasUnlessMoreHasBeenSaid() {
         var stars = FileStars()
         let first = stars.say("a", true)
-        let tookBack = stars.takeBack("a", first)
+        let tookBack = stars.takeBack(first)
         #expect(tookBack)
         #expect(stars.isFavorite(entry("a", false)) == false)
 
         let second = stars.say("a", true)
         let third = stars.say("a", false)
-        let tookBackTheOlder = stars.takeBack("a", second)
+        let tookBackTheOlder = stars.takeBack(second)
         #expect(!tookBackTheOlder)
-        stars.heard("a", third)
+        stars.heard(third)
         #expect(stars.isFavorite(entry("a", true)) == false)
+    }
+
+    @Test func goesBackToWhatTheHostHasWhenItHearsNoneOrOnlySomeOfWhatWasSaid() {
+        // On and off again, and neither heard: it never was one.
+        var stars = FileStars()
+        let on = stars.say("a", true)
+        let off = stars.say("a", false)
+        let tookBackOn = stars.takeBack(on), tookBackOff = stars.takeBack(off)
+        #expect(!tookBackOn && tookBackOff)
+        #expect(stars.isFavorite(entry("a", false)) == false)
+
+        // On, which is heard, then off, which isn't: it is one.
+        let onAgain = stars.say("a", true)
+        let offAgain = stars.say("a", false)
+        stars.heard(onAgain)
+        let tookBack = stars.takeBack(offAgain)
+        #expect(tookBack)
+        #expect(stars.isFavorite(entry("a", false)) == true)
     }
 
     @Test func asksTheHostForThemAndTellsItOfOne() async throws {

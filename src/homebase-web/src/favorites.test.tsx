@@ -16,6 +16,8 @@ const PATHS = ["Studio/", "Studio/Lee/", "Studio/Lee/quote.pdf", "Taxes/", "Taxe
 let favorites: Set<string>;
 let asked: string[];
 let refuse: boolean;
+/** How many more stars the host takes before it refuses the rest, when it's to. */
+let takes: number;
 /** Holds back the host's answer to a star until it's let go. */
 let hold: Promise<void> | null;
 
@@ -50,7 +52,7 @@ async function serve(address: string, init?: RequestInit) {
     expect(new Headers(init?.headers).get("X-Homebase-User")).toBe(ME.id);
     const { favorite } = JSON.parse(String(init?.body)) as { favorite: boolean };
     await hold;
-    if (refuse) return json({ detail: "“passport.jpg” is no longer here. Refresh and try again." }, 404);
+    if (refuse && takes-- <= 0) return json({ detail: "“passport.jpg” is no longer here. Refresh and try again." }, 404);
     if (favorite) favorites.add(path);
     else favorites.delete(path);
     return json({ favorite });
@@ -72,6 +74,7 @@ beforeEach(() => {
   favorites = new Set();
   asked = [];
   refuse = false;
+  takes = 0;
   hold = null;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => serve(String(input).replace(/^.*\/api/, ""), init));
 });
@@ -163,6 +166,30 @@ describe("Favorites", () => {
     letGo();
     await waitFor(() => expect(asked.filter((one) => one.startsWith("POST /files/favorite"))).toHaveLength(4));
     await waitFor(() => expect(favorites.size).toBe(0));
+  });
+
+  it("go back to what the host has when it hears none, or only some, of what was said", async () => {
+    refuse = true;
+    let letGo = () => {};
+    hold = new Promise((resolve) => (letGo = resolve));
+    await openFiles();
+    // On and off again, and neither heard: it never was one.
+    fireEvent.click(await star("passport.jpg"));
+    fireEvent.click(await star("passport.jpg"));
+    letGo();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await star("passport.jpg")).toHaveAttribute("aria-pressed", "false");
+
+    // On, which is heard, then off, which isn't: it is one.
+    takes = 1;
+    hold = new Promise((resolve) => (letGo = resolve));
+    fireEvent.click(await star("passport.jpg"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(await star("passport.jpg"));
+    letGo();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(favorites).toContain("passport.jpg");
+    expect(await star("passport.jpg")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("aren't when the host couldn't be told, and say why", async () => {

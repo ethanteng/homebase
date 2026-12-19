@@ -5,7 +5,16 @@ public struct FileStars: Sendable {
     private struct Said {
         var on: Bool
         let number: Int
+        /// What the host has, to go back to if the last thing said doesn't reach it.
+        var kept: Bool
         var heard = false
+    }
+
+    /// Something said of one, for saying how telling the host went.
+    public struct Saying: Sendable {
+        fileprivate let path: String
+        fileprivate let on: Bool
+        fileprivate let number: Int
     }
 
     /// When a list was asked for, as far as favorites go.
@@ -24,22 +33,27 @@ public struct FileStars: Sendable {
         entry.favorite.map { said[entry.path]?.on ?? $0 }
     }
 
-    /// Says one is a favorite, or isn't. What's returned is for saying how telling the host went.
-    public mutating func say(_ path: String, _ on: Bool) -> Int {
+    /// Says one is a favorite, or isn't.
+    public mutating func say(_ path: String, _ on: Bool) -> Saying {
         count += 1
-        said[path] = Said(on: on, number: count)
-        return count
+        // It's only ever said to change it, so with nothing on its way the host has the other.
+        let kept = said[path].flatMap { $0.heard ? nil : $0.kept } ?? !on
+        said[path] = Said(on: on, number: count, kept: kept)
+        return Saying(path: path, on: on, number: count)
     }
 
     /// The host has heard it.
-    public mutating func heard(_ path: String, _ number: Int) {
-        if said[path]?.number == number { said[path]?.heard = true }
+    public mutating func heard(_ saying: Saying) {
+        said[saying.path]?.kept = saying.on
+        if said[saying.path]?.number == saying.number { said[saying.path]?.heard = true }
     }
 
-    /// The host couldn't be told, so it's as it was. False when something else has been said of it since, which is what counts.
-    public mutating func takeBack(_ path: String, _ number: Int) -> Bool {
-        guard let was = said[path], was.number == number else { return false }
-        said[path] = Said(on: !was.on, number: number, heard: true)
+    /// The host couldn't be told, so it's as the host has it. False when something else has been said of it since, which is
+    /// what counts.
+    public mutating func takeBack(_ saying: Saying) -> Bool {
+        guard let was = said[saying.path], was.number == saying.number else { return false }
+        said[saying.path]?.on = was.kept
+        said[saying.path]?.heard = true
         return true
     }
 
