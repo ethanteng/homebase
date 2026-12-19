@@ -123,7 +123,7 @@ out of Uncloud's hands.
 
 ## Activity
 
-Each search and each conversation read is kept for 30 days, at most 2,000 for an app, for the person alone
+Each search and each page of a conversation read is kept for 30 days, at most 2,000 for an app, for the person alone
 (`connected_app_activity`): what was searched for and how many it found; the subject, and who wrote first. A message held
 back is said once a day. It goes when the app is disconnected.
 
@@ -135,7 +135,7 @@ For the person signed in, under the same rules as the rest of `/api`:
 | --- | --- |
 | `GET /api/apps` | `on`, whether they have `mail`, the `address` to give an app, whether it's `reachable` from outside, and their `apps`. |
 | `GET /api/apps/{id}` | One, with every mail account and whether it can read it (`on`), and its `activity`. |
-| `PATCH /api/apps/{id}` | `{ accounts }`: the mail accounts it can read from now on. |
+| `PATCH /api/apps/{id}` | `{ account, on }`: whether one mail account may be read from now on. |
 | `DELETE /api/apps/{id}` | Disconnects it. |
 | `GET /api/apps/ask?…` | What `/connect` shows, from its own query: `name`, `host`, `onThisComputer`, `accounts`. Or `back`, where to send the browser for the app to hear what it got wrong. |
 | `POST /api/apps/ask?…` | `{ allow, accounts }`, answered with `back`. |

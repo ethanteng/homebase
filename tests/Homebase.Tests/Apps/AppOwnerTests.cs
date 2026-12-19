@@ -191,9 +191,10 @@ public sealed class AppOwnerTests : AppTestBase
         var owner = (await ada.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("user").GetProperty("id").GetString()!;
         var id = apps.For(owner).Single().Id;
         for (var time = 0; time < ConnectedApps.MostActivity + 5; time++) apps.Note(id, AppActivity.Searched, $"“{time}”", "0 conversations");
-        var kept = apps.Activity(owner, id, int.MaxValue);
+        var kept = (await ada.GetFromJsonAsync<JsonElement>($"/api/apps/{id}")).GetProperty("activity").EnumerateArray().ToList();
         Assert.Equal(ConnectedApps.MostActivity, kept.Count);
-        Assert.Equal($"“{ConnectedApps.MostActivity + 4}”", kept[0].What);
+        Assert.Equal($"“{ConnectedApps.MostActivity + 4}”", kept[0].GetProperty("what").GetString());
+        Assert.Equal("“5”", kept[^1].GetProperty("what").GetString());
         _clock.Advance(ConnectedApps.ActivityKept + TimeSpan.FromMinutes(1));
         Assert.Empty(apps.Activity(owner, id));
     }

@@ -96,6 +96,7 @@ connected_apps(id, user_id → users.id, client_id, name, host, connected_at, us
   UNIQUE (user_id, client_id)                   -- docs/connected-apps.md
 connected_app_mail(app_id → connected_apps.id, account_id → mail_accounts.id)
 connected_app_keys(id, app_id → connected_apps.id, renew_hash, before_hash, renewed_at, expires_at)
+connected_app_spent(token_hash, key_id → connected_app_keys.id)
 connected_app_access(token_hash, key_id → connected_app_keys.id, expires_at)
 connected_app_activity(id, app_id → connected_apps.id, at, kind, what, detail)
 ```

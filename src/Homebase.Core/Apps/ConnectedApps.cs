@@ -326,14 +326,14 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
     }
 
     /// <summary>What one of this person's apps has done, the latest first.</summary>
-    public IReadOnlyList<AppActivity> Activity(string userId, string id, int most = 200)
+    public IReadOnlyList<AppActivity> Activity(string userId, string id)
     {
         using var connection = database.Open();
         var app = Find(connection, null, userId, id);
         return Sql.Rows(connection, null, """
             SELECT at, kind, what, detail FROM connected_app_activity WHERE app_id = $app AND at > $then ORDER BY id DESC LIMIT $most
             """, reader => new AppActivity(DateTimeOffset.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3)),
-            ("$app", app.Id), ("$then", Sql.Time(Now - ActivityKept)), ("$most", most));
+            ("$app", app.Id), ("$then", Sql.Time(Now - ActivityKept)), ("$most", MostActivity));
     }
 
     private static string Short(string text) => text.Length > 300 ? text[..300] + "…" : text;

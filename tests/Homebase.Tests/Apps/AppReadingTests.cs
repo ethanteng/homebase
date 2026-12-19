@@ -289,11 +289,21 @@ public sealed class AppReadingTests : AppTestBase
         await using var claude = await OpenAsync(app, access);
         var id = (await CallAsync(claude, "search_mail", ("query", "long"))).GetProperty("conversations")[0].GetProperty("id").GetString();
 
+        // A client can supply a real message id directly, even without an audited first page.
+        var human = await ada.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{id}");
+        var before = human.GetProperty("messages")[2].GetProperty("id").GetInt64().ToString();
+        var direct = await CallAsync(claude, "read_mail_conversation", ("id", id), ("before", before));
+        Assert.Equal(["Part 1", "Part 2"], direct.GetProperty("messages").EnumerateArray().Select(one => one.GetProperty("text").GetString()![..6]));
+
         var latest = await CallAsync(claude, "read_mail_conversation", ("id", id));
         Assert.Equal(["Part 3", "Part 4"], latest.GetProperty("messages").EnumerateArray().Select(one => one.GetProperty("text").GetString()![..6]));
         Assert.Equal([false, true], latest.GetProperty("messages").EnumerateArray().Select(one => one.GetProperty("cut").GetBoolean()));
         var earlier = await CallAsync(claude, "read_mail_conversation", ("id", id), ("before", latest.GetProperty("earlier").GetString()));
         Assert.Equal(["Part 1", "Part 2"], earlier.GetProperty("messages").EnumerateArray().Select(one => one.GetProperty("text").GetString()![..6]));
         Assert.Equal(JsonValueKind.Null, earlier.GetProperty("earlier").ValueKind);
+
+        var appId = (await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps")[0].GetProperty("id").GetString();
+        var activity = (await ada.GetFromJsonAsync<JsonElement>($"/api/apps/{appId}")).GetProperty("activity").EnumerateArray();
+        Assert.Equal(3, activity.Count(did => did.GetProperty("kind").GetString() == "read"));
     }
 }

@@ -195,7 +195,7 @@ public sealed class AppMail(MailEngine engine, MailAccountStore accounts, MailPe
 
         foreach (var (subject, why) in held) apps.Note(caller.App.Id, AppActivity.HeldBack, subject, why, once: true);
         var subjectTold = told.Select(message => message.Subject).FirstOrDefault(subject => !string.IsNullOrWhiteSpace(subject));
-        if (messages.Count > 0 && string.IsNullOrEmpty(before))
+        if (messages.Count > 0)
             apps.Note(caller.App.Id, AppActivity.Read, Called(subjectTold),
                 told[0].From.FirstOrDefault() is { } person ? person.Name ?? person.Address : "");
         return new AppMailConversation(id!, subjectTold, allowed.Single(account => account.Id == view.Account).Address, messages,
