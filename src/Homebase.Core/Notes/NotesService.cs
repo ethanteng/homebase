@@ -424,7 +424,15 @@ public sealed class NotesService : IDisposable
                 page = await _library.ChangeLineAsync(one.Path, lines =>
                 {
                     line = Line(lines, one);
-                    return new LineChange(line.Key(lines)) { ChangesDay = moves, Day = day, Order = order };
+                    return new LineChange(line.Key(lines))
+                    {
+                        ChangesDay = moves,
+                        Day = day,
+                        // Dragging moves only this occurrence, even onto a later day of its repeat.
+                        ChangesTurn = moves,
+                        Turn = line.Marks.Turn ?? line.Day,
+                        Order = order
+                    };
                 }, keep: false, cancellationToken);
             }
             // Another of them has gone since: there's nothing to put anywhere.

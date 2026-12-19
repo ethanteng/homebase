@@ -369,6 +369,17 @@ public sealed class TodoPlansTests : IDisposable
     }
 
     [Fact]
+    public async Task Dragging_one_to_the_day_of_its_next_turn_does_not_skip_that_turn()
+    {
+        await Add("Bins", 18, repeat: "FREQ=DAILY");
+        await Put("Bins", 19);
+        var bins = await One("Bins");
+        Assert.Equal((Day(19), Day(18)), (bins.Day!.Value, bins.Turn!.Value));
+        await Tick(bins, Day(18));
+        Assert.Equal(Day(19), (await One("Bins")).Day);
+    }
+
+    [Fact]
     public async Task One_moved_and_then_skipped_is_for_its_next_turn()
     {
         var rent = await Move(await Add("Rent", 23, repeat: Monthly), Day(21));
