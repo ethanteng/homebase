@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AtSign,
@@ -56,21 +56,22 @@ import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
 import type { CalendarEvent } from "./calendarApi";
 import CalendarReminders from "./CalendarReminders";
+import Later, { later, PlaceContext, takePlace } from "./Later";
 import { useTheme } from "./theme";
 import PageDrafts from "./pages/PageDrafts";
 import { unsavedWork } from "./unsaved";
 import { versionLabel } from "./version";
 
 // Mail and what it draws its list with are loaded when it's opened: most people never do.
-const Mail = lazy(() => import("./Mail"));
+const Mail = later(() => import("./Mail"));
 // So is Chat (docs/chat.md), which everybody has but not everybody opens on every visit.
-const Chat = lazy(() => import("./Chat"));
+const Chat = later(() => import("./Chat"));
 // And Calendar (docs/calendar.md), for whoever has it turned on.
-const Calendar = lazy(() => import("./Calendar"));
+const Calendar = later(() => import("./Calendar"));
 // And Notes (docs/notes.md), with the page editor.
-const Notes = lazy(() => import("./Notes"));
+const Notes = later(() => import("./Notes"));
 // And To-dos, which is under it.
-const Todos = lazy(() => import("./Todos"));
+const Todos = later(() => import("./Todos"));
 
 type View =
   | "files"
@@ -505,6 +506,16 @@ export default function App() {
   // A note to open in Notes, from a to-do that's in it.
   const [openingNote, setOpeningNote] = useState<string | null>(null);
   const openedNote = useCallback(() => setOpeningNote(null), []);
+  // Where they were going when the page had to start again as a newer version of itself.
+  const [returning, setReturning] = useState(takePlace);
+  useLayoutEffect(() => {
+    if (!signedIn || !returning) return;
+    setReturning(null);
+    if (returning.user !== signedIn) return;
+    setView(returning.view as View);
+    setOpeningNote(returning.note ?? null);
+    setOpening(returning.file ?? null);
+  }, [signedIn, returning]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -978,6 +989,7 @@ export default function App() {
           </div>
         </aside>
         <main>
+          <PlaceContext value={{ user: me.id, view, note: openingNote }}>
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
             <PageDrafts host="own" account={me.id} />
             {view === "account" ? (
@@ -1009,7 +1021,8 @@ export default function App() {
               </>
             ) : hasFolder && (view === "mail" || view === "mailAccounts") ? (
               // One Mail for both its pages, so going to Accounts and back keeps the mailbox as it was.
-              <Suspense
+              <Later
+                key="mail"
                 fallback={
                   <div className="file-loading" role="status">
                     <LoaderCircle className="spin" size={24} />
@@ -1030,10 +1043,11 @@ export default function App() {
                       : undefined
                   }
                 />
-              </Suspense>
+              </Later>
             ) : calendarOpen ? (
               // One Calendar for all its pages, so going to Accounts and back keeps the week it was on.
-              <Suspense
+              <Later
+                key="calendar"
                 fallback={
                   <div className="file-loading" role="status">
                     <LoaderCircle className="spin" size={24} />
@@ -1057,9 +1071,10 @@ export default function App() {
                   onEvents={onEvents}
                   onConnectMail={mailOn ? () => show("mailAccounts") : undefined}
                 />
-              </Suspense>
+              </Later>
             ) : hasFolder && view === "chat" ? (
-              <Suspense
+              <Later
+                key="chat"
                 fallback={
                   <div className="file-loading" role="status">
                     <LoaderCircle className="spin" size={24} />
@@ -1068,9 +1083,10 @@ export default function App() {
                 }
               >
                 <Chat onSignedOut={signedOut} onAttention={setChatAttention} />
-              </Suspense>
+              </Later>
             ) : hasFolder && view === "notes" ? (
-              <Suspense
+              <Later
+                key="notes"
                 fallback={
                   <div className="file-loading" role="status">
                     <LoaderCircle className="spin" size={24} />
@@ -1095,9 +1111,10 @@ export default function App() {
                   revision={revision}
                   status={arrivals}
                 />
-              </Suspense>
+              </Later>
             ) : hasFolder && view === "todos" ? (
-              <Suspense
+              <Later
+                key="todos"
                 fallback={
                   <div className="file-loading" role="status">
                     <LoaderCircle className="spin" size={24} />
@@ -1117,7 +1134,7 @@ export default function App() {
                   onShowLinks={() => show("shares")}
                   onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
                 />
-              </Suspense>
+              </Later>
             ) : view === "passwords" ? (
               <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />
             ) : view === "users" && me.isAdmin ? (
@@ -1191,6 +1208,7 @@ export default function App() {
               </div>
             )}
           </div>
+          </PlaceContext>
         </main>
       </div>
       {calendarOn && hasFolder && (

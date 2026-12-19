@@ -1,0 +1,219 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { api } from "./api";
+import App from "./App";
+import Later, { later, page, PlaceContext, takePlace } from "./Later";
+import SharedPage from "./SharedPage";
+import { keepHere } from "./unsaved";
+
+/**
+ * A tab left open since before an update. What it hasn't opened yet went with the old build, so it starts again as the new
+ * one: once, where somebody was going, and only when nothing goes with it.
+ */
+
+const OLD = "/assets/index-old.js";
+const NEW = "/assets/index-new.js";
+const PLACE = { user: "u1", view: "notes", note: "Notes/Trip.html" };
+
+/** The build the host has, or null when it doesn't answer. */
+let there: string | null;
+let startAgain: ReturnType<typeof vi.spyOn>;
+/** Something that's only in the page, as a half-typed message is. */
+let typed = false;
+keepHere(() => typed);
+
+const html = (build: string) => `<!doctype html><html><head><script type="module" crossorigin src="${build}"></script></head><body><div id="root"></div></body></html>`;
+const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+const USER = { id: "u1", username: "ada", displayName: "Ada", isAdmin: false, createdAt: "", disabledAt: null };
+
+/** What else the host is asked, by the start of its path. */
+let answers: Record<string, () => unknown>;
+
+beforeEach(() => {
+  there = NEW;
+  typed = false;
+  answers = {};
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+  const own = document.createElement("script");
+  own.type = "module";
+  own.setAttribute("src", OLD);
+  own.dataset.own = "";
+  document.head.append(own);
+  startAgain = vi.spyOn(page, "startAgain").mockImplementation(() => {});
+  // What a part that can't be had says on its way.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === "/") {
+      if (there === null) throw new TypeError("Failed to fetch");
+      return new Response(html(there));
+    }
+    const asked = path.replace(/^.*\/api/, "");
+    const known = Object.keys(answers).find((start) => asked.startsWith(start));
+    if (known) return json(await answers[known]());
+    if (asked.startsWith("/session")) return json({ setupNeeded: false, hostConfigured: true, user: USER });
+    if (asked.startsWith("/library")) return json({ rootPath: "/ada", name: "Uncloud", hostRoot: null, canPickFolder: false });
+    if (asked.startsWith("/storage")) return json({ totalBytes: 1000, freeBytes: 900, usedBytes: 100 });
+    if (asked.startsWith("/notes/todos")) return json({ todos: [], lists: [], archived: [], reading: 0 });
+    if (asked.startsWith("/imports/job")) return json({ job: null });
+    if (asked === "/uploads") return json([]);
+    if (asked.startsWith("/files")) return json({ path: "", entries: [], parent: null });
+    return json({});
+  });
+});
+
+afterEach(() => {
+  document.querySelector("script[data-own]")?.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** Opens a part that went with the old build. */
+function open() {
+  const Gone = later<() => null>(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
+  return render(
+    <PlaceContext value={PLACE}>
+      <Later fallback={<p>Opening Notes…</p>}>
+        <Gone />
+      </Later>
+    </PlaceContext>,
+  );
+}
+
+const said = async () => (await screen.findByRole("alert")).querySelector("p")!.textContent;
+const reload = () => fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+
+describe("a tab from before an update", () => {
+  it("starts again as the new build, where somebody was going", async () => {
+    open();
+    expect(await screen.findByText("Opening Notes…")).toBeInTheDocument();
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(takePlace()).toEqual(PLACE);
+    // Said once: loading the page again later is only that.
+    expect(takePlace()).toBeNull();
+  });
+
+  it("does once for a build, whatever is still in the way, and again for the next", async () => {
+    open().unmount();
+    const first = open();
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+    first.unmount();
+    const second = open();
+    expect(await said()).toBe("This couldn’t be opened.");
+    expect(startAgain).toHaveBeenCalledTimes(1);
+    second.unmount();
+    there = "/assets/index-newer.js";
+    open();
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(2));
+  });
+
+  it("stays as it is when there's no newer build to have, until it's asked", async () => {
+    there = OLD;
+    open();
+    expect(await said()).toBe("This couldn’t be opened.");
+    expect(startAgain).not.toHaveBeenCalled();
+    reload();
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+    expect(takePlace()).toEqual(PLACE);
+  });
+
+  it("never leaves for a page that isn't there", async () => {
+    there = null;
+    open();
+    expect(await said()).toBe("Uncloud can’t be reached right now.");
+    await act(async () => reload());
+    expect(await said()).toBe("Uncloud can’t be reached right now.");
+    expect(startAgain).not.toHaveBeenCalled();
+    there = NEW;
+    reload();
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+  });
+
+  it("doesn't start again once somebody has gone somewhere else", async () => {
+    let answer = () => {};
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return fetched(input);
+    });
+    const view = open();
+    await screen.findByText("Opening Notes…");
+    await act(async () => {});
+    view.unmount();
+    await act(async () => answer());
+    await act(async () => {});
+    expect(startAgain).not.toHaveBeenCalled();
+    expect(takePlace()).toBeNull();
+  });
+
+  it("leaves anything else that goes wrong to whoever it's for", () => {
+    const Broken = () => {
+      throw new Error("Broken");
+    };
+    expect(() => render(<Later><Broken /></Later>)).toThrow("Broken");
+  });
+});
+
+describe("what would go with the page", () => {
+  const UNFINISHED = "Uncloud has been updated. Finish what you’ve been typing or sending, then reload.";
+
+  it("keeps it from starting again by itself, and is asked about otherwise", async () => {
+    typed = true;
+    const view = open();
+    expect(await said()).toBe(UNFINISHED);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await act(async () => reload());
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(startAgain).not.toHaveBeenCalled();
+    // Sent since, and come back to.
+    view.unmount();
+    typed = false;
+    open();
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+  });
+
+  it("is also whatever the browser would ask about, such as an upload", async () => {
+    const stay = (event: Event) => event.preventDefault();
+    window.addEventListener("beforeunload", stay);
+    open();
+    expect(await said()).toBe(UNFINISHED);
+    window.removeEventListener("beforeunload", stay);
+    expect(startAgain).not.toHaveBeenCalled();
+  });
+
+  it("is waited for when it's only on its way", async () => {
+    let arrive = (_: object) => {};
+    answers["/mail/drafts"] = () => new Promise<object>((resolve) => (arrive = resolve));
+    const saving = api("/mail/drafts", { method: "POST", body: "{}" });
+    open();
+    await screen.findByText("Opening Notes…");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+    expect(startAgain).not.toHaveBeenCalled();
+    arrive({});
+    await act(async () => void (await saving));
+    await waitFor(() => expect(startAgain).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("once it has started again", () => {
+  it("shows what somebody was going to, if it's still them", async () => {
+    window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "u1", view: "todos" }));
+    const view = render(<App />);
+    expect(await screen.findByRole("heading", { name: "To-dos", level: 1 })).toBeInTheDocument();
+    view.unmount();
+    window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "somebody else", view: "todos" }));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "My files", level: 1 })).toBeInTheDocument();
+  });
+
+  it("opens the file somebody was opening through a link", async () => {
+    const file = { name: "plan.txt", path: "Trip/plan.txt", isDirectory: false, size: 4, modifiedAt: null, preview: "none" };
+    answers["/shared/abc/files"] = () => ({ path: "Trip", entries: [file], skippedCount: 0 });
+    answers["/shared/abc"] = () => ({ sharedBy: "Ada", access: "view", items: [{ name: "Trip", path: "Trip", isDirectory: true, size: null }] });
+    window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: null, view: "abc", file: "Trip/plan.txt" }));
+    render(<SharedPage token="abc" />);
+    await waitFor(() => expect(screen.getAllByText("plan.txt").length).toBeGreaterThan(1));
+  });
+});

@@ -1,4 +1,4 @@
-import { askAs } from "./api";
+import { askAs, isSending } from "./api";
 
 /**
  * What's open with something in it that may not be saved yet, for the app to ask about before anybody signs
@@ -16,6 +16,7 @@ export interface Work {
 }
 
 const kept: Work[] = [];
+const here: (() => boolean)[] = [];
 let account: string | null = null;
 
 /** Called once by whatever has some. */
@@ -23,6 +24,18 @@ export function keepWork(work: Work) {
   kept.push(work);
   work.signedInAs(account);
 }
+
+/**
+ * Called once by whatever keeps something in this page alone that nobody would think of as saved, such as a message that's
+ * half typed, to say whether it has some.
+ */
+export function keepHere(any: () => boolean) {
+  here.push(any);
+}
+
+/** How long what's on its way to the host has to get there, and how often that's looked at. */
+const ARRIVES_IN = 5000;
+const LOOK_EVERY = 50;
 
 export const unsavedWork = {
   signedInAs(id: string | null) {
@@ -38,6 +51,22 @@ export const unsavedWork = {
     if (!(await unsavedWork.settle(5000))) return false;
     await Promise.all(kept.map((work) => work.closeAll?.(3000)));
     return true;
+  },
+  /** Whether there's something in this page alone, which goes with it. */
+  onlyHere: () => here.some((any) => any()),
+  /**
+   * Whether the page could start again with nobody asked: everything saved, nothing on its way, nothing that's only here,
+   * and nothing the browser would stop somebody leaving for.
+   */
+  async nothingToLose(): Promise<boolean> {
+    if (!(await unsavedWork.settle(ARRIVES_IN))) return false;
+    for (let waited = 0; isSending(); waited += LOOK_EVERY) {
+      if (waited >= ARRIVES_IN) return false;
+      await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY));
+    }
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    return !leaving.defaultPrevented && !unsavedWork.onlyHere();
   },
   abandon() {
     for (const work of kept) work.abandonAll();

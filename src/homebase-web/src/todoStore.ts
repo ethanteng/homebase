@@ -5,7 +5,7 @@ import { addTodo, archiveList, changeTodo, deleteTodo, listTodos, placeList, pla
 import type { Todo, TodoChange, TodoList, TodosPage } from "./todosApi";
 import { newId } from "./ids";
 import { inTime } from "./patience";
-import { keepWork } from "./unsaved";
+import { keepHere, keepWork } from "./unsaved";
 
 /**
  * What's to be done, as somebody sees and changes it (docs/notes.md, From the To-dos page): shown at once,
@@ -587,6 +587,8 @@ keepWork({
     store = new TodoStore(null);
   },
 });
+
+keepHere(() => store.drafts.size > 0);
 
 if (typeof window !== "undefined")
   window.addEventListener("beforeunload", (event) => {

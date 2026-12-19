@@ -1,4 +1,4 @@
-import { nameTogether, ProblemError, SignedOutError } from "./api";
+import { nameTogether, ProblemError, sending, SignedOutError } from "./api";
 
 /** Somebody as the chat shows them: the name their account shows, never their username (docs/chat.md). */
 export interface ChatPerson {
@@ -204,13 +204,15 @@ export function attachmentUrl(id: string, download = false): string {
 
 /** A file to attach, sent as it is. The host keeps it until a message is sent with it, or for a day. */
 export async function uploadAttachment(file: Blob, name: string, signal?: AbortSignal): Promise<ChatUpload> {
-  const response = await fetch(`/api/chat/uploads?${new URLSearchParams({ name })}`, {
-    method: "POST",
-    body: file,
-    signal,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/octet-stream", "X-Homebase-Request": "1" },
-  });
+  const response = await sending(
+    fetch(`/api/chat/uploads?${new URLSearchParams({ name })}`, {
+      method: "POST",
+      body: file,
+      signal,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/octet-stream", "X-Homebase-Request": "1" },
+    }),
+  );
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     const detail = problem?.detail ?? `Couldn’t upload “${name}” (error ${response.status}).`;

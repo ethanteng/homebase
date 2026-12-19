@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowDownToLine,
   ChevronLeft,
@@ -17,10 +17,11 @@ import { formatSize } from "./api";
 import type { PreviewKind } from "./api";
 import { Commented } from "./CommentsPanel";
 import type { CommentHost } from "./comments";
+import Later, { later } from "./Later";
 import type { Annotations, PageHost } from "./pages/PageView";
 
 // The page editor is most of the app's size, and only somebody opening a page needs it.
-const PageView = lazy(() => import("./pages/PageView").then((module) => ({ default: module.PageView })));
+const PageView = later(() => import("./pages/PageView").then((module) => ({ default: module.PageView })));
 
 /** What the page needs to know of a file to show it, whether it's in My files or a shared link. */
 export interface Showable {
@@ -284,7 +285,7 @@ export function Preview({
       return <iframe className="preview-pdf" src={download ? src : `${src}#toolbar=0`} title={entry.name} />;
     case "page":
       return pages ? (
-        <Suspense fallback={<Opening />}>
+        <Later file={entry.path} fallback={<Opening />}>
           <PageView
             path={entry.path}
             host={pages}
@@ -293,7 +294,7 @@ export function Preview({
             onPage={onPage}
             annotations={annotations}
           />
-        </Suspense>
+        </Later>
       ) : (
         <Unshowable entry={entry} download={download} />
       );
