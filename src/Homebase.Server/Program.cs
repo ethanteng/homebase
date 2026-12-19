@@ -927,10 +927,11 @@ app.MapGet("/api/files/file", (string path, HttpContext context, CurrentUser use
 // came from, which decides whether it can be changed, and which version it is, as an ETag.
 app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
 {
-    var page = await workspaces.For(user.Account).Library.ReadPageAsync(path, cancellationToken);
+    var library = workspaces.For(user.Account).Library;
+    var page = await library.ReadPageAsync(path, cancellationToken);
     context.Response.Headers.ETag = page.Tag;
     if (PageAnswers.AlreadyHas(context, page.Tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable });
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable, files = library.AttachedTo(path, page.Html) });
 });
 
 // A page saved from the editor, in place of the version it was opened as, named in If-Match. One that saves as it's typed
@@ -1263,7 +1264,7 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     context.Response.Headers.CacheControl = "private, no-cache";
     context.Response.Headers.ETag = tag;
     if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), editable });
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), editable, files = library.AttachedTo(inside, page.Html) });
 });
 
 // A page saved by somebody with a link that lets people edit, exactly as its owner saves one: in

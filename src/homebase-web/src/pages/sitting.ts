@@ -11,8 +11,9 @@ import { editing } from "./commands";
 import type { Simplified } from "./clean";
 import { pageDrafts } from "./drafts";
 import { bring } from "./merge";
-import { arrivingPictures, dropArriving, previewOf, putPicture, showArriving } from "./pictures";
-import type { Arriving } from "./pictures";
+import { attachedName } from "./files";
+import { afterBlock, arrivingPictures, dropArriving, inWords, isPicture, previewOf, putFile, putPicture, showArriving } from "./pictures";
+import type { Arriving, MyFile } from "./pictures";
 import { readPage, readWritten, says } from "./read";
 import { pageSchema } from "./schema";
 import { toXhtml } from "./serialize";
@@ -32,6 +33,8 @@ export interface PageHost {
   picture: (page: string, src: string, resolved: string) => string;
   /** Where a link to a file beside the page opens, or null when it can't be. */
   file: (page: string, href: string, resolved: string) => string | null;
+  /** Where a file attached to the page is downloaded from, or null when it can't be. Left out where the app around this does it. */
+  download?: (page: string, href: string, resolved: string) => string | null;
   /** Saving: your own pages, and a link's that lets people edit. */
   save?: (path: string, content: string, etag: string, save: PageSave) => Promise<SavedPage>;
   /**
@@ -55,6 +58,10 @@ export interface NoteHost {
   has: (path: string) => boolean;
   make: (notebook: string | null, content: string, save: PageSave) => Promise<SavedPage & { path: string }>;
   addPicture: (path: string, picture: File, id: string, signal: AbortSignal) => Promise<string>;
+  /** Attaches a file of any other kind. Says what the note calls it by, and how large it is. */
+  addFile?: (path: string, file: File, id: string, signal: AbortSignal) => Promise<{ src: string; size: number }>;
+  /** Copies one out of My files, as a picture or as a file. */
+  copyMine?: (path: string, from: MyFile, what: Arriving["what"], id: string, signal: AbortSignal) => Promise<{ src: string; size?: number }>;
   /** A picture to show while it's added, as an address of its own, where that isn't just the file. */
   preview?: (picture: File) => Promise<string | null>;
   /** Names the note's file for its title once the note is left, and says where it is then. */
@@ -102,11 +109,13 @@ const LATE = 8000;
 /** A page as a new note starts: a title to type, and nothing else. */
 const blank = () => pageSchema.nodes.doc.create(null, pageSchema.nodes.heading.create({ level: 1 }));
 
+const HOLDS = new Set(["image", "file", "horizontal_rule"]);
+
 /** Whether a page has anything in it worth keeping. */
 function holdsSomething(doc: PageNode): boolean {
   let found = false;
   doc.descendants((node) => {
-    if (node.isText ? (node.text ?? "").trim().length > 0 : node.type === pageSchema.nodes.image || node.type === pageSchema.nodes.horizontal_rule)
+    if (node.isText ? (node.text ?? "").trim().length > 0 : HOLDS.has(node.type.name))
       found = true;
     return !found;
   });
@@ -158,8 +167,10 @@ export class Sitting {
   copies = 0;
   /** The last of them: what it says, and what it's called. */
   private kept: { doc: PageNode; name: string; path: string | null } | null = null;
-  /** Pictures that haven't arrived, or couldn't. */
+  /** Pictures and files that haven't arrived, or couldn't. */
   pictures: Arriving[] = [];
+  /** How large each file attached to it is, by what the page calls it, of those known to be there. */
+  sizes: ReadonlyMap<string, number> = new Map();
   /** Whose it is, so that what one person typed is never sent as somebody else. */
   readonly account = account;
 
@@ -190,6 +201,8 @@ export class Sitting {
   private lookTimer: number | undefined;
   private looking = false;
   private uploading: Promise<void> = Promise.resolve();
+  /** Calls off what's being uploaded, by its id. */
+  private calledOff = new Map<string, AbortController>();
   /** About how long the page is, which says how long reading it again can take. */
   private length = 0;
   /** How many places on the screen show it. */
@@ -330,10 +343,15 @@ export class Sitting {
     this.simplified = simplified;
     this.etag = data.etag;
     this.favorite = data.favorite ?? saysFavorite(data.html);
+    this.measure(data.files);
     this.uncertain = false;
     // A page made here is always being edited. One from Evernote or Notion is once somebody says so, since
     // the first save changes its layout.
     this.start(doc, this.editable && data.kind === "uncloud");
+  }
+
+  private measure(files: PageData["files"] = []) {
+    this.sizes = new Map([...this.sizes, ...files.map(({ href, size }) => [href, size] as const)]);
   }
 
   private start(doc: PageNode, editing: boolean) {
@@ -638,6 +656,7 @@ export class Sitting {
       if (!data || data.etag === known || this.unsaved || this.etag !== known || this.closed || this.locked) return;
       this.adopt(this.base!, data);
       this.favorite = data.favorite ?? saysFavorite(data.html);
+      this.measure(data.files);
       this.kind = data.kind;
       this.editable = data.editable && !!this.host.save;
       const editing = this.editable && (this.editing || data.kind === "uncloud");
@@ -667,7 +686,7 @@ export class Sitting {
       // is when nobody's there to.
       await this.uploading;
       if (this.pictures.length > 0 && !this.leaving)
-        throw new ProblemError("A picture couldn’t be added. Try it again, or remove it, first.", 409);
+        throw new ProblemError("A picture or file couldn’t be added. Try it again, or remove it, first.", 409);
       const { doc } = this.state!;
       // Once, even if the page couldn't be read again after it.
       if (!this.kept?.doc.eq(doc)) {
@@ -767,25 +786,43 @@ export class Sitting {
     }
   }
 
-  // ───────────────────────────── Pictures ─────────────────────────────
+  // ───────────────────────────── Pictures and files ─────────────────────────────
 
   /** Whether pictures can be added to it. */
   get holdsPictures(): boolean {
     return !!this.host.notes && (this.path === null || this.host.notes.has(this.path));
   }
 
-  /** Adds pictures at a place in the page, one after another. */
+  /** Whether any file can be attached to it, and whether out of My files. */
+  get holdsFiles(): boolean {
+    return this.holdsPictures && !!this.host.notes!.addFile;
+  }
+  get holdsMine(): boolean {
+    return this.holdsFiles && !!this.host.notes!.copyMine;
+  }
+
+  /** Adds pictures at a place between lines of the page, one after another. */
   addPictures(files: File[], at: number) {
+    for (const file of files) this.arrive("picture", file, () => at);
+  }
+
+  /** Adds whatever these are where somebody is in the page: pictures under the line there, and other files in its words. */
+  add(files: (File | MyFile)[], at: number) {
+    for (const file of files)
+      if (isPicture(file)) this.arrive("picture", file, (state) => afterBlock(state, at));
+      else if (this.holdsFiles) this.arrive("file", file, (state) => inWords(state, at));
+  }
+
+  private arrive(what: Arriving["what"], from: File | MyFile, at: (state: EditorState) => number) {
     if (!this.state || !this.editing || this.locked || !this.holdsPictures) return;
-    for (const file of files) {
-      const picture: Arriving = { id: newId(), file, preview: null, failed: null };
-      this.pictures = [...this.pictures, picture];
-      this.change(showArriving(this.state.tr, picture, at));
-      this.queue(picture);
-      void (this.host.notes!.preview ?? previewOf)(file).then((preview) => {
-        if (preview !== null) this.redraw(picture.id, { preview });
+    const one: Arriving = { id: newId(), what, name: from.name, from, preview: null, failed: null };
+    this.pictures = [...this.pictures, one];
+    this.change(showArriving(this.state.tr, one, at(this.state)));
+    this.queue(one);
+    if (what === "picture" && from instanceof File)
+      void (this.host.notes!.preview ?? previewOf)(from).then((preview) => {
+        if (preview !== null) this.redraw(one.id, { preview });
       });
-    }
   }
 
   /** Shows a picture on its way as it is now, if it still is. */
@@ -800,10 +837,10 @@ export class Sitting {
 
   private queue(picture: Arriving) {
     // One at a time, so that several arrive in the order they were added.
-    this.uploading = this.uploading.then(() => this.upload(picture.id, picture.file));
+    this.uploading = this.uploading.then(() => this.upload(picture));
   }
 
-  private async upload(id: string, file: File) {
+  private async upload({ id, what, from }: Arriving) {
     const waiting = () => this.pictures.some((one) => one.id === id);
     try {
       if (!waiting() || this.closed) return;
@@ -812,18 +849,29 @@ export class Sitting {
         await this.send();
         if (this.path === null) throw this.trouble?.kind === "failing" ? new ProblemError(this.trouble.message, 409) : new Error();
       }
-      if (this.stuck && this.trouble?.kind !== "changed") throw new ProblemError("This picture hasn’t been added.", 409);
+      if (this.stuck && this.trouble?.kind !== "changed") throw new ProblemError(`This ${what} hasn’t been added.`, 409);
       const path = this.path;
       if (!waiting()) return;
-      const src = await this.ask(file.size, (signal) => this.host.notes!.addPicture(path, file, id, signal));
-      const tr = waiting() && this.state ? putPicture(this.state, id, src) : null;
+      const off = new AbortController();
+      this.calledOff.set(id, off);
+      const { src, size } = await this.ask(from.size, async (signal) => {
+        signal.addEventListener("abort", () => off.abort());
+        const notes = this.host.notes!;
+        if (!(from instanceof File)) return notes.copyMine!(path, from, what, id, off.signal);
+        return what === "file" ? notes.addFile!(path, from, id, off.signal) : { src: await notes.addPicture(path, from, id, off.signal), size: undefined };
+      });
+      if (size !== undefined) this.measure([{ href: src, size }]);
+      const tr = !waiting() || !this.state ? null
+        : what === "picture" ? putPicture(this.state, id, src) : putFile(this.state, id, src, attachedName(src) ?? from.name);
       this.pictures = this.pictures.filter((one) => one.id !== id);
       if (tr) this.change(tr);
       else this.emit();
     } catch (error) {
       if (error instanceof SignedOutError) this.trouble = { kind: "ended" };
-      const said = error instanceof ProblemError ? error.message : "This picture couldn’t be added. Uncloud can’t be reached.";
+      const said = error instanceof ProblemError ? error.message : `This ${what} couldn’t be added. Uncloud can’t be reached.`;
       this.redraw(id, { failed: said });
+    } finally {
+      this.calledOff.delete(id);
     }
     this.schedule();
   }
@@ -835,6 +883,7 @@ export class Sitting {
 
   private forgetPicture = (id: string) => {
     this.pictures = this.pictures.filter((one) => one.id !== id);
+    this.calledOff.get(id)?.abort();
     if (this.state) this.change(dropArriving(this.state.tr, id));
     this.schedule();
   };

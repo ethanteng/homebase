@@ -45,8 +45,13 @@ function inline(node: PageNode): string {
   if (node.type.name === "image")
     return `<img${attributes({ src: node.attrs.src as string, alt: (node.attrs.alt as string) || null })}/>`;
   if (node.type.name === "hard_break") return "<br/>";
-  const marks = [...node.marks].sort((a, b) => MARK_ORDER.indexOf(a.type.name) - MARK_ORDER.indexOf(b.type.name));
-  return marks.map(open).join("") + escape(node.text ?? "") + [...marks].reverse().map(close).join("");
+  const file = node.type.name === "file";
+  const marks = node.marks
+    // It's a link already, to where it is.
+    .filter((mark) => !file || mark.type.name !== "link")
+    .sort((a, b) => MARK_ORDER.indexOf(a.type.name) - MARK_ORDER.indexOf(b.type.name));
+  const words = file ? `<a${attributes({ href: node.attrs.href as string })}>${escape(node.attrs.name as string)}</a>` : escape(node.text ?? "");
+  return marks.map(open).join("") + words + [...marks].reverse().map(close).join("");
 }
 
 function children(node: PageNode): string {

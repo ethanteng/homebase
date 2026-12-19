@@ -203,6 +203,33 @@ public sealed class NoteSharesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_editor_attaches_files_of_their_own_and_a_viewer_only_sees_what_is_there()
+    {
+        var path = await Note(_sam, "Trip");
+        static HttpContent Pdf() => new ByteArrayContent("%PDF-1.7"u8.ToArray());
+        await Read(await Share(_sam, path, "priya", "view"));
+        var address = Text((await Notes(_priya, "&shared=true"))[0], "path");
+        Assert.Equal(HttpStatusCode.Forbidden, (await _priya.PostAsync($"/api/notes/files?path={Query(address)}&name=a.pdf", Pdf())).StatusCode);
+
+        // Out of her own files and into his, where her own are never reached by what's his.
+        await Read(await Share(_sam, path, "priya", "edit"));
+        var hers = await Note(_priya, "Tickets");
+        await Read(await _priya.PostAsync($"/api/notes/files?path={Query(hers)}&name=ferry.docx", Pdf()));
+        var added = await Read(await _priya.PostAsync($"/api/notes/files?path={Query(address)}&from={Query("Notes/Tickets files/ferry.docx")}", null));
+        Assert.Equal(["src", "size"], added.EnumerateObject().Select(one => one.Name));
+        Assert.False((await _priya.PostAsync($"/api/notes/files?path={Query(address)}&from={Query("Notes/Trip files/ferry.docx")}", null)).IsSuccessStatusCode);
+
+        var (_, tag, _) = await Open(_priya, address);
+        await Read(await Save(_priya, $"/api/notes/shared/page?path={Query(address)}", $"<h1>Trip</h1><p><a href=\"{Text(added, "src")}\">ferry.docx</a></p>", tag));
+        var file = Assert.Single((await Open(_priya, address)).Page.GetProperty("files").EnumerateArray());
+        Assert.Equal((Text(added, "src"), 8), (Text(file, "href"), file.GetProperty("size").GetInt64()));
+        var download = $"/api/notes/shared/page-file?page={Query(address)}&src={Query(Text(added, "src"))}&download=true";
+        Assert.Equal("%PDF-1.7", await _priya.GetStringAsync(download));
+        await Read(await Share(_sam, path, "priya", "view"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await _priya.GetAsync(download)).StatusCode);
+    }
+
+    [Fact]
     public async Task Each_can_do_what_they_were_given_and_no_more()
     {
         var path = await Note(_sam, "Trip");

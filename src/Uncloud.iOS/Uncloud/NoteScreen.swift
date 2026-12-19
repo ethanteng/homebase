@@ -69,6 +69,10 @@ struct NoteScreen: View {
                 }
                     .ignoresSafeArea()
             }
+            .fileImporter(isPresented: adding(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                Task { await add(urls, to: editor) }
+            }
     }
 
     @ViewBuilder
@@ -162,11 +166,34 @@ struct NoteScreen: View {
         }
     }
 
+    private func add(_ chosen: [URL], to editor: NoteEditor) async {
+        // Copied from wherever they are, which may have to be fetched first, and is only this app's to read for now.
+        let files = await Task.detached { () -> [URL] in
+            var copies: [URL] = []
+            for url in chosen {
+                let allowed = url.startAccessingSecurityScopedResource()
+                defer { if allowed { url.stopAccessingSecurityScopedResource() } }
+                var refused: NSError?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &refused) { readable in
+                    guard let copy = try? NoteParts.place(for: url.lastPathComponent), (try? FileManager.default.copyItem(at: readable, to: copy)) != nil else { return }
+                    copies.append(copy)
+                }
+            }
+            return copies
+        }.value
+        let added = await editor.add(files, on: id)
+        if !added || files.count < chosen.count {
+            notes.failure = String(localized: "A file couldn’t be added to your note. Try choosing it again.")
+        }
+    }
+
     private func follow(_ target: NoteEditor.Target) {
         switch target {
         case .web(let url): openURL(url)
         case .file(let path) where path.lowercased().hasSuffix(".html") || path.lowercased().hasSuffix(".htm"): onOpen(path)
         case .file(let path): Task { await model.open(fileAt: path) }
+        case .theirs(let path, let from?): model.open(theirs: path, from: from)
+        case .theirs: notes.failure = String(localized: "Only editors can download this file.")
         }
     }
 
@@ -236,7 +263,7 @@ private struct NoteWebHost: UIViewRepresentable {
 
 // MARK: - The bar to write with
 
-/// Over the keyboard: how the text looks, a checklist, a list, a picture, undoing, and being done.
+/// Over the keyboard: how the text looks, a checklist, a list, a picture or a file, undoing, and being done.
 struct NoteBar: View {
     let editor: NoteEditor
 
@@ -300,8 +327,9 @@ struct NoteBar: View {
                             Button("Take Photo", systemImage: "camera") { editor.adding = .camera }
                         }
                         Button("Choose Photos", systemImage: "photo.on.rectangle") { editor.adding = .library }
+                        Button("Choose Files", systemImage: "folder") { editor.adding = .files }
                     } label: {
-                        icon("Add a Picture", "camera", on: false)
+                        icon("Attach", "paperclip", on: false)
                     }
                 }
                 Button { editor.run("undo") } label: { icon("Undo", "arrow.uturn.backward", on: false) }
@@ -400,7 +428,7 @@ struct PickedPicture: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { received in
-            let folder = try await NoteParts.room().appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let folder = try NoteParts.room().appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appendingPathComponent(received.file.lastPathComponent)
             try FileManager.default.copyItem(at: received.file, to: file)

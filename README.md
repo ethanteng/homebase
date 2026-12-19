@@ -60,7 +60,7 @@ plugged into it.
   sorted into a folder for each year.
 - Add notebooks exported from Evernote. Each note becomes a page you can open in a web browser.
 - Add pages exported from Notion, a whole workspace at once, with their folders and links.
-- Write notes, with headings, lists, checklists and pictures, keep them in notebooks, and search them all.
+- Write notes, with headings, lists, checklists, pictures and attached files, keep them in notebooks, and search them all.
   They save as you type. Notes from Evernote and pages from Notion are beside them, to read and change. See
   [Notes](#notes).
 - Keep to-do lists, and see on one page what's to be done on which day, whether it's in a list or in a
@@ -94,8 +94,7 @@ plugged into it.
   or use the folder their app keeps on the host. For Evernote, export your notebooks: see
   [Notes from Evernote](#notes-from-evernote). For Notion, export your pages: see
   [Pages from Notion](#pages-from-notion).
-- **Notes are simple.** There are no attachments other than pictures, no tables or databases of your own, and
-  no editing a note together at once.
+- **Notes are simple.** There are no tables or databases of your own, and no editing a note together at once.
 - Syncing a Windows or Linux computer needs a free app called Syncthing, set up by hand.
 - Windows can't be the host yet, though Windows computers can use Uncloud in a browser.
 
@@ -292,18 +291,20 @@ put it back.
 
 **Notes** has everything you've written, with the one that's open beside the list. Click **New note** and
 start typing: the first line is its title, and it saves as you type, so there's no Save button. The
-buttons above it make text bold or italic, a heading, a list, a checklist, a link, a quote or code, and
-add pictures, which you can also paste or drop in.
+buttons above it make text bold or italic, a heading, a list, a checklist, a link, a quote or code. The
+paperclip adds pictures and files from your computer or My files, and you can paste or drop them in too.
 
 - **Notebooks** are in the menu over the list, with **New notebook** at the end. A new note goes in the one
   that's open. To rename or share the one that's open, use **⋯** beside its name. To move a note, choose
   **Move to…** under **⋯** above the note.
+- **Attached files** show in the note where you add them, and together at its foot. Click one to open it. A file
+  can be up to 100 MB, and a web page has to be compressed first.
 - **Favorites**: click the star above a note. They're together under **Favorites** in the same menu.
 - **Search notes** looks through everything they say.
 - **Give a checklist line a day** with the calendar button at its end, and a time or a repeat if you like, and
   it's in [To-dos](#to-dos) too.
-- **⋯** also has **Share…**, **Download**, **Show in My files** and **Delete**, which moves the note and its
-  pictures to the Trash for 30 days.
+- **⋯** also has **Share…**, **Download**, **Show in My files** and **Delete**, which moves the note, its
+  pictures and its files to the Trash for 30 days.
 
 Notes are files in a **Notes** folder in **My files**, a web page each, so they sync to your computers, go in
 the backup and open in any browser.

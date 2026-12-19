@@ -40,6 +40,30 @@ export class PictureView implements NodeView {
   }
 }
 
+const FILE =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>' +
+  '<path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>';
+
+/** A file attached to the page, in its words. Pressing it opens it, whether or not the page is being changed. */
+export class FileView implements NodeView {
+  dom: HTMLElement;
+  constructor(node: PageNode) {
+    const chip = document.createElement("a");
+    chip.className = "page-file";
+    chip.setAttribute("role", "link");
+    chip.setAttribute("data-href", node.attrs.href as string);
+    chip.tabIndex = 0;
+    chip.innerHTML = FILE;
+    chip.append(node.attrs.name as string);
+    this.dom = chip;
+  }
+  ignoreMutation(): boolean {
+    return true;
+  }
+}
+
 /** A checklist line being given a day: where it is in the page as it is then, when it's for, and the button pressed. */
 export interface Picking {
   at: () => number | undefined;

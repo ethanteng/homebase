@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { DragEvent as Dragging, ReactNode } from "react";
 import {
   Bold,
   Code,
   ExternalLink,
+  Folder,
   Heading2,
-  ImagePlus,
   Italic,
   Link as LinkIcon,
   List,
@@ -13,12 +13,14 @@ import {
   ListOrdered,
   LoaderCircle,
   MessageSquarePlus,
+  Monitor,
+  Paperclip,
   Pencil,
   Quote,
   Redo2,
   Undo2,
 } from "lucide-react";
-import { DOMSerializer } from "prosemirror-model";
+import { DOMParser as PageParser, DOMSerializer } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { DirectEditorProps } from "prosemirror-view";
@@ -31,17 +33,23 @@ import type { Passage } from "../comments";
 import DayPicker from "../DayPicker";
 import { chosenOver } from "../days";
 import type { When } from "../days";
+import Menu, { MenuItem } from "../Menu";
+import PickFiles from "../PickFiles";
 import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
+import { AttachedFiles } from "./AttachedFiles";
 import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
 import { atTitle, checklist, within } from "./commands";
+import { attachedName, attachedTo } from "./files";
+import { formatted, fromMarkdown } from "./markdown";
 import { DownloadPageDraft } from "./PageDrafts";
-import { afterBlock, isPicture, PICTURES } from "./pictures";
+import { isPicture } from "./pictures";
+import type { MyFile } from "./pictures";
 import { pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
 import { allowedLink, isPage, linkTarget } from "./urls";
 import type { LinkTarget } from "./urls";
-import { ItemView, PictureView, whenOf } from "./views";
+import { FileView, ItemView, PictureView, whenOf } from "./views";
 import type { Picking } from "./views";
 
 const { nodes, marks } = pageSchema;
@@ -78,8 +86,8 @@ export interface Around {
   onEditor: (editor: EditorView | null) => void;
   /** Picks a checklist line's day. */
   onPickDay: (line: Picking) => void;
-  /** Opens what a link in the page leads to. */
-  onFollow: (target: LinkTarget) => void;
+  /** Opens what a link in the page leads to, given how the page says it. */
+  onFollow: (target: LinkTarget, href: string) => void;
 }
 
 /** Draws again whenever anything about an open page changes. */
@@ -105,6 +113,14 @@ type NodeViews = NonNullable<DirectEditorProps["nodeViews"]>;
 interface Spot {
   top: number;
   left: number;
+}
+
+/** The files somebody has dropped, without any folders among them, and whether there were some. */
+function dropped(data: DataTransfer | null): { files: File[]; folders: boolean } {
+  const files = Array.from(data?.files ?? []);
+  const items = Array.from(data?.items ?? []).filter((item) => item.kind === "file");
+  const kept = files.filter((_, index) => items[index]?.webkitGetAsEntry?.()?.isDirectory !== true);
+  return { files: kept, folders: kept.length < files.length };
 }
 
 /** How wide the days to pick from are, with a little room either side of them. */
@@ -176,6 +192,8 @@ export function PageEditor({
   const choosing = useRef<When | null>(null);
   const finish = useRef<(when: When) => void>(() => {});
   const [link, setLink] = useState<({ href: string } & Spot) | null>(null);
+  // Choosing out of My files, for where the cursor was.
+  const [choosingMine, setChoosingMine] = useState(false);
 
   /** Finds each comment's passage in the page as it is now, highlights it, and says which were found. */
   const paint = useCallback((shown: EditorState) => {
@@ -212,7 +230,7 @@ export function PageEditor({
     (href: string) => {
       const path = sitting.path ?? "";
       const target = linkTarget(path, href);
-      if (target && outside.current) return outside.current.onFollow(target);
+      if (target && outside.current) return outside.current.onFollow(target, href);
       if (target?.kind === "web") {
         window.open(target.href, "_blank", "noopener,noreferrer");
         return;
@@ -225,9 +243,32 @@ export function PageEditor({
       }
       const url = target?.kind === "path" ? host.file(path, href, target.path) : null;
       if (url) window.open(url, "_blank", "noopener");
+      else if (attachedName(href) !== null) setMessage("This can’t be shown here, and only editors can download it.");
       else setMessage("That link leads to something that can’t be opened here.");
     },
     [sitting, host],
+  );
+
+  /** Adds whatever somebody has chosen, dropped or pasted: where that is, or else where the cursor is. */
+  const add = useCallback(
+    (files: (File | MyFile)[], at?: number) => {
+      const editor = view.current;
+      if (!editor) return;
+      // An app around this, or a host, that takes only pictures.
+      const taken = sitting.holdsFiles ? files : files.filter(isPicture);
+      setMessage(taken.length < files.length ? "Only pictures can be added: JPEG, PNG, GIF, WebP, AVIF or HEIC." : null);
+      sitting.add(taken, at ?? editor.state.selection.to);
+    },
+    [sitting],
+  );
+  /** What's dropped on the page, or around it, where a browser would otherwise open it in place of everything here. */
+  const drop = useCallback(
+    (data: DataTransfer | null, at?: number) => {
+      const { files, folders } = dropped(data);
+      if (files.length > 0) add(files, at);
+      if (folders) setMessage("Folders can’t be attached. Compress one first, then attach that.");
+    },
+    [add],
   );
 
   // The page on the screen: shown, or changed, from the same document.
@@ -253,6 +294,7 @@ export function PageEditor({
     };
     const views = (): NodeViews => ({
       image: (node) => new PictureView(node, host, sitting.path ?? ""),
+      file: (node) => new FileView(node),
       list_item: (node, editorView, getPos) =>
         new ItemView(node, editorView, getPos, sitting.path === null || host.days?.(sitting.path) ? pick : null),
     });
@@ -265,61 +307,75 @@ export function PageEditor({
     };
     window.addEventListener("focus", checkDay);
     const dayTimer = window.setInterval(checkDay, 60_000);
-    const addPictures = (editor: EditorView, files: File[], at: number) => {
-      const pictures = files.filter(isPicture);
-      if (pictures.length < files.length) setMessage("Only pictures can be added: JPEG, PNG, GIF, WebP, AVIF or HEIC.");
-      if (pictures.length > 0) sitting.addPictures(pictures, afterBlock(editor.state, at));
-    };
+    // The words alone of what's being pasted or dropped, which an app can send along with the same in its own font.
+    let words = "";
     const editor: EditorView = new EditorView(mount.current, {
       state: sitting.state!,
       editable: () => sitting.editing && !sitting.locked,
       decorations: (state) => (outside.current ? lineHere(state) : highlights.current),
       attributes: { class: "page-content", "aria-label": "Page", ...(editing ? { role: "textbox", "aria-multiline": "true" } : {}) },
       nodeViews: views(),
-      // A picture is copied with the page it's in, which is the only one its address means anything from.
+      // A picture or a file is copied with the page it's in, which is the only one its address means anything from.
       clipboardSerializer: new DOMSerializer(
         {
           ...DOMSerializer.nodesFromSchema(pageSchema),
           image: (node) => ["img", { alt: node.attrs.alt as string, "data-src": node.attrs.src as string, "data-page": sitting.path ?? "" }],
+          file: (node) => ["a", { "data-file": node.attrs.href as string, "data-page": sitting.path ?? "" }, node.attrs.name as string],
         },
         DOMSerializer.marksFromSchema(pageSchema),
       ),
       transformPastedHTML: (html) => {
         const pasted = new DOMParser().parseFromString(unstyled(html), "text/html");
+        const meant = formatted(pasted.body) ? null : fromMarkdown(words);
+        if (meant !== null) return meant;
         for (const image of pasted.querySelectorAll("img")) {
           const src = image.getAttribute("data-page") === sitting.path ? image.getAttribute("data-src") : null;
           if (src === null) image.remove();
           else image.setAttribute("src", src);
         }
+        // Only its name goes into another page.
+        for (const file of pasted.querySelectorAll("a[data-file]"))
+          if (file.getAttribute("data-page") === sitting.path) file.setAttribute("href", file.getAttribute("data-file")!);
         return cleanPage(pasted).body.innerHTML;
+      },
+      clipboardTextParser: (text, $context, plain) => {
+        const meant = plain ? null : fromMarkdown(text);
+        // Nothing has the editor put it in as it is, a line to a paragraph, though its types don't say so.
+        if (meant === null) return null!;
+        const { body } = new DOMParser().parseFromString(meant, "text/html");
+        return PageParser.fromSchema(pageSchema).parseSlice(body, { context: $context });
       },
       handlePaste: (_view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []);
-        if (!files.some(isPicture) || !sitting.holdsPictures) return false;
+        if (!(sitting.holdsFiles ? files.length > 0 : files.some(isPicture)) || !sitting.holdsPictures) return false;
         // Some apps put a picture of the words on the clipboard along with them.
         const html = event.clipboardData!.getData("text/html");
         if (new DOMParser().parseFromString(html, "text/html").body.textContent?.trim()) return false;
-        addPictures(editor, files.filter(isPicture), editor.state.selection.from);
+        add(files);
         return true;
       },
       handleDrop: (_view, event) => {
-        const files = Array.from((event as DragEvent).dataTransfer?.files ?? []);
-        if (files.length === 0) return false;
-        if (sitting.holdsPictures) {
-          const at = editor.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY });
-          addPictures(editor, files, at?.pos ?? editor.state.selection.from);
-        }
+        const { dataTransfer, clientX, clientY } = event as DragEvent;
+        if (!dataTransfer?.files.length) return false;
+        if (sitting.holdsPictures) drop(dataTransfer, editor.posAtCoords({ left: clientX, top: clientY })?.pos);
         return true;
       },
       handleDOMEvents: {
+        paste: (_view, event) => {
+          words = event.clipboardData?.getData("text/plain") ?? "";
+        },
+        drop: (_view, event) => {
+          words = event.dataTransfer?.getData("text/plain") ?? "";
+        },
         click: (_view, event) => {
           const comment = (event.target as Element | null)?.closest?.("[data-comment]");
           if (comment && window.getSelection()?.isCollapsed !== false) notes.current?.onMark(comment.getAttribute("data-comment") ?? "");
           const pressed = (event.target as Element | null)?.closest?.("a[data-href]");
           if (!pressed) return false;
           event.preventDefault();
-          // In a page being changed, a click puts the cursor in the link, and the way to open it beside it.
-          if (editing && !event.metaKey && !event.ctrlKey) return false;
+          // In a page being changed, a click puts the cursor in the link, and the way to open it beside it. A file is one
+          // thing, with nothing in it to change.
+          if (editing && !event.metaKey && !event.ctrlKey && !pressed.classList.contains("page-file")) return false;
           follow(pressed.getAttribute("data-href") ?? "");
           return true;
         },
@@ -379,7 +435,7 @@ export function PageEditor({
         outside.current?.onEditor(null);
       }
     };
-  }, [sitting, ready, editing, host, follow, paint]);
+  }, [sitting, ready, editing, host, follow, paint, add, drop]);
 
   // The passages comments are about, highlighted where they're found, and the one picked most of all:
   // drawn whenever the comments change, and whenever the page is drawn afresh.
@@ -541,8 +597,36 @@ export function PageEditor({
   const first = state?.doc.firstChild;
   const untitled = editing && first?.type === nodes.heading && first.content.size === 0;
 
+  const doc = state?.doc;
+  const attached = useMemo(() => (doc ? attachedTo(doc) : []), [doc]);
+  const files = attached.length > 0 && (
+    <AttachedFiles
+      files={attached}
+      sizes={sitting.sizes}
+      onOpen={follow}
+      download={(href) => {
+        // An app around this opens a file where it can be kept from.
+        if (around) return null;
+        const target = linkTarget(sitting.path ?? "", href);
+        return (target?.kind === "path" && host.download?.(sitting.path ?? "", href, target.path)) || null;
+      }}
+    />
+  );
+  const takes = editing && !locked && sitting.holdsPictures;
+  const dropping = (event: Dragging) => takes && !event.defaultPrevented && event.dataTransfer.types.includes("Files");
+
   return (
-    <div className="page-view">
+    <div
+      className="page-view"
+      onDragOver={(event) => {
+        if (dropping(event)) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!dropping(event)) return;
+        event.preventDefault();
+        drop(event.dataTransfer);
+      }}
+    >
       {bar && (
         <div className="page-bar">
           {lead}
@@ -573,8 +657,19 @@ export function PageEditor({
               </span>
               <span className="page-tools">
                 <ToolButton disabled={locked} label="Link" onClick={addLink} icon={<LinkIcon size={17} />} />
-                {sitting.holdsPictures && (
-                  <ToolButton disabled={locked} label="Picture" onClick={() => chooser.current?.click()} icon={<ImagePlus size={17} />} />
+                {sitting.holdsMine ? (
+                  <Menu label="Attach" trigger={<Paperclip size={17} />} disabled={locked}>
+                    <MenuItem icon={<Monitor size={18} />} onClick={() => chooser.current?.click()}>
+                      From this computer
+                    </MenuItem>
+                    <MenuItem icon={<Folder size={18} />} onClick={() => setChoosingMine(true)}>
+                      From My files
+                    </MenuItem>
+                  </Menu>
+                ) : (
+                  sitting.holdsPictures && (
+                    <ToolButton disabled={locked} label="Attach" onClick={() => chooser.current?.click()} icon={<Paperclip size={17} />} />
+                  )
                 )}
                 <ToolButton
                   disabled={locked}
@@ -726,20 +821,32 @@ export function PageEditor({
             style={{ top: picking.top, left: picking.left }}
           />
         )}
+        {around && files}
       </div>
+      {!around && files}
       <input
         ref={chooser}
         type="file"
-        accept={PICTURES}
         multiple
         hidden
-        aria-label="Choose pictures"
+        aria-label="Choose files"
         onChange={(event) => {
-          const files = Array.from(event.target.files ?? []).filter(isPicture);
+          const chosen = Array.from(event.target.files ?? []);
           event.target.value = "";
-          if (view.current) sitting.addPictures(files, afterBlock(view.current.state, view.current.state.selection.from));
+          if (chosen.length > 0) add(chosen);
+          view.current?.focus();
         }}
       />
+      {choosingMine && (
+        <PickFiles
+          onClose={() => setChoosingMine(false)}
+          onPick={(chosen) => {
+            setChoosingMine(false);
+            add(chosen);
+            view.current?.focus();
+          }}
+        />
+      )}
     </div>
   );
 }

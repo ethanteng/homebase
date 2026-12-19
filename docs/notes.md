@@ -26,6 +26,7 @@ order it's built in. What pages already do, such as how they're shown and what a
   [in the web app](#in-the-web-app)
 - [Favorites](#favorites)
 - [Pictures](#pictures)
+- [Files](#files)
 - [To-dos](#to-dos): [lists](#lists), [days](#days), [repeats](#repeats), [done](#done), [in
   order](#in-order), [from the To-dos page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
 - [The index](#the-index)
@@ -55,13 +56,15 @@ order it's built in. What pages already do, such as how they're shown and what a
 | Shared with me | 1A of the third drawings: **Shared with me** in the notebook menu, with how many are new on it and on **Notes** in the sidebar. What's shared is in **All notes** too, among the person's own, and can be a favorite. Decided December 2026. |
 | Sharing with people here | 2A: everybody here is listed in **Share**, each with what they can do, and the link is one more line under them. Whole notebooks and to-do lists are shared the same way. Decided December 2026. |
 | Renaming a notebook | With **Rename…** beside **Share…**, under **⋯** by the notebook's name. Decided December 2026. |
+| Attached files | 1B and 1C of the fourth drawings, both: each is shown in the note's words, and all of them are listed at its foot. Any kind but a web page, up to 100 MB. Decided December 2026. |
+| Attaching one | 2B: one button for pictures and files, which offers **From this computer** and **From My files**. Decided December 2026. |
 | What a to-do list is | A page too, in a **To-dos** folder in My files, so a list is shared, synced and backed up as a note is. |
 | Where the work is done | On the host: finding notes, reading them, searching them, gathering to-dos and changing one line of a page. Both apps draw their screens from one API. |
 | Who has it | Everybody. There's nothing to connect and nobody else's server involved, so there's no switch under **People**. |
-| Libraries | None new. |
+| Libraries | None new but [`marked`](https://github.com/markedjs/marked), which reads Markdown that's pasted. |
 
 The layouts, named as they were drawn, were chosen from drawn options on 2026-12-16, the second drawings' that
-night and the third drawings' on 2026-12-18.
+night and the third and fourth drawings' on 2026-12-18.
 
 ## The shape of it
 
@@ -71,7 +74,7 @@ My files (users/<id>/)
     Boiler service.html
     Travel/                              a notebook
       Lisbon in March.html               a note
-      Lisbon in March files/tram.jpg     its pictures
+      Lisbon in March files/tram.jpg     its pictures, and what's attached to it
   To-dos/
     Groceries.html                       a list
   Evernote/Recipes/Pad thai.html         a notebook from Evernote
@@ -85,7 +88,7 @@ My files (users/<id>/)
 - **The files are what's kept.** The index only says what's in them, so that a list of thousands opens without
   reading thousands of files. Nothing is in it that isn't in a file.
 - **A page is opened and saved where it is today**, through `/api/files/page`, or through a shared link's
-  own routes. `/api/notes` adds what a page alone can't do: list, search, make, name, move, add a picture,
+  own routes. `/api/notes` adds what a page alone can't do: list, search, make, name, move, add a picture or a file,
   and gather and change to-dos.
 
 ## Notes
@@ -184,7 +187,7 @@ then, their checklists can't hold days, so nothing in them is in To-dos.
   along too, however often the note is moved and once it's been changed here. A folder with web pages in it
   could also be a notebook somebody called `Tax files`, beside a note called `Tax`. It's the note's only if
   the note links into it, nothing in it is a note Uncloud brought in or saved, and the note wasn't made here,
-  since only pictures can be added to one. Otherwise it stays where it is, its pages are listed, and adding a
+  since no web page can be added to one. Otherwise it stays where it is, its pages are listed, and adding a
   picture to the note is refused until one of the two is renamed.
 - A page from Notion keeps its pictures in a folder that holds the pages inside it too. Moving the page
   takes that folder along, pages and all. Deleting it leaves the folder when there are pages in it: somebody
@@ -298,6 +301,32 @@ imports put theirs and what a shared page is already allowed to show from (`Page
   in My files.
 
 Taking a picture out of a note leaves its file, so undoing brings it back ([Still open](#still-open)).
+
+## Files
+
+A file attached to a note is kept in the same folder as its pictures, and in the page it's an ordinary link:
+
+```html
+<p>Print <a href="Lisbon%20in%20March%20files/Boarding%20passes.pdf">Boarding passes.pdf</a> twice.</p>
+```
+
+So it's there wherever the page is opened, goes where the note goes, and needs nothing kept anywhere else. What
+was attached to a note in Evernote is written the same way, and is shown the same way.
+
+`POST /api/notes/files` takes one, as `/pictures` takes a picture, up to 100 MB as Chat does:
+
+- **Any kind but a web page**, under the name it came with. A web page beside a note could be a note in a
+  notebook called `Tax files` ([Moving and deleting](#moving-and-deleting)), and a note is never to go missing
+  for having been taken for an attachment. Saying to compress it first is the way round.
+- **From My files** (`from`, on either route) it's copied, always out of the files of whoever's asking, so the note has
+  its own whatever becomes of the other. Into somebody else's note, it's a copy in theirs.
+- How large each is comes with the page, as `files`, for those that are there (`AttachedTo`).
+- Who can download one is as it was: whoever's it is, and an Editor. A Viewer opens the kinds that are shown.
+
+In the editor it's one thing in the words (`file` in `schema.ts`), known by where it leads: straight into a folder
+beside the page whose name ends in ` files` (`attachedName`). While it uploads it's shown where it's going, ahead of
+anything typed on from there, with **Cancel**. One added in the title goes under it. Copied into another note, it's
+only its name, since its address means nothing there.
 
 ## Favorites
 
@@ -654,6 +683,7 @@ answered `401` when somebody else is signed in.
 | `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
 | `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |
 | `POST /favorite?path=` | `{ favorite }`: whether it's [a favorite](#favorites). |
+| `POST /files?path=&name=&uploadId=` | Any other file, the same way: answers with its address for the page and its size. `from=`, here and for a picture, copies one out of the person's own My files in place of a body. |
 | `POST /pictures?path=&name=&uploadId=` | A picture, as the request body, kept beside the note. With an `uploadId`, a GUID, sending it again answers with the one that's there. Answers with its `src` for the page, and its `path`. |
 | `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. With `sharedNotebooks`, other people's; `anyShared`, whether anything in Notes is; and `others`, whether there's anybody here to share with. |
 | `PATCH /notebooks?path=` | `{ name }`: [another name](#notebooks). Answers with the notebook as it is now. |
@@ -713,7 +743,15 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   can't be read is outlined in red and leaves the time there was, and Escape shuts it all without what's half typed.
   A schedule of somebody's own is every so many days, weeks on chosen days, months or years, with a last day if they
   like. With a day, or once a time is typed, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
-- **Pictures**: pasted, dropped or chosen, shown while they upload.
+- **Pictures and files**: pasted, dropped anywhere on the note, or chosen with the paperclip, from the computer or My
+  files (`PickFiles.tsx`), and shown while they upload. Pressing a file opens it, in the words or at the foot of the
+  note, where each can be downloaded too (`AttachedFiles.tsx`). What's dropped that's a picture is shown as one.
+- **Markdown** that's pasted or dropped is shown as what it means (`pages/markdown.ts`): headings, lists, checklists,
+  tables, quotes, code, bold and links. Only text that's plainly Markdown is read as it, so words with a star in them,
+  and scripts with their hashes, go in as they are; and so does anything pasted without formatting (⇧⌘V) or into a
+  block of code. An app that sends it in its own font as well, as code editors do, makes no difference. Links go to the
+  web, email or a phone, since a path in it leads from somewhere else; a picture is a link to it, as none is fetched
+  from the web; and markup written in it is shown as it's written.
 - **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
 - **To-dos** (2A): a line to add one, with when it's for and its list, above the days; and the lists beside them in
   one box, each a line with how many are in it that opens to them and a line to add to it (5A). What there is to say
@@ -785,7 +823,9 @@ signed in (`NoteEditor.swift`): a note that's been left goes on being saved in i
   nothing else. What it asks of the host is asked by the app (`NoteParts`), as the app's session, and only for
   pages, pictures and notes (`noteMayAsk`). Links are opened by the app: another note in the same tab, a file in
   Quick Look, and anything on the web in Safari.
-- **Pictures** are sent by the app, from the file. The editor has only a small one to show meanwhile.
+- **Pictures and files** are sent by the app, from the file. The editor has only a small picture to show meanwhile. The
+  paperclip offers the camera, photos and **Choose Files**, which is the iPhone's own. What's attached opens in Quick
+  Look, and in somebody else's note is asked for by the note's address for it (`sharedNoteFileRequest`).
 
 **Nothing typed is lost to iOS,** which closes an app in the background whenever it likes. What's typed and isn't
 saved is handed to the app as it's typed (`keeping.ts`), and kept on the phone until it is (`NoteDrafts.swift`),
@@ -812,10 +852,10 @@ needs the host, and says so. What's still to do is [still open](#still-open).
 
 ## Still open
 
-1. **Pictures through an Editor link.** Somebody typing in a shared note can't add one, since links edit
+1. **Pictures and files through an Editor link.** Somebody typing in a shared note can't add one, since links edit
    pages only. Allowing it would let anybody with the link put files in its owner's folder.
-2. **Pictures no note shows any more.** They stay in the note's folder. They could go to Trash when the note
-   is next left, once nothing in it or in its kept versions shows them.
+2. **Pictures and files no note has any more.** They stay in the note's folder. They could go to Trash when the note
+   is next left, once nothing in it or in its kept versions mentions them.
 3. **Earlier versions.** They're in Trash, under the note's name, among everything else deleted. A note's
    own **Earlier versions** would be easier to find, and would let Trash leave them out.
 4. **A switch under People**, if an administrator should be able to turn Notes off for somebody, as Chat can
@@ -835,7 +875,8 @@ needs the host, and says so. What's still to do is [still open](#still-open).
     going where it went. Renaming a notebook on the phone does that to one of its notes left open on a laptop.
     Somebody it's shared with isn't troubled by it, since their address for it stays the same.
 12. **Comments in the iPhone app**, on one's own notes and on what's shared.
-13. **Telling somebody** that something's been shared with them, beyond the count they see when they next look.
+13. **Attaching out of My files on the iPhone**, which has only what its own Files app reaches.
+14. **Telling somebody** that something's been shared with them, beyond the count they see when they next look.
 14. **Later**: reminders, and giving a to-do to somebody.
 
 ## Phases

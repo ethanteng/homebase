@@ -5114,6 +5114,130 @@ button.day-chip.overdue:hover {
   padding: 4px 12px;
   font-size: 14px;
 }
+/* On its way into the words: no taller than they are, unless it's not coming and says why. */
+.page-arriving.in-words {
+  display: inline-flex;
+  gap: 4px 8px;
+  margin: 0 2px;
+  padding: 1px 4px 1px 9px;
+  border-radius: 7px;
+  vertical-align: baseline;
+}
+.page-arriving.in-words .button {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+/* A file attached to the page, where it's mentioned. */
+.page-content a.page-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 1px;
+  padding: 1px 9px 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9em;
+  line-height: 1.5;
+  text-decoration: none;
+  vertical-align: baseline;
+}
+.page-content a.page-file > svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.page-content a.page-file:hover {
+  border-color: var(--accent);
+}
+.page-content a.page-file.ProseMirror-selectednode {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+/* And all of them, at the foot of it. */
+.page-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 10px;
+  max-height: 158px;
+  margin: 0;
+  padding: 14px 20px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.page-files li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 6px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.page-files li > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 6px 4px 6px 13px;
+  border-radius: 9px;
+  text-align: left;
+}
+.page-files li > button > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.page-files li > button > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+.page-files strong {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-files small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.page-files li > button:hover strong {
+  text-decoration: underline;
+}
+.page-files .icon-button {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+}
+.pick-files {
+  min-height: 220px;
+  max-height: 360px;
+}
+.pick-files label.folder-choice {
+  cursor: pointer;
+}
+.pick-files label.folder-choice.off {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.pick-files small {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
 .page-sheet.untitled .page-content > h1:first-child::before {
   content: "Title";
   float: left;

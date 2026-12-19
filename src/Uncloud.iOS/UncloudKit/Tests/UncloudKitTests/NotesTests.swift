@@ -203,6 +203,33 @@ struct NotesTests {
         #expect(request.value(forHTTPHeaderField: "X-Homebase-Request") == "1" && request.value(forHTTPHeaderField: "Origin") == nil)
     }
 
+    @Test func attachesAFileAndSaysWhenTheHostIsTooOldTo() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("%PDF".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let host = StubHost { _ in .json(#"{"src":"C%2B%2B%20files/a%20b.pdf","size":4}"#) }
+        let (body, response) = try await host.client(token: "t").addNoteFile(file, named: "a b.pdf", to: "Notes/C++.html", id: "1")
+        #expect(response.statusCode == 200 && String(decoding: body, as: UTF8.self).contains("size"))
+        #expect(host.requests[0].url!.path == "/api/notes/files" && query(host.requests[0]) == ["path": "Notes/C++.html", "name": "a b.pdf", "uploadId": "1"])
+
+        // One that has them says what's wrong itself; one that doesn't answers with nothing to show.
+        let gone = StubHost { _ in .json(#"{"detail":"This note is no longer here."}"#, status: 404) }
+        #expect(try await gone.client().addNoteFile(file, named: "a", to: "Notes/a.html", id: "1").1.statusCode == 404)
+        let old = StubHost { _ in .json("", status: 405) }
+        let (said, refused) = try await old.client().addNoteFile(file, named: "a", to: "Notes/a.html", id: "1")
+        #expect(refused.statusCode == 409 && String(decoding: said, as: UTF8.self).contains("Update Uncloud"))
+    }
+
+    @Test func asksForSomebodyElsesFileOnlyWhereTheirNotesSayItIs() throws {
+        let client = StubHost { _ in .json("{}") }.client(token: "t")
+        let request = try #require(client.sharedNoteFileRequest("/api/notes/shared/page-file?page=.shared%2Fa%2FTrip.html&src=Trip%2520files%2Fa.pdf&download=true"))
+        #expect(query(request) == ["page": ".shared/a/Trip.html", "src": "Trip%20files/a.pdf", "download": "true"])
+        #expect(request.value(forHTTPHeaderField: "Cookie") == "uncloud_session=t" && request.httpMethod == "GET")
+        for other in ["/api/files/download?path=a", "https://example.com/api/notes/shared/page-file?x", "/api/notes/shared/page-file?a#b", ""] {
+            #expect(client.sharedNoteFileRequest(other) == nil)
+        }
+    }
+
     @Test func tellsWhichToDoIsWhichOnceTheirListIsRenamed() {
         func todo(_ id: String, _ text: String, _ path: String = "To-dos/House.html", day: String? = nil, done: Bool = false) -> Todo {
             Todo(id: id, text: text, done: done, day: day.flatMap { CalendarDay($0) }, path: path, list: "House")

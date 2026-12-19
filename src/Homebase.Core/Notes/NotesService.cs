@@ -330,6 +330,11 @@ public sealed class NotesService : IDisposable
         string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null) =>
         await _library.AddPictureAsync(await PageAsync(path, list: false, cancellationToken), name, content, length, cancellationToken, uploadId);
 
+    /// <summary>Attaches a file to a note, keeping it beside it.</summary>
+    public async Task<NoteFile> AttachFileAsync(
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null) =>
+        await _library.AttachFileAsync(await PageAsync(path, list: false, cancellationToken), name, content, length, cancellationToken, uploadId);
+
     // ───────────────────────────── To-dos ─────────────────────────────
 
     /// <summary>

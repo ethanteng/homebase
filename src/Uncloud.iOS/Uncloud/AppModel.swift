@@ -364,7 +364,19 @@ final class AppModel {
 
     /// Opens a file in Quick Look, downloading it first unless it's here already and unchanged.
     func open(_ entry: LibraryEntry) {
-        guard case .files(let account) = phase, let client else { return }
+        guard let client else { return }
+        open(entry, by: client.downloadRequest(for: entry.path))
+    }
+
+    /// The same, of a file attached to somebody else's note, which isn't in My files: by what the note's editor says to ask
+    /// for. It's fetched each time, as nothing here says whether it's changed.
+    func open(theirs path: String, from: String) {
+        guard let client, let request = client.sharedNoteFileRequest(from) else { return }
+        open(LibraryEntry(name: (path as NSString).lastPathComponent, path: path, isDirectory: false, size: nil, modifiedAt: .now), by: request)
+    }
+
+    private func open(_ entry: LibraryEntry, by request: URLRequest) {
+        guard case .files(let account) = phase else { return }
         cancelOpening()
         openingFailure = nil
         let cache = self.cache(for: account)
@@ -376,9 +388,7 @@ final class AppModel {
         let transfers = self.transfers
         openTask = Task {
             do {
-                let downloaded = try await transfers.download(
-                    client.downloadRequest(for: entry.path), expectedBytes: entry.size
-                ) { received, expected in
+                let downloaded = try await transfers.download(request, expectedBytes: entry.size) { received, expected in
                     Task { @MainActor in self.progress(of: entry, received: received, expected: expected) }
                 }
                 let file = try cache.keep(downloaded, for: entry)

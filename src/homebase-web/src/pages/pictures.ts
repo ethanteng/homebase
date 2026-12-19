@@ -4,25 +4,36 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { pageSchema } from "./schema";
 
-// Pictures on their way into a note (docs/notes.md, Pictures). Each is shown where it's going while it
-// uploads, beside the page rather than in it, so a page saved meanwhile never names a picture that isn't
-// there yet. It's in the note once it's arrived.
+// Pictures and files on their way into a note (docs/notes.md, Pictures and Files). Each is shown where it's going
+// while it uploads, beside the page rather than in it, so a page saved meanwhile never names one that isn't there
+// yet. It's in the note once it's arrived.
 
-/** A picture on its way: what it is, and why it isn't coming, if it isn't. */
+/** A file that's in My files already, to be copied from there. */
+export interface MyFile {
+  path: string;
+  name: string;
+  size: number;
+}
+
+/** A picture or a file on its way: what it is, and why it isn't coming, if it isn't. */
 export interface Arriving {
   id: string;
-  file: File;
+  what: "picture" | "file";
+  name: string;
+  from: File | MyFile;
   /** The picture itself, to show meanwhile, where this browser can draw it. */
   preview: string | null;
   failed: string | null;
 }
 
-/** What to pick from, for choosing a picture: what the host takes (Homebase.Core/Notes/NotePictures). */
-export const PICTURES = "image/jpeg,image/png,image/gif,image/webp,image/avif,image/heic,image/heif,.heic,.heif";
-
-/** Whether a file is a picture the host takes. A browser may not know a HEIC for one, but its name says. */
-export const isPicture = (file: File) =>
-  /^image\/(jpeg|png|gif|webp|avif|heic|heif)$/.test(file.type) || (file.type === "" && /\.(heic|heif|avif)$/i.test(file.name));
+/**
+ * Whether a file is a picture the host shows (Homebase.Core/Notes/NotePictures). A browser may not know a HEIC for one,
+ * but its name says.
+ */
+export const isPicture = (file: File | MyFile) =>
+  file instanceof File
+    ? /^image\/(jpeg|png|gif|webp|avif|heic|heif)$/.test(file.type) || (file.type === "" && /\.(heic|heif|avif)$/i.test(file.name))
+    : /\.(jpe?g|png|gif|webp|avif|heic|heif)$/i.test(file.name);
 
 const DRAWN = /^image\/(jpeg|png|gif|webp|avif)$/;
 /** A larger one is shown by its name while it uploads. */
@@ -39,14 +50,15 @@ export function previewOf(file: File): Promise<string | null> {
   });
 }
 
-type Placing = { show: Arriving; at?: number } | { drop: string };
+/** One let go of can leave something this long where it was shown, which whatever else was on its way there goes after. */
+type Placing = { show: Arriving; at?: number } | { drop: string; left?: number };
 const places = new PluginKey<DecorationSet>("arriving pictures");
 
 /** Shows pictures where they're going, keeping their places as the page is typed in around them. */
 export function arrivingPictures(act: { retry: (id: string) => void; forget: (id: string) => void }): Plugin<DecorationSet> {
-  const draw = (picture: Arriving) => () => {
-    const box = document.createElement("div");
-    box.className = `page-arriving${picture.failed === null ? "" : " failed"}`;
+  const draw = (picture: Arriving, inWords: boolean) => () => {
+    const box = document.createElement(inWords ? "span" : "div");
+    box.className = `page-arriving${inWords ? " in-words" : ""}${picture.failed === null ? "" : " failed"}`;
     if (picture.preview !== null) {
       const image = document.createElement("img");
       image.src = picture.preview;
@@ -55,28 +67,34 @@ export function arrivingPictures(act: { retry: (id: string) => void; forget: (id
     }
     const said = document.createElement("span");
     said.setAttribute("role", picture.failed === null ? "status" : "alert");
-    said.textContent = picture.failed ?? `Adding ${picture.file.name || "picture"}…`;
+    // Why one isn't coming may not say which it is.
+    said.textContent = picture.failed === null ? `Adding ${picture.name || picture.what}…`
+      : picture.what === "file" ? `${picture.name}: ${picture.failed}` : picture.failed;
     box.append(said);
-    if (picture.failed !== null)
-      for (const [words, does] of [["Try again", act.retry], ["Remove", act.forget]] as const) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "button secondary";
-        button.textContent = words;
-        button.addEventListener("click", () => does(picture.id));
-        box.append(button);
-      }
+    const offered = picture.failed !== null ? ([["Try again", act.retry], ["Remove", act.forget]] as const)
+      : picture.what === "file" ? ([["Cancel", act.forget]] as const) : [];
+    for (const [words, does] of offered) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button secondary";
+      button.textContent = words;
+      button.addEventListener("click", () => does(picture.id));
+      box.append(button);
+    }
     return box;
   };
-  const shownAt = (at: number, picture: Arriving) =>
-    Decoration.widget(at, draw(picture), {
+  const shownAt = (doc: PageNode, at: number, picture: Arriving) => {
+    const inWords = doc.resolve(at).parent.inlineContent;
+    return Decoration.widget(at, draw(picture, inWords), {
       id: picture.id,
       picture,
-      side: 1,
-      key: `${picture.id}:${picture.preview === null ? "" : "shown"}:${picture.failed ?? ""}`,
+      // What's typed on from where a file was added goes after it, as it would once it's there.
+      side: inWords ? -1 : 1,
+      key: `${picture.id}:${picture.preview === null ? "" : "shown"}:${picture.failed ?? ""}:${inWords}`,
       stopEvent: () => true,
       ignoreSelection: true,
     });
+  };
   return new Plugin<DecorationSet>({
     key: places,
     state: {
@@ -89,7 +107,7 @@ export function arrivingPictures(act: { retry: (id: string) => void; forget: (id
         for (const id of lost) {
           const [was] = before.find(undefined, undefined, (spec) => spec.id === id);
           const picture = (was?.spec as { picture?: Arriving } | undefined)?.picture;
-          if (was && picture) set = set.add(tr.doc, [shownAt(afterBlock(now, tr.mapping.map(was.from)), picture)]);
+          if (was && picture) set = set.add(tr.doc, [shownAt(tr.doc, afterBlock(now, tr.mapping.map(was.from)), picture)]);
         }
         const placing = tr.getMeta(places) as Placing | undefined;
         if (!placing) return set;
@@ -97,12 +115,18 @@ export function arrivingPictures(act: { retry: (id: string) => void; forget: (id
         const there = set.find(undefined, undefined, (spec) => spec.id === id);
         // Read first: taking out one that's in a list or a quote empties what was found.
         const was = there[0]?.from;
-        const left = set.remove(there);
-        if ("drop" in placing) return left;
+        let left = set.remove(there);
+        if ("drop" in placing) {
+          if (was === undefined || !placing.left) return left;
+          const after = left.find(was, was).filter((one) => one.from === was);
+          const pictures = after.map((one) => (one.spec as { picture: Arriving }).picture);
+          left = left.remove(after);
+          return left.add(tr.doc, pictures.map((picture) => shownAt(tr.doc, was + placing.left!, picture)));
+        }
         const at = was ?? placing.at;
         if (at === undefined) return left;
         const { show } = placing;
-        return left.add(tr.doc, [shownAt(at, show)]);
+        return left.add(tr.doc, [shownAt(tr.doc, at, show)]);
       },
     },
     props: { decorations: (state) => places.getState(state) },
@@ -116,23 +140,57 @@ export function afterBlock(state: EditorState, at: number): number {
   return where.pos;
 }
 
+/** Where a file goes that's added at some place in the page: there, among the words, or after what it can't be in. */
+export function inWords(state: EditorState, at: number): number {
+  const where = state.doc.resolve(Math.min(Math.max(at, 0), state.doc.content.size));
+  return where.parent.type === pageSchema.nodes.paragraph ? where.pos : afterBlock(state, at);
+}
+
 export const showArriving = (tr: Transaction, show: Arriving, at?: number) => tr.setMeta(places, { show, at } satisfies Placing);
-export const dropArriving = (tr: Transaction, id: string) => tr.setMeta(places, { drop: id } satisfies Placing);
+export const dropArriving = (tr: Transaction, id: string, left?: number) => tr.setMeta(places, { drop: id, left } satisfies Placing);
+
+const placeOf = (state: EditorState, id: string) =>
+  places.getState(state)?.find(undefined, undefined, (spec) => spec.id === id)[0]?.from ?? null;
 
 /**
  * Puts a picture that's arrived where it was shown, in a paragraph of its own: the empty one ahead of it,
  * if there is one. Null when its place has gone, taken out along with what was around it.
  */
 export function putPicture(state: EditorState, id: string, src: string): Transaction | null {
-  const [there] = places.getState(state)?.find(undefined, undefined, (spec) => spec.id === id) ?? [];
-  if (!there) return null;
-  const tr = dropArriving(state.tr, id);
-  const where = state.doc.resolve(there.from);
+  const at = placeOf(state, id);
+  return at === null ? null : putLine(dropArriving(state.tr, id), at, pageSchema.nodes.image.create({ src }));
+}
+
+/** Puts something in a line of its own between others, in place of an empty one ahead of it. */
+function putLine(tr: Transaction, at: number, what: PageNode): Transaction {
+  const where = tr.doc.resolve(at);
   const paragraph = pageSchema.nodes.paragraph;
-  const picture: PageNode = paragraph.create(null, pageSchema.nodes.image.create({ src }));
+  const line: PageNode = paragraph.create(null, what);
   const ahead = where.nodeBefore;
-  const from = ahead?.type === paragraph && ahead.content.size === 0 && where.parent.childCount > 1 ? there.from - ahead.nodeSize : there.from;
+  const from = ahead?.type === paragraph && ahead.content.size === 0 && where.parent.childCount > 1 ? at - ahead.nodeSize : at;
   // Somewhere to go on typing, under it.
-  const after = where.nodeAfter ? [picture] : [picture, paragraph.create()];
-  return tr.replaceWith(from, there.from, after);
+  const after = where.nodeAfter ? [line] : [line, paragraph.create()];
+  return tr.replaceWith(from, at, after);
+}
+
+/**
+ * Puts a file that's arrived where it was shown: among the words there, kept apart from those either side of it, or
+ * in a line of its own. Null when its place has gone.
+ */
+export function putFile(state: EditorState, id: string, href: string, name: string): Transaction | null {
+  const at = placeOf(state, id);
+  if (at === null) return null;
+  const file = pageSchema.nodes.file.create({ href, name });
+  const where = state.doc.resolve(at);
+  if (!where.parent.inlineContent) return putLine(dropArriving(state.tr, id), at, file);
+  const { nodeBefore, nodeAfter } = where;
+  const apart = (node: PageNode | null, edge: RegExp) => node !== null && node.type !== pageSchema.nodes.hard_break && !edge.test(node.text ?? "");
+  const put = [
+    ...(apart(nodeBefore, /[\s([{“‘"']$/) ? [pageSchema.text(" ")] : []),
+    file,
+    // And somewhere to go on typing from.
+    ...(nodeAfter === null || apart(nodeAfter, /^[\s.,;:!?)\]}”’"']/) ? [pageSchema.text(" ")] : []),
+  ];
+  const long = put.reduce((size, node) => size + node.nodeSize, 0);
+  return dropArriving(state.tr, id, long).insert(at, put);
 }
