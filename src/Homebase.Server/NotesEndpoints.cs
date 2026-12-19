@@ -344,7 +344,8 @@ internal static class NotesEndpoints
             return Results.Ok(new
             {
                 html = PageDocument.Unlabelled(read.Html), kind = PageAnswers.Kind(read.Kind), editable, favorite,
-                files, attachmentFolder
+                files,
+                attachmentFolder
             });
         });
 
