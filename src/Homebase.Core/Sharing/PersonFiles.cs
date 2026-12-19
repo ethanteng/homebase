@@ -365,7 +365,15 @@ public sealed class PersonFiles(
     {
         var to = At(destination, ShareAccess.Edit);
         var copied = new List<EditedEntry>();
-        foreach (var (from, its) in ByOwner(paths))
+        var groups = ByOwner(paths);
+        if (groups.Count > 1)
+        {
+            long needed = 0;
+            foreach (var (from, its) in groups)
+                Check(from, to, () => needed += to.Library.ValidateCopyFrom(from.Library, its, to.Path, cancellationToken));
+            to.Library.RequireCopySpace(needed);
+        }
+        foreach (var (from, its) in groups)
             copied.AddRange(await CopyAsync(from, its, to, cancellationToken));
         return copied;
     }
@@ -392,6 +400,21 @@ public sealed class PersonFiles(
                 if (HasSynced(me, path.Trim('/')))
                     throw new LibraryException($"“{NameOf(path)}”, or something in it, syncs with your computers, so it can’t be moved to "
                         + "somebody else’s files. Copy it there instead.", "conflict");
+        if (groups.Count > 1)
+        {
+            long needed = 0;
+            foreach (var (from, its) in groups)
+            {
+                if (from.Owner.Id == to.Owner.Id)
+                    Check(from, to, () => from.Library.ValidateMove(its, to.Path, Synced(from.Owner)));
+                else
+                {
+                    Check(from, from, () => from.Library.ValidateDelete(its, Synced(from.Owner)));
+                    Check(from, to, () => needed += to.Library.ValidateCopyFrom(from.Library, its, to.Path, cancellationToken));
+                }
+            }
+            to.Library.RequireCopySpace(needed);
+        }
         var done = new List<EditedEntry>();
         foreach (var (from, its) in groups)
         {
@@ -450,7 +473,11 @@ public sealed class PersonFiles(
     public async Task<int> DeleteAsync(IReadOnlyList<string>? paths, CancellationToken cancellationToken)
     {
         var count = 0;
-        foreach (var (from, its) in ByOwner(paths, "delete")) count += await DeleteAsync(from, its, cancellationToken);
+        var groups = ByOwner(paths, "delete");
+        if (groups.Count > 1)
+            foreach (var (from, its) in groups)
+                Check(from, from, () => from.Library.ValidateDelete(its, Synced(from.Owner)));
+        foreach (var (from, its) in groups) count += await DeleteAsync(from, its, cancellationToken);
         return count;
     }
 
@@ -560,10 +587,22 @@ public sealed class PersonFiles(
         try { return await ask(); }
         catch (LibraryException error) when (!place.IsOwn && error.Code == "busy")
         {
-            throw new LibraryException("Uncloud is still bringing files into one of these folders, so nothing there can be changed yet. "
-                + "Try again once that’s finished.", "busy");
+            throw HiddenBusy();
         }
     }
+
+    private static void Check(FilePlace from, FilePlace to, Action check)
+    {
+        try { check(); }
+        catch (LibraryException error) when ((!from.IsOwn || !to.IsOwn) && error.Code == "busy")
+        {
+            throw HiddenBusy();
+        }
+    }
+
+    private static LibraryException HiddenBusy() =>
+        new("Uncloud is still bringing files into one of these folders, so nothing there can be changed yet. "
+            + "Try again once that’s finished.", "busy");
 
     private static bool Within(string path, string folder) => path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal);
 

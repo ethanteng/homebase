@@ -741,6 +741,23 @@ public sealed class FileSharesTests : IAsyncLifetime
         Assert.Equal("late", File.ReadAllText(On("sam", "Papers/Late.txt")));
     }
 
+    [Theory]
+    [InlineData("copy")]
+    [InlineData("move")]
+    [InlineData("delete")]
+    public async Task Mixed_owner_batches_validate_every_path_before_doing_anything(string operation)
+    {
+        var address = await FamilyPhotos("edit");
+        Directory.CreateDirectory(On("sam", "Copies"));
+        await Refused(HttpStatusCode.NotFound, Do(_sam, operation, new
+        {
+            paths = new[] { "Papers/Lease.pdf", $"{address}/missing.txt" }, destination = "Copies"
+        }));
+        Assert.True(Has("sam", "Papers/Lease.pdf"));
+        Assert.False(Has("sam", "Copies/Lease.pdf"));
+        Assert.Empty(await Trash(_sam));
+    }
+
     [Fact]
     public async Task The_number_on_the_icon_has_files_only_for_an_app_that_shows_them()
     {

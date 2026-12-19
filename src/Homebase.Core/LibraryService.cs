@@ -131,16 +131,9 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var items = from.Items(paths);
             var folder = Folder(destination);
-            from.AwayFromImport(items, null, "copied");
-            AwayFromImport([], folder, "copied");
-            var needed = items.Sum(item => Measure(item, cancellationToken).Bytes);
-            var free = Space(root)?.FreeBytes;
-            if (!Storage.Fits(needed, free))
-                throw new LibraryException(
-                    $"This would copy {Storage.Describe(needed)} and only {Storage.Describe(free!.Value)} is free on "
-                    + "your Uncloud drive. Make some room, or copy less at once.", "unavailable");
+            var items = CopyItems(from, paths, folder);
+            RequireCopySpace(items.Sum(item => Measure(item, cancellationToken).Bytes));
 
             var metadata = Path.GetDirectoryName(PathPolicy.PrepareMetadata(root))!;
             var copied = new List<EditedEntry>();
@@ -169,6 +162,27 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         finally { _edits.Release(); }
     }
 
+    // Mixed-owner requests validate every group before any group starts to change the filesystem.
+    internal long ValidateCopyFrom(LibraryService from, IReadOnlyList<string>? paths, string? destination, CancellationToken cancellationToken) =>
+        CopyItems(from, paths, Folder(destination)).Sum(item => Measure(item, cancellationToken).Bytes);
+
+    private IReadOnlyList<Item> CopyItems(LibraryService from, IReadOnlyList<string>? paths, string folder)
+    {
+        var items = from.Items(paths);
+        from.AwayFromImport(items, null, "copied");
+        AwayFromImport([], folder, "copied");
+        return items;
+    }
+
+    internal void RequireCopySpace(long needed)
+    {
+        var free = Space(root)?.FreeBytes;
+        if (!Storage.Fits(needed, free))
+            throw new LibraryException(
+                $"This would copy {Storage.Describe(needed)} and only {Storage.Describe(free!.Value)} is free on "
+                + "your Uncloud drive. Make some room, or copy less at once.", "unavailable");
+    }
+
     /// <summary>
     /// Moves files and folders into another folder. A name already taken there is kept, and the
     /// arrival becomes “name 2”. Something already in that folder stays where it is.
@@ -188,15 +202,8 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var items = Items(paths);
             var folder = Folder(destination);
-            AwayFromImport(items, folder, "moved");
-            foreach (var item in items)
-            {
-                if (item.IsDirectory && (folder == item.FullPath || folder.StartsWith(item.FullPath + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
-                    throw new LibraryException($"“{item.Name}” can’t be moved into itself.");
-                KeepSynced(item, synced, "moved");
-            }
+            var items = MoveItems(paths, folder, synced);
 
             var done = new List<EditedEntry>();
             foreach (var item in items)
@@ -211,6 +218,22 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             return done;
         }
         finally { _edits.Release(); }
+    }
+
+    internal void ValidateMove(IReadOnlyList<string>? paths, string? destination, IReadOnlyCollection<string> synced) =>
+        MoveItems(paths, Folder(destination), synced);
+
+    private IReadOnlyList<Item> MoveItems(IReadOnlyList<string>? paths, string folder, IReadOnlyCollection<string> synced)
+    {
+        var items = Items(paths);
+        AwayFromImport(items, folder, "moved");
+        foreach (var item in items)
+        {
+            if (item.IsDirectory && (folder == item.FullPath || folder.StartsWith(item.FullPath + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+                throw new LibraryException($"“{item.Name}” can’t be moved into itself.");
+            KeepSynced(item, synced, "moved");
+        }
+        return items;
     }
 
     /// <summary>
@@ -297,9 +320,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         IReadOnlyList<string>? paths, IReadOnlyCollection<string> synced, CancellationToken cancellationToken, Action<string>? deleted,
         ICollection<string>? kept)
     {
-        var items = Items(paths);
-        AwayFromImport(items, null, "deleted");
-        foreach (var item in items) KeepSynced(item, synced, "deleted");
+        var items = DeleteItems(paths, synced);
         var bin = BinFolder();
         Purge(bin);
         foreach (var item in items)
@@ -310,6 +331,17 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             deleted?.Invoke(item.Relative);
         }
         return items.Count;
+    }
+
+    internal void ValidateDelete(IReadOnlyList<string>? paths, IReadOnlyCollection<string> synced) =>
+        DeleteItems(paths, synced);
+
+    private IReadOnlyList<Item> DeleteItems(IReadOnlyList<string>? paths, IReadOnlyCollection<string> synced)
+    {
+        var items = Items(paths);
+        AwayFromImport(items, null, "deleted");
+        foreach (var item in items) KeepSynced(item, synced, "deleted");
+        return items;
     }
 
     /// <summary>
