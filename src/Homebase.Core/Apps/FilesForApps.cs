@@ -72,19 +72,20 @@ public sealed class FilesForApps(HostService host, UserWorkspaces workspaces, Us
         bool Allowed(string path) => may(path) && (within.Length == 0 || PageSource.Inside(path, within));
 
         // By name as My files finds them, wherever the words are in it; and then by what's in them.
-        var named = library.Search(within, query, cancellationToken).Entries.Where(entry => Allowed(entry.Path)).ToList();
+        var named = library.Search(within, query, cancellationToken, Allowed).Entries;
         var inside = new Dictionary<string, FileFound>(StringComparer.Ordinal);
         var reading = 0;
         FilesIndex? index = null;
         if (caller.App.May.Files == AppFiles.Contents)
         {
             index = IndexOf(caller.Person);
-            reading = await index.LookAsync(cancellationToken);
-            if (reading > 0) Wake();
+            // Told only of what it may have, or it could tell that something new is in a folder it's kept out of.
+            (var any, reading) = await index.LookAsync(Allowed, cancellationToken);
+            if (any > 0) Wake();
             for (var waited = TimeSpan.Zero; reading is > 0 and <= AFew && waited < WaitForNew; waited += TimeSpan.FromMilliseconds(100))
             {
                 await Task.Delay(100, cancellationToken);
-                reading = await index.LookAsync(cancellationToken);
+                reading = (await index.LookAsync(Allowed, cancellationToken)).Allowed;
             }
             foreach (var one in await index.FindAsync(query, Allowed, MostMatching, cancellationToken)) inside[one.Path] = one;
         }

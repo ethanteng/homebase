@@ -39,9 +39,15 @@ public sealed class FileFollowers(ShareLinks links, ShareComments comments, Note
     /// by a link or because it's shared with them, or has commented on it, or on something in it.
     /// </summary>
     public bool HasMore(string ownerId, string path) =>
-        links.Reaching(ownerId, path).Count > 0
-        || links.List(ownerId).Any(link => link.Paths.Any(shared => Within(shared, path)))
-        || shares.By(ownerId).Any(share => Within(share.Path, path) || Within(path, share.Path))
+        links.Reaching(ownerId, path).Count > 0 || shares.By(ownerId).Any(share => Within(path, share.Path)) || HasItsOwn(ownerId, path);
+
+    /// <summary>
+    /// Whether any of that is of the thing itself, or of something in it, and so ends with it. A folder it's in that's
+    /// shared goes on being shared without it.
+    /// </summary>
+    public bool HasItsOwn(string ownerId, string path) =>
+        links.List(ownerId).Any(link => link.Paths.Any(shared => Within(shared, path)))
+        || shares.By(ownerId).Any(share => Within(share.Path, path))
         || comments.Any(ownerId, path);
 
     /// <summary>Whether anybody can see something of this account's by a link, to it or to a folder it's in.</summary>
