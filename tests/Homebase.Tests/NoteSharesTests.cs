@@ -233,6 +233,26 @@ public sealed class NoteSharesTests : IAsyncLifetime
         Assert.Equal(1, (await Read(await _priya.GetAsync("/api/notes/shared/new"))).GetProperty("notes").GetInt32());
     }
 
+    [Theory]
+    [InlineData("view")]
+    [InlineData("edit")]
+    public async Task A_note_does_not_share_a_separate_notebook_with_the_same_name(string access)
+    {
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Private" }));
+        var path = await Note(_sam, "Private", rest: "<p><a href=\"Private/Secret.html\">A link</a></p>");
+        await Note(_sam, "Secret", "Notes/Private");
+        var root = await TestHost.UserRootAsync(_sam);
+        File.WriteAllBytes(Path.Combine(root, "Notes", "Private", "secret.jpg"), [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4]);
+        var picture = await Read(await _sam.PostAsync($"/api/notes/pictures?path={Query(path)}&name=tram.jpg", Picture()));
+        await Read(await Share(_sam, path, "priya", access));
+        var address = Text(Assert.Single(await Notes(_priya)), "path");
+        var files = $"/api/notes/shared/page-file?page={Query(address)}&src=";
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _priya.GetAsync(files + Query("Private/secret.jpg"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _priya.GetAsync(files + Query("Private/Secret.html") + "&download=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _priya.GetAsync(files + Query(Text(picture, "src")))).StatusCode);
+    }
+
     [Fact]
     public async Task A_notebook_is_shared_with_all_thats_in_it_and_nothing_thats_not()
     {

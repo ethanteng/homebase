@@ -351,7 +351,7 @@ internal static class NotesEndpoints
         {
             var reached = everybody.For(user.Account).Reach(page);
             var library = reached.Workspace.Library;
-            var target = PageSource.Resolve(reached.Path, src) is { } resolved && reached.Holds(resolved)
+            var target = PageSource.Resolve(reached.Path, src) is { } resolved && await reached.HoldsAsync(resolved, cancellationToken)
                 && library.Find(resolved) is { IsDirectory: false } found && found.Path == resolved
                     ? resolved
                     : throw new LibraryException("That isn’t in what’s shared with you.", "not_found");

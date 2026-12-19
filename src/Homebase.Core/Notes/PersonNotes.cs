@@ -44,8 +44,9 @@ public sealed record ReachedPage(
     /// and whatever's in its notebook when that's shared. A folder of a whole other app's notes, which notes straight in it
     /// have for a notebook, holds other notebooks too, so being in there isn't enough.
     /// </summary>
-    public bool Holds(string file) => PageSource.Companions(Path).Any(folder => PageSource.Inside(file, folder))
-        || (Notebook?.Contains('/') == true && PageSource.Inside(file, Notebook));
+    public async Task<bool> HoldsAsync(string file, CancellationToken cancellationToken) =>
+        (Notebook?.Contains('/') == true && PageSource.Inside(file, Notebook))
+        || await Workspace.Library.HoldsBesidePageAsync(Path, file, cancellationToken);
 
     public bool CanEdit => Access == ShareAccess.Edit;
     public bool CanComment => Access >= ShareAccess.Comment;

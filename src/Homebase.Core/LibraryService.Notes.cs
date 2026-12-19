@@ -756,6 +756,22 @@ public sealed partial class LibraryService
             : null;
     }
 
+    /// <summary>Whether a file belongs to a page's actual companion folders.</summary>
+    internal async Task<bool> HoldsBesidePageAsync(string path, string file, CancellationToken cancellationToken)
+    {
+        if (!PageSource.Companions(path).Any(folder => PageSource.Inside(file, folder))) return false;
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var page = PathPolicy.Resolve(root, path);
+            var html = PageSource.Read(await ReadPage(page, cancellationToken)).Html;
+            var stem = Path.GetFileNameWithoutExtension(page);
+            var folder = Path.GetDirectoryName(page)!;
+            return Beside(page, html).Any(suffix => PageSource.Inside(file, Relative(Path.Combine(folder, stem + suffix))));
+        }
+        finally { _gate.Release(); }
+    }
+
     /// <summary>
     /// The folders beside a page that are its own, by what their names add to its: “ files”, where Uncloud keeps a note's
     /// pictures and what was attached to it, unless it's a notebook somebody called that (<see cref="CanKeepPicturesIn"/>);
