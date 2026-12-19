@@ -197,6 +197,7 @@ final class AppModel {
             // And reminders of their own events and to-dos, made here, from what the host says is coming; and the number on
             // the icon, of whatever this phone is told of.
             await PhoneNotifications.reminders.begin(client)
+            guard self.client?.address == client.address, self.client?.token == client.token else { return }
             PhoneReminders.shared.begin(client)
             PhoneReminders.scheduleBackground()
             PhoneBadge.shared.begin(client)
