@@ -957,10 +957,13 @@ app.MapGet("/api/files/file", (string path, HttpContext context, CurrentUser use
 // came from, which decides whether it can be changed, and which version it is, as an ETag.
 app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
 {
-    var page = await workspaces.For(user.Account).Library.ReadPageAsync(path, cancellationToken);
-    context.Response.Headers.ETag = page.Tag;
-    if (PageAnswers.AlreadyHas(context, page.Tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable });
+    var library = workspaces.For(user.Account).Library;
+    var page = await library.ReadPageAsync(path, cancellationToken);
+    var files = library.AttachedTo(path, page.Html, out var attachmentFolder);
+    var tag = PageAnswers.WithFiles(page.Tag, attachmentFolder, files);
+    context.Response.Headers.ETag = tag;
+    if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable, files, attachmentFolder });
 });
 
 // A page saved from the editor, in place of the version it was opened as, named in If-Match. One that saves as it's typed
@@ -968,7 +971,7 @@ app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUs
 app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext context, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
 {
     var workspace = workspaces.For(user.Account);
-    var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", context.Request.Headers.IfMatch.ToString(),
+    var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()),
         request.Sitting, request.Number, cancellationToken, today: Homebase.Core.Notes.NotesService.Day(request.Today),
         supportsTaskPlans: request.SupportsTaskPlans,
         supportsTaskTurns: request.SupportsTaskTurns);
@@ -1289,11 +1292,12 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     var page = await library.ReadPageAsync(inside, cancellationToken);
     var editable = link.CanEdit && page.Editable;
     // Access can change without changing the page bytes.
-    var tag = PageAnswers.SharedTag(page.Tag, editable);
+    var files = library.AttachedTo(inside, page.Html, out var attachmentFolder);
+    var tag = PageAnswers.WithFiles(PageAnswers.SharedTag(page.Tag, editable), attachmentFolder, files);
     context.Response.Headers.CacheControl = "private, no-cache";
     context.Response.Headers.ETag = tag;
     if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), editable });
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), editable, files, attachmentFolder });
 });
 
 // A page saved by somebody with a link that lets people edit, exactly as its owner saves one: in

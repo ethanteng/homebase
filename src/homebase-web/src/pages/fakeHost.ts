@@ -106,6 +106,10 @@ export class FakeHost {
     return { etag: page.etag, merged: html !== sent };
   }
 
+  /** What a note calls something kept beside it. */
+  private beside = (path: string, name: string) =>
+    `${encodeURIComponent(path.slice(path.lastIndexOf("/") + 1, -5))}%20files/${encodeURIComponent(name)}`;
+
   private async through<T>(what: string, work: () => T): Promise<T> {
     this.asked.push(what);
     await this.before?.(what);
@@ -164,7 +168,17 @@ export class FakeHost {
         addPicture: (path, picture) =>
           this.through(`picture ${path}`, () => {
             this.page(path);
-            return `${encodeURIComponent(path.slice(path.lastIndexOf("/") + 1, -5))}%20files/${encodeURIComponent(picture.name)}`;
+            return this.beside(path, picture.name);
+          }),
+        addFile: (path, file) =>
+          this.through(`file ${path}`, () => {
+            this.page(path);
+            return { src: this.beside(path, file.name), size: file.size };
+          }),
+        copyMine: (path, from, what) =>
+          this.through(`copy ${from.path} to ${path} as a ${what}`, () => {
+            this.page(path);
+            return { src: this.beside(path, from.name), size: from.size };
           }),
         name: (path) =>
           this.through(`name ${path}`, () => {

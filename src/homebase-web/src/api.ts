@@ -833,6 +833,10 @@ export interface PageData {
   etag: string;
   /// Whether somebody has made it a favorite, where that isn't said in the page: one that's another person's.
   favorite?: boolean;
+  /// How large each file attached to it is, by what the page calls it, of those that are there.
+  files?: { href: string; size: number }[];
+  /// The actual companion folder when the page names it, including for shared aliases.
+  attachmentFolder?: string | null;
 }
 
 /** A page saved from a version that has changed since. */

@@ -23,7 +23,7 @@ export function noteWords(doc: PageNode): { title: string; words: string } {
   let length = 0;
   doc.descendants((node) => {
     if (!node.isTextblock) return title === null || length <= SHOWN;
-    const said = oneLine(node.textBetween(0, node.content.size, " ", " "));
+    const said = oneLine(node.textBetween(0, node.content.size, " ", (leaf) => (leaf.type.name === "file" ? (leaf.attrs.name as string) : " ")));
     if (!said) return false;
     if (title === null && node.type.name === "heading") title = said;
     else if (length <= SHOWN) {

@@ -26,6 +26,11 @@ export function pageText(doc: PageNode): PageText {
       const words = node.text ?? "";
       for (let index = 0; index < words.length; index++) at.push(pos + index);
       text += words;
+    } else if (node.type.name === "file") {
+      // Its name is in the page's words, all of it in the one place.
+      const name = node.attrs.name as string;
+      for (let index = 0; index < name.length; index++) at.push(pos);
+      text += name;
     } else if ((node.isBlock || node.type.name === "hard_break" || node.type.name === "image") && text.length > 0 && !text.endsWith("\n")) {
       text += "\n";
       at.push(pos);

@@ -327,8 +327,15 @@ public sealed partial class NotesService : IDisposable
 
     /// <summary>Keeps a picture beside a note.</summary>
     public async Task<NotePicture> AddPictureAsync(
-        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null) =>
-        await _library.AddPictureAsync(await PageAsync(path, list: false, cancellationToken), name, content, length, cancellationToken, uploadId);
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null,
+        Func<Task<(FileStream Stream, string Name)>>? openSource = null) =>
+        await _library.AddPictureAsync(await PageAsync(path, list: false, cancellationToken), name, content, length, cancellationToken, uploadId, openSource);
+
+    /// <summary>Attaches a file to a note, keeping it beside it.</summary>
+    public async Task<NoteFile> AttachFileAsync(
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null,
+        Func<Task<(FileStream Stream, string Name)>>? openSource = null) =>
+        await _library.AttachFileAsync(await PageAsync(path, list: false, cancellationToken), name, content, length, cancellationToken, uploadId, openSource);
 
     // ───────────────────────────── To-dos ─────────────────────────────
 

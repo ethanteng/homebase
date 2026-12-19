@@ -117,6 +117,40 @@ body {
 .page-notice {
   margin: 8px 16px;
 }
+/* Under the words, rather than held at the foot of the screen, where the bar to write with is. */
+.page-sheet:has(+ .page-files) {
+  padding-bottom: 20px;
+}
+.page-files {
+  grid-template-columns: 1fr;
+  max-height: none;
+  margin-bottom: 40vh;
+  padding: 16px 20px;
+  overflow: visible;
+}
+.page-files li {
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface);
+}
+.page-files li > button {
+  min-height: 60px;
+  padding: 8px 14px;
+  color: var(--text);
+}
+.page-files li > button > svg {
+  color: var(--accent);
+}
+.page-files li > button:hover strong {
+  text-decoration: none;
+}
+.page-files strong {
+  font-size: 1rem;
+}
+.page-files small {
+  font-size: 0.88rem;
+}
 .file-loading {
   min-height: 60vh;
 }

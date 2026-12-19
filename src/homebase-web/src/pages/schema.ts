@@ -1,7 +1,8 @@
-import { Schema } from "prosemirror-model";
+import { DOMParser as PageParser, Schema } from "prosemirror-model";
 import type { DOMOutputSpec, Mark, Node as PageNode } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 import { readRepeat, writeRepeat } from "../repeats";
+import { attachedName } from "./files";
 import { allowedLink, allowedPicture } from "./urls";
 
 // What a page can hold, and so all that's ever shown of one: everything else in its markup is left
@@ -191,6 +192,17 @@ export const pageSchema = new Schema({
       // Shown by the page's own view of a picture. Written out without its address, so nothing is fetched from it.
       toDOM: (node): DOMOutputSpec => ["img", { alt: node.attrs.alt as string }],
     },
+    // A file attached to the page: one thing in the words, which are its name. A link around a picture is still that.
+    file: {
+      inline: true,
+      group: "inline",
+      atom: true,
+      draggable: false,
+      attrs: { href: { validate: "string" }, name: { validate: "string" } },
+      leafText: (node) => node.attrs.name as string,
+      // Drawn by the page's own view of one, as a picture is.
+      toDOM: (node): DOMOutputSpec => ["a", { "data-href": node.attrs.href as string }, node.attrs.name as string],
+    },
     hard_break: {
       inline: true,
       group: "inline",
@@ -245,3 +257,20 @@ export const pageSchema = new Schema({
 });
 
 export type { PageNode };
+
+/** A file link becomes an attachment only when it leads into this page's companion folder. */
+export function pageParser(attachmentFolder: () => string | null): PageParser {
+  return new PageParser(pageSchema, [
+    {
+      tag: "a[href]",
+      node: "file",
+      getAttrs: (dom) => {
+        const href = dom.getAttribute("href");
+        const its = attachedName(href, attachmentFolder());
+        if (its === null || dom.querySelector("img")) return false;
+        return { href: allowedLink(href), name: (dom.textContent ?? "").replace(/\s+/g, " ").trim() || its };
+      },
+    },
+    ...PageParser.fromSchema(pageSchema).rules,
+  ]);
+}

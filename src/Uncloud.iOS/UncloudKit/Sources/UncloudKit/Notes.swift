@@ -536,7 +536,31 @@ extension UncloudClient {
 
     /// Keeps a picture beside a note, from a file here. Sent again with the same id, it's the one that's there.
     public func addNotePicture(_ file: URL, named name: String, to path: String, id: String) async throws -> (Data, HTTPURLResponse) {
-        var request = request("POST", "/api/notes/pictures", items: [("path", path), ("name", name), ("uploadId", id)])
+        try await add(file, as: "pictures", named: name, to: path, id: id)
+    }
+
+    /// Attaches a file of any other kind to a note, the same way. A host from before there were any says nothing of use
+    /// about it, so what to do is said here.
+    public func addNoteFile(_ file: URL, named name: String, to path: String, id: String) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await add(file, as: "files", named: name, to: path, id: id)
+        guard [404, 405].contains(response.statusCode), (try? JSONSerialization.jsonObject(with: data)) == nil, let url = response.url,
+              let said = HTTPURLResponse(url: url, statusCode: 409, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])
+        else { return (data, response) }
+        return (Data(#"{"detail":"Update Uncloud on its computer to attach files to notes."}"#.utf8), said)
+    }
+
+    /// Asks for a file attached to somebody else's note, by the address the editor has for it, to keep on this phone. Nil
+    /// for an address of anything else.
+    public func sharedNoteFileRequest(_ from: String) -> URLRequest? {
+        guard from.hasPrefix("/api/notes/shared/page-file?"), !from.contains("#"), let url = URL(string: address.url.absoluteString + from) else { return nil }
+        var request = request("GET", "/api/notes/shared/page-file")
+        request.url = url
+        request.timeoutInterval = 120
+        return request
+    }
+
+    private func add(_ file: URL, as what: String, named name: String, to path: String, id: String) async throws -> (Data, HTTPURLResponse) {
+        var request = request("POST", "/api/notes/\(what)", items: [("path", path), ("name", name), ("uploadId", id)])
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         // What counts is that it keeps going: Funnel is not quick.
         request.timeoutInterval = 120

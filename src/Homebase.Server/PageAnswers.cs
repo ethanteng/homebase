@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Homebase.Core.Notes;
 using Homebase.Core.Pages;
 using Homebase.Core.Sharing;
 
@@ -13,6 +15,15 @@ internal static class PageAnswers
         context.Request.Headers.IfNoneMatch.Any(held => held is not null && held.Split(',', StringSplitOptions.TrimEntries)
             // Marked weak by a proxy that squeezed it on the way, it's the same page.
             .Any(one => (one.StartsWith("W/", StringComparison.Ordinal) ? one[2..] : one) == tag));
+
+    private const string Files = "-files-";
+
+    /// <summary>
+    /// Attachments can change independently of the page's bytes. With no files present, the content tag itself
+    /// represents the empty snapshot; saves also return a content-only tag, since they don't return file sizes.
+    /// </summary>
+    public static string WithFiles(string tag, string? folder, IReadOnlyList<AttachedFile> files) =>
+        files.Count == 0 ? tag : tag[..^1] + Files + PageSource.Tag(JsonSerializer.SerializeToUtf8Bytes(new { folder, files }))[1..];
 
     private const string Editable = "-edit\"";
 
@@ -32,6 +43,8 @@ internal static class PageAnswers
     /// <summary>The page's own version, from what an editor says it has: one it was shown, or one a save of its answered with.</summary>
     public static string OwnTag(string tag)
     {
+        var files = tag.LastIndexOf(Files, StringComparison.Ordinal);
+        if (files >= 0) tag = tag[..files] + '"';
         if (!tag.EndsWith(Editable, StringComparison.Ordinal)) return tag;
         var own = tag[..^Editable.Length];
         if (own.EndsWith(Favorite, StringComparison.Ordinal)) own = own[..^Favorite.Length];

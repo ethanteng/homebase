@@ -11,7 +11,7 @@ import {
   sharedPageUrl,
 } from "../api";
 import type { ShareAccess } from "../api";
-import { addPicture, isShared, makeNote, nameNote, saveSharedNote, saveSharedNoteCopy, sharedNoteFileUrl, sharedNoteUrl } from "../notesApi";
+import { addFile, addPicture, copyMine, isShared, makeNote, nameNote, saveSharedNote, saveSharedNoteCopy, sharedNoteFileUrl, sharedNoteUrl } from "../notesApi";
 import type { PageHost } from "./sitting";
 import { shown } from "./urls";
 
@@ -26,10 +26,11 @@ export const ownPages: PageHost = {
   load: (path, known) => loadPage(pageUrl(path), known),
   picture: (_page, _src, resolved) => fileUrl(resolved),
   file: (_page, _href, resolved) => (shown(resolved) ? fileUrl(resolved) : downloadUrl(resolved)),
+  download: (_page, _href, resolved) => downloadUrl(resolved),
   save: savePage,
   saveCopy: savePageCopy,
   days: (path) => NOTES.test(path) || LISTS.test(path),
-  notes: { has: (path) => NOTES.test(path), make: makeNote, addPicture },
+  notes: { has: (path) => NOTES.test(path), make: makeNote, addPicture, addFile, copyMine },
 };
 
 /** Other people's notes that whoever's signed in can change, as they were when last opened: the rest download nothing. */
@@ -54,6 +55,8 @@ export const ownNotes: PageHost = {
     !isShared(page) ? ownPages.file(page, href, resolved)
       : shown(resolved) ? sharedNoteFileUrl(page, href)
       : changeable.has(page) ? sharedNoteFileUrl(page, href, true) : null,
+  download: (page, href, resolved) =>
+    !isShared(page) ? downloadUrl(resolved) : changeable.has(page) ? sharedNoteFileUrl(page, href, true) : null,
   save: (path, ...rest) => (isShared(path) ? saveSharedNote : savePage)(path, ...rest),
   saveCopy: (path, ...rest) => (isShared(path) ? saveSharedNoteCopy : savePageCopy)(path, ...rest),
   shared: isShared,
@@ -75,6 +78,7 @@ export function sharedPages(token: string, access: ShareAccess): PageHost {
     picture: (page, src) => sharedPageFileUrl(token, page, src),
     file: (page, href, resolved) =>
       shown(resolved) ? sharedPageFileUrl(token, page, href) : editor ? sharedPageFileUrl(token, page, href, true) : null,
+    download: (page, href) => (editor ? sharedPageFileUrl(token, page, href, true) : null),
     shared: () => true,
     days: () => true,
     ...(editor && {

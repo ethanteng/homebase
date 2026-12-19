@@ -11,6 +11,11 @@ namespace Homebase.Core;
 /// <param name="Src">What the note calls it by: its address from the page.</param>
 public sealed record NotePicture(string Path, string Src);
 
+/// <summary>A file kept beside a note, attached to it.</summary>
+/// <param name="Path">Where it is in My files.</param>
+/// <param name="Src">What the note calls it by: its address from the page.</param>
+public sealed record NoteFile(string Path, string Src, long Size);
+
 /// <summary>A page that was made, or has a new name or place.</summary>
 /// <param name="Moved">What went where, the page and any folder of its own, for shared links and comments to follow.</param>
 /// <param name="Merged">As for <see cref="SavedPage"/>, of a page that had been made already.</param>
@@ -37,6 +42,12 @@ public sealed partial class LibraryService
     /// <summary>The largest picture a note takes.</summary>
     public const long LargestPicture = 50 * 1024 * 1024;
 
+    /// <summary>The largest file that can be attached to a note: as Chat takes, since it comes the same way.</summary>
+    public const long LargestAttached = 100 * 1024 * 1024;
+
+    /// <summary>How many attached files are looked up for one page. One with more shows the rest without their sizes.</summary>
+    private const int MostAttached = 500;
+
     /// <summary>How many pages' latest versions are remembered at once.</summary>
     private const int TrailsKept = 500;
 
@@ -57,8 +68,8 @@ public sealed partial class LibraryService
     /// <summary>The copies kept lately beside pages that had changed, by the sitting that asked and what it said.</summary>
     private readonly Dictionary<(string Source, string? ShareId, string? Sitting, string? ContentTag), string> _copies = new();
 
-    /// <summary>What the pictures added lately are called, by the note each is beside and the id it was sent with.</summary>
-    private readonly Dictionary<(string Note, Guid Upload), string> _pictures = new();
+    /// <summary>What the pictures and files added lately are called, by the note each is beside and the id it was sent with.</summary>
+    private readonly Dictionary<(string Note, Guid Upload), string> _added = new();
 
     /// <summary>
     /// What a folder at the top of My files is really called, or null when there isn't one. On a drive that ignores
@@ -527,25 +538,95 @@ public sealed partial class LibraryService
         finally { _edits.Release(); }
     }
 
-    /// <summary>
-    /// Keeps a picture beside a note, in the folder a note's pictures are in, and says what the note is to call it by.
-    /// It arrives the way an upload does, out of sight and held to the drive's room as it comes, and is put beside the
-    /// note only once it's whole and known to be a picture.
-    /// </summary>
-    /// <param name="uploadId">
-    /// Which picture this is, the same each time it's sent. One sent again by an editor that never heard it had arrived
-    /// is the one that's there, rather than another.
-    /// </param>
+    /// <summary>Keeps a picture beside a note once it's known to be one, and says what the note is to call it by.</summary>
+    /// <param name="uploadId">As for <see cref="KeepBesideAsync"/>.</param>
     public async Task<NotePicture> AddPictureAsync(
-        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null)
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null,
+        Func<Task<(FileStream Stream, string Name)>>? openSource = null)
     {
-        if (length > LargestPicture) throw TooLarge();
+        var kept = await KeepBesideAsync(path, name, content, length, LargestPicture, "A picture in a note", called => async arrived =>
+            NotePictures.Ending(await NotePictures.StartAsync(arrived, cancellationToken)) is { } ending
+                ? NotePictures.Name(called, ending, LongestTitleName)
+                : throw new LibraryException("Uncloud can’t show this picture. It shows JPEG, PNG, GIF, WebP, AVIF and HEIC.", "unreadable"),
+            uploadId, cancellationToken, openSource);
+        return new NotePicture(kept.Path, kept.Src);
+    }
+
+    /// <summary>Keeps a file of any kind but a web page beside a note, and says what the note is to call it by.</summary>
+    /// <param name="uploadId">As for <see cref="KeepBesideAsync"/>.</param>
+    public Task<NoteFile> AttachFileAsync(
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null,
+        Func<Task<(FileStream Stream, string Name)>>? openSource = null) =>
+        KeepBesideAsync(path, name, content, length, LargestAttached, "A file in a note", called =>
+        {
+            // Refused before it's sent, when it's to be.
+            var safe = NoteFiles.Name(called, LongestTitleName);
+            return _ => Task.FromResult(safe);
+        }, uploadId, cancellationToken, openSource);
+
+    /// <summary>
+    /// The files a page has attached that are there to be opened, with how large each is: those it links to in the folder
+    /// that's its own, by the address it has for each.
+    /// </summary>
+    public IReadOnlyList<AttachedFile> AttachedTo(string path, string html) => AttachedTo(path, html, out _);
+
+    public IReadOnlyList<AttachedFile> AttachedTo(string path, string html, out string? attachmentFolder)
+    {
+        var folder = Path.GetFileNameWithoutExtension(path) + PicturesSuffix;
+        attachmentFolder = null;
+        // Most pages have none, and needn't be read for it.
+        if (!html.Contains("href", StringComparison.OrdinalIgnoreCase)) return [];
+        var hrefs = Into(html, folder).Where(address => address.Name == "href").Select(address => address.Value).Distinct().Take(MostAttached).ToArray();
+        if (hrefs.Length == 0) return [];
+        attachmentFolder = folder;
+        try
+        {
+            var page = PathPolicy.Resolve(root, path);
+            var beside = Path.Combine(Path.GetDirectoryName(page)!, folder);
+            // A notebook somebody called that isn't the page's, and what's in it isn't for whoever only has the page.
+            if (!Directory.Exists(beside) || IsLink(beside) || !CanKeepPicturesIn(page, html, beside)) return [];
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { return []; }
+        var found = new List<AttachedFile>();
+        foreach (var href in hrefs)
+            try
+            {
+                if (PageSource.Resolve(path, href) is not { } file || !PageSource.Inside(file, PageSource.Companions(path)[1])) continue;
+                var there = new FileInfo(PathPolicy.Resolve(root, file));
+                if (there.Exists && there.LinkTarget is null) found.Add(new AttachedFile(href, there.Length));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+            {
+                // Not known to be there: the page still says what it's called.
+            }
+        return found;
+    }
+
+    /// <summary>
+    /// Keeps something beside a note, in the folder a note's pictures and files are in, and says what the note is to call
+    /// it by. It arrives the way an upload does, out of sight and held to the drive's room as it comes, and is put beside
+    /// the note only once it's whole.
+    /// </summary>
+    /// <param name="what">What's said to be too large, if it is.</param>
+    /// <param name="name">What to call it, given where it has arrived, or a refusal of what it turns out to be.</param>
+    /// <param name="openSource">For a copy, opens the original only if this upload hasn't already arrived.</param>
+    /// <param name="uploadId">
+    /// Which one this is, the same each time it's sent. One sent again by an editor that never heard it had arrived is the
+    /// one that's there, rather than another.
+    /// </param>
+    private async Task<NoteFile> KeepBesideAsync(
+        string path, string? called, Stream content, long? length, long largest, string what,
+        Func<string?, Func<string, Task<string>>> name, Guid? uploadId, CancellationToken cancellationToken,
+        Func<Task<(FileStream Stream, string Name)>>? openSource)
+    {
+        var chooseName = openSource is null ? name(called) : null;
+        if (openSource is null && length > largest) throw TooLarge();
         var page = PathPolicy.Resolve(root, path);
         if (!File.Exists(page) || !PageSource.IsPage(page)) throw new LibraryException("This note is no longer here.", "not_found");
         var parent = Path.GetDirectoryName(page)!;
         var folder = Path.Combine(parent, Path.GetFileNameWithoutExtension(page) + PicturesSuffix);
         if (Encoding.UTF8.GetByteCount(Path.GetFileName(folder)) > MaxNameBytes)
-            throw new LibraryException("This note’s name is too long to keep pictures beside it. Rename it, then try again.", "conflict");
+            throw new LibraryException("This note’s name is too long to keep anything beside it. Rename it, then try again.", "conflict");
 
         if (uploadId is not null)
         {
@@ -554,7 +635,7 @@ public sealed partial class LibraryService
             {
                 PathPolicy.Resolve(root, path);
                 PathPolicy.RejectLink(folder);
-                if (ExistingPicture() is { } kept)
+                if (Existing() is { } kept)
                 {
                     await CheckDestination();
                     return Result(kept);
@@ -563,15 +644,22 @@ public sealed partial class LibraryService
             finally { _edits.Release(); }
         }
 
+        var source = openSource is null ? default : await openSource();
+        await using var copied = source.Stream;
+        if (copied is not null)
+        {
+            content = copied;
+            length = copied.Length;
+            chooseName = name(source.Name);
+        }
+        if (length > largest) throw TooLarge();
         var upload = await BeginUploadAsync(Relative(parent), length ?? 0, cancellationToken);
         try
         {
-            const string arriving = "picture";
-            await ReceiveAsync(upload, arriving, new UpTo(content, LargestPicture, TooLarge), length, null, cancellationToken);
+            const string arriving = "file";
+            await ReceiveAsync(upload, arriving, new UpTo(content, largest, TooLarge), length, null, cancellationToken);
             var arrived = FileIn(Upload(upload), arriving);
-            if (NotePictures.Ending(await NotePictures.StartAsync(arrived, cancellationToken)) is not { } ending)
-                throw new LibraryException("Only pictures can be added to a note: JPEG, PNG, GIF, WebP, AVIF or HEIC.", "unreadable");
-            var called = NotePictures.Name(name, ending, LongestTitleName);
+            var filename = await chooseName!(arrived);
 
             await _edits.WaitAsync(cancellationToken);
             string? made = null;
@@ -579,18 +667,18 @@ public sealed partial class LibraryService
             {
                 // The note may have been deleted or renamed, or an earlier attempt may have finished.
                 await CheckDestination();
-                if (ExistingPicture() is { } kept) return Result(kept);
+                if (Existing() is { } kept) return Result(kept);
                 if (!Directory.Exists(folder))
                 {
                     Directory.CreateDirectory(folder);
                     made = folder;
                 }
-                var placed = Place(arrived, folder, called, isDirectory: false, copy: false);
+                var placed = Place(arrived, folder, filename, isDirectory: false, copy: false);
                 made = null;
                 if (uploadId is { } id)
                 {
-                    if (_pictures.Count >= TrailsKept) _pictures.Clear();
-                    _pictures[(Relative(page), id)] = placed;
+                    if (_added.Count >= TrailsKept) _added.Clear();
+                    _added[(Relative(page), id)] = placed;
                 }
                 return Result(placed);
             }
@@ -625,27 +713,26 @@ public sealed partial class LibraryService
             PathPolicy.RejectLink(folder);
             if (File.Exists(folder))
                 throw new LibraryException(
-                    $"There’s a file called “{Path.GetFileName(folder)}” where this note’s pictures go. Move or rename it, then try again.",
+                    $"There’s a file called “{Path.GetFileName(folder)}” where this note’s pictures and files go. Move or rename it, then try again.",
                     "conflict");
             if (Directory.Exists(folder) && !CanKeepPicturesIn(page, read.Html, folder))
                 throw new LibraryException(
-                    $"“{Path.GetFileName(folder)}” contains other notes. Move or rename it before adding pictures to this note.",
+                    $"“{Path.GetFileName(folder)}” contains other notes. Move or rename it before adding anything to this note.",
                     "conflict");
         }
 
-        string? ExistingPicture()
+        string? Existing()
         {
-            if (uploadId is not { } id || !_pictures.TryGetValue((Relative(page), id), out var placed)) return null;
+            if (uploadId is not { } id || !_added.TryGetValue((Relative(page), id), out var placed)) return null;
             var target = Path.Combine(folder, placed);
             PathPolicy.RejectLink(target);
             return File.Exists(target) ? placed : null;
         }
 
-        NotePicture Result(string placed) => new(Join(folder, placed),
-            $"{Uri.EscapeDataString(Path.GetFileName(folder))}/{Uri.EscapeDataString(placed)}");
+        NoteFile Result(string placed) => new(Join(folder, placed),
+            $"{Uri.EscapeDataString(Path.GetFileName(folder))}/{Uri.EscapeDataString(placed)}", new FileInfo(Path.Combine(folder, placed)).Length);
 
-        static LibraryException TooLarge() =>
-            new($"A picture in a note can be up to {Storage.Describe(LargestPicture)}.", "too_large");
+        LibraryException TooLarge() => new($"{what} can be up to {Storage.Describe(largest)}.", "too_large");
     }
 
     /// <summary>The versions Uncloud has written lately of the page at this path, which is this version now.</summary>
@@ -747,7 +834,7 @@ public sealed partial class LibraryService
     private static void KeepForPictures(string folder, string name)
     {
         if (PicturesOf(folder, name) is { } note)
-            throw new LibraryException($"“{name}” is where the pictures in the note “{note}” are kept. Choose another name.", "conflict");
+            throw new LibraryException($"“{name}” is where the pictures and files in the note “{note}” are kept. Choose another name.", "conflict");
     }
 
     /// <summary>The note whose pictures a folder of this name here would be taken for, or null.</summary>
@@ -800,7 +887,7 @@ public sealed partial class LibraryService
     /// Whether the “ files” folder beside a page is the page's, and not a notebook somebody called that. One with no web
     /// pages in it is. One with some can be too, since anything at all may have been attached to a note in Evernote, and it
     /// stays the note's wherever the note is moved to and once it's been changed here; but only if the page links into it,
-    /// nothing in it is a note, and the page wasn't made here, where only pictures are ever put beside one.
+    /// nothing in it is a note, and the page wasn't made here, where no web page is ever put beside one (<see cref="NoteFiles"/>).
     /// </summary>
     /// <remarks>
     /// Where Evernote's notes land, a page's link alone is enough: the index leaves those folders out without looking in
