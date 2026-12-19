@@ -8,9 +8,8 @@ using Microsoft.Data.Sqlite;
 namespace Homebase.Core.Files;
 
 /// <summary>A file with the words somebody looked for in it.</summary>
-/// <param name="Text">What it says.</param>
 /// <param name="Held">Why its words can't be given to an app, when they can't.</param>
-internal sealed record FileFound(string Path, long Size, DateTimeOffset Changed, string? Text, string? Held);
+internal sealed record FileFound(string Path, long Size, DateTimeOffset Changed, string? Held);
 
 /// <summary>
 /// What one account's files say, kept so they can be searched (docs/connected-apps.md, What's inside files). The files are
@@ -23,7 +22,7 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
     public const string FileName = "files.db";
 
     /// <summary>What's changed when reading changes, so that everything is read again.</summary>
-    private const int Version = 1;
+    private const int Version = 2;
     /// <summary>What read_by says of a file that couldn't be read just then.</summary>
     private const int NotJustNow = -1;
     private static readonly TimeSpan TryAgainAfter = TimeSpan.FromHours(1);
@@ -119,25 +118,20 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
         if (added.Count + changed.Count + gone.Count == 0) return;
 
         using var transaction = connection.BeginTransaction();
-        // A folder that's been moved or renamed is the same files somewhere else, with nothing in them to read again.
-        var moved = gone.Where(file => file.ReadBy > 0).ToLookup(file => (Path.GetFileName(file.Path), file.Size, file.Changed));
-        var taken = new HashSet<long>();
+        // Size and modification time don't establish a file's identity. A new path is read anew.
         foreach (var file in added)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var same = moved[(Path.GetFileName(file.Path), file.Size, file.Changed)].Where(one => !taken.Contains(one.Id)).ToList();
-            if (same is [var only])
-            {
-                taken.Add(only.Id);
-                Sql.Run(connection, transaction, "UPDATE files SET path = $path WHERE id = $id", ("$path", file.Path), ("$id", only.Id));
-            }
-            else Sql.Run(connection, transaction, "INSERT INTO files(path, size, changed, rank) VALUES ($path, $size, $changed, $rank)",
+            Sql.Run(connection, transaction, "INSERT INTO files(path, size, changed, rank) VALUES ($path, $size, $changed, $rank)",
                 ("$path", file.Path), ("$size", file.Size), ("$changed", file.Changed), ("$rank", Rank(file.Path)));
         }
         foreach (var file in changed)
-            Sql.Run(connection, transaction, "UPDATE files SET size = $size, changed = $changed, read_by = 0 WHERE id = $id",
+        {
+            Sql.Run(connection, transaction, "UPDATE files SET size = $size, changed = $changed, read_by = 0, read_at = 0, held = NULL, words = NULL WHERE id = $id",
                 ("$size", file.Size), ("$changed", file.Changed), ("$id", file.Id));
-        foreach (var file in gone.Where(file => !taken.Contains(file.Id)))
+            Sql.Run(connection, transaction, "DELETE FROM file_search WHERE rowid = $id", ("$id", file.Id));
+        }
+        foreach (var file in gone)
         {
             Sql.Run(connection, transaction, "DELETE FROM files WHERE id = $id", ("$id", file.Id));
             Sql.Run(connection, transaction, "DELETE FROM file_search WHERE rowid = $id", ("$id", file.Id));
@@ -198,10 +192,10 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
             using var transaction = connection.BeginTransaction();
             // Not if it's changed or gone since: it's read again then, or never.
             if (Sql.Run(connection, transaction, """
-                UPDATE files SET read_by = $by, read_at = $at, held = $held, words = $words WHERE id = $id AND size = $size AND changed = $changed
+                UPDATE files SET read_by = $by, read_at = $at, held = $held, words = $words WHERE id = $id AND path = $path AND size = $size AND changed = $changed
                 """, ("$by", read.Again || !settled ? NotJustNow : ReadBy(next.Path)),
                 ("$at", settled ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : 0), ("$held", held),
-                ("$words", string.IsNullOrWhiteSpace(text) ? null : Packed(text)), ("$id", next.Id), ("$size", next.Size), ("$changed", next.Changed)) > 0)
+                ("$words", string.IsNullOrWhiteSpace(text) ? null : Packed(text)), ("$id", next.Id), ("$path", next.Path), ("$size", next.Size), ("$changed", next.Changed)) > 0)
             {
                 Sql.Run(connection, transaction, "DELETE FROM file_search WHERE rowid = $id", ("$id", next.Id));
                 // One that's held back is found by its name alone: told that something in it matched, an app could find out what's in it by asking.
@@ -229,10 +223,26 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
             using var connection = Open();
             connection.CreateFunction("may_have", may);
             return Sql.Rows(connection, null, """
-                SELECT f.path, f.size, f.changed, f.words, f.held FROM file_search s JOIN files f ON f.id = s.rowid
+                SELECT f.path, f.size, f.changed, f.held FROM file_search s JOIN files f ON f.id = s.rowid
                 WHERE file_search MATCH $match AND may_have(f.path) ORDER BY bm25(file_search, 4.0, 1.0), f.changed DESC LIMIT $most
                 """, row => new FileFound(row.GetString(0), row.GetInt64(1), new DateTimeOffset(row.GetInt64(2), TimeSpan.Zero),
-                    row.IsDBNull(3) || !row.IsDBNull(4) ? null : Unpacked((byte[])row.GetValue(3)), row.Text(4)), ("$match", match), ("$most", most));
+                    row.Text(3)), ("$match", match), ("$most", most));
+        }
+        finally { _turn.Release(); }
+    }
+
+    /// <summary>Reads the words of a single result on the requested page, if it's still the same indexed version.</summary>
+    public async Task<string?> TextAsync(FileFound found, CancellationToken cancellationToken)
+    {
+        await _turn.WaitAsync(cancellationToken);
+        try
+        {
+            using var connection = Open();
+            return Sql.Rows(connection, null, """
+                SELECT words FROM files WHERE path = $path AND size = $size AND changed = $changed
+                    AND held IS NULL AND words IS NOT NULL AND read_by != 0
+                """, row => Unpacked((byte[])row.GetValue(0)), ("$path", found.Path), ("$size", found.Size),
+                    ("$changed", found.Changed.UtcTicks)).SingleOrDefault();
         }
         finally { _turn.Release(); }
     }

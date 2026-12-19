@@ -75,9 +75,10 @@ public sealed class FilesForApps(HostService host, UserWorkspaces workspaces, Us
         var named = library.Search(within, query, cancellationToken).Entries.Where(entry => Allowed(entry.Path)).ToList();
         var inside = new Dictionary<string, FileFound>(StringComparer.Ordinal);
         var reading = 0;
+        FilesIndex? index = null;
         if (caller.App.May.Files == AppFiles.Contents)
         {
-            var index = IndexOf(caller.Person);
+            index = IndexOf(caller.Person);
             reading = await index.LookAsync(cancellationToken);
             if (reading > 0) Wake();
             for (var waited = TimeSpan.Zero; reading is > 0 and <= AFew && waited < WaitForNew; waited += TimeSpan.FromMilliseconds(100))
@@ -98,7 +99,8 @@ public sealed class FilesForApps(HostService host, UserWorkspaces workspaces, Us
         var (given, seen) = (0, new List<string>());
         foreach (var (entry, found) in page)
         {
-            var excerpts = found?.Text is { } text ? FileExcerpts.Of(text, query, given > ManyCharacters ? 1 : ExcerptsAFile) : [];
+            var text = found is not null && index is not null ? await index.TextAsync(found, cancellationToken) : null;
+            var excerpts = text is not null ? FileExcerpts.Of(text, query, given > ManyCharacters ? 1 : ExcerptsAFile) : [];
             given += excerpts.Sum(excerpt => excerpt.Text.Length);
             if (excerpts.Count > 0) seen.Add(entry.Name);
             if (found?.Held is { } why) apps.Note(caller.App.Id, AppActivity.HeldBack, entry.Name, why, once: true, AppActivity.Files);
