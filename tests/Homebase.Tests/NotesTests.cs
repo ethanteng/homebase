@@ -464,6 +464,19 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_notebook_is_not_renamed_if_its_possible_parent_page_is_too_large_to_read()
+    {
+        Write("Notion/Trip.html", Notion("Trip", "<a href=\"Trip/Packing.html\">Packing</a>"));
+        using (var file = File.OpenWrite(Local("Notion/Trip.html"))) file.SetLength(PageSource.Largest + 1);
+        Write("Notion/Trip/Packing.html", Notion("Packing", "<p>Socks</p>"));
+
+        Assert.Equal("too_large", await Refused(() => _notes.RenameNotebookAsync("Notion/Trip", "Lisbon", [], None)));
+        Assert.True(File.Exists(Local("Notion/Trip.html")));
+        Assert.True(File.Exists(Local("Notion/Trip/Packing.html")));
+        Assert.False(Directory.Exists(Local("Notion/Lisbon")));
+    }
+
+    [Fact]
     public async Task A_notebook_from_Notion_takes_the_page_its_the_folder_of_along()
     {
         Write("Notion/Trip.html", Notion("Trip", "<img src=\"Trip/map.png\"><a href=\"Trip/Packing.html\">Packing</a>"));

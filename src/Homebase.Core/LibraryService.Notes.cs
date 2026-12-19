@@ -334,10 +334,14 @@ public sealed partial class LibraryService
     private async Task<bool> KeepsFolderAsync(string page, CancellationToken cancellationToken)
     {
         var fullPath = PathPolicy.Resolve(root, page);
-        if (!File.Exists(fullPath)) return false;
-        try { return Beside(fullPath, PageSource.Read(await ReadPage(fullPath, cancellationToken)).Html).Contains(""); }
-        // Too long to be opened here, so it can't be changed to match either.
-        catch (LibraryException) { return false; }
+        try
+        {
+            if (File.GetAttributes(fullPath).HasFlag(FileAttributes.Directory)) return false;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        // If a possible parent can't be read, leave both paths alone instead of breaking its links.
+        return Beside(fullPath, PageSource.Read(await ReadPage(fullPath, cancellationToken)).Html).Contains("");
     }
 
     /// <summary>
