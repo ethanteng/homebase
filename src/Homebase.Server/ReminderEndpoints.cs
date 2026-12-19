@@ -13,9 +13,11 @@ internal static class ReminderEndpoints
     {
         // The phone this session is signed in on, as Mail's is registered: one for each session, gone with it, and removed by
         // the app when reminders are turned off there.
-        app.MapPut("/api/reminders/device", (CalendarDeviceRequest request, CurrentUser user, ReminderDevices devices, ReminderOptions options) =>
+        app.MapPut("/api/reminders/device", (CalendarDeviceRequest request, CurrentUser user, ReminderDevices devices, ReminderWatch watch, ReminderOptions options) =>
         {
             devices.Register(user.Id, user.Token, request.Token ?? "", request.Sandbox == true, options.Clock.GetUtcNow());
+            // What's coming from here on is what it's to be kept up with.
+            watch.Poke(user.Id);
             return Results.Ok(new { registered = true });
         });
         app.MapDelete("/api/reminders/device", (CurrentUser user, ReminderDevices devices) =>

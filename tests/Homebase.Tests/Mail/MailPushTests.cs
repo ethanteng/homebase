@@ -303,10 +303,10 @@ public sealed class MailPushTests : IAsyncDisposable
         async Task<int> BadgeAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/badge")).GetProperty("mail").GetInt32();
         Assert.Equal(0, await BadgeAsync());
 
-        // A mail server says when something came to the second, and this looks to the moment.
-        await Task.Delay(1100);
         _server.Deliver("INBOX", Letter("One"));
-        _server.Deliver("INBOX", Letter("Two"));
+        // One that reached the provider before they looked, and the host only now, is as new to them.
+        _server.Deliver("INBOX", Letter("Two", DateTimeOffset.UtcNow.AddMinutes(-20)));
+        _server.Deliver("INBOX", Letter("Moved back in", DateTimeOffset.UtcNow.AddDays(-3)));
         _server.Deliver("INBOX", Letter("To myself", from: $"Me <{_server.Address}>"));
         await LookAsync(app, id);
         Assert.Equal(2, await BadgeAsync());

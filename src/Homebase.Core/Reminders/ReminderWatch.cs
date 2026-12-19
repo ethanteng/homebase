@@ -23,7 +23,13 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
     /// <summary>What was coming when somebody's phones were last made to look, or would have been.</summary>
     private sealed record Known(HashSet<Coming> Coming, DateTimeOffset Until, DateTimeOffset Woken);
 
+    /// <summary>The last place on Earth to come to any time on the clock.</summary>
+    private const string LastZone = "Etc/GMT+12";
+    private static readonly TimeSpan LastOffset = TimeSpan.FromHours(-12);
+
     private readonly Dictionary<string, Known> _known = new(StringComparer.Ordinal);
+    /// <summary>People with a phone that wasn't reached, which is still to look even if nothing is coming any more.</summary>
+    private readonly HashSet<string> _owed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _waiting = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _turn = new(1, 1);
@@ -33,7 +39,7 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
     public void Start()
     {
         calendars.PersonChanged += Poke;
-        push.Unreached += Forget;
+        push.Unreached += Owe;
         _looking = Task.Run(LookNowAndThenAsync);
     }
 
@@ -52,9 +58,9 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
     }
 
     /// <summary>A phone wasn't reached, so the next look has it told whatever has or hasn't changed.</summary>
-    private void Forget(string userId)
+    private void Owe(string userId)
     {
-        lock (_lock) _known.Remove(userId);
+        lock (_lock) _owed.Add(userId);
     }
 
     private async Task LookNowAndThenAsync()
@@ -65,7 +71,7 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
             {
                 foreach (var person in devices.People(options.Clock.GetUtcNow())) await LookAsync(person);
             }
-            catch (SqliteException error)
+            catch (Exception error) when (error is SqliteException or LibraryException or IOException or UnauthorizedAccessException)
             {
                 logger.LogWarning(error, "Couldn't look for whose phones remind them");
             }
@@ -85,22 +91,28 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
                 var now = options.Clock.GetUtcNow();
                 if (devices.For(userId, now).Count == 0)
                 {
-                    Forget(userId);
+                    lock (_lock)
+                    {
+                        _known.Remove(userId);
+                        _owed.Remove(userId);
+                    }
                     return;
                 }
                 var coming = await ComingAsync(userId, _stop.Token);
                 Known? was;
-                lock (_lock) was = _known.GetValueOrDefault(userId);
-                var wake = was is null
+                bool owed;
+                lock (_lock) (was, owed) = (_known.GetValueOrDefault(userId), _owed.Remove(userId));
+                var wake = owed || (was is null
                     ? coming.Any(one => one.At > now)
-                    : Differs(was, coming, now) || (coming.Any(one => one.At > now) && now - was.Woken >= options.AtLeast);
+                    : Differs(was, coming, now) || (coming.Any(one => one.At > now) && now - was.Woken >= options.AtLeast));
                 lock (_lock) _known[userId] = new Known(coming, now.AddDays(CalendarReader.MostDaysAhead), wake || was is null ? now : was.Woken);
                 if (wake) push.Arrived(userId);
             }
             finally { _turn.Release(); }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-        catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException or SqliteException)
+        // Whatever is wrong with one person's, the rest are still to be looked at.
+        catch (Exception error)
         {
             logger.LogWarning(error, "Couldn't look at what somebody is to be reminded of");
         }
@@ -121,20 +133,22 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
         var coming = new HashSet<Coming>();
         if (users.Find(userId) is not { IsActive: true } account) return coming;
         if (calendarPeople.IsOn(userId))
-            foreach (var (what, _, at) in calendars.ReaderFor(userId).Reminders(null, CalendarReader.MostDaysAhead).Reminders)
+            // Only the phone knows where it is, and nine in the morning of an all-day event is later the further west that is.
+            foreach (var (what, _, at) in calendars.ReaderFor(userId).Reminders(LastZone, CalendarReader.MostDaysAhead).Reminders)
                 coming.Add(new Coming(string.Join('\n', "event", what.Id, at, what.Title, what.Location, what.Start),
                     DateTimeOffset.Parse(at, CultureInfo.InvariantCulture)));
-        foreach (var todo in await workspaces.For(account).Notes.TimedAsync(cancellationToken))
-            // Only the phone knows where it is. This is when the last place on Earth has that time.
+        var furthest = DateOnly.FromDateTime(options.Clock.GetUtcNow().UtcDateTime).AddDays(CalendarReader.MostDaysAhead + 1);
+        foreach (var todo in (await workspaces.For(account).Notes.TimedAsync(cancellationToken)).Where(todo => todo.Day <= furthest))
+            // As late as it can be, for the same reason.
             coming.Add(new Coming(string.Join('\n', "to-do", todo.Id, todo.Day, todo.Time, todo.Text, todo.List, todo.Note),
-                new DateTimeOffset(todo.Day!.Value.ToDateTime(TimeOnly.Parse(todo.Time!, CultureInfo.InvariantCulture)), TimeSpan.FromHours(-12))));
+                new DateTimeOffset(todo.Day!.Value.ToDateTime(TimeOnly.Parse(todo.Time!, CultureInfo.InvariantCulture)), LastOffset)));
         return coming;
     }
 
     public async ValueTask DisposeAsync()
     {
         calendars.PersonChanged -= Poke;
-        push.Unreached -= Forget;
+        push.Unreached -= Owe;
         await _stop.CancelAsync();
         await _looking;
     }

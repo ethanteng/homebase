@@ -197,7 +197,8 @@ looked at Mail, Chat and Calendar. Looking at one takes its share away, read or 
 in it. The user chose this over everything unread, and over clearing it all whenever the app is opened, in December 2026.
 
 - **It's of what the phone is told of.** With Mail's notifications off there's no mail in the number, and a message is in it
-  only if the phone would be told of it ([chat.md](chat.md#notifications)). Mail from the person's own addresses isn't.
+  only if the phone would be told of it ([chat.md](chat.md#notifications)). Mail is in it on the same terms as
+  [a notification](mail.md#notifications), by when it came to the host rather than its provider.
 - **Looking anywhere counts**, in the app or on the web. Each says so as Mail, Chat or Calendar comes on screen and as it's
   left, for what came meanwhile (`POST /api/badge/looked`, with `section`). The host keeps when, in `looked`.
 - **The host counts** (`Badge.cs`), and `GET /api/badge` answers for the phone whose session asks.

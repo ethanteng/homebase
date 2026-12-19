@@ -1,4 +1,3 @@
-import UIKit
 import UncloudKit
 import UserNotifications
 
@@ -24,7 +23,7 @@ final class PhoneBadge {
         let previous = working
         previous?.cancel()
         working = Task {
-            await previous?.value
+            await previous?.finish()
             try? await UNUserNotificationCenter.current().setBadgeCount(0)
         }
     }
@@ -37,12 +36,12 @@ final class PhoneBadge {
     /// asked to let this finish.
     func looked(at kind: PhoneNotifications.Kind) {
         guard let section = BadgeCount.Section(rawValue: kind.rawValue) else { return }
-        let finishing = UIApplication.shared.beginBackgroundTask()
+        let awake = Awake("Looked at")
         enqueue { try await $0.looked(at: section) }
         let mine = working
         Task {
             await mine?.value
-            UIApplication.shared.endBackgroundTask(finishing)
+            awake.end()
         }
     }
 
@@ -51,11 +50,19 @@ final class PhoneBadge {
         guard let client else { return }
         let previous = working
         working = Task {
-            await previous?.value
+            await previous?.finish()
             guard !Task.isCancelled, let badge = try? await ask(client),
                   self.client?.address == client.address, self.client?.token == client.token
             else { return }
             try? await UNUserNotificationCenter.current().setBadgeCount(badge.count)
         }
+    }
+}
+
+extension Task where Success == Void, Failure == Never {
+    /// Waits for this to be done, as what comes after it does. Whoever is waiting being told to stop stops this too, and
+    /// whatever this was waiting for in its turn: waiting alone would go on until it was done.
+    func finish() async {
+        await withTaskCancellationHandler { await value } onCancel: { cancel() }
     }
 }

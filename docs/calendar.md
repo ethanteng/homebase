@@ -536,7 +536,9 @@ the app is closed would be missed, or said at the time it had. So the host has t
   would run out of them.
 - **Through the relay** Mail uses, with `kind: "reminders"`, which shows nothing on the phone and says nothing of what
   changed ([mail-push.md](mail-push.md)). One the relay or Apple couldn't take is sent again at the next look, unlike a
-  notification, since nothing else would make up for it.
+  notification, since nothing else would make up for it, and even if nothing is coming any more: the phone still has what was.
+- **The host doesn't know where the phone is**, so it counts an all-day event's morning, or a to-do's time, as still to come
+  until it has come everywhere.
 - **Phones** register with `PUT /api/reminders/device` (`reminder_devices`), for everybody, with Calendar or without, and go
   with the sign-in or with **Reminders** turned off.
 
@@ -1060,7 +1062,8 @@ has it on. [Uncloud's own calendar](#unclouds-own-calendar) is made and changed 
   It asks again whenever it comes to the front, when something changes while it's open, when [the host has it
   woken](#waking-the-iphone) because something has changed, and when iOS lets it look in the background
   (`BGAppRefreshTask`), which iOS does as it sees fit. One opened, or cleared from Notification Center, has been seen everywhere; one seen elsewhere is taken back.
-  Tapping one opens its event, once whatever form is open over Calendar is closed, so nothing unsaved is lost. They have a switch
+  Their times are handed to iOS as the phone's own calendar counts them, since that's how it reads them: in a Buddhist one, 2026
+  went by long ago. Tapping one opens its event, once whatever form is open over Calendar is closed, so nothing unsaved is lost. They have a switch
   of their own, **Reminders**, under **Notifications**, and go with the sign-in or with Calendar turned off, including when the
   host first says so while the app looks in the background.
 

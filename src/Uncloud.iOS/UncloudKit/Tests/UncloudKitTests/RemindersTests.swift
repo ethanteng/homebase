@@ -26,8 +26,16 @@ struct RemindersTests {
         #expect(plumber.place == "House" && letter.place == nil)
         #expect(plumber.key == "todo a1 2026-12-15T15:05")
         // No zone with it, so it's five past three wherever the phone has gone by then.
-        #expect(plumber.clock == DateComponents(year: 2026, month: 12, day: 15, hour: 15, minute: 5))
-        #expect(plumber.clock?.timeZone == nil)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = Self.here
+        let clock = try #require(plumber.clock(calendar))
+        #expect([clock.year, clock.month, clock.day, clock.hour, clock.minute] == [2026, 12, 15, 15, 5])
+        #expect(clock.timeZone == nil)
+        // On a phone that counts years another way, that's how iOS reads them, and otherwise would never say it.
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = Self.here
+        let thai = try #require(plumber.clock(buddhist))
+        #expect([thai.year, thai.month, thai.day, thai.hour, thai.minute] == [2569, 12, 15, 15, 5])
 
         try await client.sawTodoReminder(id: "a1", day: "2026-12-15", time: "15:05")
         #expect(host.requests[1].url?.path == "/api/notes/reminders/seen")

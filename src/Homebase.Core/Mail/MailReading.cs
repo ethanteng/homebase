@@ -212,15 +212,19 @@ internal sealed partial class MailIndex
             """, parameters) ?? 0;
     }
 
-    /// <summary>Who each unread message in an inbox that has come since a moment is from, the last first, up to a limit.</summary>
+    /// <summary>
+    /// Who each unread message in an inbox that has come to the copy since a moment is from, the last first, up to a limit:
+    /// by when it came here, as that's when a phone is told of it, however long after it reached the provider.
+    /// </summary>
     public IReadOnlyList<string?> NewSince(DateTimeOffset since, int most)
     {
         var (source, parameters) = Source(new MailboxKey(null, MailRoles.Inbox, null));
         using var command = Command($"""
             SELECT m.sender FROM messages m
-            WHERE m.received > $since AND m.deleted_at IS NULL AND (m.flags & {(int)MessageFlags.Seen}) = 0 AND m.id IN ({source})
+            WHERE m.came > $since AND m.received >= m.came - $age AND m.received > $since - $age AND m.deleted_at IS NULL AND (m.flags & {(int)MessageFlags.Seen}) = 0 AND m.id IN ({source})
             ORDER BY m.received DESC LIMIT $most
-            """, [.. parameters, ("$since", since.ToUnixTimeMilliseconds()), ("$most", most)]);
+            """, [.. parameters, ("$since", since.ToUnixTimeMilliseconds()),
+                ("$age", (long)MailCopy.NewMailAge.TotalMilliseconds), ("$most", most)]);
         using var reader = command.ExecuteReader();
         var from = new List<string?>();
         while (reader.Read()) from.Add(reader.IsDBNull(0) ? null : reader.GetString(0));

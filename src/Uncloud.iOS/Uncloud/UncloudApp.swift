@@ -16,15 +16,26 @@ struct UncloudApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    /// Whether it has been looked at since the app came to the front the first time.
+    @State private var restored = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        switch model.phase {
-        case .connect:
-            ConnectView()
-        case .signIn(let address):
-            SignInView(address: address)
-        case .files(let account):
-            SignedInView(account: account)
+        Group {
+            switch model.phase {
+            case .connect:
+                ConnectView()
+            case .signIn(let address):
+                SignInView(address: address)
+            case .files(let account):
+                SignedInView(account: account)
+            }
+        }
+        // Only the once: from then on, where the app is is where the person has taken it.
+        .onChange(of: scenePhase == .active, initial: true) { _, active in
+            guard active, !restored else { return }
+            restored = true
+            model.restore()
         }
     }
 }

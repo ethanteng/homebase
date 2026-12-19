@@ -103,6 +103,24 @@ public sealed class ReminderWatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_all_day_event_counts_until_its_morning_has_come_everywhere()
+    {
+        // Noon in UTC, when it's seven in the morning in New York.
+        var clock = new TestClock();
+        clock.Advance(DateTimeOffset.UtcNow.Date.AddDays(1).AddHours(12) - clock.GetUtcNow().UtcDateTime);
+        _home.Clock.Advance(clock.GetUtcNow() - _home.Clock.GetUtcNow());
+        await using var host = Host(clock);
+        var owner = await _home.OwnerAsync(host);
+        await Ok(await owner.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        var (today, next) = (clock.GetUtcNow().ToString("yyyy-MM-dd"), clock.GetUtcNow().AddDays(1).ToString("yyyy-MM-dd"));
+        var holiday = (await Ok(await owner.PostAsJsonAsync("/api/calendar/events?zone=America/New_York",
+            new { title = "Holiday", allDay = true, start = today, end = next, reminders = new[] { -540 } }))).GetProperty("id").GetString()!;
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+        await Ok(await owner.DeleteAsync($"/api/calendar/events/{holiday}?zone=America/New_York"));
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+    }
+
+    [Fact]
     public async Task A_phone_is_woken_for_a_to_do_with_a_time_even_where_calendar_is_off()
     {
         await using var host = Host();
@@ -139,6 +157,20 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         await watch.LookAsync(me);
         Assert.Equal(Woken, await _relay.ToldAsync(1));
         await watch.LookAsync(me);
+        Assert.Empty(await _relay.ToldAsync(0));
+
+        // Nor is it let go of when what it wasn't told is that there's nothing left to come.
+        var passport = (await Ok(await owner.GetAsync("/api/notes/todos"))).GetProperty("todos")[0].GetProperty("id").GetString()!;
+        _relay.Answer = HttpStatusCode.BadGateway;
+        await Ok(await owner.DeleteAsync($"/api/notes/todos/{passport}"));
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+        _relay.Answer = HttpStatusCode.OK;
+        await watch.LookAsync(me);
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+        await AddTodoAsync(owner, "Renew the passport", DateTime.UtcNow.AddDays(5).ToString("yyyy-MM-dd"), "15:00");
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+        // One at the end of time is no trouble to anybody's.
+        await AddTodoAsync(owner, "Retire", "9999-12-31", "23:00");
         Assert.Empty(await _relay.ToldAsync(0));
 
         // Nothing has changed, and whoever hasn't opened the app since still has it coming.

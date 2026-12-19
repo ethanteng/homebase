@@ -494,7 +494,7 @@ export default function App() {
     signedOut,
   );
   // Looked at here is looked at on their phone, whose icon has a number of what hasn't been.
-  useLooked(view === "mail" && mailOpen ? "mail" : chatOpen ? "chat" : calendarOpen && view !== "calendarAccounts" ? "calendar" : null);
+  useLooked(signedIn ?? null, view === "mail" && mailOpen ? "mail" : chatOpen ? "chat" : calendarOpen && view !== "calendarAccounts" ? "calendar" : null);
   // Comments people left on your files since you last looked, beside Shared links, which lists them.
   const [commentsUnseen, setCommentsUnseen] = useUnseenComments(
     library?.rootPath != null ? (signedIn ?? null) : null,

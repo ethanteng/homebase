@@ -18,12 +18,19 @@ public struct TodoReminder: Decodable, Sendable, Hashable {
     /// phone is, so this is too.
     public var key: String { "todo \(todo.id) \(todo.day?.description ?? "")T\(todo.time ?? "")" }
 
-    /// Its time on the phone's own clock, wherever that is when it comes.
-    public var clock: DateComponents? {
+    /// Its time on the phone's own clock, wherever that is when it comes. The day is as the phone's own calendar counts it,
+    /// which is how iOS reads it: 2026 is 2569 in a Buddhist one.
+    public func clock(_ calendar: Calendar = .current) -> DateComponents? {
         guard let day = todo.day?.civil, let time = todo.time?.split(separator: ":"), time.count == 2,
               let hour = Int(time[0]), let minute = Int(time[1])
         else { return nil }
-        return DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute)
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        // Noon is on that day whatever the clocks do.
+        guard let noon = gregorian.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12)) else { return nil }
+        var parts = calendar.dateComponents([.era, .year, .month, .day], from: noon)
+        (parts.hour, parts.minute) = (hour, minute)
+        return parts
     }
 }
 

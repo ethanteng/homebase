@@ -413,7 +413,8 @@ to set, and everybody has them, with Calendar or without.
 
 The host works out when each is due (`TodoReminders.cs`). What's been seen is in the account's index
 (`todo_reminders`), beside the to-dos rather than in their pages, so seeing one is no change to a page that may be open
-or on its way to another computer. An index that's made again forgets it, and then a page changed since the time went by
+or on its way to another computer. It's kept by the to-do's words, day and time rather than its id, so one that's been
+seen still has been once its list is renamed or it's moved to another. An index that's made again forgets it, and then a page changed since the time went by
 has nothing more to say.
 
 ### Done

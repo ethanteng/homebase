@@ -94,6 +94,11 @@ public sealed class TodoRemindersTests : IDisposable
         await _notes.AddAsync("Sweep", null, "To-dos/House.html", None);
         Assert.Equal(["2027-03-01T18:00:00Z Ring Mum"], await Due());
 
+        // Nor does another name for its list, which gives it another id.
+        await _notes.RenameListAsync("To-dos/House.html", "Home", [], None);
+        Assert.Equal(["2027-03-01T18:00:00Z Ring Mum"], await Due());
+        plumber = (await _notes.TodosAsync(null, None)).Todos.Single(one => one.Text == "Call the plumber");
+
         // Put off until later, it's told of again then.
         await _notes.ChangeAsync(plumber.Id, new TodoChange(null, false, null, null, null) { ChangesTime = true, Time = "11:15" }, None);
         Assert.Equal(["2027-03-01T18:00:00Z Ring Mum", "2027-03-01T19:15:00Z Call the plumber"], await Due());

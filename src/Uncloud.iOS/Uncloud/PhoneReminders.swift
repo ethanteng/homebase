@@ -27,6 +27,10 @@ final class PhoneReminders {
     /// The most iOS keeps waiting for one app is 64; some room is left for anything else.
     private static let most = 56
 
+    enum Kind {
+        case event, todo
+    }
+
     /// What one is of, which iOS keeps with it: what the host is told has been seen, and what a tap opens.
     enum Of: Sendable {
         case event(id: String, at: String)
@@ -39,6 +43,13 @@ final class PhoneReminders {
                 self = .todo(id: todo, day: day, time: time)
             } else {
                 return nil
+            }
+        }
+
+        var kind: Kind {
+            switch self {
+            case .event: .event
+            case .todo: .todo
             }
         }
 
@@ -69,8 +80,6 @@ final class PhoneReminders {
     var openedTodo = false
 
     @ObservationIgnored private var client: UncloudClient?
-    /// Whether the person has Calendar. Everybody has to-dos.
-    @ObservationIgnored private var calendar = false
     @ObservationIgnored private var working: Task<Void, Never>?
     /// While the app is open, a look now and then, for what's been made or changed elsewhere without Calendar on screen.
     @ObservationIgnored private var ticking: Task<Void, Never>?
@@ -85,9 +94,8 @@ final class PhoneReminders {
     }
 
     /// Signed in: they're made, and made again each time the app comes to the front.
-    func begin(_ client: UncloudClient, calendar: Bool) {
+    func begin(_ client: UncloudClient) {
         self.client = client
-        self.calendar = calendar
         refresh()
         ticking?.cancel()
         ticking = Task { [weak self] in
@@ -109,7 +117,7 @@ final class PhoneReminders {
         let previous = working
         previous?.cancel()
         working = Task {
-            await previous?.value
+            await previous?.finish()
             await Self.clear(keeping: [])
             self.defaults.removeObject(forKey: Self.madeKey)
         }
@@ -141,7 +149,7 @@ final class PhoneReminders {
     func refresh() {
         let previous = working
         working = Task {
-            await previous?.value
+            await previous?.finish()
             await make()
         }
     }
@@ -169,22 +177,29 @@ final class PhoneReminders {
         guard status == .authorized || status == .provisional || status == .ephemeral else { return defaults.removeObject(forKey: Self.madeKey) }
         let zone = TimeZone.current
         let now = Date()
+        // Each on its own: one that can't be read just now takes nothing from the other, and what iOS has of it stays as it
+        // is, which is the point of their being on the phone.
         var due: [Reminder] = []
+        var unread: Set<Kind> = []
         do {
-            if calendar { due += try await events(client, zone, now) }
-            due += try await todos(client, zone, now)
-        } catch UncloudError.signedOut {
+            for (kind, read) in [(Kind.event, events), (Kind.todo, todos)] {
+                do {
+                    due += try await read(client, zone, now)
+                } catch UncloudError.signedOut(let message) {
+                    throw UncloudError.signedOut(message)
+                } catch {
+                    unread.insert(kind)
+                }
+            }
+        } catch {
             // The host has refused access to these: their names and places must no longer be shown here.
             guard isStill(client) else { return }
             opened = nil
             await Self.clear(keeping: [])
             defaults.removeObject(forKey: Self.madeKey)
             return
-        } catch {
-            // The host out of reach: what iOS has stays as it is, which is the point of their being on the phone.
-            return
         }
-        guard isStill(client) else { return }
+        guard isStill(client), unread.count < 2 else { return }
         let coming = due.filter { $0.date > now }.sorted { $0.date < $1.date }
         let shown = due.filter { $0.date <= now }
         let delivered = Set(await center.deliveredNotifications().map(\.request.identifier))
@@ -203,7 +218,7 @@ final class PhoneReminders {
         }
         guard isStill(client) else { return }
         // What iOS no longer waits to say hasn't been said here.
-        for key in await Self.clear(keeping: Set(wanted.map(\.key))) { made[key] = nil }
+        for key in await Self.clear(keeping: Set(wanted.map(\.key)), and: unread) { made[key] = nil }
         for reminder in wanted {
             guard isStill(client) else { return }
             let id = Self.id(reminder)
@@ -238,11 +253,16 @@ final class PhoneReminders {
         do {
             due = try await client.calendarReminders(days: Self.days, in: zone)
         } catch UncloudError.refused(status: 403, message: _) {
-            // Calendar has been turned off for them: their events are nothing to say here any more.
+            // They haven't Calendar, or haven't any more: no events are anything to say here. Asked all the same, since it
+            // can have been turned on since the app was last open.
             opened = nil
             return []
+        } catch UncloudError.refused(status: 404, message: _) {
+            // An Uncloud from before events had any.
+            return []
         }
-        var utc = Calendar(identifier: .gregorian)
+        // Counted as the phone's own calendar counts, which is how iOS reads it: in a Buddhist one, 2026 went by long ago.
+        var utc = Calendar.current
         utc.timeZone = TimeZone(secondsFromGMT: 0)!
         var last: [String: Date] = [:]
         for reminder in due.reminders {
@@ -250,7 +270,7 @@ final class PhoneReminders {
         }
         return due.reminders.compactMap { reminder in
             guard let at = reminder.date, at > now || at == last[reminder.event.id] else { return nil }
-            var parts = utc.dateComponents([.year, .month, .day, .hour, .minute, .second], from: at)
+            var parts = utc.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: at)
             parts.timeZone = utc.timeZone
             return Reminder(key: reminder.key, of: .event(id: reminder.event.id, at: reminder.at), date: at,
                             title: reminder.event.title ?? "No title",
@@ -268,7 +288,7 @@ final class PhoneReminders {
             return []
         }
         return due.reminders.compactMap { reminder in
-            guard let at = reminder.date, let clock = reminder.clock, let day = reminder.todo.day, let time = reminder.todo.time else { return nil }
+            guard let at = reminder.date, let clock = reminder.clock(), let day = reminder.todo.day, let time = reminder.todo.time else { return nil }
             // Said late, as when it was made somewhere else just before, it says when it was for.
             let late = now.timeIntervalSince(at) >= 60 ? at.formatted(date: .omitted, time: .shortened) : nil
             return Reminder(key: reminder.key, of: .todo(id: reminder.todo.id, day: day.description, time: time), date: at,
@@ -290,10 +310,14 @@ final class PhoneReminders {
 
     /// Takes away what iOS is waiting to say, or has said, that isn't to be any more: moved, deleted, seen elsewhere, or over.
     /// Says which of those that were waiting it took away.
+    /// - Parameter kinds: Those that couldn't be read just now, all of which stay.
     @discardableResult
-    private static func clear(keeping: Set<String>) async -> [String] {
+    private static func clear(keeping: Set<String>, and kinds: Set<Kind> = []) async -> [String] {
         let center = UNUserNotificationCenter.current()
-        let mine = { (request: UNNotificationRequest) in request.content.threadIdentifier == thread && !keeping.contains(key(request.identifier)) }
+        let mine = { (request: UNNotificationRequest) in
+            request.content.threadIdentifier == thread && !keeping.contains(key(request.identifier))
+                && !(Of(request.content.userInfo).map { kinds.contains($0.kind) } ?? false)
+        }
         let waiting = await center.pendingNotificationRequests().filter(mine).map(\.identifier)
         center.removePendingNotificationRequests(withIdentifiers: waiting)
         center.removeDeliveredNotifications(withIdentifiers: await center.deliveredNotifications().map(\.request).filter(mine).map(\.identifier))

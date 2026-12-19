@@ -67,6 +67,15 @@ final class AppModel {
     init(tokens: any TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard) {
         self.tokens = tokens
         self.defaults = defaults
+        phase = .connect
+        restore()
+    }
+
+    /// As it was left: signed in where it was, if it was. Looked at as the app starts, and again as it comes to the front
+    /// without having been: iOS can start it in the background before the phone has been unlocked the first time, when
+    /// neither the Keychain nor where it was can be read yet.
+    func restore() {
+        if case .files = phase { return }
         let address = defaults.string(forKey: Key.address).flatMap { try? HostAddress(parsing: $0) }
         let user = defaults.data(forKey: Key.user).flatMap { try? JSONDecoder().decode(User.self, from: $0) }
         // Straight to the files when there's a session to use. If it has run out since, the first
@@ -82,11 +91,9 @@ final class AppModel {
             if defaults.bool(forKey: Key.chat) { chat = makeChat(for: account, client: client) }
             if defaults.bool(forKey: Key.calendar) { calendar = makeCalendar(client: client) }
             // Reminders are kept current from launch, one iOS starts in the background included.
-            PhoneReminders.shared.begin(client, calendar: calendar != nil)
-        } else if let address {
+            PhoneReminders.shared.begin(client)
+        } else if let address, phase == .connect {
             phase = .signIn(address)
-        } else {
-            phase = .connect
         }
     }
 
@@ -190,7 +197,7 @@ final class AppModel {
             // And reminders of their own events and to-dos, made here, from what the host says is coming; and the number on
             // the icon, of whatever this phone is told of.
             await PhoneNotifications.reminders.begin(client)
-            PhoneReminders.shared.begin(client, calendar: calendarOn)
+            PhoneReminders.shared.begin(client)
             PhoneReminders.scheduleBackground()
             PhoneBadge.shared.begin(client)
         } catch {

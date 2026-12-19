@@ -305,8 +305,8 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                     ("$placed", line.Marks.Order is { } order ? TaskLines.Text(order) : null));
                 // Since when it has had that time: no later than its page was last changed. One that's as it was keeps what it had.
                 if (!line.Done && line.Day is { } on && line.Marks.Time is { } time)
-                    Sql.Run(connection, transaction, "INSERT OR IGNORE INTO todo_reminders(id, day, time, known) VALUES ($id, $day, $time, $known)",
-                        ("$id", TodoId(page.Path, line)), ("$day", TaskLines.Text(on)), ("$time", time), ("$known", Milliseconds(page.Changed)));
+                    Sql.Run(connection, transaction, "INSERT OR IGNORE INTO todo_reminders(words, day, time, known) VALUES ($words, $day, $time, $known)",
+                        ("$words", line.Words), ("$day", TaskLines.Text(on)), ("$time", time), ("$known", Milliseconds(page.Changed)));
             }
             Sql.Run(connection, transaction, "DELETE FROM note_search WHERE rowid = $id", ("$id", page.Id));
             Sql.Run(connection, transaction, "INSERT INTO note_search(rowid, title, words) VALUES ($id, $title, $words)",
@@ -401,17 +401,18 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             Columns(connection, "note_pages", "favorite INTEGER NOT NULL DEFAULT 0", "archived INTEGER NOT NULL DEFAULT 0", "place INTEGER");
             Columns(connection, "note_todos", "time TEXT", "repeat TEXT", "placed TEXT");
             // Since when each to-do with a time has had it, in milliseconds, and whether its reminder has been seen (TodoReminders.cs).
-            // Apart from the to-dos, which are written again each time their page is read.
+            // Apart from the to-dos, which are written again each time their page is read, and by what each says rather than
+            // its id, which is another once its list is renamed or it's in another: what's been seen of it has been.
             if (Sql.Number(connection, null, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'todo_reminders'") == 0)
             {
                 using var transaction = connection.BeginTransaction(deferred: false);
                 Sql.Run(connection, transaction, """
                     CREATE TABLE IF NOT EXISTS todo_reminders (
-                        id TEXT NOT NULL, day TEXT NOT NULL, time TEXT NOT NULL, known INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0,
-                        PRIMARY KEY (id, day, time)
+                        words TEXT NOT NULL, day TEXT NOT NULL, time TEXT NOT NULL, known INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (words, day, time)
                     );
-                    INSERT OR IGNORE INTO todo_reminders(id, day, time, known)
-                    SELECT t.id, t.day, t.time, (p.changed - $epoch) / $millisecond FROM note_todos t JOIN note_pages p ON p.id = t.page
+                    INSERT OR IGNORE INTO todo_reminders(words, day, time, known)
+                    SELECT t.words, t.day, t.time, (p.changed - $epoch) / $millisecond FROM note_todos t JOIN note_pages p ON p.id = t.page
                     WHERE t.done = 0 AND t.day IS NOT NULL AND t.time IS NOT NULL;
                     """, ("$epoch", DateTime.UnixEpoch.Ticks), ("$millisecond", TimeSpan.TicksPerMillisecond));
                 transaction.Commit();

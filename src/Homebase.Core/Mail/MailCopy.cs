@@ -1083,7 +1083,7 @@ internal sealed class MailCopy : IAsyncDisposable
         foreach (var summary in summaries)
         {
             var details = Details(summary);
-            var id = index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly);
+            var id = index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly, arriving is null ? null : Now);
             // Added in another folder earlier this look, or added here: either way this is its first look.
             if (arriving is not null && id != 0 && (added || _newThisPass.Contains(id))
                 && IsNewMail(arriving, details, own ??= OwnAddresses()))
@@ -1116,7 +1116,7 @@ internal sealed class MailCopy : IAsyncDisposable
             && from.Mailboxes.Any(mailbox => addresses.Contains(mailbox.Address));
 
     /// <summary>How long ago a message may have come and still be new mail.</summary>
-    private static readonly TimeSpan NewMailAge = TimeSpan.FromDays(1);
+    internal static readonly TimeSpan NewMailAge = TimeSpan.FromDays(1);
 
     /// <summary>The account's own address and the aliases it may send as: mail from them is the person's own.</summary>
     private HashSet<string> OwnAddresses()

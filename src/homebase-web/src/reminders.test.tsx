@@ -702,10 +702,14 @@ describe("a to-do's reminder", () => {
 describe("looking at Calendar, Mail or Chat", () => {
   it("is said as it's opened and as it's left, for the number on the person's phone", async () => {
     const looked: unknown[] = [];
+    const whose: (string | null)[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input) === "/api/badge/looked") looked.push(JSON.parse(String(init!.body)));
+        if (String(input) === "/api/badge/looked") {
+          looked.push(JSON.parse(String(init!.body)));
+          whose.push(new Headers(init!.headers).get("X-Homebase-User"));
+        }
         return serve(input, init);
       }),
     );
@@ -713,5 +717,8 @@ describe("looking at Calendar, Mail or Chat", () => {
     await waitFor(() => expect(looked).toEqual([{ section: "calendar" }]));
     fireEvent.click(screen.getByRole("button", { name: "To-dos" }));
     await waitFor(() => expect(looked).toEqual([{ section: "calendar" }, { section: "calendar" }]));
+    // Another tab can have signed somebody else in by the time it's left, whose number it isn't.
+    cleanup();
+    expect(whose).toEqual(["u", "u"]);
   });
 });
