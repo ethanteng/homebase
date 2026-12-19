@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Download,
+  CircleMinus,
   Ellipsis,
   Files,
   FolderInput,
@@ -11,26 +12,36 @@ import {
   LoaderCircle,
   Notebook as NotebookIcon,
   NotebookPen,
+  Pencil,
   Plus,
   Search,
   SquarePen,
   Star,
   Trash2,
+  UsersRound,
   X,
 } from "lucide-react";
 import { downloadUrl, ProblemError, SignedOutError } from "./api";
-import type { LibraryEntry } from "./api";
+import { ownComments } from "./comments";
+import type { CommentHost } from "./comments";
+import { Commented } from "./CommentsPanel";
 import Menu, { MenuItem } from "./Menu";
 import { changedWords, noteWords, UNTITLED } from "./noteWords";
+import NameIt from "./NameIt";
 import Notice from "./Notice";
-import { deleteNote, favoriteNote, listNotebooks, listNotes, makeNotebook, moveNote } from "./notesApi";
-import type { Note, Notebook, NotebookList } from "./notesApi";
+import {
+  deleteNote, favoriteNote, isShared, leaveShared, listNotebooks, listNotes, makeNotebook, moveNote, renameNotebook, sawShared,
+  sharedNoteComments, sharedNoteDownloadUrl,
+} from "./notesApi";
+import type { Note, Notebook, NotebookList, Owner } from "./notesApi";
 import { ownNotes } from "./pages/hosts";
 import { PageEditor, useSitting } from "./pages/PageEditor";
 import { newNote, openPage, openSittings, watchMoves, watchSittings } from "./pages/sitting";
 import type { Sitting } from "./pages/sitting";
-import ShareDialog from "./ShareDialog";
+import ShareWith from "./ShareWith";
+import type { Shareable } from "./ShareWith";
 import Sheet from "./Sheet";
+import { NewMark, Whose } from "./Whose";
 
 /** How often the list is read again, and how soon while the host is still reading notes into it. */
 const AGAIN = 30_000;
@@ -40,8 +51,8 @@ const MOST = 500;
 const PAGE = 200;
 
 /** Where somebody was in Notes, for coming back to it from another page. Only for as long as the window's open. */
-const place: { user: string | null; notebook: string | null; favorites: boolean; path: string | null } = {
-  user: null, notebook: null, favorites: false, path: null,
+const place: { user: string | null; notebook: string | null; favorites: boolean; shared: boolean; path: string | null } = {
+  user: null, notebook: null, favorites: false, shared: false, path: null,
 };
 watchMoves((from, to) => {
   if (place.path === from) place.path = to;
@@ -58,9 +69,16 @@ function grouped(notebooks: Notebook[]) {
     .filter((group) => group.notebooks.length > 0);
 }
 
+/** Beside a note nobody can comment on there, which is as one with no comments. */
+const noComments: CommentHost = { ...ownComments, list: () => Promise.resolve({ comments: [] }) };
+
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-/** The notebook a note is in, by where it is: the folder at the top it's under, or null for one in none. */
+/**
+ * The notebook a note is in, by where it is: the folder at the top it's under, or null for one in none. One that's shared
+ * by itself is in none that can be told from its address.
+ */
 function bookOf(path: string): string | null {
+  if (isShared(path) && path.split("/").length < 3) return null;
   const folders = path.split("/").slice(0, -1);
   return folders.length > 1 ? folders.slice(0, 2).join("/") : /^notes$/i.test(folders[0] ?? "") ? null : (folders[0] ?? null);
 }
@@ -84,6 +102,8 @@ export default function Notes({
   onShowLinks,
   onOpenSettings,
   onChanged,
+  newShared,
+  onSawShared,
   revision,
   status,
 }: {
@@ -101,23 +121,27 @@ export default function Notes({
   onOpenSettings?: () => void;
   /** After something that changes how much room is left. */
   onChanged: () => void;
+  /** How many notes and notebooks have been shared since they last looked, and what to do once they've looked at one. */
+  newShared: number;
+  onSawShared: () => void;
   /** Goes up when files have arrived from somewhere else, such as an import. */
   revision: number;
   /** What's on its way in, said above the list. */
   status?: ReactNode;
 }) {
-  if (place.user !== userId) Object.assign(place, { user: userId, notebook: null, favorites: false, path: null });
+  if (place.user !== userId) Object.assign(place, { user: userId, notebook: null, favorites: false, shared: false, path: null });
   const host = useMemo(() => ({ ...ownNotes, signedOut: onSignedOut }), [onSignedOut]);
   const [notebooks, setNotebooks] = useState<NotebookList | null>(null);
   const [notebook, setNotebook] = useState<string | null>(place.notebook);
   const [favorites, setFavorites] = useState(place.favorites);
+  const [onlyShared, setOnlyShared] = useState(place.shared);
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [cursor, setCursor] = useState<{ list: string; next: string | null } | null>(null);
   const [unread, setUnread] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState("");
   const [term, setTerm] = useState("");
-  const which = JSON.stringify([notebook, favorites, term]);
+  const which = JSON.stringify([notebook, favorites, onlyShared, term]);
   const next = cursor?.list === which && query.trim() === term ? cursor.next : null;
   const paging = useRef<AbortController | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -126,11 +150,14 @@ export default function Notes({
   const [open, setOpen] = useState<Sitting | null>(null);
   // On a narrow window, the note open rather than the list.
   const [reading, setReading] = useState(false);
-  const [dialog, setDialog] = useState<"notebook" | "move" | "delete" | null>(null);
-  const [sharing, setSharing] = useState<LibraryEntry[] | null>(null);
+  const [dialog, setDialog] = useState<"notebook" | "rename" | "move" | "delete" | null>(null);
+  const [sharing, setSharing] = useState<Shareable | null>(null);
   const [busy, setBusy] = useState(false);
   // A list asked for before something was changed here doesn't have it, so it isn't shown.
   const changes = useRef(0);
+  const renaming = useRef(false);
+  const shownBooks = useRef(notebooks);
+  shownBooks.current = notebooks;
   const opened = useRef(open);
   opened.current = open;
   const shown = useRef({ notes, cursor });
@@ -176,7 +203,7 @@ export default function Notes({
     const limit = same ? Math.min(MOST, Math.max(PAGE, shown.current.notes?.length ?? 0)) : PAGE;
     let soon = 0;
     Promise.all([
-      listNotes({ notebook, favorites, q: term, limit }, controller.signal),
+      listNotes({ notebook, favorites, shared: onlyShared, q: term, limit }, controller.signal),
       listNotebooks(controller.signal),
     ])
       .then(([page, books]) => {
@@ -200,8 +227,11 @@ export default function Notes({
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
-        // A notebook that's been renamed or deleted since.
-        if (notebook !== null && failure instanceof ProblemError && failure.status === 404) setNotebook(null);
+        // A notebook that's been renamed or deleted since, unless it's here that it's being renamed.
+        if (notebook !== null && failure instanceof ProblemError && failure.status === 404) {
+          if (renaming.current || asked !== changes.current) again();
+          else setNotebook(null);
+        }
         // What's listed stays while the host is out of reach for a moment.
         else if (!same || failure instanceof SignedOutError) {
           setNotes(null);
@@ -212,7 +242,7 @@ export default function Notes({
       controller.abort();
       window.clearTimeout(soon);
     };
-  }, [which, notebook, favorites, term, refresh, revision, again, failed, stopMore]);
+  }, [which, notebook, favorites, onlyShared, term, refresh, revision, again, failed, stopMore]);
 
   useEffect(() => {
     const look = () => {
@@ -233,7 +263,7 @@ export default function Notes({
     paging.current = request;
     setLoadingMore(true);
     try {
-      const page = await listNotes({ notebook, favorites, q: term, before: next }, request.signal);
+      const page = await listNotes({ notebook, favorites, shared: onlyShared, q: term, before: next }, request.signal);
       if (request.signal.aborted || asked !== changes.current || shown.current.cursor !== cursor) return;
       setNotes((before) => {
         const here = new Set((before ?? []).map((note) => note.path));
@@ -267,8 +297,8 @@ export default function Notes({
   // ───────────────────────────── What's open ─────────────────────────────
 
   useEffect(() => {
-    Object.assign(place, { notebook, favorites });
-  }, [notebook, favorites]);
+    Object.assign(place, { notebook, favorites, shared: onlyShared });
+  }, [notebook, favorites, onlyShared]);
 
   useEffect(() => {
     if (!open) return;
@@ -304,6 +334,7 @@ export default function Notes({
     setQuery("");
     setNotebook(null);
     setFavorites(false);
+    setOnlyShared(false);
     show(opening);
     onOpened?.();
   }, [opening, onOpened, show]);
@@ -320,25 +351,50 @@ export default function Notes({
     if (!choosing.current || notes === null || listed.current !== which || !wide()) return;
     choosing.current = false;
     if (open && (open.path === null || notes.some((note) => note.path === open.path))) return;
-    if (open && notebook === null && !favorites) return;
+    if (open && notebook === null && !favorites && !onlyShared) return;
     // Unless something else has been opened since this was drawn, such as a new note started the moment the list came.
     setOpen((now) => (now !== open ? now : notes[0] ? openPage(host, notes[0].path) : null));
-  }, [notes, which, open, notebook, favorites, host]);
+  }, [notes, which, open, notebook, favorites, onlyShared, host]);
 
-  const pickNotebook = (path: string | null, onlyFavorites = false) => {
+  const pickNotebook = (path: string | null, only: "favorites" | "shared" | null = null) => {
     setQuery("");
     setTerm("");
     choosing.current = true;
     setNotebook(path);
-    setFavorites(onlyFavorites);
+    setFavorites(only === "favorites");
+    setOnlyShared(only === "shared");
     setReading(false);
   };
+
+  // Whose each note is stays known for as long as the window's open, for one that's open and isn't in what's listed now.
+  const known = useRef(new Map<string, Note>());
+  for (const note of notes ?? []) known.current.set(note.path, note);
+
+  // What's been shared isn't new once it's been looked at: a note that's open, or a notebook that's listed.
+  const seeing = useRef(new Set<string>());
+  useEffect(() => {
+    const sees = [
+      notes?.find((note) => note.path === openAt && note.isNew),
+      notebooks?.sharedNotebooks.find((book) => book.path === notebook && book.isNew),
+    ].flatMap((one) => (one && !seeing.current.has(one.path) ? [one.path] : []));
+    if (sees.length === 0) return;
+    for (const path of sees) seeing.current.add(path);
+    const unmark = <T extends { path: string; isNew: boolean }>(all: T[]) => all.map((one) => (sees.includes(one.path) ? { ...one, isNew: false } : one));
+    setNotes((before) => before && unmark(before));
+    setNotebooks((before) => before && { ...before, sharedNotebooks: unmark(before.sharedNotebooks) });
+    Promise.all(sees.map(sawShared))
+      // It stays new to the host, and is said to be seen the next time.
+      .catch(() => sees.forEach((path) => seeing.current.delete(path)))
+      .finally(onSawShared);
+  }, [notes, notebooks, openAt, notebook, onSawShared]);
 
   const start = () => {
     setQuery("");
     setError("");
     setReading(true);
-    setOpen(newNote(host, notebook));
+    // Not in a notebook that's somebody else's and only to look at.
+    const book = notebooks?.sharedNotebooks.find((one) => one.path === notebook);
+    setOpen(newNote(host, book && book.access !== "edit" ? null : notebook));
   };
 
   // What's typed is in the list as it's typed, and at the top of it once it's saved.
@@ -368,8 +424,15 @@ export default function Notes({
           if (before.some((note) => note.path === path))
             return inOrder(before.map((note) => (note.path === path ? { ...note, ...now } : note)));
           // Not where somebody is looking: it's there when they look for it.
-          if (term || (favorites && !one.favorite) || (notebook !== null && folder !== notebook)) return before;
-          return inOrder([...before, { ...now, notebook: folder, shared: false, conflict: false, favorite: one.favorite }]);
+          if (term || onlyShared || (favorites && !one.favorite) || (notebook !== null && folder !== notebook)) return before;
+          const book = isShared(path) ? shownBooks.current?.sharedNotebooks.find((each) => each.path === folder) : undefined;
+          return inOrder([
+            ...before,
+            {
+              ...now, notebook: folder, shared: false, withPeople: false, conflict: false, favorite: one.favorite,
+              owner: book?.owner ?? null, access: book?.access ?? null, isNew: false, leaves: false,
+            },
+          ]);
         });
         if (isNew) {
           again();
@@ -392,7 +455,7 @@ export default function Notes({
       stop();
       unmove();
     };
-  }, [host, userId, term, notebook, favorites, again, onChanged]);
+  }, [host, userId, term, notebook, favorites, onlyShared, again, onChanged]);
 
   const live = openSittings(host.id);
   const rows = (notes ?? []).map((note) => {
@@ -437,7 +500,7 @@ export default function Notes({
   const title = open?.state ? noteWords(open.state.doc).title : UNTITLED;
   const share = () =>
     act(async (path) => {
-      setSharing([{ name: title, path, isDirectory: false, size: null, modifiedAt: new Date().toISOString(), preview: "page" }]);
+      setSharing({ name: title, path, kind: "note" });
       return path;
     });
   /** Makes the open note a favorite, or not one any more. It's only said of it, so it goes on being typed in meanwhile. */
@@ -465,8 +528,8 @@ export default function Notes({
   const download = () =>
     act(async (path) => {
       const link = document.createElement("a");
-      link.href = downloadUrl(path);
-      link.download = nameOf(path);
+      link.href = isShared(path) ? sharedNoteDownloadUrl(path) : downloadUrl(path);
+      link.download = isShared(path) ? "" : nameOf(path);
       link.click();
       return path;
     });
@@ -493,7 +556,7 @@ export default function Notes({
       return placed.path;
     });
   };
-  async function remove() {
+  async function remove(work = deleteNote, said = "Moved to Trash.") {
     const sitting = open;
     setDialog(null);
     if (!sitting || busy || sitting.account !== userId || !sitting.isCurrentAccount) return;
@@ -509,7 +572,7 @@ export default function Notes({
       if (!sitting.isCurrentAccount) return;
       const left = rows.filter((note) => note.path !== path && note.path !== was);
       if (path !== null)
-        await deleteNote(path, userId).catch((failure: unknown) => {
+        await work(path, userId).catch((failure: unknown) => {
           // It's gone already.
           if (!(failure instanceof ProblemError && failure.status === 404)) throw failure;
         });
@@ -521,7 +584,7 @@ export default function Notes({
       const after = left[Math.min(Math.max(at, 0), left.length - 1)];
       setOpen(after && wide() ? openPage(host, after.path) : null);
       setReading(false);
-      setNotice("Moved to Trash.");
+      setNotice(said);
       again();
       onChanged();
     } catch (failure) {
@@ -533,16 +596,83 @@ export default function Notes({
     }
   }
 
+  /**
+   * Gives a notebook another name. Whatever's open in it, or was left in it and is still being saved, is saved and let go
+   * of first, since its file is about to be somewhere else; what's on the screen is opened again there.
+   */
+  async function rename(book: Notebook, name: string) {
+    const sitting = opened.current;
+    const inside = (path: string | null | undefined): path is string => path?.startsWith(`${book.path}/`) === true;
+    let showing: string | null = null;
+    let to = book.path;
+    setBusy(true);
+    setError("");
+    renaming.current = true;
+    try {
+      for (const one of openSittings(host.id)) {
+        // A new one that's still to be made goes in the notebook by the name it has by then.
+        if (!inside(one.path) && !(one.path === null && one.notebook === book.path && one.unsaved)) continue;
+        const path = await one.end();
+        if (!one.isCurrentAccount) return;
+        if (path === null) throw new Error("Your latest changes to a note in it aren’t saved yet. Try again in a moment.");
+        if (one === sitting) showing = path;
+      }
+      const now = await renameNotebook(book.path, name, userId);
+      to = now.path;
+      const moved = (path: string) => (inside(path) ? to + path.slice(book.path.length) : path);
+      for (const one of openSittings(host.id)) if (one.path === null && one.notebook === book.path) one.notebook = to;
+      changes.current++;
+      if (place.path) place.path = moved(place.path);
+      setNotebooks((before) => before && { ...before, notebooks: before.notebooks.map((one) => (one.path === book.path ? now : one)) });
+      setNotes((before) => before && before.map((note) => (inside(note.path) ? { ...note, path: moved(note.path), notebook: to } : note)));
+      setNotebook((before) => (before === book.path ? to : before));
+      again();
+    } catch (failure) {
+      if (failure instanceof SignedOutError) onSignedOut();
+      throw failure;
+    } finally {
+      renaming.current = false;
+      setBusy(false);
+      if (showing !== null && sitting?.isCurrentAccount && opened.current === sitting)
+        setOpen(openPage(host, inside(showing) ? to + showing.slice(book.path.length) : showing));
+    }
+  }
+
+  /** Has a notebook that's somebody else's off the list, with everything in it. */
+  async function leaveNotebook(path: string, name: string) {
+    setError("");
+    try {
+      await leaveShared(path, userId);
+      changes.current++;
+      setNotice(`${name} removed.`);
+      // With one of its notes open, that goes too.
+      if (open?.path?.startsWith(`${path}/`)) setOpen(null);
+      pickNotebook(null);
+      again();
+      onSawShared();
+    } catch (failure) {
+      failed(failure);
+    }
+  }
+
   // ───────────────────────────── Drawing it ─────────────────────────────
 
   const books = notebooks?.notebooks ?? [];
+  const theirBooks = notebooks?.sharedNotebooks ?? [];
   const current = books.find((one) => one.path === notebook);
-  const heading = favorites ? "Favorites" : notebook === null ? "All notes" : (current?.name ?? nameOf(notebook));
-  const nothing = notebooks !== null && notes !== null && notebooks.notes === 0 && books.length === 0 && unmade.length === 0 && !open && !term;
-  const about = rows.find((note) => note.path === openAt);
+  const theirs = theirBooks.find((one) => one.path === notebook);
+  const heading = favorites ? "Favorites" : onlyShared ? "Shared with me" : notebook === null ? "All notes" : (current?.name ?? theirs?.name ?? nameOf(notebook));
+  const nothing =
+    notebooks !== null && notes !== null && notebooks.notes === 0 && books.length === 0 && !notebooks.anyShared && unmade.length === 0 && !open && !term;
+  const about = rows.find((note) => note.path === openAt) ?? (openAt === null ? undefined : known.current.get(openAt));
   const openIn = openAt === null ? null : bookOf(openAt);
   const openBook = books.find((one) => one.path === openIn);
   const made = openAt !== null;
+  const foreign = openAt !== null && isShared(openAt);
+  const owner = foreign ? (about?.owner ?? null) : null;
+  // For their owner, comments are shown once there are any, or somebody can leave one.
+  const comments = openAt === null || open?.failure != null ? noComments : !foreign ? ownComments : (about?.access ?? "view") === "view" ? noComments : sharedNoteComments;
+  const downloads = !foreign || open?.editable === true;
 
   const newButton = (
     <button type="button" className="button primary" onClick={start}>
@@ -613,12 +743,22 @@ export default function Notes({
                 </>
               }
             >
-              <MenuItem icon={<Files size={18} />} checked={notebook === null && !favorites} onClick={() => pickNotebook(null)}>
+              <MenuItem icon={<Files size={18} />} checked={notebook === null && !favorites && !onlyShared} onClick={() => pickNotebook(null)}>
                 All notes
               </MenuItem>
-              <MenuItem icon={<Star size={18} />} checked={favorites} onClick={() => pickNotebook(null, true)}>
+              <MenuItem icon={<Star size={18} />} checked={favorites} onClick={() => pickNotebook(null, "favorites")}>
                 Favorites
               </MenuItem>
+              {(notebooks?.others || notebooks?.anyShared) && (
+                <MenuItem
+                  icon={<UsersRound size={18} />}
+                  checked={onlyShared}
+                  onClick={() => pickNotebook(null, "shared")}
+                  after={newShared > 0 && <span className="menu-count" aria-label={`${newShared} new`}>{newShared}</span>}
+                >
+                  Shared with me
+                </MenuItem>
+              )}
               {grouped(books).map((group) => (
                 <div key={group.from} role="group" aria-label={group.name}>
                   <span className="menu-label" aria-hidden="true">
@@ -636,11 +776,54 @@ export default function Notes({
                   ))}
                 </div>
               ))}
+              {theirBooks.length > 0 && (
+                <div role="group" aria-label="Shared notebooks">
+                  <span className="menu-label" aria-hidden="true">
+                    Shared notebooks
+                  </span>
+                  {theirBooks.map((one) => (
+                    <MenuItem
+                      key={one.path}
+                      icon={<NotebookIcon size={18} />}
+                      checked={one.path === notebook}
+                      onClick={() => pickNotebook(one.path)}
+                      after={
+                        <span className="menu-whose">
+                          {one.isNew && <NewMark />}
+                          {one.owner.name}
+                        </span>
+                      }
+                    >
+                      {one.name}
+                    </MenuItem>
+                  ))}
+                </div>
+              )}
               <hr />
               <MenuItem icon={<Plus size={18} />} look="accent" onClick={() => setDialog("notebook")}>
                 New notebook
               </MenuItem>
             </Menu>
+            {current && (
+              <Menu label={`More for ${current.name}`} trigger={<Ellipsis size={18} />} className="menu-right notes-book-tool">
+                <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing({ name: current.name, path: current.path, kind: "notebook" })}>
+                  Share…
+                </MenuItem>
+                {/* Evernote's and Notion's own folders are where more notes from them are added. */}
+                {current.path.includes("/") && (
+                  <MenuItem icon={<Pencil size={18} />} onClick={() => setDialog("rename")}>
+                    Rename…
+                  </MenuItem>
+                )}
+              </Menu>
+            )}
+            {theirs && (
+              <Menu label={`More for ${theirs.name}`} trigger={<Ellipsis size={18} />} className="menu-right notes-book-tool">
+                <MenuItem icon={<CircleMinus size={18} />} look="danger" onClick={() => void leaveNotebook(theirs.path, theirs.name)}>
+                  Remove from Shared with me
+                </MenuItem>
+              </Menu>
+            )}
             <div className="notes-rows">
               {unread > 0 && (
                 <p className="notes-reading" role="status">
@@ -673,6 +856,8 @@ export default function Notes({
                   when={changedWords(note.changed)}
                   conflict={note.conflict}
                   favorite={note.favorite}
+                  owner={note.owner}
+                  isNew={note.isNew}
                   active={note.path === openAt}
                   onOpen={() => show(note.path)}
                 />
@@ -684,7 +869,7 @@ export default function Notes({
                 </div>
               )}
               {notes !== null && rows.length === 0 && unmade.length === 0 && unread === 0 && (
-                <p className="notes-none">{term ? "Nothing found" : favorites ? "No favorites yet" : "No notes yet"}</p>
+                <p className="notes-none">{term ? "Nothing found" : favorites ? "No favorites yet" : onlyShared ? "Nothing shared with you yet" : "No notes yet"}</p>
               )}
               {next !== null && notes !== null && (
                 <button type="button" className="notes-more" ref={setFoot} onClick={() => void more()} disabled={loadingMore}>
@@ -705,7 +890,7 @@ export default function Notes({
                     <button type="button" className="button secondary" onClick={() => void open.open()}>
                       Try again
                     </button>
-                    {openAt !== null && (
+                    {openAt !== null && !foreign && (
                       <a className="button secondary" href={downloadUrl(openAt)} download>
                         Download
                       </a>
@@ -715,86 +900,119 @@ export default function Notes({
               </div>
             ) : (
               open && (
-                <PageEditor
-                  key={keyOf(open)}
-                  sitting={open}
-                  focus={open.path === null}
-                  onOpen={show}
-                  lead={
-                    <>
-                      <Back onBack={() => setReading(false)} />
-                      {!open.editing && openBook && (
-                        <span className="page-bar-name notes-where">
-                          <NotebookIcon size={17} aria-hidden="true" />
-                          {openBook.name}
-                        </span>
-                      )}
-                    </>
-                  }
-                  actions={
-                    made && (
-                      <>
-                        {open.editable && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label="Favorite"
-                            title="Favorite"
-                            aria-pressed={open.favorite}
-                            disabled={busy}
-                            onClick={() => void star()}
-                          >
-                            <Star size={18} className={open.favorite ? "mail-star" : undefined} fill={open.favorite ? "currentColor" : "none"} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label="Share"
-                          title="Share"
-                          disabled={busy}
-                          onClick={() => void share()}
-                        >
-                          <Link2 size={18} />
-                        </button>
-                        <Menu label="More" trigger={<Ellipsis size={18} />} className="menu-right" disabled={busy}>
-                          <MenuItem icon={<Link2 size={18} />} onClick={() => void share()}>
-                            Share…
-                          </MenuItem>
-                          <MenuItem icon={<FolderInput size={18} />} onClick={() => setDialog("move")}>
-                            Move to…
-                          </MenuItem>
-                          <MenuItem icon={<Download size={18} />} onClick={() => void download()}>
-                            Download
-                          </MenuItem>
-                          <MenuItem icon={<Files size={18} />} onClick={() => void showFile()}>
-                            Show in My files
-                          </MenuItem>
-                          <hr />
-                          <MenuItem icon={<Trash2 size={18} />} look="danger" onClick={() => setDialog("delete")}>
-                            Delete
-                          </MenuItem>
-                        </Menu>
-                      </>
-                    )
-                  }
-                />
+                <Commented key={keyOf(open)} host={comments} path={openAt ?? ""} page>
+                  {(annotations) => (
+                    <PageEditor
+                      sitting={open}
+                      annotations={annotations}
+                      focus={open.path === null}
+                      onOpen={show}
+                      lead={
+                        <>
+                          <Back onBack={() => setReading(false)} />
+                          {!open.editing && openBook && (
+                            <span className="page-bar-name notes-where">
+                              <NotebookIcon size={17} aria-hidden="true" />
+                              {openBook.name}
+                            </span>
+                          )}
+                          {!open.editing && owner && <Whose owner={owner} className="notes-where" />}
+                        </>
+                      }
+                      actions={
+                        made && (
+                          <>
+                            {foreign && about?.access === "view" && <span className="notes-only">View only</span>}
+                            {open.editing && owner && <Whose owner={owner} />}
+                            {(open.editable || foreign) && (
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label="Favorite"
+                                title="Favorite"
+                                aria-pressed={open.favorite}
+                                disabled={busy}
+                                onClick={() => void star()}
+                              >
+                                <Star size={18} className={open.favorite ? "mail-star" : undefined} fill={open.favorite ? "currentColor" : "none"} />
+                              </button>
+                            )}
+                            {!foreign && (
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label="Share"
+                                title="Share"
+                                disabled={busy}
+                                onClick={() => void share()}
+                              >
+                                <Link2 size={18} />
+                              </button>
+                            )}
+                            {foreign && (downloads || about?.leaves) && (
+                              <Menu label="More" trigger={<Ellipsis size={18} />} className="menu-right" disabled={busy}>
+                                {downloads && (
+                                  <MenuItem icon={<Download size={18} />} onClick={() => void download()}>
+                                    Download
+                                  </MenuItem>
+                                )}
+                                {downloads && about?.leaves && <hr />}
+                                {about?.leaves && (
+                                  <MenuItem icon={<CircleMinus size={18} />} look="danger" onClick={() => void remove(leaveShared, "Removed.").then(onSawShared)}>
+                                    Remove from Shared with me
+                                  </MenuItem>
+                                )}
+                              </Menu>
+                            )}
+                            {!foreign && (
+                              <Menu label="More" trigger={<Ellipsis size={18} />} className="menu-right" disabled={busy}>
+                                <MenuItem icon={<Link2 size={18} />} onClick={() => void share()}>
+                                  Share…
+                                </MenuItem>
+                                <MenuItem icon={<FolderInput size={18} />} onClick={() => setDialog("move")}>
+                                  Move to…
+                                </MenuItem>
+                                <MenuItem icon={<Download size={18} />} onClick={() => void download()}>
+                                  Download
+                                </MenuItem>
+                                <MenuItem icon={<Files size={18} />} onClick={() => void showFile()}>
+                                  Show in My files
+                                </MenuItem>
+                                <hr />
+                                <MenuItem icon={<Trash2 size={18} />} look="danger" onClick={() => setDialog("delete")}>
+                                  Delete
+                                </MenuItem>
+                              </Menu>
+                            )}
+                          </>
+                        )
+                      }
+                    />
+                  )}
+                </Commented>
               )
             )}
           </section>
         </div>
       )}
       {dialog === "notebook" && (
-        <NewNotebook
+        <NameIt
+          title="New notebook"
+          does="Create"
           onClose={() => setDialog(null)}
-          onMade={(made) => {
-            setDialog(null);
+          onName={async (name) => {
+            const made = await makeNotebook(name).catch((failure: unknown) => {
+              if (failure instanceof SignedOutError) onSignedOut();
+              throw failure;
+            });
             changes.current++;
             setNotebooks((before) => before && { ...before, notebooks: [...before.notebooks, made] });
             pickNotebook(made.path);
           }}
-          onSignedOut={onSignedOut}
         />
+      )}
+      {dialog === "rename" && current && (
+        <NameIt title={`Rename “${current.name}”`} name={current.name} does="Rename" onClose={() => setDialog(null)} onName={(name) => rename(current, name)} />
       )}
       {dialog === "move" && (
         <Sheet title={`Move “${title}”`} onClose={() => setDialog(null)}>
@@ -816,7 +1034,7 @@ export default function Notes({
       {dialog === "delete" && (
         <Sheet title={`Delete “${title}”?`} onClose={() => setDialog(null)}>
           <div className="edit-body">
-            <p>It moves to Trash, where you can restore it for 30 days.{about?.shared && " Links to it stop working, and restoring it doesn’t bring them back."}</p>
+            <p>It moves to Trash, where you can restore it for 30 days.{(about?.shared || about?.withPeople) && " It stops being shared, and restoring it doesn’t share it again."}</p>
           </div>
           <div className="edit-actions">
             <button type="button" className="button secondary" onClick={() => setDialog(null)}>
@@ -828,14 +1046,16 @@ export default function Notes({
           </div>
         </Sheet>
       )}
-      <ShareDialog
-        entries={sharing}
-        isAdmin={isAdmin}
-        onClose={() => setSharing(null)}
-        onChanged={again}
-        onShowLinks={onShowLinks}
-        onOpenSettings={onOpenSettings}
-      />
+      {sharing && (
+        <ShareWith
+          what={sharing}
+          isAdmin={isAdmin}
+          onClose={() => setSharing(null)}
+          onChanged={again}
+          onShowLinks={onShowLinks}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
     </>
   );
 }
@@ -863,6 +1083,8 @@ function Row({
   when,
   conflict = false,
   favorite = false,
+  owner = null,
+  isNew = false,
   active,
   onOpen,
 }: {
@@ -871,78 +1093,23 @@ function Row({
   when: string;
   conflict?: boolean;
   favorite?: boolean;
+  /** Whose it is, when it's somebody else's. */
+  owner?: Owner | null;
+  isNew?: boolean;
   active: boolean;
   onOpen: () => void;
 }) {
   return (
     <button type="button" className={`notes-row${active ? " active" : ""}`} aria-current={active || undefined} onClick={onOpen}>
       <span className="notes-row-head">
+        {isNew && <NewMark />}
         <strong>{title}</strong>
         {favorite && <Star size={13} className="mail-star" fill="currentColor" role="img" aria-label="Favorite" />}
         <span>{when}</span>
       </span>
+      {owner && <Whose owner={owner} />}
       {conflict && <span className="notes-conflict">Changed in two places</span>}
       {words && <span className="notes-row-words">{words}</span>}
     </button>
-  );
-}
-
-function NewNotebook({
-  onClose,
-  onMade,
-  onSignedOut,
-}: {
-  onClose: () => void;
-  onMade: (made: Notebook) => void;
-  onSignedOut: () => void;
-}) {
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  return (
-    <Sheet title="New notebook" onClose={onClose}>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (busy || !name.trim()) return;
-          setBusy(true);
-          setProblem("");
-          try {
-            onMade(await makeNotebook(name.trim()));
-          } catch (failure) {
-            if (failure instanceof SignedOutError) return onSignedOut();
-            setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
-            setBusy(false);
-          }
-        }}
-      >
-        <div className="edit-body">
-          <label className="rename-label" htmlFor="notebook-name">
-            Name
-          </label>
-          <input
-            id="notebook-name"
-            className="path-input"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            autoComplete="off"
-            autoFocus
-          />
-        </div>
-        {problem && (
-          <p className="error-message" role="alert">
-            {problem}
-          </p>
-        )}
-        <div className="edit-actions">
-          <button type="button" className="button secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="button primary" disabled={busy || !name.trim()}>
-            Create
-          </button>
-        </div>
-      </form>
-    </Sheet>
   );
 }

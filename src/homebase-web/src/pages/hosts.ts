@@ -11,7 +11,7 @@ import {
   sharedPageUrl,
 } from "../api";
 import type { ShareAccess } from "../api";
-import { addPicture, makeNote, nameNote } from "../notesApi";
+import { addPicture, isShared, makeNote, nameNote, saveSharedNote, saveSharedNoteCopy, sharedNoteFileUrl, sharedNoteUrl } from "../notesApi";
 import type { PageHost } from "./sitting";
 import { shown } from "./urls";
 
@@ -32,11 +32,35 @@ export const ownPages: PageHost = {
   notes: { has: (path) => NOTES.test(path), make: makeNote, addPicture },
 };
 
+/** Other people's notes that whoever's signed in can change, as they were when last opened: the rest download nothing. */
+const changeable = new Set<string>();
+
 /**
  * The same pages in Notes, where a note's file is named for its title once it's left. Open in My files,
- * where the file is what's being looked at, it keeps the name it's listed under.
+ * where the file is what's being looked at, it keeps the name it's listed under. Notes has what other people
+ * share too, which is asked for by the address it's known by here.
  */
-export const ownNotes: PageHost = { ...ownPages, notes: { ...ownPages.notes!, name: nameNote } };
+export const ownNotes: PageHost = {
+  ...ownPages,
+  load: async (path, known) => {
+    if (!isShared(path)) return ownPages.load(path, known);
+    const page = await loadPage(sharedNoteUrl(path), known);
+    if (page?.editable) changeable.add(path);
+    else if (page) changeable.delete(path);
+    return page;
+  },
+  picture: (page, src, resolved) => (isShared(page) ? sharedNoteFileUrl(page, src) : ownPages.picture(page, src, resolved)),
+  file: (page, href, resolved) =>
+    !isShared(page) ? ownPages.file(page, href, resolved)
+      : shown(resolved) ? sharedNoteFileUrl(page, href)
+      : changeable.has(page) ? sharedNoteFileUrl(page, href, true) : null,
+  save: (path, ...rest) => (isShared(path) ? saveSharedNote : savePage)(path, ...rest),
+  saveCopy: (path, ...rest) => (isShared(path) ? saveSharedNoteCopy : savePageCopy)(path, ...rest),
+  shared: isShared,
+  // Given a day, a line of somebody else's note is in their To-dos.
+  days: (path) => isShared(path) || ownPages.days!(path),
+  notes: { ...ownPages.notes!, has: (path) => isShared(path) || NOTES.test(path), name: nameNote },
+};
 
 /**
  * A shared link's pages: looked at, and saved too when the link lets people edit. What a page shows
@@ -51,7 +75,7 @@ export function sharedPages(token: string, access: ShareAccess): PageHost {
     picture: (page, src) => sharedPageFileUrl(token, page, src),
     file: (page, href, resolved) =>
       shown(resolved) ? sharedPageFileUrl(token, page, href) : editor ? sharedPageFileUrl(token, page, href, true) : null,
-    shared: true,
+    shared: () => true,
     days: () => true,
     ...(editor && {
       save: (path, content, etag, save) => saveSharedPage(token, path, content, etag, save),

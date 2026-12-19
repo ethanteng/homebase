@@ -23,14 +23,8 @@ struct NoteScreen: View {
     @State private var busy = false
     @State private var confirmingDelete = false
     @State private var moving = false
-    @State private var sharing: Shared?
+    @State private var sharing: Shareable?
     @State private var photos: [PhotosPickerItem] = []
-
-    struct Shared: Identifiable {
-        let path: String
-        let title: String
-        var id: String { path }
-    }
 
     var body: some View {
         @Bindable var editor = notes.editor
@@ -55,7 +49,11 @@ struct NoteScreen: View {
             .sheet(isPresented: $moving) {
                 MoveNoteSheet(books: notes.books?.notebooks ?? []) { notebook in act { await notes.move(to: notebook) } }
             }
-            .sheet(item: $sharing) { ShareSheet(path: $0.path, title: $0.title) }
+            .sheet(item: $sharing) { ShareSheet(what: $0) }
+            // One that's newly shared has been looked at once it's here.
+            .onChange(of: state?.ready == true ? state?.path : nil, initial: true) { _, path in
+                if let path, notes.about(path)?.isNew == true { notes.see(path) }
+            }
             .photosPicker(isPresented: adding(.library), selection: $photos, matching: .images, preferredItemEncoding: .current)
             .onChange(of: photos) { _, picked in
                 guard !picked.isEmpty else { return }
@@ -94,8 +92,10 @@ struct NoteScreen: View {
             if state.editable, !state.editing {
                 ToolbarItem(placement: .topBarTrailing) { Button("Edit") { notes.editor.edit() } }
             }
+            if let path = state.path, path.hasPrefix(".shared/") {
+                theirs(path, state)
             // A note that isn't made yet has nothing to share or move.
-            if let path = state.path {
+            } else if let path = state.path {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if notes.todos.plans, state.page != "other" {
                         Button("Favorite", systemImage: state.favorite ? "star.fill" : "star") {
@@ -110,8 +110,38 @@ struct NoteScreen: View {
                         Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     }
                     .confirmationDialog("Delete this note?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive) { delete() }
+                        Button("Delete", role: .destructive) { letGo(notes.delete) }
                     }
+                }
+            }
+        }
+    }
+
+    /// Over somebody else's note: whose it is, a star, and the way to be rid of it.
+    @ToolbarContentBuilder
+    private func theirs(_ path: String, _ state: NoteState) -> some ToolbarContent {
+        let note = notes.about(path)
+        if let owner = note?.owner {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    Face(person: owner, size: 26)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(owner.name).font(.headline)
+                        if note?.access == SharedLink.Access.view.rawValue { Text("View only").font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button("Favorite", systemImage: state.favorite ? "star.fill" : "star") {
+                Task { await notes.favorite(path, !state.favorite) }
+            }
+            .tint(state.favorite ? .favorite : .primary)
+            .accessibilityAddTraits(state.favorite ? .isSelected : [])
+            if note?.leaves == true {
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Remove from Shared with Me", systemImage: "minus.circle", role: .destructive) { letGo(notes.leave) }
                 }
             }
         }
@@ -156,21 +186,22 @@ struct NoteScreen: View {
         let title = notes.editor.state?.title ?? ""
         act {
             let now = await notes.ready()
-            if let now { sharing = Shared(path: now, title: title) }
+            if let now { sharing = Shareable(path: now, title: title, kind: .note) }
             return now
         }
     }
 
-    private func delete() {
+    /// Does away with it, one way or the other, and goes back to the list.
+    private func letGo(_ work: @escaping (String, String) async -> Bool) {
         let editor = notes.editor
         guard !busy, editor.holder == id, let path = editor.state?.path, let key = editor.state?.key else { return }
         busy = true
         Task {
             defer { busy = false }
-            let deleted = await notes.delete(path, key: key)
+            let gone = await work(path, key)
             guard editor.holder == id else { return }
             // It can have been named for its title on the way, and is wherever it is by now.
-            if deleted { dismiss() } else { editor.show(route, on: id) }
+            if gone { dismiss() } else { editor.show(route, on: id) }
         }
     }
 }

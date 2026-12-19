@@ -114,6 +114,8 @@ builder.Services.AddSingleton<UserStore>();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<ShareLinks>();
 builder.Services.AddSingleton<ShareComments>();
+builder.Services.AddSingleton<NoteShares>();
+builder.Services.AddSingleton<Homebase.Core.Notes.PeopleNotes>();
 builder.Services.AddSingleton<ConnectorStore>();
 // Mail (docs/mail.md): each person's own mail accounts. Mail servers this computer runs itself are refused unless
 // their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
@@ -918,7 +920,7 @@ app.MapGet("/api/files/download", async (string path, CurrentUser user, UserWork
 // A file of your own shown in the page rather than downloaded. The same few kinds as a shared link
 // shows, under the same policy: nothing in My files runs on this address either.
 app.MapGet("/api/files/file", (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces, PhotoPreviews previews, CancellationToken cancellationToken) =>
-    ShowAsync(context, workspaces.For(user.Account).Library, path, previews, cancellationToken));
+    ShownFile.AnswerAsync(context, workspaces.For(user.Account).Library, path, previews, cancellationToken));
 
 // A web page of your own, as text for the app to show — never as a page for the browser to open, so
 // nothing in it runs here. The app shows only what its editor knows how to. It says where the page
@@ -927,15 +929,9 @@ app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUs
 {
     var page = await workspaces.For(user.Account).Library.ReadPageAsync(path, cancellationToken);
     context.Response.Headers.ETag = page.Tag;
-    if (AlreadyHas(context, page.Tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), page.Editable });
+    if (PageAnswers.AlreadyHas(context, page.Tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable });
 });
-
-// An editor left open asks now and then whether its page is still the version it has (docs/notes.md, Saving as it's typed).
-static bool AlreadyHas(HttpContext context, string tag) =>
-    context.Request.Headers.IfNoneMatch.Any(held => held is not null && held.Split(',', StringSplitOptions.TrimEntries)
-        // Marked weak by a proxy that squeezed it on the way, it's the same page.
-        .Any(one => (one.StartsWith("W/", StringComparison.Ordinal) ? one[2..] : one) == tag));
 
 // A page saved from the editor, in place of the version it was opened as, named in If-Match. One that saves as it's typed
 // says which sitting it is and which of its saves this is.
@@ -959,56 +955,6 @@ app.MapPost("/api/files/page/copy", async (string path, SavePage request, Curren
     return Results.Ok(new { path = saved });
 });
 
-static string PageKindName(PageKind kind) => kind.ToString().ToLowerInvariant();
-
-// A file shown in the page, from My files or a shared link: only the kinds that can't run anything
-// on this address, sent as what they are. A photo browsers can't draw (HEIC, from an iPhone) is sent
-// as a JPEG of it made on this host, where the host can make one; otherwise as itself, which Safari
-// draws and other browsers say they can't.
-static async Task<IResult> ShowAsync(HttpContext context, LibraryService library, string path, PhotoPreviews previews, CancellationToken cancellationToken)
-{
-    // Opened first, so a path that isn't allowed is turned away exactly as a download would be.
-    var (stream, fileName) = await library.OpenFileAsync(path, cancellationToken);
-    // Still ours until the result takes it. Stopping the request while a JPEG is made, or finding
-    // the JPEG already trimmed, has to close whatever was opened on the way.
-    Stream? owned = stream;
-    try
-    {
-        if (SharePreview.Kind(fileName) is not { } kind || SharePreview.ContentType(fileName) is not { } type)
-            return Results.Problem("This kind of file can’t be shown in a browser.", statusCode: StatusCodes.Status415UnsupportedMediaType);
-        if (PhotoPreviews.NeedsConverting(fileName) && await previews.JpegForAsync(library.Root, stream, cancellationToken) is { } jpeg)
-        {
-            FileStream? converted = null;
-            try
-            {
-                converted = new FileStream(jpeg, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.Asynchronous);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                // Trimmed between being found and being opened. The photo itself is still here.
-            }
-            if (converted is not null)
-            {
-                var photo = owned;
-                owned = converted;
-                await photo!.DisposeAsync();
-                type = "image/jpeg";
-                fileName = Path.ChangeExtension(fileName, ".jpg");
-            }
-        }
-        context.Response.Headers.ContentSecurityPolicy = SharePreview.Policy(kind);
-        context.Response.Headers.ContentDisposition =
-            new Microsoft.Net.Http.Headers.ContentDispositionHeaderValue("inline") { FileNameStar = fileName }.ToString();
-        var result = Results.File(owned!, type, enableRangeProcessing: true);
-        owned = null;
-        return result;
-    }
-    finally
-    {
-        if (owned is not null) await owned.DisposeAsync();
-    }
-}
-
 // Copying, moving and deleting inside this account's own folder, which is the only one a request
 // can name. The folders it syncs with its computers are Syncthing's to keep, so they are passed
 // along to be left where they are.
@@ -1025,7 +971,7 @@ app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, UserW
 
 // A link to something moved or renamed here goes with it, so the address somebody was sent still works.
 // Each item is followed as it moves, so a move that fails partway still takes along what did go.
-app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, ShareComments comments, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, CancellationToken cancellationToken) =>
 {
     var moved = new List<EditedEntry>();
     try
@@ -1040,15 +986,17 @@ app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserW
     {
         links.Follow(user.Id, moved);
         comments.Follow(user.Id, moved);
+        noteShares.Follow(user.Id, moved);
     }
 });
 
-app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, ShareComments comments, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, CancellationToken cancellationToken) =>
 {
     var renamed = await workspaces.For(user.Account).Library.RenameAsync(
         request.Path, request.Name, Synced(ownership, user), cancellationToken);
     links.Follow(user.Id, [renamed]);
     comments.Follow(user.Id, [renamed]);
+    noteShares.Follow(user.Id, [renamed]);
     return Results.Ok(renamed);
 });
 
@@ -1059,7 +1007,7 @@ app.MapPost("/api/files/folder", async (NewFolder request, CurrentUser user, Use
 // so nothing is freed until the bin lets go of it. Whatever was deleted stops being shared: a new
 // file given its name later is a different file, and nobody chose to share that. Its comments go
 // with it, so they aren't read as being about whatever is given its name next.
-app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, ShareComments comments, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, CancellationToken cancellationToken) =>
 {
     // Only what the library says went into the bin, as it goes: a delete that stops partway lets go
     // of what did go, and one that never starts — the drive unplugged, say — leaves every link alone.
@@ -1076,6 +1024,7 @@ app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, Use
     {
         links.Forget(user.Id, deleted);
         comments.Forget(user.Id, deleted);
+        noteShares.Forget(user.Id, deleted);
     }
 });
 
@@ -1297,11 +1246,8 @@ app.MapGet("/api/shared/{token}/file", (string token, string? path, HttpContext 
 {
     var (link, _, library) = Shared(token, links, users, workspaces);
     var inside = SharedInside(link, library, path, "Choose a file in what was shared.");
-    return ShowAsync(context, library, inside, previews, cancellationToken);
+    return ShownFile.AnswerAsync(context, library, inside, previews, cancellationToken);
 });
-
-const string EditableSharedPageSuffix = "-edit\"";
-static string SharedPageTag(string tag, bool editable) => tag[..^1] + (editable ? EditableSharedPageSuffix : "-read\"");
 
 // A shared web page, as text for the app to show, the same as one of your own. It can be changed
 // through the link only when the link lets people edit, and only if its owner could change it.
@@ -1312,11 +1258,11 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     var page = await library.ReadPageAsync(inside, cancellationToken);
     var editable = link.CanEdit && page.Editable;
     // Access can change without changing the page bytes.
-    var tag = SharedPageTag(page.Tag, editable);
+    var tag = PageAnswers.SharedTag(page.Tag, editable);
     context.Response.Headers.CacheControl = "private, no-cache";
     context.Response.Headers.ETag = tag;
-    if (AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable });
+    if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
+    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), editable });
 });
 
 // A page saved by somebody with a link that lets people edit, exactly as its owner saves one: in
@@ -1328,14 +1274,12 @@ app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePa
     if (!link.CanEdit) throw NotToChange();
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
     // Editors can send what they opened (a shared representation tag) or the content tag from a prior save.
-    var expected = context.Request.Headers.IfMatch.ToString();
-    if (expected.EndsWith(EditableSharedPageSuffix, StringComparison.Ordinal))
-        expected = expected[..^EditableSharedPageSuffix.Length] + '"';
+    var expected = PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString());
     var saved = await library.SavePageAsync(inside, request.Content ?? "", expected, request.Sitting, request.Number, cancellationToken,
         today: Homebase.Core.Notes.NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans);
     usage.Invalidate(workspaces.For(owner).Root);
     // The version as GET names it, so an editor left open can ask whether it's still that.
-    var tag = SharedPageTag(saved.Tag, editable: true);
+    var tag = PageAnswers.SharedTag(saved.Tag, editable: true);
     context.Response.Headers.ETag = tag;
     return Results.Ok(new { etag = tag, saved.Merged });
 });
@@ -1371,7 +1315,7 @@ app.MapGet("/api/shared/{token}/page-file", async (string token, string? page, s
         && library.Find(resolved) is { IsDirectory: false }
             ? resolved
             : throw new LibraryException("That isn’t in what was shared.", "not_found");
-    if (download != true) return await ShowAsync(context, library, target, previews, cancellationToken);
+    if (download != true) return await ShownFile.AnswerAsync(context, library, target, previews, cancellationToken);
     if (!link.CanDownload) throw OnlyToLookAt();
     var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
     return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
@@ -1420,24 +1364,6 @@ app.MapGet("/api/shared/{token}/zip", async (string token, string? path, HttpCon
 // The key a browser keeps to delete its own comments again, sent with each request that needs it.
 const string CommenterHeader = "X-Uncloud-Commenter";
 
-// A comment as somebody reading it sees it. Never where the file is in its owner's folder, nor which
-// link it came by, nor anything that tells one browser from another: only whether it's theirs.
-static object CommentView(ShareComment comment, bool mine) => new
-{
-    comment.Id,
-    comment.ReplyTo,
-    comment.Author,
-    comment.ByOwner,
-    mine,
-    comment.Body,
-    comment.Quote,
-    comment.Prefix,
-    comment.Suffix,
-    comment.ResolvedAt,
-    comment.ResolvedBy,
-    comment.CreatedAt
-};
-
 // The file a link's visitor is commenting on, once it's known the link lets them and it's a file.
 (ShareLink Link, UserAccount Owner, string Path) Commentable(string token, string? path, ShareLinks links, UserStore users, UserWorkspaces workspaces)
 {
@@ -1459,7 +1385,7 @@ app.MapGet("/api/shared/{token}/comments", (string token, string? path, HttpCont
 {
     var (_, owner, inside) = Commentable(token, path, links, users, workspaces);
     var mine = Visitors(context);
-    return Results.Ok(new { comments = comments.List(owner.Id, inside).Select(comment => CommentView(comment, mine(comment))) });
+    return Results.Ok(new { comments = comments.List(owner.Id, inside).Select(comment => PageAnswers.Comment(comment, mine(comment))) });
 });
 
 app.MapPost("/api/shared/{token}/comments", (string token, string? path, NewComment request, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, ShareComments comments) =>
@@ -1467,14 +1393,14 @@ app.MapPost("/api/shared/{token}/comments", (string token, string? path, NewComm
     var (link, owner, inside) = Commentable(token, path, links, users, workspaces);
     var writer = new CommentWriter(request.Author ?? "", IsOwner: false, context.Request.Headers[CommenterHeader].ToString(), link.Id);
     var comment = comments.Add(owner.Id, inside, new CommentDraft(request.Body, request.Quote, request.Prefix, request.Suffix, request.ReplyTo), writer);
-    return Results.Ok(CommentView(comment, comment.AuthorKey is not null));
+    return Results.Ok(PageAnswers.Comment(comment, comment.AuthorKey is not null));
 });
 
 app.MapPost("/api/shared/{token}/comments/{id}/resolve", (string token, string id, string? path, ResolveComment request, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, ShareComments comments) =>
 {
     var (_, owner, inside) = Commentable(token, path, links, users, workspaces);
     var comment = comments.Resolve(owner.Id, inside, id, request.Resolved, request.Name ?? "");
-    return Results.Ok(CommentView(comment, Visitors(context)(comment)));
+    return Results.Ok(PageAnswers.Comment(comment, Visitors(context)(comment)));
 });
 
 app.MapDelete("/api/shared/{token}/comments/{id}", (string token, string id, string? path, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, ShareComments comments) =>
@@ -1494,14 +1420,15 @@ static string OwnFile(LibraryService library, string? path) =>
         var entry => entry.Path
     };
 
-app.MapGet("/api/files/comments", (string? path, CurrentUser user, UserWorkspaces workspaces, ShareComments comments, ShareLinks links) =>
+app.MapGet("/api/files/comments", (string? path, CurrentUser user, UserWorkspaces workspaces, ShareComments comments, ShareLinks links,
+    Homebase.Core.Notes.PeopleNotes people) =>
 {
     var inside = OwnFile(workspaces.For(user.Account).Library, path);
     return Results.Ok(new
     {
-        comments = comments.List(user.Id, inside).Select(comment => CommentView(comment, comment.ByOwner)),
-        // Whether anybody but its owner can comment on it now, through any link.
-        commenting = links.Reaching(user.Id, inside).Any(link => link.CanComment)
+        comments = comments.List(user.Id, inside).Select(comment => PageAnswers.Comment(comment, comment.ByOwner)),
+        // Whether anybody but its owner can comment on it now, through any link or as somebody it's shared with here.
+        commenting = links.Reaching(user.Id, inside).Any(link => link.CanComment) || people.For(user.Account).AnybodyComments(inside)
     });
 });
 
@@ -1510,14 +1437,14 @@ app.MapPost("/api/files/comments", (string? path, NewComment request, CurrentUse
     var inside = OwnFile(workspaces.For(user.Account).Library, path);
     var comment = comments.Add(user.Id, inside, new CommentDraft(request.Body, request.Quote, request.Prefix, request.Suffix, request.ReplyTo),
         CommentWriter.Owner(user.Account.DisplayName));
-    return Results.Ok(CommentView(comment, true));
+    return Results.Ok(PageAnswers.Comment(comment, true));
 });
 
 app.MapPost("/api/files/comments/{id}/resolve", (string id, string? path, ResolveComment request, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
 {
     var inside = OwnFile(workspaces.For(user.Account).Library, path);
     var comment = comments.Resolve(user.Id, inside, id, request.Resolved, user.Account.DisplayName);
-    return Results.Ok(CommentView(comment, comment.ByOwner));
+    return Results.Ok(PageAnswers.Comment(comment, comment.ByOwner));
 });
 
 app.MapDelete("/api/files/comments/{id}", (string id, string? path, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>

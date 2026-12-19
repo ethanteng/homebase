@@ -156,6 +156,7 @@ export function PageEditor({
 }) {
   useSitting(sitting);
   const { host, state, editing, trouble } = sitting;
+  const theirs = sitting.path !== null && host.shared?.(sitting.path) === true;
   const ready = state !== null;
   const [message, setMessage] = useState<string | null>(null);
   const mount = useRef<HTMLDivElement | null>(null);
@@ -524,7 +525,7 @@ export function PageEditor({
   const keepCopy = () =>
     resolve(async () => {
       const copy = await sitting.keepCopy();
-      const where = copy.path !== null || !host.shared ? "beside this one" : "for whoever shared it";
+      const where = copy.path !== null || !theirs ? "beside this one" : "for whoever shared it";
       return `Your changes are saved as “${copy.name}”, ${where}. This is the newer version.`;
     });
   const takeTheirs = () => {
@@ -616,7 +617,7 @@ export function PageEditor({
         <p className="page-notice">
           Your first change switches this page to Uncloud’s simpler layout
           {sitting.simplified.length > 0 && `, without its ${nameTogether(sitting.simplified.map((what) => SIMPLIFIED[what]))}`}.
-          {host.shared
+          {theirs
             ? " The page as it is now goes to the Trash of whoever shared it, where they can get it back for 30 days."
             : " The page as it is now goes to Trash, where you can get it back for 30 days."}
         </p>
@@ -639,7 +640,9 @@ export function PageEditor({
       )}
       {trouble?.kind === "gone" && (
         <div className="page-notice page-warning" role="alert">
-          <p>This page isn’t here any more. It’s been deleted, moved or renamed.</p>
+          <p>
+            {theirs ? "This page has been deleted, or isn’t shared with you any more." : "This page isn’t here any more. It’s been deleted, moved or renamed."}
+          </p>
           {sitting.unsaved && (
             <div className="page-notice-actions">
               {sitting.canKeepAsNote ? (

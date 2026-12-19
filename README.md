@@ -84,9 +84,9 @@ plugged into it.
   start up again by itself after a power cut. A laptop still sleeps when its lid is closed. Uncloud
   starts again by itself after a restart, but with FileVault on, as it usually is, only once
   somebody has signed in at the Mac. **Settings** says what could stop the host staying on.
-- **No sharing between people's spaces inside Uncloud**, and no storage limits per person. You can
-  [share files by link](#share-files-by-link), and a folder on the host can be shared for others to
-  add from.
+- **Only notes, notebooks and to-do lists are shared between people's spaces**, and there are no storage
+  limits per person. You can [share other files by link](#share-files-by-link), and a folder on the host
+  can be shared for others to add from.
 - **Offsite backup is a trial.** Joining needs an invite code. Otherwise Uncloud keeps one copy of
   everything. [Set up a backup](#keeping-your-files-safe).
 - **No Google Drive, iCloud, Evernote or Notion sign-in.** For Google Drive and iCloud, download your
@@ -296,7 +296,8 @@ buttons above it make text bold or italic, a heading, a list, a checklist, a lin
 add pictures, which you can also paste or drop in.
 
 - **Notebooks** are in the menu over the list, with **New notebook** at the end. A new note goes in the one
-  that's open. To move a note, choose **Move to…** under **⋯**.
+  that's open. To rename or share the one that's open, use **⋯** beside its name. To move a note, choose
+  **Move to…** under **⋯** above the note.
 - **Favorites**: click the star above a note. They're together under **Favorites** in the same menu.
 - **Search notes** looks through everything they say.
 - **Give a checklist line a day** with the calendar button at its end, and a time or a repeat if you like, and
@@ -329,6 +330,33 @@ Good to know:
 - A link to another page opens that page. A link to a website opens in a new tab.
 - Pages open from **My files** too, the same way. Other web pages in your folder open to read but not to change.
 
+### Share notes and lists with people here
+
+To share a note, a notebook or a to-do list with somebody else on your Uncloud, choose **Share…**. Everybody is
+listed, and for each you choose:
+
+- **Viewer**: they can read it.
+- **Commenter**: they can also comment on it, or on words they pick in it. A to-do list has no comments, so it has
+  only Viewer and Editor.
+- **Editor**: they can also change it, and download it. In a notebook they can change every note and add new ones. In
+  a list they can tick things off, and add, change and delete them.
+
+Under them is **Anyone with the link**, for people with no account. See
+[Share files by link](#share-files-by-link).
+
+What's shared with you is in **All notes** among your own, with the name of whoever shared it, and by itself under
+**Shared with me** in the notebook menu. Lists are among yours in **To-dos**. A number beside **Notes** or
+**To-dos** says how many you haven't looked at. You can make a shared note a favorite, archive a shared list, or put
+your lists in any order, and nobody else's change.
+
+Good to know:
+
+- There's one copy, in its owner's space. Only they can move, delete or share it, and rename a notebook or a list.
+- **Remove from Shared with me**, or **Remove from my to-dos**, takes something off your list. Its owner still has it.
+- Deleting something stops sharing it, and getting it back from the **Trash** doesn't share it again.
+- A dated line in somebody else's note isn't in your To-dos. Share a list for that.
+- Comments are on the web for now, not in the iPhone app.
+
 ### To-dos
 
 **To-dos**, under **Notes**, has everything there is to do, by day: what's in your lists, and any checklist
@@ -350,7 +378,7 @@ Your lists are beside them: click one to see everything in it, with its day if i
 - A to-do from a note has the note's name beside it. Click that to open the note, where you can change what it
   says. Taking its day away takes it off this page, and leaves it in the note.
 - **New list** makes another list. Point at it for **⋯**, which shares, renames or deletes it, and for a handle to
-  drag it into the order you like. Share Groceries as an **Editor**, and somebody with no account can tick things
+  drag it into the order you like. Share Groceries with somebody as an **Editor**, and either of you can tick things
   off in the shop.
 - **Archive** a list, also under **⋯**, to put it out of sight with everything in it. It's under **Archived**,
   below the lists, until you put it back.
@@ -726,7 +754,9 @@ still to come.
 
 **Who can see what:**
 
-- In Uncloud, each person's files are visible only to them. That includes the people who look
+- In Uncloud, each person's files are visible only to them, and to whoever they share something with:
+  a note, a notebook or a to-do list with [people here](#share-notes-and-lists-with-people-here), or
+  files by link. That includes the people who look
   after Uncloud: they manage accounts, but can't browse anyone else's files. They can give someone
   a new password, but that signs the person out, so they'd notice.
 - Files you [share by link](#share-files-by-link) can be opened by anyone who has the link, without

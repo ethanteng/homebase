@@ -16,7 +16,8 @@ namespace Homebase.Core.Sharing;
 /// <param name="Path">The file, inside its owner's folder. Never shown to anybody who came by a link.</param>
 /// <param name="AuthorKey">
 /// For a comment left through a link, the SHA-256 of a key the browser it came from keeps, which lets
-/// that browser delete it again. Nobody else's browser has the key, and nothing else is known of who wrote it.
+/// that browser delete it again. Nobody else's browser has the key, and nothing else is known of who wrote it. For one by
+/// somebody here that the file is shared with, who they are.
 /// </param>
 public sealed record ShareComment(
     string Id,
@@ -33,7 +34,13 @@ public sealed record ShareComment(
     string? Suffix,
     DateTimeOffset? ResolvedAt,
     string? ResolvedBy,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt)
+{
+    /// <summary>Whether it's by somebody with an account here that the file is shared with.</summary>
+    public bool ByPerson => AuthorKey?.StartsWith(CommentWriter.PersonKey, StringComparison.Ordinal) == true;
+
+    public bool IsBy(string personId) => AuthorKey == CommentWriter.PersonKey + personId;
+}
 
 /// <summary>What somebody wrote: the comment, and, for a passage of a page, the words it's about; or the comment it answers.</summary>
 public sealed record CommentDraft(string? Body, string? Quote, string? Prefix, string? Suffix, string? ReplyTo);
@@ -44,7 +51,15 @@ public sealed record CommentDraft(string? Body, string? Quote, string? Prefix, s
 /// </summary>
 public sealed record CommentWriter(string Name, bool IsOwner, string? Key, string? LinkId)
 {
+    /// <summary>What says who wrote a comment when it's somebody here. No browser's fingerprint is like it.</summary>
+    internal const string PersonKey = "person:";
+
+    /// <summary>Who it is, for somebody here that the file is shared with.</summary>
+    internal string? PersonId { get; private init; }
+
     public static CommentWriter Owner(string name) => new(name, true, null, null);
+
+    public static CommentWriter Person(string name, string id) => new(name, false, null, null) { PersonId = id };
 }
 
 /// <summary>
@@ -112,7 +127,7 @@ public sealed partial class ShareComments(ControlDatabase database)
         }
         // A comment through a link is the browser's to delete, by the key it keeps: one without a key
         // could only ever be deleted by the owner, so it isn't taken. The app always sends one.
-        var key = writer.IsOwner ? null : Fingerprint(writer.Key);
+        var key = writer.IsOwner ? null : writer.PersonId is { } person ? CommentWriter.PersonKey + person : Fingerprint(writer.Key);
         if (!writer.IsOwner && key is null)
             throw new LibraryException("Open the link again in your browser, then comment.");
         var prefix = quote is null ? null : Context(draft.Prefix, nearestLast: true);

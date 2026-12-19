@@ -47,7 +47,9 @@ const CANT_REACH = "Uncloud can’t be reached.";
 export const why = (failure: unknown) => (failure instanceof ProblemError ? failure.message : CANT_REACH);
 
 /** Where to-dos in no list are, before there are any for the host to keep. */
-export const NO_LIST: TodoList = { path: "", name: "To-dos", shared: false, open: 0, noList: true };
+export const NO_LIST: TodoList = {
+  path: "", name: "To-dos", shared: false, withPeople: false, open: 0, noList: true, owner: null, access: null, isNew: false,
+};
 
 /** A list's to-dos, in the order its page has them, which a new name leaves as it was. */
 const inList = (page: TodosPage, path: string) =>

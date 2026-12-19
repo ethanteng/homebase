@@ -263,7 +263,7 @@ describe("a page in the viewer", () => {
   });
 
   it("says a copy the link doesn't hold is kept for whoever shared the page", async () => {
-    const host = made({ save: stale(), saveCopy: vi.fn(async () => ({ name: "Soup copy.html", inLink: false })), shared: true });
+    const host = made({ save: stale(), saveCopy: vi.fn(async () => ({ name: "Soup copy.html", inLink: false })), shared: () => true });
     const { viewer, warning } = await conflicted(host);
     await click(within(warning).getByRole("button", { name: "Save mine as a copy" }));
     expect(await within(viewer).findByText(/saved as “Soup copy.html”, for whoever shared it/)).toBeInTheDocument();

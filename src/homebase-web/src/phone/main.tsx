@@ -208,6 +208,8 @@ const phone = {
   },
   /** Saves everything that isn't, and says whether it could in this long. */
   settle: (most: number) => unsavedWork.settle(most),
+  /** Saves everything, names it and lets go of it, with no note open, for renaming a notebook they're in. Says whether it could. */
+  finish: () => unsavedWork.finish(),
 };
 window.phone = phone;
 // A box in a note isn't somewhere to type, but WebKit takes pressing one for pressing the page around it, which would

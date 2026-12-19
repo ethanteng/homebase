@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import App from "./App";
 import * as calendarTime from "./calendarTime";
 import { dayHeading, dayName, quickDays } from "./days";
-import { todoStore } from "./todoStore";
+import { NO_LIST, todoStore } from "./todoStore";
 import Todos from "./Todos";
 import type { Todo, TodoList } from "./todosApi";
 import { unsavedWork } from "./unsaved";
@@ -57,6 +57,9 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   return answer;
 }
 
+/** A list of whoever's signed in. */
+const mine = (name: string, open = 0): TodoList => ({ ...NO_LIST, path: `To-dos/${name}.html`, name, open, noList: false });
+
 function respond(url: URL, path: string, method: string, body: Record<string, never> | null): Response {
   const at = url.searchParams.get("path");
   if (path === "/notes/todos" && method === "GET") {
@@ -74,7 +77,7 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
     const { text, list, adding, ...when } = body as unknown as Todo & { adding: string };
     const there = added.get(adding);
     if (there) return json(there);
-    if (!list && !lists.some((one) => one.name === "To-dos")) lists.unshift({ path: "To-dos/To-dos.html", name: "To-dos", shared: false, open: 0, noList: true });
+    if (!list && !lists.some((one) => one.name === "To-dos")) lists.unshift({ ...NO_LIST, path: "To-dos/To-dos.html" });
     const into = lists.find((one) => one.path === (list ?? "To-dos/To-dos.html"));
     if (!into) return json({ detail: "That list isn’t there any more." }, 404);
     const made = inList(text, into.name, when.day, { time: when.time, repeat: when.repeat });
@@ -83,7 +86,7 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
     return json(shown(made));
   }
   if (path === "/notes/lists" && method === "POST") {
-    const made = { path: `To-dos/${body!.name}.html`, name: body!.name, shared: false, open: 0, noList: false };
+    const made = mine(body!.name);
     lists.push(made);
     return json(made);
   }
@@ -94,6 +97,14 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
     archived = archived.filter((one) => one !== list);
     (body!.archived ? archived : lists).push(list);
     return json({ archived: body!.archived });
+  }
+  if (path === "/notes/shared/seen") {
+    lists = lists.map((list) => (list.path === at ? { ...list, isNew: false } : list));
+    return json({ seen: true });
+  }
+  if (path === "/notes/shared") {
+    lists = lists.filter((list) => list.path !== at);
+    return json({ removed: true });
   }
   if (path === "/notes/lists/place") {
     const list = lists.find((one) => one.path === at)!;
@@ -151,15 +162,16 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
   if (path === "/library") return json({ rootPath: "/ada", name: "Uncloud", hostRoot: null, canPickFolder: false });
   if (path === "/files/page") return json({ html: '<meta name="generator" content="Uncloud"><h1>Lisbon in March</h1>', kind: "uncloud", editable: true });
   if (path === "/notes") return json({ notes: [], next: null, reading: 0 });
-  if (path === "/notes/notebooks") return json({ notebooks: [], notes: 1, reading: 0 });
+  if (path === "/notes/notebooks") return json({ notebooks: [], notes: 1, reading: 0, sharedNotebooks: [], anyShared: false, others: false });
   return json({ detail: "Not available here." }, 404);
 }
 
 const onOpenNote = vi.fn();
 const onSignedOut = vi.fn();
+const onSawShared = vi.fn();
 const open = () =>
   render(
-    <Todos userId={`u${person}`} onSignedOut={onSignedOut} onOpenNote={onOpenNote} onShowFile={() => {}} isAdmin={false} onShowLinks={() => {}} />,
+    <Todos userId={`u${person}`} onSignedOut={onSignedOut} onOpenNote={onOpenNote} onShowFile={() => {}} isAdmin={false} onShowLinks={() => {}} onSawShared={onSawShared} />,
   );
 
 const under = (heading: string) => screen.findByRole("region", { name: heading });
@@ -179,8 +191,8 @@ beforeEach(() => {
   archived = [];
   before = after = null;
   lists = [
-    { path: "To-dos/Groceries.html", name: "Groceries", shared: true, open: 2, noList: false },
-    { path: "To-dos/House.html", name: "House", shared: false, open: 3, noList: false },
+    { ...mine("Groceries", 2), shared: true },
+    mine("House", 3),
   ];
   todos = [
     inNote("Renew passport", "Lisbon in March", "2026-12-14"),
@@ -864,7 +876,7 @@ describe("lists", () => {
     fireEvent.click(screen.getByRole("button", { name: "More for Shopping" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     dialog = screen.getByRole("dialog", { name: "Delete “Shopping”?" });
-    expect(dialog).toHaveTextContent("Links to it stop working");
+    expect(dialog).toHaveTextContent("It stops being shared");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Shopping" })).toBeNull());
     expect(await screen.findByText("Moved to Trash.")).toBeInTheDocument();
@@ -1102,7 +1114,7 @@ describe("their order", () => {
 describe("many lists", () => {
   const many = ["Groceries", "House", "Studio", "Garden", "Films"];
   beforeEach(() => {
-    lists = many.map((name) => ({ path: `To-dos/${name}.html`, name, shared: false, open: 0, noList: false }));
+    lists = many.map((name) => mine(name));
   });
 
   it("are each a line until they're opened, which is remembered", async () => {
@@ -1267,5 +1279,66 @@ describe("in the app", () => {
     fireEvent.click(within(await under("Tomorrow")).getByRole("button", { name: "Lisbon in March" }));
     expect(await screen.findByRole("heading", { name: "Notes", level: 1 })).toBeInTheDocument();
     expect(within(await screen.findByRole("textbox", { name: "Page" })).getByRole("heading", { name: "Lisbon in March" })).toBeInTheDocument();
+  });
+});
+
+describe("somebody else's lists", () => {
+  const PRIYA = { id: "u-priya", name: "Priya" };
+  const theirs = (name: string, access: "view" | "edit", more: Partial<TodoList> = {}): TodoList => ({
+    ...mine(name), path: `.shared/${name.toLowerCase()}.html`, owner: PRIYA, access, ...more,
+  });
+  const put = (list: TodoList, ...texts: string[]) => {
+    lists.push(list);
+    todos.push(...texts.map((text) => ({ ...inList(text, list.name), path: list.path })));
+  };
+
+  it("are among one's own, and are added to and ticked when that's allowed", async () => {
+    put(theirs("Camping", "edit", { isNew: true }), "Tent pegs");
+    open();
+    const camping = await under("Camping");
+    expect(within(camping).getByRole("img", { name: "Shared by Priya" })).toBeInTheDocument();
+    // Open with so few of them, it's been looked at.
+    await waitFor(() => expect(changes()).toEqual(["POST /notes/shared/seen"]));
+    expect(onSawShared).toHaveBeenCalled();
+    fireEvent.click(await within(camping).findByRole("checkbox", { name: "Tent pegs" }));
+    await waitFor(() => expect(changes().at(-1)).toMatch(/^PATCH .*"done":true/));
+    const line = within(camping).getByLabelText("Add to Camping");
+    fireEvent.change(line, { target: { value: "Stove" } });
+    fireEvent.submit(line);
+    await waitFor(() => expect(changes().at(-1)).toContain('"list":".shared/camping.html"'));
+
+    // What can be done with one is to put it away, or be rid of it: it's not theirs to rename or delete.
+    fireEvent.click(within(camping).getByRole("button", { name: "More for Camping" }));
+    expect(within(await screen.findByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Archive", "Remove from my to-dos"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from my to-dos" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Camping" })).toBeNull());
+    expect(await screen.findByText("Camping removed.")).toBeInTheDocument();
+  });
+
+  it("are left as they are when they're only to look at", async () => {
+    put(theirs("Chores", "view"), "Sweep");
+    todos.push({ ...inList("Mop", "Chores", "2026-12-16"), path: ".shared/chores.html" });
+    open();
+    const chores = await under("Chores");
+    for (const text of ["Sweep", "Mop"]) expect(await within(chores).findByRole("checkbox", { name: text })).toBeDisabled();
+    expect(within(chores).queryByLabelText("Add to Chores")).toBeNull();
+    expect(within(chores).queryByRole("button", { name: "Move Sweep" })).toBeNull();
+    expect(within(chores).queryByRole("button", { name: "Sweep" })).toBeNull();
+    const today = await under("Today");
+    const mop = within(today).getByRole("checkbox", { name: "Mop" });
+    expect(mop).toBeDisabled();
+    expect(mop.closest("li")).toHaveTextContent("Chores · Priya");
+    expect(within(mop.closest("li")!).queryByRole("button")).toBeNull();
+    // Nor can anything be put in it.
+    expect(within(screen.getByRole("combobox", { name: "List" })).getAllByRole("option").map((one) => one.textContent)).toEqual(["No list", "Groceries", "House"]);
+  });
+
+  it("are told from one's own of the same name", async () => {
+    put(theirs("Groceries", "edit"), "Figs");
+    open();
+    await box("Figs");
+    expect(within(screen.getByRole("combobox", { name: "List" })).getAllByRole("option").map((one) => one.textContent)).toEqual([
+      "No list", "Groceries", "House", "Groceries (Priya)",
+    ]);
   });
 });

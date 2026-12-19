@@ -29,7 +29,7 @@ order it's built in. What pages already do, such as how they're shown and what a
 - [To-dos](#to-dos): [lists](#lists), [days](#days), [repeats](#repeats), [done](#done), [in
   order](#in-order), [from the To-dos page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
 - [The index](#the-index)
-- [Sharing](#sharing) and [everybody's own](#everybodys-own)
+- [Sharing](#sharing), [with people here](#sharing-with-people) too, and [everybody's own](#everybodys-own)
 - [The API](#the-api), [the web app](#the-web-app) and [the iPhone app](#the-iphone-app)
 - [What changes elsewhere](#what-changes-elsewhere), [Still open](#still-open) and [Phases](#phases)
 
@@ -52,13 +52,16 @@ order it's built in. What pages already do, such as how they're shown and what a
 | The order of to-dos | 4A: whatever order somebody drags them into, those with a time too. Decided December 2026. |
 | Many lists | 5A: each is a line that opens where it is. They can be dragged into order, and archived. Decided December 2026. |
 | What's completed | Hidden, with a **Completed** button that shows it where it was. Decided December 2026. |
+| Shared with me | 1A of the third drawings: **Shared with me** in the notebook menu, with how many are new on it and on **Notes** in the sidebar. What's shared is in **All notes** too, among the person's own, and can be a favorite. Decided December 2026. |
+| Sharing with people here | 2A: everybody here is listed in **Share**, each with what they can do, and the link is one more line under them. Whole notebooks and to-do lists are shared the same way. Decided December 2026. |
+| Renaming a notebook | With **Rename…** beside **Share…**, under **⋯** by the notebook's name. Decided December 2026. |
 | What a to-do list is | A page too, in a **To-dos** folder in My files, so a list is shared, synced and backed up as a note is. |
 | Where the work is done | On the host: finding notes, reading them, searching them, gathering to-dos and changing one line of a page. Both apps draw their screens from one API. |
 | Who has it | Everybody. There's nothing to connect and nobody else's server involved, so there's no switch under **People**. |
 | Libraries | None new. |
 
-The layouts, named as they were drawn, were chosen from drawn options on 2026-12-16, and the second drawings' that
-night.
+The layouts, named as they were drawn, were chosen from drawn options on 2026-12-16, the second drawings' that
+night and the third drawings' on 2026-12-18.
 
 ## The shape of it
 
@@ -118,8 +121,15 @@ notebook, are under **All notes**. Those directly in `Evernote` or `Notion` are 
 name. A web page that was attached to an Evernote note is the note's, and isn't one itself, wherever the note
 is moved to ([Moving and deleting](#moving-and-deleting)).
 
-Renaming and deleting a notebook is renaming and deleting a folder, in My files. New notes can go into any
-notebook, Evernote's and Notion's too: an import never overwrites what's there.
+**Renaming** a notebook renames its folder, with everything in it: links, comments and whoever it's shared with
+follow. The name is the whole point, so one that's taken is refused, as is one where a note's pictures would go.
+A page from Notion keeps what's under it in a folder of its own name, which is a notebook too. Renaming that
+renames the page along with it, as one thing, or the page would lose what it shows from there and links to.
+`Evernote` and `Notion` themselves keep their names, since that's where more from them is added. The apps save and
+let go of whatever's open in the notebook first, as they do to move a note, and open it again where it is then.
+Only its owner can rename a notebook, or delete one, which is deleting a folder in My files.
+
+New notes can go into any notebook, Evernote's and Notion's too: an import never overwrites what's there.
 
 ### Making a note
 
@@ -522,8 +532,9 @@ To-dos twice.
 
 ## Sharing
 
-Nothing new: a note, a notebook or a list is shared as any file or folder is, and the link's level says what
-the people with it can do.
+A note, a notebook or a list is shared [with people here](#sharing-with-people), each with what they can do, and
+by link with anybody. By link it's shared as any file or folder is, and the link's level says what the people with
+it can do.
 
 - **Editor** types in a note or a list through the link, and it saves as it's typed, as its owner's does,
   with [sittings](#saving-as-its-typed) and merged ticks. So Groceries can be shared with somebody who has
@@ -534,10 +545,66 @@ the people with it can do.
 - The lists and notes the API gives say whether a link reaches them (`shared`), for the mark on Groceries'
   card.
 
+### Sharing with people
+
+Somebody shares a note, a notebook or a to-do list with another person here, who then has it among their own. It
+stays where it is, in its owner's files, and is read and changed there: there's one of it, and what it takes is its
+owner's room.
+
+| | Viewer | Commenter | Editor |
+| --- | --- | --- | --- |
+| A note | reads it | and comments on it, under their own name | and types in it, adds pictures, and downloads it |
+| A notebook | reads what's in it, now and later | and comments on any of it | and changes any of it, and makes notes in it |
+| A to-do list | sees what's in it, in their To-dos | | and ticks, adds, changes, moves and deletes |
+
+- **Moving, deleting and renaming** what's shared, and sharing it on, stay its owner's. A note's file is still named
+  for its title when an Editor leaves it, as when its owner does.
+- **A note reached both ways**, by itself and with its notebook, is listed once, and whoever has it can do the more
+  of the two.
+- **A favorite**, a list that's put away and where a list is among the others are whoever's they are and nobody
+  else's. Of one's own they're said in the page. Of somebody else's they can't be, so they're kept with the accounts
+  (`note_marks`).
+- **What's new** is marked until it's looked at: a note once it's opened, a notebook once it's listed, and a list
+  once it's open. Being given more or less of something doesn't make it new again.
+- **Remove from Shared with me** stops it being shared with whoever says so. Its owner still has it, and can share
+  it with them again.
+- **A line with a day in somebody else's note** isn't in To-dos: only lists that are shared are.
+- **To-dos in no list** can't be shared, being in none.
+- **It goes with what it's of** when that's moved or renamed in Uncloud, and ends when it's deleted. Putting that
+  back from Trash doesn't share it again. Moved out of Notes, it isn't there for anybody until it's back.
+- **Somebody whose account is turned off** shares nothing, and isn't there to share with, until it's on again.
+  Deleting them ends what they shared and what was shared with them.
+
+**An address says nothing of where it is.** Somebody else's is known by `.shared/` and the share's id, which no
+path in anybody's files can start with, since hidden names are refused:
+
+```text
+.shared/6b40865a….html                a note or a list shared by itself, whatever its owner comes to call it
+.shared/6b40865a…                     a notebook
+.shared/6b40865a…/Boiler.html         a note in it, by where it is in it
+6b40865a….<id>                        a to-do in a shared list
+```
+
+`PersonNotes` (`src/Homebase.Core/Notes`) is the one place that turns an address into a page, for the person asking
+and only for what they were given of it; everything past that is the owner's own `NotesService` and `LibraryService`,
+as when they do it themselves. Notes and to-dos from several people are put in one order there, a page at a time, and
+someone's that can't be read just then, such as on a drive that's been unplugged, are left out rather than taking
+everybody else's with them. Where a note says pictures and files are, an app is given only those that are the note's
+own or in the shared notebook (`ReachedPage.Holds`). A to-do moved from one person's list to another's is put there as
+though it had been typed there.
+
+Who shares what with whom is in `homebase.db`, with the accounts:
+
+```sql
+note_shares(id, owner_id, person_id, path, kind,    -- note, notebook or list
+            access, created_at, seen_at)            -- view, comment or edit
+note_marks(person_id, owner_id, path, favorite, archived, place)
+```
+
 ## Everybody's own
 
 - Each person's notes are in their own folder, and every route works from the session's account, as My files
-  does.
+  does. What's somebody else's is reached only [as it was shared](#sharing-with-people).
 - Pictures and notes count towards the person's storage, being files.
 - Backups take them, and restore them, one at a time or all together. Computers sync them if the folder
   they're in is synced.
@@ -546,21 +613,29 @@ the people with it can do.
 ## The API
 
 Under `/api/notes`, with the same rules as the rest: `X-Homebase-Request` on every change, problems in words
-in `detail`, and nothing that isn't the caller's own. Paths are in the caller's folder, as `/api/files` has
-them. Any request to the API can say whose it is meant to be in `X-Homebase-User`, by their account's id, and is
+in `detail`, and nothing that isn't the caller's own or shared with them. Paths are in the caller's folder, as
+`/api/files` has them, or [addresses](#sharing-with-people) of what's shared with them, which every route takes that
+does something they may do to it. Any request to the API can say whose it is meant to be in `X-Homebase-User`, by their account's id, and is
 answered `401` when somebody else is signed in.
 
 | | |
 | --- | --- |
-| `GET /?notebook=&favorites=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind` (`uncloud`, `evernote`, `notion` or `other`), `editable`, `shared`, `favorite`, and `conflict` for Syncthing's copies. With `favorites=true`, only those. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
+| `GET /?notebook=&favorites=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind` (`uncloud`, `evernote`, `notion` or `other`), `editable`, `shared`, `favorite`, and `conflict` for Syncthing's copies. With `favorites=true`, only those. With `people=true`, other people's too, with `owner`, `access`, `isNew`, and `leaves` for one that's shared by itself; and with `shared=true`, only theirs. An app that doesn't ask for them, as those from before couldn't, isn't given any, since it would take them for the person's own. `withPeople` says whether one of the person's own is shared with anybody here. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
 | `POST /` | `{ notebook, content, sitting, number }`: a new note, with what's typed so far. Answers with `path`, `etag` and `merged`. |
 | `DELETE /?path=` | To Trash, with its pictures. |
 | `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
 | `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |
 | `POST /favorite?path=` | `{ favorite }`: whether it's [a favorite](#favorites). |
 | `POST /pictures?path=&name=&uploadId=` | A picture, as the request body, kept beside the note. With an `uploadId`, a GUID, sending it again answers with the one that's there. Answers with its `src` for the page, and its `path`. |
-| `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. |
-| `GET /todos?since=&today=` | Every to-do still to do, and those ticked since that moment, by day and [in order](#in-order), with the undated last; and the `lists` and those `archived`, each with `path`, `name`, `shared`, how many are `open`, and whether it's `noList`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, `time`, `repeat`, the `next` day it would come back on, the `path` of its page, which `line` of it that is, and `list` or `note` with that page's name. |
+| `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. With `sharedNotebooks`, other people's; `anyShared`, whether anything in Notes is; and `others`, whether there's anybody here to share with. |
+| `PATCH /notebooks?path=` | `{ name }`: [another name](#notebooks). Answers with the notebook as it is now. |
+| `GET`, `PUT /people?path=` | Everybody else here, each with the `access` they have to a note, a notebook or a list, and to the `notebook` it's in; and giving one of them some, `{ person, access }`, or none with no `access`. |
+| `GET /shared/new` | How many `notes` (and notebooks) and `lists` have been shared and not looked at. |
+| `POST /shared/seen?path=`, `DELETE /shared?path=` | It's been looked at; and off the person's list. |
+| `GET`, `PUT /shared/page?path=`, `POST /shared/page/copy?path=` | Somebody else's note, opened, saved and kept as a copy as one's own is at `/api/files/page`, with whether it's the person's `favorite`. |
+| `GET /shared/page-file?page=&src=`, `GET /shared/download?path=` | A picture or a file it names, and the note itself. Only an Editor downloads. |
+| `GET`, `POST /shared/comments?path=`, and `/{id}/resolve` and `DELETE /{id}` | [Comments](technical.md#whats-built) on it, for a Commenter or an Editor. |
+| `GET /todos?since=&today=` | Every to-do still to do, and those ticked since that moment, by day and [in order](#in-order), with the undated last; and the `lists` and those `archived`, each with `path`, `name`, `shared`, how many are `open`, and whether it's `noList`. With `people=true`, lists that are shared too, as with notes. A to-do has `id`, `text`, `done`, `doneAt`, `day`, `time`, `repeat`, the `next` day it would come back on, the `path` of its page, which `line` of it that is, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=&list=&dated=` | What's been done, the last first, at most 500: all of it, what was in one list, or with `dated=true` what had a day. |
 | `POST /todos` | `{ text, day, time, repeat, list, adding }`: at the end of a list, or in none. `adding` is an id for this one to-do, the same each time it's sent: asked for again by somebody who never heard, it's answered with the one that was added. Remembered as sittings are. |
 | `PATCH /todos/{id}` | `{ done, day, time, repeat, text, list, today }`. What's said is changed, null included for a day, a time and a repeat, and the rest stays. An empty `list` is none. Answers with it as it is now, whose id may be new. |
@@ -583,13 +658,22 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
 **Notes** and **To-dos** are in the sidebar between the files and Mail, for everybody.
 
 - **Notes** (1B): the list on the left, with its heading a menu: **All notes**, **Favorites**, the person's
-  notebooks, then Evernote's and Notion's under their names, and **New notebook**. A favorite has a star in the list,
+  notebooks, then Evernote's and Notion's under their names, and **New notebook**. Where there's anybody else here,
+  **Shared with me** is after **Favorites**, with how many are new, and other people's notebooks are after the
+  person's own, each with whose it is. **⋯** beside the heading has **Share…** and **Rename…** for the notebook that's
+  listed, or **Remove from Shared with me** for somebody else's. A favorite has a star in the list,
   and one beside **Share** over the open note makes it one. **Search notes** and **New note** are
   beside it. Each note shows its title, when, and its first words. The note is on the right.
 - **The note**: the page editor, always editing for a note made here, with no Edit, Save or Cancel. Its bar
   gains a button for pictures, **Share**, and **More**: **Share…**, **Move to…**, **Download**, **Show in My
   files** and **Delete**. Each of those first saves the note, names its file and lets go of it, and the note is
   opened again wherever it is then. A link in it opens from a button beside it, or with ⌘ or Ctrl.
+- **Somebody else's note** has their name in the list and over it, with **View only** for a Viewer. A Commenter reads
+  it with the comments beside it, and an Editor has the same editor, comments too. **⋯** has **Download**, for an
+  Editor, and **Remove from Shared with me**. When it stops being shared while it's being typed in, what was typed can
+  be kept as a note of the person's own.
+- **Share** (`ShareWith.tsx`, 2A) is the same for a note, a notebook and a list: a line for each person, which changes
+  what they can do as it's chosen, and one for anybody with the link. My files keeps its own, which is for links only.
 - **Everywhere a page opens**, it's the same editor: over My files and through a link too, a page saved here is
   always being edited and saves as it's typed. My files leaves the file's name alone. People with a link can comment
   on words in a page while they edit it.
@@ -616,6 +700,10 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   to-do in a list is reworded by clicking it. Its menu skips one that repeats, moves and deletes it, and gives it a
   day where there's no pointer to hover with. The buttons for those show on the to-do that's pointed at, and in a list
   they're over the end of the line under it, so they take no room from its words.
+- **A list that's shared** is among the person's own with its owner's initial beside its name. A to-do by its day says
+  whose list it's in. Only to look at, its boxes can't be ticked, and nothing in it has a handle or a menu. Its own menu
+  has **Archive** and **Remove from my to-dos**. Dragged among the rest for a day, one goes around those that can't be
+  moved.
 - **Dragging** (`useDrag.ts`): a to-do by the handle beside it, under its day to anywhere among the days, or in its list
   to anywhere in the lists, and a list among the lists. The arrow keys on the handle do the same, and Escape lets go. Where there's no pointer,
   **Move up** and **Move down** are in the menu.
@@ -637,8 +725,12 @@ times, can't save a page whose lines have a time, a repeat or an order, as that 
 
 - **Tabs**: Files, Notes, Mail, Calendar and Chat. Settings is behind a gear on Files (4C).
 - **Notes** switches between **Notes** and **To-Dos** at the top. The notebook is chosen from the title, as
-  on the web, which is also where **Favorites** are and where a new one is made. A note is made a favorite by
-  swiping it, or with the star over it when it's open.
+  on the web, which is also where **Favorites** and **Shared with Me** are and where a new one is made. A note is made
+  a favorite by swiping it, or with the star over it when it's open. With a notebook listed, **•••** has **Share…** and
+  **Rename…**, or **Remove from Shared with Me** for somebody else's. How much has been shared and not looked at is on the
+  tab.
+- **Sharing** is a sheet with everybody here, each with a menu, and the link under them, for a note, a notebook and a
+  list alike. Comments are only on the web, so a Commenter reads a note in the app.
 - **A note** has **Share** and, under **More**, **Move to…** and **Delete**. Over the keyboard are how the text
   looks, a checklist, a list, a picture from the camera or from Photos, **Undo** and a button to be done. When a
   checklist line is for is picked from the calendar button on it, in the app's own sheet. Ticking a line doesn't
@@ -711,7 +803,12 @@ needs the host, and says so. What's still to do is [still open](#still-open).
    separately.
 10. **The lines at the top of an Evernote note**, about its notebook, dates and tags, become ordinary text
     with its first save. They could be left out then, since the page's head keeps the dates and tags.
-11. **Later**: reminders, and giving a to-do to somebody.
+11. **A page renamed from somewhere else while it's open** says it's been deleted, moved or renamed, rather than
+    going where it went. Renaming a notebook on the phone does that to one of its notes left open on a laptop.
+    Somebody it's shared with isn't troubled by it, since their address for it stays the same.
+12. **Comments in the iPhone app**, on one's own notes and on what's shared.
+13. **Telling somebody** that something's been shared with them, beyond the count they see when they next look.
+14. **Later**: reminders, and giving a to-do to somebody.
 
 ## Phases
 
@@ -731,4 +828,7 @@ needs the host, and says so. What's still to do is [still open](#still-open).
 4. **Favorites, times, repeats, order and archiving**: built, December 2026. Tested in `TodoPlansTests`, on the host
    and in the iPhone app's package, and in `todos.test.tsx`, `repeats.test.ts`, `sitting.test.tsx` and
    `phone.test.tsx`. The iPhone app's part was tried in the simulator, and not yet on a phone.
-5. **Later**: what's [still open](#still-open).
+5. **Sharing with people here, and renaming notebooks**: built, December 2026. Tested in `NoteSharesTests`, with three
+   people, and `NotesTests` on the host, in the iPhone app's package, and in `notes.test.tsx`, `todos.test.tsx` and
+   `pageView.test.tsx`. Tried as two people in a browser and the simulator, and not yet on a phone.
+6. **Later**: what's [still open](#still-open).

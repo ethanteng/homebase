@@ -182,9 +182,7 @@ public sealed partial class LibraryService
             string into;
             (into, made) = EnsureTop(area);
             AwayFromImport([], into, "added");
-            if (PicturesOf(into, newName) is { } note)
-                throw new LibraryException(
-                    $"“{newName}” is where the pictures in the note “{note}” are kept. Choose another name.", "conflict");
+            KeepForPictures(into, newName);
             var to = Path.Combine(into, newName);
             if (Taken(to))
                 throw new LibraryException($"There’s already something called “{newName}” here. Choose another name.", "conflict");
@@ -316,6 +314,43 @@ public sealed partial class LibraryService
         var exact = PageName(name);
         return RelocateAsync(path, synced, "renamed",
             (folder, old, _) => Path.GetFileNameWithoutExtension(old) == exact ? null : (folder, exact, true), cancellationToken);
+    }
+
+    /// <summary>
+    /// Gives a notebook's folder exactly this name, with everything in it, and says what was moved. A page from Notion keeps
+    /// what's under it in a folder of its own name, which is a notebook too: the page is renamed along with that, or
+    /// everything it shows from there and links to would be gone from it. Refused when the name's taken.
+    /// </summary>
+    public async Task<IReadOnlyList<EditedEntry>> RenameNotebookAsync(
+        string path, string? name, IReadOnlyCollection<string> synced, CancellationToken cancellationToken)
+    {
+        foreach (var page in new[] { path + ".html", path + ".htm" })
+            if (await KeepsFolderAsync(page, cancellationToken))
+                return (await RenamePageAsync(page, name, synced, cancellationToken)).Moved;
+        return [await RenameAsync(path, name, synced, cancellationToken, notebook: true)];
+    }
+
+    /// <summary>Whether there's a page here that the folder of its own name belongs to.</summary>
+    private async Task<bool> KeepsFolderAsync(string page, CancellationToken cancellationToken)
+    {
+        var fullPath = PathPolicy.Resolve(root, page);
+        if (!File.Exists(fullPath)) return false;
+        try { return Beside(fullPath, PageSource.Read(await ReadPage(fullPath, cancellationToken)).Html).Contains(""); }
+        // Too long to be opened here, so it can't be changed to match either.
+        catch (LibraryException) { return false; }
+    }
+
+    /// <summary>
+    /// What's remembered of the pages in a folder goes with it under its new name, so that an editor that never heard its
+    /// last save was made, or its new note, is still known when it asks again.
+    /// </summary>
+    private void FollowPages(EditedEntry folder)
+    {
+        string? Now(string path) => PageSource.Inside(path, folder.From) ? folder.To + path[folder.From.Length..] : null;
+        foreach (var path in _trails.Keys.ToArray())
+            if (Now(path) is { } now && _trails.Remove(path, out var trail)) _trails[now] = trail;
+        foreach (var (sitting, made) in _madeBy.ToArray())
+            if (Now(made.Path) is { } now) _madeBy[sitting] = made with { Path = now };
     }
 
     /// <summary>Moves a note into another folder along with what it keeps beside it, under its own name or the next free one.</summary>
@@ -451,6 +486,7 @@ public sealed partial class LibraryService
                 foreach (var sitting in _madeBy.Where(made => made.Value.Path == item.Relative).Select(made => made.Key).ToArray())
                     _madeBy[sitting] = _madeBy[sitting] with { Done = true };
             }
+            foreach (var folder in moved.Skip(1)) FollowPages(folder);
             return new PlacedPage(Relative(to), tag, moved);
         }
         finally
@@ -701,6 +737,13 @@ public sealed partial class LibraryService
         return found.Any(name => !its.Contains(name))
             // Whatever the listing says, a name the drive won't give isn't free.
             || (found.Length == 0 && suffixes.Select(suffix => stem + suffix).Append(stem + ending).Any(name => Taken(Path.Combine(folder, name))));
+    }
+
+    /// <summary>Refuses a notebook a name that a folder for a note's pictures would have.</summary>
+    private static void KeepForPictures(string folder, string name)
+    {
+        if (PicturesOf(folder, name) is { } note)
+            throw new LibraryException($"“{name}” is where the pictures in the note “{note}” are kept. Choose another name.", "conflict");
     }
 
     /// <summary>The note whose pictures a folder of this name here would be taken for, or null.</summary>

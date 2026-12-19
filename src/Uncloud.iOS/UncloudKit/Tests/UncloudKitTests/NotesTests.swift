@@ -24,11 +24,11 @@ struct NotesTests {
                 : .json(#"{"notes":[{"path":"Notes/Travel/C++ & tea.html","title":"C++ & tea","words":"Bring both","notebook":"Notes/Travel","changed":"2026-12-16T09:12:00.1234567-08:00","kind":"uncloud","editable":true,"shared":true,"conflict":false}],"next":"a b","reading":0}"#)
         }
         let client = host.client(token: "t")
-        let page = try await client.notes(in: "Notes/Travel", saying: "tea + milk", before: "x")
+        let page = try await client.notes(NotesAsked(notebook: "Notes/Travel", saying: "tea + milk"), before: "x")
         #expect(page.next == "a b" && page.notes.count == 1)
         #expect(page.notes[0].notebook == "Notes/Travel" && page.notes[0].shared && page.notes[0].editable)
         // A plus sign in what's searched for is one, and not a space.
-        #expect(host.requests[0].url!.query(percentEncoded: true) == "notebook=Notes/Travel&q=tea%20%2B%20milk&before=x")
+        #expect(host.requests[0].url!.query(percentEncoded: true) == "people=true&notebook=Notes/Travel&q=tea%20%2B%20milk&before=x")
         let books = try await client.notebooks()
         #expect(books.notebooks.map(\.from) == ["notes", "evernote"] && books.notes == 40)
         // What's kept of them on the phone reads back the same.
@@ -47,14 +47,14 @@ struct NotesTests {
                 ? .json(#"{"notes":[\#(second)],"next":"after-501","reading":0}"#)
                 : .json(#"{"notes":[\#(first)],"next":"after-500","reading":0}"#)
         }
-        let page = try await host.client().notes(in: "Notes/Trip", saying: "note", keeping: 501)
+        let page = try await host.client().notes(NotesAsked(notebook: "Notes/Trip", saying: "note"), keeping: 501)
         try #require(page.notes.count == 501)
         #expect(page.notes.suffix(2).map(\.path) == ["Notes/500.html", "Notes/501.html"])
         #expect(page.notes[499].changed == page.notes[500].changed)
         #expect(page.next == "after-501")
         #expect(host.requests.map(query) == [
-            ["notebook": "Notes/Trip", "q": "note", "limit": "500"],
-            ["notebook": "Notes/Trip", "q": "note", "before": "after-500", "limit": "1"],
+            ["people": "true", "notebook": "Notes/Trip", "q": "note", "limit": "500"],
+            ["people": "true", "notebook": "Notes/Trip", "q": "note", "before": "after-500", "limit": "1"],
         ])
     }
 
@@ -70,6 +70,15 @@ struct NotesTests {
         await #expect(throws: UncloudError.refused(status: 404, message: "This note is no longer here.")) {
             try await gone.client().deleteNote("Notes/Tea.html")
         }
+    }
+
+    @Test func renamesANotebook() async throws {
+        let host = StubHost { _ in .json(#"{"path":"Notes/Trips","name":"Trips","from":"notes","notes":3,"shared":false,"withPeople":true}"#) }
+        let now = try await host.client(token: "t").renameNotebook("Notes/Travel", to: "Trips")
+        #expect(now == Notebook(path: "Notes/Trips", name: "Trips", from: "notes", notes: 3))
+        #expect(host.requests[0].httpMethod == "PATCH" && host.requests[0].url?.path == "/api/notes/notebooks")
+        #expect(query(host.requests[0]) == ["path": "Notes/Travel"])
+        #expect(try sent(host.requests[0])["name"] as? String == "Trips")
     }
 
     @Test func getsNewIdsOfSurvivingDuplicatesAfterDeletingATodo() async throws {
@@ -108,7 +117,7 @@ struct NotesTests {
         let page = StubHost { _ in .json(#"{"todos":[],"lists":[{"path":"To-dos/House.html","name":"House","shared":true,"open":3}],"reading":0}"#) }
         let read = try await page.client().todos(doneSince: Date(timeIntervalSince1970: 1_797_408_000), today: CalendarDay("2026-12-16")!)
         #expect(read.lists[0].open == 3 && read.lists[0].shared)
-        #expect(query(page.requests[0]) == ["since": "2026-12-16T08:00:00Z", "today": "2026-12-16"])
+        #expect(query(page.requests[0]) == ["since": "2026-12-16T08:00:00Z", "today": "2026-12-16", "people": "true"])
         // From a host that doesn't know of any of that.
         #expect(read.archived == nil && read.lists[0].noList == nil)
     }
@@ -122,10 +131,51 @@ struct NotesTests {
         #expect(try await host.client().sharedLinks().links == [made])
     }
 
+    @Test func readsWhatOthersShareAndSharesWithThem() async throws {
+        let priya = #"{"id":"u2","name":"Priya"}"#
+        let host = StubHost { request in
+            switch (request.httpMethod!, request.url!.path) {
+            case (_, "/api/notes"):
+                .json(#"{"notes":[{"path":".shared/a.html","title":"Maine","words":"","notebook":null,"changed":"2026-12-16T18:00:00Z","kind":"uncloud","editable":false,"shared":false,"withPeople":false,"favorite":true,"owner":\#(priya),"access":"view","isNew":true,"leaves":true}],"next":null,"reading":0}"#)
+            case (_, "/api/notes/notebooks"):
+                .json(#"{"notebooks":[],"notes":0,"reading":0,"sharedNotebooks":[{"path":".shared/b","name":"Home","owner":\#(priya),"access":"edit","isNew":false}],"anyShared":true,"others":true}"#)
+            case (_, "/api/notes/todos"):
+                .json(#"{"todos":[],"lists":[{"path":".shared/c.html","name":"Food","shared":false,"withPeople":false,"open":2,"noList":false,"owner":\#(priya),"access":"view","isNew":true},{"path":"To-dos/House.html","name":"House","shared":false,"withPeople":true,"open":0,"noList":false,"owner":null,"access":null,"isNew":false}],"archived":[],"reading":0}"#)
+            case (_, "/api/notes/shared/new"): .json(#"{"notes":1,"lists":2}"#)
+            default: .json(#"{"people":[{"id":"u2","name":"Priya","access":"edit","notebook":null},{"id":"u3","name":"Theo","access":null,"notebook":"view"}]}"#)
+            }
+        }
+        let client = host.client(token: "t")
+        let page = try await client.notes(NotesAsked(shared: true))
+        #expect(query(host.requests[0]) == ["people": "true", "shared": "true"])
+        let note = page.notes[0]
+        #expect(note.owner == NoteOwner(id: "u2", name: "Priya") && note.access == "view" && note.isNew == true && note.leaves == true && !note.isShared)
+        #expect(try JSONDecoder().decode(NotesPage.self, from: JSONEncoder().encode(page)) == page)
+        let books = try await client.notebooks()
+        #expect(books.sharedNotebooks?.map(\.name) == ["Home"] && books.others == true)
+        let lists = try await client.todos(doneSince: .now).lists
+        #expect(lists.map(\.canChange) == [false, true] && lists[1].withPeople == true)
+        #expect(lists[0].renamed("Meals", at: "x").owner?.name == "Priya")
+        #expect(try await client.newlyShared() == NewlyShared(notes: 1, lists: 2))
+
+        let people = try await client.share("Notes/Tea.html", with: "u2", access: .edit)
+        #expect(people.map(\.access) == ["edit", nil] && people[1].notebook == "view")
+        let shared = try #require(host.requests.last)
+        #expect(shared.httpMethod == "PUT" && query(shared) == ["path": "Notes/Tea.html"])
+        #expect(try sent(shared) as? [String: String] == ["person": "u2", "access": "edit"])
+        // To stop is to give nothing.
+        _ = try await client.share("Notes/Tea.html", with: "u2", access: nil)
+        #expect(try sent(#require(host.requests.last))["access"] == nil)
+        #expect(UncloudClient.notePage(".shared/a.html") == "/api/notes/shared/page" && UncloudClient.notePage("Notes/a.html") == "/api/files/page")
+    }
+
     // MARK: The editor's requests
 
     @Test(arguments: [
         ("GET", "/api/files/page", true), ("PUT", "/api/files/page", true), ("DELETE", "/api/files/page", false),
+        ("GET", "/api/notes/shared/page", true), ("PUT", "/api/notes/shared/page", true), ("DELETE", "/api/notes/shared/page", false),
+        ("POST", "/api/notes/shared/page/copy", true), ("GET", "/api/notes/shared/page-file", true), ("GET", "/api/notes/shared/download", false),
+        ("PUT", "/api/notes/people", false), ("DELETE", "/api/notes/shared", false),
         ("POST", "/api/files/page/copy", true), ("GET", "/api/files/file", true), ("POST", "/api/notes", true),
         ("DELETE", "/api/notes", false), ("GET", "/api/session", false), ("DELETE", "/api/session", false),
         ("POST", "/api/account/password", false), ("GET", "/api/files/page/../../session", false), ("GET", "/api/files/page/", false),

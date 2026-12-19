@@ -101,6 +101,9 @@ public static partial class PageDocument
             : page.Insert(head.Length, Label(label, said));
     }
 
+    /// <summary>A page without what its owner has made of it, for somebody else to have.</summary>
+    public static string Unlabelled(string page) => Labels.Aggregate(page, (now, label) => Labelled(now, label, null));
+
     private static string Label(string name, string said) => $"<meta name=\"{name}\" content=\"{said}\">\n";
 
     private static string Moment(DateTimeOffset time) =>
