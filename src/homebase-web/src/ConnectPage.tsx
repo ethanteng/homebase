@@ -123,9 +123,9 @@ function Question({
         if ("back" in found) return leave(found.back);
         setAsk(found);
         setChosen(new Set(found.accounts.filter((account) => account.on).map((account) => account.id)));
-        setNotes(found.notes);
-        setFiles(found.files);
-        setLeftOut(found.leftOut);
+        setNotes(found.notes ?? "none");
+        setFiles(found.files ?? "none");
+        setLeftOut(found.leftOut ?? []);
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
@@ -141,7 +141,10 @@ function Question({
     try {
       const { back } = await api<{ back: string }>(`/apps/ask${query}`, {
         method: "POST",
-        body: JSON.stringify(allow ? { allow, accounts: [...chosen], notes, files, leftOut } : { allow }),
+        body: JSON.stringify(allow ? {
+          allow, accounts: [...chosen],
+          ...(ask?.notes !== undefined && ask.files !== undefined ? { notes, files, leftOut } : {}),
+        } : { allow }),
       });
       setAnswered(allow ? "yes" : "no");
       leave(back);
@@ -218,6 +221,7 @@ function Question({
             </div>
           </fieldset>
         )}
+        {ask.notes !== undefined && ask.files !== undefined && (
         <fieldset className="connect-accounts">
           <legend>Notes and files</legend>
           <div className="settings-card app-list">
@@ -250,6 +254,7 @@ function Question({
             />
           </div>
         </fieldset>
+        )}
         <p>
           {ask.accounts.length > 0 && "It can’t send, move or delete mail. "}
           {notes === "change" && "Notes it changes or deletes can be put back for 30 days. "}

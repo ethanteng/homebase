@@ -27,8 +27,8 @@ export interface ConnectedApp {
   usedAt: string | null;
   /** How many mail accounts it can read. */
   accounts: number;
-  notes: AppNotes;
-  files: AppFiles;
+  notes?: AppNotes;
+  files?: AppFiles;
 }
 
 export interface AppAccount {
@@ -76,7 +76,7 @@ export interface AppActivity {
 export interface ConnectedAppDetail extends Omit<ConnectedApp, "accounts"> {
   accounts: AppAccount[];
   /** Folders in My files it's kept out of. */
-  leftOut: string[];
+  leftOut?: string[];
   activity: AppActivity[];
 }
 
@@ -101,9 +101,9 @@ export type AppAsk =
       mail: boolean;
       accounts: AppAccount[];
       /** What it was let use the last time, for one that's back. */
-      notes: AppNotes;
-      files: AppFiles;
-      leftOut: string[];
+      notes?: AppNotes;
+      files?: AppFiles;
+      leftOut?: string[];
     };
 
 export interface HostApps {
@@ -147,8 +147,8 @@ export const usedWords = (usedAt: string | null) => (usedAt ? `Used ${onDay(used
 export function usesWords({ accounts, notes, files }: ConnectedApp) {
   const uses = [
     accounts === 0 ? null : accounts === 1 ? "1 mail account" : `${accounts} mail accounts`,
-    notes === "none" ? null : "notes",
-    files === "none" ? null : "files",
+    !notes || notes === "none" ? null : "notes",
+    !files || files === "none" ? null : "files",
   ].filter((one): one is string => one !== null);
   if (uses.length === 0) return "Can’t use anything";
   const said = uses.length === 1 ? uses[0] : `${uses.slice(0, -1).join(", ")} and ${uses[uses.length - 1]}`;

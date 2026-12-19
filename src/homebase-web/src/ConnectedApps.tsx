@@ -410,6 +410,7 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
               </ul>
             </section>
           )}
+          {app.notes !== undefined && app.files !== undefined && (
           <section className="account-section" aria-labelledby="app-notes-files">
             <h2 id="app-notes-files">Notes and files</h2>
             <div className="settings-card app-list">
@@ -436,12 +437,13 @@ export function AppDetail({ id, onBack, onSignedOut }: { id: string; onBack: () 
                 }
                 under={
                   app.files !== "none" && (
-                    <LeftOut folders={app.leftOut} onChange={(folder, leftOut) => change({ folder, leftOut })} disabled={busy} />
+                    <LeftOut folders={app.leftOut ?? []} onChange={(folder, leftOut) => change({ folder, leftOut })} disabled={busy} />
                   )
                 }
               />
             </div>
           </section>
+          )}
           <Activity activity={app.activity} onUndo={undo} busy={busy} />
         </>
       )}

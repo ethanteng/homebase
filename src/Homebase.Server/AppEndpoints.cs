@@ -270,11 +270,14 @@ internal static class AppEndpoints
                 throw new LibraryException("Mail isn’t turned on for you. An admin can turn it on under People.", "forbidden");
             if (chosen.Any(account => accounts.Find(user.Id, account) is null))
                 throw new LibraryException("One of those mail accounts isn’t connected any more.", "not_found");
-            var may = new AppMay(chosen, AppMay.Level<AppNotes>(answer.Notes ?? "none"), AppMay.Level<AppFiles>(answer.Files ?? "none"));
+            var previous = apps.FindClient(user.Id, asked.Client.Id)?.May ?? new AppMay([]);
+            var may = new AppMay(chosen,
+                answer.Notes is null ? previous.Notes : AppMay.Level<AppNotes>(answer.Notes),
+                answer.Files is null ? previous.Files : AppMay.Level<AppFiles>(answer.Files));
             // Kept out of them even while it may look in none, for when it may.
             // One it's kept out of already can be in Trash just now, and stays left out in case it's put back.
-            var before = apps.FindClient(user.Id, asked.Client.Id)?.May.LeftOut ?? [];
-            may = may with { LeftOut = (answer.LeftOut ?? []).Distinct(StringComparer.Ordinal)
+            var before = previous.LeftOut;
+            may = may with { LeftOut = (answer.LeftOut ?? before).Distinct(StringComparer.Ordinal)
                 .Select(folder => before.Contains(folder) ? folder : Folder(workspaces, user, folder)).ToList() };
             return Results.Ok(new { back = requests.Allow(user.Id, asked, may) });
         });
