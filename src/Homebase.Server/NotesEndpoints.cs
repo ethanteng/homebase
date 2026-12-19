@@ -311,11 +311,12 @@ internal static class NotesEndpoints
             Results.Ok(People(await everybody.For(user.Account).ShareAsync(path, request.Person,
                 string.IsNullOrEmpty(request.Access) ? null : ShareAccessNames.Parse(request.Access), cancellationToken))));
 
-        // How much is shared with the person that they've yet to look at, for a mark on Notes and one on To-dos.
-        app.MapGet("/api/notes/shared/new", (CurrentUser user, PeopleNotes everybody) =>
+        // How much is shared with the person that they've yet to look at, for a mark on Notes, one on To-dos, and one on Files,
+        // which is here so that an app asks once for all of them.
+        app.MapGet("/api/notes/shared/new", (CurrentUser user, PeopleNotes everybody, PeopleFiles people) =>
         {
             var (notes, lists) = everybody.For(user.Account).News();
-            return Results.Ok(new { notes, lists });
+            return Results.Ok(new { notes, lists, files = people.For(user.Account).News() });
         });
 
         app.MapPost("/api/notes/shared/seen", (string? path, CurrentUser user, PeopleNotes everybody) =>

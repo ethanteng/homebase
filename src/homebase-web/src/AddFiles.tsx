@@ -74,8 +74,10 @@ interface Props {
   importing: boolean;
   /** Whether files are already on their way from this device, which more from it will follow. */
   uploading: boolean;
-  /** The folder open in My files, which is where files from this device go. */
+  /** The folder that's open, which is where files from this device go. */
   folder: string;
+  /** Whether that's somebody else's, where nothing can be brought in from anywhere else. */
+  deviceOnly?: boolean;
   /** Room left on the drive, said up front so nobody picks something that can't fit. */
   storage: StorageReport | null;
   onStarted: (job: ImportJob) => void;
@@ -177,6 +179,7 @@ export default function AddFiles({
   importing,
   uploading,
   folder: openFolder,
+  deviceOnly = false,
   storage,
   onStarted,
   onUpload,
@@ -195,7 +198,7 @@ export default function AddFiles({
         ? { at: "evernote" }
         : from === "notion"
           ? { at: "export", id: NOTION }
-          : { at: "start" },
+          : { at: deviceOnly ? "device" : "start" },
   );
   const [trail, setTrail] = useState<Step[]>([]);
   const [entries, setEntries] = useState<SourceEntry[] | null>(null);
@@ -724,7 +727,7 @@ export default function AddFiles({
   );
   crumbs[crumbs.length - 1].onClick = null;
 
-  const header = (
+  const header = !deviceOnly && (
     <div className="add-nav">
       <button className="link-button add-back" onClick={() => go({ at: "start" })}>
         <ArrowLeft size={15} />
@@ -865,7 +868,7 @@ export default function AddFiles({
           onPicked={(picking) => void upload(picking)}
         />
         <p className="field-help add-promise">
-          <Lock size={14} /> They go into <strong>{destination}</strong>, the folder open in My files.
+          <Lock size={14} /> They go into <strong>{destination}</strong>{deviceOnly ? "" : ", the folder open in My files"}.
           You’ll be asked before anything is replaced.
         </p>
       </div>

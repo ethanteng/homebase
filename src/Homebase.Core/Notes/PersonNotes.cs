@@ -339,14 +339,22 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     {
         var mine = shares.By(me.Id);
         var book = kind == NoteShareKind.Note ? NotesService.Whereabouts(path)?.Notebook : null;
+        return Others(users, me).Select(person => new PersonShare(person.Id, person.Name,
+            mine.FirstOrDefault(share => share.PersonId == person.Id && share.Path == path)?.Access,
+            book is null ? null : mine.FirstOrDefault(share => share.PersonId == person.Id && share.Path == book)?.Access)).ToArray();
+    }
+
+    /// <summary>
+    /// Everybody else here, for sharing something with, by name. Two people can have the same one, and then each is told
+    /// apart by the one they sign in with.
+    /// </summary>
+    internal static IReadOnlyList<NoteOwner> Others(UserStore users, UserAccount me)
+    {
         var others = users.List().Where(user => user.IsActive && user.Id != me.Id).ToArray();
-        // Two people can have the same name, and then each is told apart by the one they sign in with.
         var twice = others.GroupBy(user => user.DisplayName, StringComparer.OrdinalIgnoreCase).Where(same => same.Count() > 1)
             .Select(same => same.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return others.OrderBy(user => user.DisplayName, StringComparer.OrdinalIgnoreCase).Select(user => new PersonShare(user.Id,
-            twice.Contains(user.DisplayName) ? $"{user.DisplayName} ({user.Username})" : user.DisplayName,
-            mine.FirstOrDefault(share => share.PersonId == user.Id && share.Path == path)?.Access,
-            book is null ? null : mine.FirstOrDefault(share => share.PersonId == user.Id && share.Path == book)?.Access)).ToArray();
+        return others.OrderBy(user => user.DisplayName, StringComparer.OrdinalIgnoreCase).Select(user => new NoteOwner(user.Id,
+            twice.Contains(user.DisplayName) ? $"{user.DisplayName} ({user.Username})" : user.DisplayName)).ToArray();
     }
 
     /// <summary>Shares something of the person's with somebody here, changes what they can do with it, or stops.</summary>

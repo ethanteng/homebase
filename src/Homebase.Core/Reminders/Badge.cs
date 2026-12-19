@@ -3,24 +3,27 @@ using Homebase.Core.Calendar;
 using Homebase.Core.Chat;
 using Homebase.Core.Mail;
 using Homebase.Core.Notes;
+using Homebase.Core.Sharing;
 
 namespace Homebase.Core.Reminders;
 
 /// <summary>What has come since somebody last looked, for the number on the app's icon.</summary>
 /// <param name="Count">All of it together, which is the number.</param>
-/// <param name="Notes">What others have shared that's yet to be opened. On a phone that's told of nothing it isn't in the number.</param>
+/// <param name="Notes">What others have shared in Notes that's yet to be opened. On a phone that's told of nothing it isn't in the number.</param>
+/// <param name="Files">The same of files and folders, for an app that says it shows them.</param>
 /// <param name="ChatNotifications">Whether this session is registered to receive Chat notifications and Chat is on.</param>
-public sealed record BadgeCount(int Count, int Mail, int Chat, int Calendar, int Notes, bool ChatNotifications);
+public sealed record BadgeCount(int Count, int Mail, int Chat, int Calendar, int Notes, int Files, bool ChatNotifications);
 
 /// <summary>
 /// The number on the iPhone app's icon (docs/ios.md, The number on the icon): unread mail, messages and bookings that have
-/// come since the person last looked at Mail, Chat and Calendar, wherever they did, and notes and lists newly shared with
-/// them. Each phone has only what it's told of, so one with Mail's notifications off has no mail in its number. No phone is
+/// come since the person last looked at Mail, Chat and Calendar, wherever they did, and notes, lists and files newly shared
+/// with them. Each phone has only what it's told of, so one with Mail's notifications off has no mail in its number. No phone is
 /// told of what's shared, so that's in the number of every one that's told of anything.
 /// </summary>
 public sealed class Badge(ControlDatabase database, MailDevices mailDevices, ChatDevices chatDevices, BookingDevices bookingDevices,
     ReminderDevices reminderDevices, MailPeople mailPeople, ChatPeople chatPeople, CalendarPeople calendarPeople,
-    MailAccountStore mailAccounts, MailEngine mail, ChatService chat, CalendarEngine calendars, PeopleNotes notes, ReminderOptions options)
+    MailAccountStore mailAccounts, MailEngine mail, ChatService chat, CalendarEngine calendars, PeopleNotes notes, PeopleFiles files,
+    ReminderOptions options)
 {
     public const string Mail = "mail";
     public const string Chat = "chat";
@@ -30,7 +33,10 @@ public sealed class Badge(ControlDatabase database, MailDevices mailDevices, Cha
     private const int Most = 999;
 
     /// <summary>The number for the phone signed in with this session.</summary>
-    public BadgeCount For(UserAccount person, string session)
+    /// <param name="showsFiles">
+    /// Whether the app on it shows files that are shared. One from before it did would have a number that nothing in it takes away.
+    /// </param>
+    public BadgeCount For(UserAccount person, string session, bool showsFiles = false)
     {
         var userId = person.Id;
         var (mailed, said, booked) = (0, 0, 0);
@@ -44,7 +50,8 @@ public sealed class Badge(ControlDatabase database, MailDevices mailDevices, Cha
         // What's shared and can't be looked for just now is still counted, so the number neither drops nor fails for it.
         var (pages, lists) = notes.For(person).News();
         var shared = pages + lists;
-        return new BadgeCount(mailed + said + booked + (told ? shared : 0), mailed, said, booked, shared, ofChat);
+        var kept = showsFiles ? files.For(person).News() : 0;
+        return new BadgeCount(mailed + said + booked + (told ? shared + kept : 0), mailed, said, booked, shared, kept, ofChat);
     }
 
     /// <summary>The person has looked at Mail, Chat or Calendar, so nothing that has come to it by now is new to them.</summary>

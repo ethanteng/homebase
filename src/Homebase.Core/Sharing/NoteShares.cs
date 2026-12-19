@@ -106,18 +106,8 @@ public sealed class NoteShares(ControlDatabase database)
     /// </summary>
     public void Follow(string ownerId, IEnumerable<EditedEntry> moved)
     {
-        var moves = moved.Where(move => move.From != move.To).ToArray();
+        var moves = OwnersPaths.Follow(database, Tables, ownerId, moved);
         if (moves.Length == 0) return;
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction(deferred: false);
-        foreach (var move in moves)
-            foreach (var table in Tables)
-                // What's still said of the new name is of something that isn't there any more, or this couldn't have it.
-                Sql.Run(connection, transaction, $"""
-                    UPDATE OR REPLACE {table} SET path = CASE WHEN path = $from THEN $to ELSE $to || substr(path, length($from) + 1) END
-                    WHERE owner_id = $owner AND {Within("$from")}
-                    """, ("$owner", ownerId), ("$from", move.From), ("$to", move.To));
-        transaction.Commit();
         lock (_moves)
         {
             if (!_moves.TryGetValue(ownerId, out var kept)) _moves[ownerId] = kept = [];
@@ -127,18 +117,7 @@ public sealed class NoteShares(ControlDatabase database)
     }
 
     /// <summary>Things deleted from this account's folder, which nobody is shared any more, nor once they're back from Trash.</summary>
-    public void Forget(string ownerId, IEnumerable<string> deleted)
-    {
-        var gone = deleted.Select(path => path.Trim('/')).Where(path => path.Length > 0).ToArray();
-        if (gone.Length == 0) return;
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction(deferred: false);
-        foreach (var path in gone)
-            foreach (var table in Tables)
-                Sql.Run(connection, transaction, $"DELETE FROM {table} WHERE owner_id = $owner AND {Within("$path")}",
-                    ("$owner", ownerId), ("$path", path));
-        transaction.Commit();
-    }
+    public void Forget(string ownerId, IEnumerable<string> deleted) => OwnersPaths.Forget(database, Tables, ownerId, deleted);
 
     /// <summary>
     /// Where something that was here has gone lately, or null when it hasn't moved as far as is known: a note in a shared
@@ -156,8 +135,6 @@ public sealed class NoteShares(ControlDatabase database)
 
     private static readonly string[] Tables = ["note_shares", "note_marks"];
 
-    private static string Within(string path) => $"(path = {path} OR substr(path, 1, length({path}) + 1) = {path} || '/')";
-
     private const string Columns = "SELECT id, owner_id, person_id, path, kind, access, seen_at IS NOT NULL FROM note_shares";
 
     private IReadOnlyList<NoteShare> Read(string where, string id)
@@ -168,7 +145,5 @@ public sealed class NoteShares(ControlDatabase database)
 
     private static NoteShare Row(SqliteDataReader row) => new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
         row.GetString(4) switch { "notebook" => NoteShareKind.Notebook, "list" => NoteShareKind.List, _ => NoteShareKind.Note },
-        // A word from a newer version is taken as the least there is.
-        row.GetString(5) switch { "comment" => ShareAccess.Comment, "edit" => ShareAccess.Edit, _ => ShareAccess.View },
-        row.GetInt64(6) != 0);
+        ShareAccessNames.Kept(row.GetString(5)), row.GetInt64(6) != 0);
 }

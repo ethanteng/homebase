@@ -118,7 +118,9 @@ builder.Services.AddSingleton<ShareComments>();
 builder.Services.AddSingleton<NoteShares>();
 builder.Services.AddSingleton<Homebase.Core.Notes.PeopleNotes>();
 builder.Services.AddSingleton<FileFavorites>();
+builder.Services.AddSingleton<FileShares>();
 builder.Services.AddSingleton<FileFollowers>();
+builder.Services.AddSingleton<PeopleFiles>();
 builder.Services.AddSingleton<ConnectorStore>();
 // Mail (docs/mail.md): each person's own mail accounts. Mail servers this computer runs itself are refused unless
 // their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
@@ -749,9 +751,12 @@ app.Use(async (context, next) =>
     {
         var reminders = context.RequestServices.GetRequiredService<Homebase.Core.Reminders.ReminderWatch>();
         reminders.Poke(changer.Id);
-        // It can have been a line of somebody else's list that they may change, whose owner is the one reminded of it.
+        // It can have been a line of somebody else's list that they may change, whose owner is the one reminded of it, or a
+        // file in a folder of theirs.
         foreach (var owner in context.RequestServices.GetRequiredService<NoteShares>().With(changer.Id)
-                     .Where(share => share.Access == ShareAccess.Edit).Select(share => share.OwnerId).Distinct())
+                     .Where(share => share.Access == ShareAccess.Edit).Select(share => share.OwnerId)
+                     .Concat(context.RequestServices.GetRequiredService<FileShares>().With(changer.Id)
+                         .Where(share => share.Access == ShareAccess.Edit).Select(share => share.OwnerId)).Distinct())
             reminders.Poke(owner);
     }
 });
@@ -910,192 +915,221 @@ app.MapGet("/api/storage", (CurrentUser user, UserWorkspaces workspaces, HostSer
     });
 });
 
-// Each file says whether, and as what, the page can show it without it being downloaded.
-static object Listed(LibraryEntry entry, IReadOnlySet<string> favorites) => new
-{
-    entry.Name,
-    entry.Path,
-    entry.IsDirectory,
-    entry.Size,
-    entry.ModifiedAt,
-    preview = entry.IsDirectory ? null : SharePreview.Kind(entry.Name),
-    favorite = favorites.Contains(entry.Path)
-};
+// My files, and what people here share with each other from it (docs/technical.md, Sharing with people here). Everything here
+// works from the session's account: what's somebody else's is reached only by an address PersonFiles gave, which any of these
+// takes as it does a path of the person's own, and only for what they were given of it.
 
-app.MapGet("/api/files", async (string? path, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
+// Each file says whether, and as what, the page can show it without it being downloaded; and whose it is and what can be
+// done with it, or, of one's own, who here has it too.
+static object Listed(PersonFile file)
 {
-    var listing = await workspaces.For(user.Account).Library.BrowseAsync(path, cancellationToken);
-    var starred = favorites.Paths(user.Id);
+    var entry = file.Entry;
+    var preview = entry.IsDirectory ? null : SharePreview.Kind(entry.Name);
+    return file.Owner is { } owner
+        ? new
+        {
+            entry.Name, entry.Path, entry.IsDirectory, entry.Size, entry.ModifiedAt, preview, favorite = file.Favorite,
+            owner, access = ShareAccessNames.Name(file.Access ?? ShareAccess.View), isNew = file.New, file.Leaves
+        }
+        : new
+        {
+            entry.Name, entry.Path, entry.IsDirectory, entry.Size, entry.ModifiedAt, preview, favorite = file.Favorite,
+            people = file.With.Count > 0 ? file.With : null
+        };
+}
+
+app.MapGet("/api/files", async (string? path, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+{
+    var person = people.For(user.Account);
+    var (place, listing, files) = await person.BrowseAsync(path, cancellationToken);
     return Results.Ok(new
     {
-        listing.Path,
-        // The folder itself, for a star beside its name.
-        favorite = starred.Contains(listing.Path),
-        entries = listing.Entries.Select(entry => Listed(entry, starred)),
+        path = place.Address,
+        // The folder itself, for a star beside its name, and whose it is when it's somebody else's.
+        favorite = person.IsFavorite(place),
+        owner = place.IsOwn ? null : new Homebase.Core.Notes.NoteOwner(place.Owner.Id, place.Owner.DisplayName),
+        access = place.IsOwn ? null : ShareAccessNames.Name(place.Access),
+        // Whether what it's in has been shared since they last looked, which they're doing now.
+        isNew = place.Share is { Seen: false },
+        entries = files.Select(Listed),
         listing.SkippedCount,
         listing.IndexedAt
     });
 });
 
 // What in a folder, or any folder under it, is called something like what was typed.
-app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
+app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
 {
-    var results = workspaces.For(user.Account).Library.Search(path, q, cancellationToken);
-    var starred = favorites.Paths(user.Id);
-    return Results.Ok(new { results.Path, entries = results.Entries.Select(entry => Listed(entry, starred)), results.Complete });
+    var (place, results, files) = people.For(user.Account).Search(path, q, cancellationToken);
+    return Results.Ok(new { path = place.Address, entries = files.Select(Listed), results.Complete });
 });
 
-// Your favorites, wherever in My files each is. One with nothing there any more, taken away from a computer that syncs it,
-// say, is left out, and is one again if it comes back.
-app.MapGet("/api/files/favorites", async (CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
-{
-    using var turn = await favorites.BriefTurnAsync(user.Id, cancellationToken);
-    var starred = favorites.Paths(user.Id);
-    // In the same order each time, which the apps then sort by name: two in different folders can share one.
-    var paths = starred.Order(StringComparer.OrdinalIgnoreCase);
-    return Results.Ok(new { entries = workspaces.For(user.Account).Library.FindAll(paths).Select(entry => Listed(entry, starred)) });
-});
+// Your favorites, wherever each is: in My files, and, for an app that says it knows what they are, in what's shared with you.
+// One with nothing there any more, taken away from a computer that syncs it, say, is left out, and is one again if it comes back.
+app.MapGet("/api/files/favorites", async (bool? people, CurrentUser user, PeopleFiles everybody, CancellationToken cancellationToken) =>
+    Results.Ok(new { entries = (await everybody.For(user.Account).FavoritesAsync(people == true, cancellationToken)).Select(Listed) }));
 
-app.MapPost("/api/files/favorite", async (string? path, FavoriteFile request, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/favorite", async (string? path, FavoriteFile request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
 {
-    using var turn = await favorites.BriefTurnAsync(user.Id, cancellationToken);
-    // Only something there can be made one; anything can stop being one.
-    if (request.Favorite) favorites.Add(user.Id, workspaces.For(user.Account).Library.PathOf(path));
-    else favorites.Remove(user.Id, path ?? "");
+    await people.For(user.Account).FavoriteAsync(path, request.Favorite, cancellationToken);
     return Results.Ok(new { request.Favorite });
 });
 
-// The same for a folder in My files, walked afresh each time.
-app.MapGet("/api/files/size", (string? path, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
-    Results.Ok(workspaces.For(user.Account).Library.Size(path, cancellationToken)));
+// Everything shared with the person from other people's files, each thing that was shared by itself.
+app.MapGet("/api/files/shared", (CurrentUser user, PeopleFiles people) =>
+    Results.Ok(new { entries = people.For(user.Account).Shared().Select(Listed) }));
 
-app.MapGet("/api/files/download", async (string path, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/shared/seen", (string? path, CurrentUser user, PeopleFiles people) =>
 {
-    var (stream, name) = await workspaces.For(user.Account).Library.OpenFileAsync(path, cancellationToken);
+    people.For(user.Account).See(path);
+    return Results.Ok(new { seen = true });
+});
+
+// Off the person's list, and no longer shared with them. Whoever's it is still has it.
+app.MapDelete("/api/files/shared", (string? path, CurrentUser user, PeopleFiles people) =>
+{
+    people.For(user.Account).Leave(path);
+    return Results.Ok(new { removed = true });
+});
+
+// Everybody else here, and what each can do with some files of the person's, all of them together.
+app.MapPost("/api/files/people", async (SharedWith request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(new { people = (await people.For(user.Account).PeopleAsync(request.Paths, cancellationToken)).Select(Sharing) }));
+
+// One of them can do this with those from now on, or, with no access, nothing.
+app.MapPut("/api/files/people", async (ShareWithPerson request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(new
+    {
+        people = (await people.For(user.Account).ShareAsync(request.Paths, request.Person,
+            string.IsNullOrEmpty(request.Access) ? null : ShareAccessNames.Parse(request.Access), cancellationToken)).Select(Sharing)
+    }));
+
+static object Sharing(FilePerson one) => new
+{
+    one.Id, one.Name, one.Mixed,
+    access = one.Access is { } access ? ShareAccessNames.Name(access) : null,
+    folder = one.Folder is { } folder ? ShareAccessNames.Name(folder) : null
+};
+
+// The same for a folder in My files, walked afresh each time.
+app.MapGet("/api/files/size", (string? path, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+{
+    var place = people.For(user.Account).At(path);
+    return Results.Ok(place.Library.Size(place.Path, cancellationToken));
+});
+
+app.MapGet("/api/files/download", async (string path, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+{
+    var place = people.For(user.Account).At(path);
+    if (!place.CanEdit) throw OnlyShared();
+    var (stream, name) = await place.Library.OpenFileAsync(place.Path, cancellationToken);
     // Always download arbitrary user content; HTML/SVG must never run on the app's origin.
     return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
 });
 
-// A file of your own shown in the page rather than downloaded. The same few kinds as a shared link
-// shows, under the same policy: nothing in My files runs on this address either.
-app.MapGet("/api/files/file", (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces, PhotoPreviews previews, CancellationToken cancellationToken) =>
-    ShownFile.AnswerAsync(context, workspaces.For(user.Account).Library, path, previews, cancellationToken));
+static LibraryException OnlyShared() => new("This is shared with you only to look at. Only editors can download.", "forbidden");
 
-// A web page of your own, as text for the app to show — never as a page for the browser to open, so
+// A file shown in the page rather than downloaded. The same few kinds as a shared link
+// shows, under the same policy: nothing in My files runs on this address either.
+app.MapGet("/api/files/file", (string path, HttpContext context, CurrentUser user, PeopleFiles people, PhotoPreviews previews, CancellationToken cancellationToken) =>
+{
+    var place = people.For(user.Account).At(path);
+    return ShownFile.AnswerAsync(context, place.Library, place.Path, previews, cancellationToken);
+});
+
+// A picture a page shows, or a file it links to, named as the page names it, for a page somebody else shares: what's beside
+// the page and its own, or in the folder that's shared, and nothing else of its owner's.
+app.MapGet("/api/files/page-file", async (string? page, string? src, bool? download, HttpContext context, CurrentUser user, PeopleFiles people, PhotoPreviews previews, CancellationToken cancellationToken) =>
+{
+    var person = people.For(user.Account);
+    var place = person.At(page);
+    var library = place.Library;
+    var target = PageSource.IsPage(place.Path) && PageSource.Resolve(place.Path, src) is { } resolved
+        && await person.HoldsAsync(place, resolved, cancellationToken)
+        && library.Find(resolved) is { IsDirectory: false } found && found.Path == resolved
+            ? resolved
+            : throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
+    if (download != true) return await ShownFile.AnswerAsync(context, library, target, previews, cancellationToken);
+    if (!place.CanEdit) throw OnlyShared();
+    var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
+    return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
+});
+
+// A web page, as text for the app to show — never as a page for the browser to open, so
 // nothing in it runs here. The app shows only what its editor knows how to. It says where the page
 // came from, which decides whether it can be changed, and which version it is, as an ETag.
-app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
 {
-    var library = workspaces.For(user.Account).Library;
-    var page = await library.ReadPageAsync(path, cancellationToken);
-    var files = library.AttachedTo(path, page.Html, out var attachmentFolder);
-    var tag = PageAnswers.WithFiles(page.Tag, attachmentFolder, files);
+    var place = people.For(user.Account).At(path);
+    var page = await place.Library.ReadPageAsync(place.Path, cancellationToken);
+    var files = place.Library.AttachedTo(place.Path, page.Html, out var attachmentFolder);
+    var editable = page.Editable && place.CanEdit;
+    // What they can do with it is part of somebody else's, since that can change without the page changing.
+    var tag = PageAnswers.WithFiles(place.IsOwn ? page.Tag : PageAnswers.SharedTag(page.Tag, editable), attachmentFolder, files);
     context.Response.Headers.ETag = tag;
     if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
-    return Results.Ok(new { html = page.Html, kind = PageAnswers.Kind(page.Kind), page.Editable, files, attachmentFolder, supportsColumnWidths = true });
+    // What its owner has made of it isn't in what anybody else is sent.
+    var html = place.IsOwn ? page.Html : PageDocument.Unlabelled(page.Html);
+    return Results.Ok(new { html, kind = PageAnswers.Kind(page.Kind), editable, files, attachmentFolder, supportsColumnWidths = true });
 });
 
 // A page saved from the editor, in place of the version it was opened as, named in If-Match. One that saves as it's typed
 // says which sitting it is and which of its saves this is.
-app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext context, CurrentUser user, UserWorkspaces workspaces, UsageService usage, ConnectedApps apps, CancellationToken cancellationToken) =>
+app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext context, CurrentUser user, PeopleFiles people, UsageService usage, ConnectedApps apps, CancellationToken cancellationToken) =>
 {
-    var workspace = workspaces.For(user.Account);
-    var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()),
+    var place = people.For(user.Account).At(path, ShareAccess.Edit);
+    var saved = await place.Library.SavePageAsync(place.Path, request.Content ?? "", PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()),
         request.Sitting, request.Number, cancellationToken, today: Homebase.Core.Notes.NotesService.Day(request.Today),
         supportsTaskPlans: request.SupportsTaskPlans,
         supportsTaskTurns: request.SupportsTaskTurns, supportsColumnWidths: request.SupportsColumnWidths);
-    usage.Invalidate(workspace.Root);
+    usage.Invalidate(place.Workspace.Root);
     // Written on by its person, it isn't as an app left it any more, so there's no line about that over it.
-    apps.See(user.Id, path);
-    context.Response.Headers.ETag = saved.Tag;
-    return Results.Ok(new { etag = saved.Tag, saved.Merged, supportsColumnWidths = true });
+    if (place.IsOwn) apps.See(user.Id, path);
+    var tag = place.IsOwn ? saved.Tag : PageAnswers.SharedTag(saved.Tag, editable: true);
+    context.Response.Headers.ETag = tag;
+    return Results.Ok(new { etag = tag, saved.Merged, supportsColumnWidths = true });
 });
 
 // A page saved as a new one beside it, for when it changed while it was being edited: neither is lost.
-app.MapPost("/api/files/page/copy", async (string path, SavePage request, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/page/copy", async (string path, SavePage request, CurrentUser user, PeopleFiles people, UsageService usage, CancellationToken cancellationToken) =>
 {
-    var workspace = workspaces.For(user.Account);
-    var saved = await workspace.Library.SavePageCopyAsync(path, request.Content ?? "", cancellationToken, request.Sitting);
-    usage.Invalidate(workspace.Root);
-    return Results.Ok(new { path = saved, supportsColumnWidths = true });
-});
-
-// Copying, moving and deleting inside this account's own folder, which is the only one a request
-// can name. The folders it syncs with its computers are Syncthing's to keep, so they are passed
-// along to be left where they are.
-static IReadOnlyCollection<string> Synced(SyncOwnership ownership, CurrentUser user) =>
-    ownership.Folders(user.Id).Select(folder => folder.Path).ToArray();
-
-app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
-{
-    var workspace = workspaces.For(user.Account);
-    var copied = await workspace.Library.CopyAsync(request.Paths, request.Destination, cancellationToken);
-    usage.Invalidate(workspace.Root);
-    return Results.Ok(new { items = copied });
-});
-
-// A link to something moved or renamed here goes with it, so the address somebody was sent still works.
-// Each item is followed as it moves, so a move that fails partway still takes along what did go.
-app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
-{
-    using var turn = await followers.TurnAsync(user.Id, cancellationToken);
-    var moved = new List<EditedEntry>();
-    try
+    var person = people.For(user.Account);
+    var place = person.At(path, ShareAccess.Edit);
+    var kept = await place.Library.KeepPageCopyAsync(place.Path, request.Content ?? "", cancellationToken, request.Sitting, place.IsOwn ? null : user.Id);
+    usage.Invalidate(place.Workspace.Root);
+    return Results.Ok(new
     {
-        return Results.Ok(new
-        {
-            items = await workspaces.For(user.Account).Library.MoveAsync(
-                request.Paths, request.Destination, Synced(ownership, user), cancellationToken, moved.Add)
-        });
-    }
-    finally
-    {
-        followers.Follow(user.Id, moved);
-    }
+        path = person.KeepCopy(place, kept), name = kept.Path[(kept.Path.LastIndexOf('/') + 1)..], supportsColumnWidths = true
+    });
 });
 
-app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
-{
-    using var turn = await followers.TurnAsync(user.Id, cancellationToken);
-    var renamed = await workspaces.For(user.Account).Library.RenameAsync(
-        request.Path, request.Name, Synced(ownership, user), cancellationToken);
-    followers.Follow(user.Id, [renamed]);
-    return Results.Ok(renamed);
-});
+// Copying, moving and deleting, in this account's own folder or in one that somebody lets them change. The folders an account
+// syncs with its computers are Syncthing's to keep, so they are left where they are.
+app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(new { items = await people.For(user.Account).CopyAsync(request.Paths, request.Destination, cancellationToken) }));
 
-app.MapPost("/api/files/folder", async (NewFolder request, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
-    Results.Ok(new { path = await workspaces.For(user.Account).Library.CreateFolderAsync(request.Path, request.Name, cancellationToken) }));
+app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(new { items = await people.For(user.Account).MoveAsync(request.Paths, request.Destination, cancellationToken) }));
 
-// Deleting moves things into the bin, which is still this account's folder and still takes room,
+app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(await people.For(user.Account).RenameAsync(request.Path, request.Name, cancellationToken)));
+
+app.MapPost("/api/files/folder", async (NewFolder request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(new { path = await people.For(user.Account).CreateFolderAsync(request.Path, request.Name, cancellationToken) }));
+
+// Deleting moves things into the bin, which is still their owner's folder and still takes room,
 // so nothing is freed until the bin lets go of it. Whatever was deleted stops being shared: a new
 // file given its name later is a different file, and nobody chose to share that. Its comments go
 // with it, so they aren't read as being about whatever is given its name next.
-app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, FileFollowers followers, CancellationToken cancellationToken) =>
-{
-    using var turn = await followers.TurnAsync(user.Id, cancellationToken);
-    // Only what the library says went into the bin, as it goes: a delete that stops partway lets go
-    // of what did go, and one that never starts — the drive unplugged, say — leaves every link alone.
-    var deleted = new List<string>();
-    try
-    {
-        return Results.Ok(new
-        {
-            deleted = await workspaces.For(user.Account).Library.DeleteAsync(
-                request.Paths, Synced(ownership, user), cancellationToken, deleted.Add)
-        });
-    }
-    finally
-    {
-        followers.Forget(user.Id, deleted);
-    }
-});
+app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(new { deleted = await people.For(user.Account).DeleteAsync(request.Paths, cancellationToken) }));
 
 // Files sent from the browser, from whichever computer or phone somebody is using, into their own
-// folder — which, like every other edit's, comes from the session and never from the request. An
-// upload is gathered out of sight a file at a time and put in place whole when it finishes. One
+// folder, or one that somebody lets them change. An
+// upload is gathered out of sight a file at a time, always in their own, and put in place whole when it finishes. One
 // of the same files that never finished is picked up instead, and says which of them it has.
-app.MapPost("/api/uploads", async (BeginUpload request, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
-    Results.Ok(await workspaces.For(user.Account).Library.BeginUploadAsync(
+app.MapPost("/api/uploads", async (BeginUpload request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(await people.For(user.Account).BeginUploadAsync(
         request.Destination, request.Bytes, request.Merge, request.Files, cancellationToken)));
 
 // Uploads that were begun and never finished — a page closed partway — for the next page to offer
@@ -1105,8 +1139,11 @@ app.MapGet("/api/uploads", (CurrentUser user, UserWorkspaces workspaces, Cancell
 
 // Which of the files about to be sent are already where they're going, so that a folder added again
 // need only send what is new or changed in it. Asked before the upload begins, and only ever read.
-app.MapPost("/api/uploads/compare", (CompareUpload request, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
-    Results.Ok(workspaces.For(user.Account).Library.CompareUpload(request.Destination, request.Files, cancellationToken)));
+app.MapPost("/api/uploads/compare", (CompareUpload request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+{
+    var place = people.For(user.Account).At(request.Destination, ShareAccess.Edit);
+    return Results.Ok(place.Library.CompareUpload(place.Path, request.Files, cancellationToken));
+});
 
 // One file of an upload, as the request body. The path says where it sits in the upload — its name,
 // or its place in a folder being sent — and only ever inside it.
@@ -1137,11 +1174,9 @@ app.MapGet("/api/uploads/{id}/piece", (string id, string? path, long size, long?
 static DateTimeOffset? SentWhen(long? modified) =>
     modified is > 0 and < 253402300800000 ? DateTimeOffset.FromUnixTimeMilliseconds(modified.Value) : null;
 
-app.MapPost("/api/uploads/{id}/finish", async (string id, FinishUpload request, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+app.MapPost("/api/uploads/{id}/finish", async (string id, FinishUpload request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
 {
-    var workspace = workspaces.For(user.Account);
-    var finished = await workspace.Library.FinishUploadAsync(id, request.Destination, request.Merge, cancellationToken);
-    usage.Invalidate(workspace.Root);
+    var finished = await people.For(user.Account).FinishUploadAsync(id, request.Destination, request.Merge, cancellationToken);
     return Results.Ok(new { items = finished.Items, replaced = finished.Replaced });
 });
 
@@ -1196,7 +1231,7 @@ static object LinkView(ShareLink link, LibraryService library, string at) => new
         : new { path, name = path[(path.LastIndexOf('/') + 1)..], isDirectory = false, here = false })
 };
 
-app.MapGet("/api/shares", (HttpContext context, CurrentUser user, ShareLinks links, UserWorkspaces workspaces) =>
+app.MapGet("/api/shares", (HttpContext context, CurrentUser user, ShareLinks links, UserWorkspaces workspaces, PeopleFiles people) =>
 {
     var library = workspaces.For(user.Account).Library;
     var at = LinkBase(context.Request);
@@ -1204,7 +1239,9 @@ app.MapGet("/api/shares", (HttpContext context, CurrentUser user, ShareLinks lin
     {
         // Whether anybody outside this computer can open a link at all.
         reachable = Reachable() is not null,
-        links = links.List(user.Id).Select(link => LinkView(link, library, at))
+        links = links.List(user.Id).Select(link => LinkView(link, library, at)),
+        // What's shared with people here instead, or as well, for saying so before any of it is deleted.
+        withPeople = people.For(user.Account).WithPeople()
     });
 });
 
@@ -1475,46 +1512,53 @@ app.MapDelete("/api/shared/{token}/comments/{id}", (string token, string id, str
 });
 
 // The same for a file of your own, in My files: every comment on it, from every link, under your own
-// name. Yours to resolve and delete, whoever wrote them.
-static string OwnFile(LibraryService library, string? path) =>
-    library.Find(path ?? "") switch
+// name. Yours to resolve and delete, whoever wrote them. On one that somebody here shares with you to comment on, they're
+// under your name too, and only yours are yours to delete.
+static (FilePlace Place, string File) Commented(PeopleFiles people, CurrentUser user, string? path)
+{
+    var place = people.For(user.Account).At(path, ShareAccess.Comment);
+    return place.Library.Find(place.Path) switch
     {
         null => throw new LibraryException("This file is no longer here.", "not_found"),
         { IsDirectory: true } => throw new LibraryException("Choose a file to comment on."),
-        var entry => entry.Path
+        var entry => (place, entry.Path)
     };
+}
 
-app.MapGet("/api/files/comments", (string? path, CurrentUser user, UserWorkspaces workspaces, ShareComments comments, ShareLinks links,
-    Homebase.Core.Notes.PeopleNotes people) =>
+static bool IsMine(ShareComment comment, FilePlace place, CurrentUser user) => place.IsOwn ? comment.ByOwner : comment.IsBy(user.Id);
+
+app.MapGet("/api/files/comments", (string? path, CurrentUser user, PeopleFiles people, ShareComments comments, ShareLinks links,
+    Homebase.Core.Notes.PeopleNotes notes) =>
 {
-    var inside = OwnFile(workspaces.For(user.Account).Library, path);
+    var (place, file) = Commented(people, user, path);
     return Results.Ok(new
     {
-        comments = comments.List(user.Id, inside).Select(comment => PageAnswers.Comment(comment, comment.ByOwner)),
+        comments = comments.List(place.Owner.Id, file).Select(comment => PageAnswers.Comment(comment, IsMine(comment, place, user))),
         // Whether anybody but its owner can comment on it now, through any link or as somebody it's shared with here.
-        commenting = links.Reaching(user.Id, inside).Any(link => link.CanComment) || people.For(user.Account).AnybodyComments(inside)
+        commenting = !place.IsOwn || links.Reaching(user.Id, file).Any(link => link.CanComment)
+            || people.For(user.Account).AnybodyComments(file) || notes.For(user.Account).AnybodyComments(file)
     });
 });
 
-app.MapPost("/api/files/comments", (string? path, NewComment request, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
+app.MapPost("/api/files/comments", (string? path, NewComment request, CurrentUser user, PeopleFiles people, ShareComments comments) =>
 {
-    var inside = OwnFile(workspaces.For(user.Account).Library, path);
-    var comment = comments.Add(user.Id, inside, new CommentDraft(request.Body, request.Quote, request.Prefix, request.Suffix, request.ReplyTo),
-        CommentWriter.Owner(user.Account.DisplayName));
+    var (place, file) = Commented(people, user, path);
+    var comment = comments.Add(place.Owner.Id, file, new CommentDraft(request.Body, request.Quote, request.Prefix, request.Suffix, request.ReplyTo),
+        place.IsOwn ? CommentWriter.Owner(user.Account.DisplayName) : CommentWriter.Person(user.Account.DisplayName, user.Id));
     return Results.Ok(PageAnswers.Comment(comment, true));
 });
 
-app.MapPost("/api/files/comments/{id}/resolve", (string id, string? path, ResolveComment request, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
+app.MapPost("/api/files/comments/{id}/resolve", (string id, string? path, ResolveComment request, CurrentUser user, PeopleFiles people, ShareComments comments) =>
 {
-    var inside = OwnFile(workspaces.For(user.Account).Library, path);
-    var comment = comments.Resolve(user.Id, inside, id, request.Resolved, user.Account.DisplayName);
-    return Results.Ok(PageAnswers.Comment(comment, comment.ByOwner));
+    var (place, file) = Commented(people, user, path);
+    var comment = comments.Resolve(place.Owner.Id, file, id, request.Resolved, user.Account.DisplayName);
+    return Results.Ok(PageAnswers.Comment(comment, IsMine(comment, place, user)));
 });
 
-app.MapDelete("/api/files/comments/{id}", (string id, string? path, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
+app.MapDelete("/api/files/comments/{id}", (string id, string? path, CurrentUser user, PeopleFiles people, ShareComments comments) =>
 {
-    var inside = OwnFile(workspaces.For(user.Account).Library, path);
-    comments.Remove(user.Id, inside, id, _ => true);
+    var (place, file) = Commented(people, user, path);
+    comments.Remove(place.Owner.Id, file, id, comment => place.IsOwn || comment.IsBy(user.Id));
     return Results.Ok(new { removed = true });
 });
 
@@ -2608,6 +2652,10 @@ public sealed record RenameFile(string? Path, string? Name);
 /// <param name="Path">The folder to make the new one in. Empty is the top of My files.</param>
 public sealed record NewFolder(string? Path, string? Name);
 public sealed record FavoriteFile(bool Favorite);
+public sealed record SharedWith(string[]? Paths);
+/// <param name="Person">Who, by their account's id.</param>
+/// <param name="Access">view, comment or edit, or nothing to stop sharing those with them.</param>
+public sealed record ShareWithPerson(string[]? Paths, string? Person, string? Access);
 /// <param name="Sitting">Which open editor is saving, for one that saves as it's typed (docs/notes.md).</param>
 /// <param name="Number">Which of its saves this is, each more than the last.</param>
 /// <param name="Today">The day it is where the editor is, as 2026-12-18, for what repeats and was ticked to come back after.</param>

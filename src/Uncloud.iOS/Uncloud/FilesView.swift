@@ -1,14 +1,18 @@
 import SwiftUI
 import UncloudKit
 
-/// A folder in My files, as the navigation stack holds it; or the favorites from all of them, listed as one.
+/// A folder in My files or that somebody here shares, as the navigation stack holds it; or the favorites from all of them, or
+/// everything that's shared with the person, listed as one.
 struct Folder: Hashable {
+    enum Kind { case folder, favorites, shared }
+
     let path: String
     let name: String
-    var isFavorites = false
+    var kind = Kind.folder
 
     static let top = Folder(path: "", name: "My files")
-    static let favorites = Folder(path: "", name: "Favorites", isFavorites: true)
+    static let favorites = Folder(path: "", name: "Favorites", kind: .favorites)
+    static let shared = Folder(path: "", name: "Shared with Me", kind: .shared)
 }
 
 /// My files: a folder per screen, and a file opened in Quick Look. Settings is behind a gear at the top.
@@ -55,6 +59,8 @@ struct FolderView: View {
     @State private var foundFor = ""
     @State private var searching = false
     @State private var searchFailure: String?
+    @State private var sharing: Shareable?
+    @State private var leaveFailure: String?
     @AppStorage("sort") private var sort: Sort = .name
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -74,7 +80,10 @@ struct FolderView: View {
             }
             Section {
                 if offersFavorites {
-                    NavigationLink(value: Folder.favorites) { FavoritesRow() }
+                    NavigationLink(value: Folder.favorites) { TopRow(title: "Favorites", symbol: "star.fill", tint: .favorite) }
+                }
+                if offersShared {
+                    NavigationLink(value: Folder.shared) { TopRow(title: "Shared with Me", symbol: "person.2", tint: .accentColor, new: model.newFiles) }
                 }
                 ForEach(shown) { entry in
                     Group {
@@ -86,7 +95,16 @@ struct FolderView: View {
                         }
                     }
                     .swipeActions(edge: .leading) { favorite(entry).tint(.favorite) }
-                    .contextMenu { favorite(entry) }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) { leave(entry, "Remove") }
+                    .contextMenu {
+                        favorite(entry)
+                        if entry.owner == nil, listing?.isNew != nil || folder.kind == .favorites, model.notes != nil {
+                            Button("Share…", systemImage: "square.and.arrow.up") {
+                                sharing = Shareable(path: entry.path, title: entry.name, kind: .file)
+                            }
+                        }
+                        leave(entry, "Remove from Shared with Me")
+                    }
                 }
             } footer: {
                 if !term.isEmpty {
@@ -110,6 +128,18 @@ struct FolderView: View {
         .task { await load() }
         .task(id: term) { await search() }
         .toolbar {
+            if let owner = listing?.owner {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
+                        Face(person: owner, size: 26)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(owner.name).font(.headline)
+                            if listing?.access == SharedLink.Access.view.rawValue { Text("View only").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Sort By", selection: $sort) {
@@ -126,6 +156,14 @@ struct FolderView: View {
             }
         }
         .overlay { placeholder }
+        .sheet(item: $sharing) { what in
+            if let notes = model.notes { ShareSheet(what: what) { await load() }.environment(notes) }
+        }
+        .alert("Can’t Remove This", isPresented: Binding { leaveFailure != nil } set: { if !$0 { leaveFailure = nil } }, presenting: leaveFailure) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { failure in
+            Text(failure)
+        }
     }
 
     @ViewBuilder
@@ -133,7 +171,8 @@ struct FolderView: View {
         if listing == nil {
             if let failure {
                 ContentUnavailableView {
-                    Label(folder.isFavorites ? "Can’t Show Your Favorites" : "Can’t Show This Folder", systemImage: "exclamationmark.triangle")
+                    Label(folder.kind == .favorites ? "Can’t Show Your Favorites" : folder.kind == .shared ? "Can’t Show What’s Shared" : "Can’t Show This Folder",
+                          systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(failure)
                 } actions: {
@@ -143,11 +182,15 @@ struct FolderView: View {
                 ProgressView()
             }
         } else if shown.isEmpty {
-            if folder.isFavorites {
+            if folder.kind == .favorites {
                 ContentUnavailableView("No Favorites Yet", systemImage: "star")
+            } else if folder.kind == .shared {
+                ContentUnavailableView("Nothing’s Shared with You Yet", systemImage: "person.2")
             } else if term.isEmpty {
                 ContentUnavailableView("Nothing Here Yet", systemImage: "folder",
                                        description: Text("Files you add to this folder in Uncloud will show up here."))
+                    // What's shared can be over it, with nothing of one's own.
+                    .allowsHitTesting(false)
             } else if searching {
                 ProgressView("Searching \(folder.name)…")
             } else if let searchFailure {
@@ -170,7 +213,8 @@ struct FolderView: View {
     /// typed in its name, so it narrows as soon as it's typed.
     private var shown: [LibraryEntry] {
         // One that's let go of leaves them at once.
-        if folder.isFavorites {
+        if folder.kind == .shared { return (listing?.entries ?? []).sorted(by: sort.ordersBefore) }
+        if folder.kind == .favorites {
             return (listing?.entries ?? []).filter { model.stars.isFavorite($0) != false }.sorted(by: sort.ordersBefore)
         }
         if !term.isEmpty, let found, foundFor == term { return found.entries.sorted(by: sort.ordersBefore) }
@@ -183,9 +227,27 @@ struct FolderView: View {
     /// The way to the favorites, over the files at the top, from a host that keeps them.
     private var offersFavorites: Bool { folder == .top && term.isEmpty && listing?.favorite != nil && !shown.isEmpty }
 
+    /// The way to what other people here share, even with nothing of one's own, from a host that lets them.
+    private var offersShared: Bool { folder == .top && term.isEmpty && listing?.isNew != nil }
+
     private func row(_ entry: LibraryEntry) -> some View {
         // Every one of the favorites is one: a star on each would say nothing.
-        EntryRow(entry: entry, location: location(of: entry), favorite: !folder.isFavorites && model.stars.isFavorite(entry) == true)
+        EntryRow(entry: entry, location: location(of: entry), favorite: folder.kind != .favorites && model.stars.isFavorite(entry) == true,
+                 // Over a folder that's open, whose it is has been said.
+                 owner: folder.kind == .folder ? nil : entry.owner, isNew: model.isNew(entry))
+    }
+
+    /// Nothing for what isn't shared by itself.
+    @ViewBuilder
+    private func leave(_ entry: LibraryEntry, _ title: LocalizedStringKey) -> some View {
+        if folder.kind == .shared, entry.leaves == true {
+            Button(title, systemImage: "minus.circle", role: .destructive) {
+                Task {
+                    do { try await model.leave(entry) } catch { leaveFailure = error.localizedDescription }
+                    await load()
+                }
+            }
+        }
     }
 
     /// Nothing where the host is too old to keep favorites.
@@ -201,7 +263,11 @@ struct FolderView: View {
     /// Where something search found is, from this folder; nil when it's right here. A favorite's always said.
     private func location(of entry: LibraryEntry) -> String? {
         let parent = entry.path.split(separator: "/").dropLast().joined(separator: "/")
-        if folder.isFavorites { return parent.isEmpty ? Folder.top.name : parent.split(separator: "/").joined(separator: " › ") }
+        if folder.kind == .shared { return nil }
+        if folder.kind == .favorites {
+            // Whose it is says where the very thing somebody shares is.
+            return parent.isEmpty ? Folder.top.name : entry.leaves == true ? nil : SharedAddress.names(in: parent).joined(separator: " › ")
+        }
         guard !term.isEmpty else { return nil }
         guard parent != folder.path else { return nil }
         let below = folder.path.isEmpty ? parent : String(parent.dropFirst(folder.path.count + 1))
@@ -235,10 +301,21 @@ struct FolderView: View {
     }
 
     private func load() async {
-        if listing == nil { listing = folder.isFavorites ? model.lastFavorites : model.lastListing(of: folder.path) }
+        if listing == nil {
+            listing = switch folder.kind {
+            case .folder: model.lastListing(of: folder.path)
+            case .favorites: model.lastFavorites
+            case .shared: model.lastShared
+            }
+        }
         do {
-            listing = folder.isFavorites ? try await model.favorites() : try await model.listing(of: folder.path)
+            listing = switch folder.kind {
+            case .folder: try await model.listing(of: folder.path)
+            case .favorites: try await model.favorites()
+            case .shared: try await model.sharedFiles()
+            }
             failure = nil
+            if listing?.isNew == true { model.see(folder.path) }
         } catch is CancellationError {
         } catch {
             failure = error.localizedDescription
@@ -246,28 +323,40 @@ struct FolderView: View {
     }
 }
 
-/// A folder is searched, with every folder under it. The favorites aren't: there's no folder to search.
+/// A folder is searched, with every folder under it. The favorites and what's shared aren't: there's no folder to search.
 private struct Searching: ViewModifier {
     let folder: Folder
     @Binding var query: String
 
     func body(content: Content) -> some View {
-        if folder.isFavorites { content } else { content.searchable(text: $query, prompt: "Search \(folder.name)") }
+        if folder.kind != .folder { content } else { content.searchable(text: $query, prompt: "Search \(folder.name)") }
     }
 }
 
-/// The way to the favorites, lined up with the files under it.
-private struct FavoritesRow: View {
+/// The way to the favorites, or to what's shared with the person, lined up with the files under it.
+private struct TopRow: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let tint: Color
+    /// How many things in it are yet to be looked at.
+    var new = 0
+
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "star.fill")
-                .font(.title2)
-                .foregroundStyle(.favorite)
+            Image(systemName: symbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 26, height: 22)
+                .foregroundStyle(tint)
                 .frame(width: 32)
-            Text("Favorites")
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if new > 0 { Text("\(new) new").font(.caption).foregroundStyle(.secondary) }
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
-        .padding(.vertical, 5)
+        // As high as a file's row, whether or not there's anything to say under it.
+        .padding(.vertical, new > 0 ? 0 : 5)
         .accessibilityElement(children: .combine)
     }
 }
@@ -311,6 +400,9 @@ struct EntryRow: View {
     /// The folders it's in below the one on screen, when search found it there.
     var location: String?
     var favorite = false
+    /// Whose it is, where that isn't said over the list.
+    var owner: NoteOwner?
+    var isNew = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -320,10 +412,17 @@ struct EntryRow: View {
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
+                    if isNew { NewMark() }
                     Text(entry.name)
                         .lineLimit(2)
                     if favorite {
                         Image(systemName: "star.fill").font(.caption).foregroundStyle(.favorite).accessibilityLabel("Favorite")
+                    }
+                }
+                if let owner {
+                    HStack(spacing: 6) {
+                        Face(person: owner, size: 18)
+                        Text(owner.name).font(.footnote)
                     }
                 }
                 // Not a Label: a list lines a row's divider up with a label's title, and spaces its

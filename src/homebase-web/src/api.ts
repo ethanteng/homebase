@@ -133,6 +133,15 @@ export interface LibraryEntry {
   preview: PreviewKind | null;
   /// Whether whoever's signed in has made it a favorite.
   favorite?: boolean;
+  /// Who here one of your own is shared with, by name.
+  people?: string[] | null;
+  /// Whose it is, when it's somebody else's that's shared with you, and what you can do with it.
+  owner?: { id: string; name: string } | null;
+  access?: ShareAccess | null;
+  /// Whether it's been shared since you last looked.
+  isNew?: boolean;
+  /// Whether it's the very thing that's shared, rather than something in it.
+  leaves?: boolean;
 }
 /// What a folder holds, however deep: its bytes and how many files.
 export interface FolderSize {
@@ -144,6 +153,10 @@ export interface DirectoryListing {
   path: string;
   /// Whether the folder itself is a favorite.
   favorite?: boolean;
+  /// Whose it is, when it's somebody else's, what you can do with it, and whether what's shared is new to you.
+  owner?: { id: string; name: string } | null;
+  access?: ShareAccess | null;
+  isNew?: boolean;
   entries: LibraryEntry[];
   skippedCount: number;
   indexedAt: string;
@@ -791,6 +804,8 @@ export interface ShareList {
   /// Whether anybody away from this computer can open a link at all.
   reachable: boolean;
   links: ShareLink[];
+  /// Where everything is that's shared with people here, whether or not there's a link to it as well.
+  withPeople?: string[];
 }
 
 /// How a file is shown in the browser, in My files or a shared link, or null when it can only be downloaded.

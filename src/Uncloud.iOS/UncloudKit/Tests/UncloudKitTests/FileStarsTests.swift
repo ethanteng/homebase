@@ -78,7 +78,7 @@ struct FileStarsTests {
         #expect(found.first?.favorite == true)
         try await client.favoriteFile("C++ notes/a.txt", true)
         #expect(host.requests.map { $0.url!.absoluteString } == [
-            "\(host.address)/api/files/favorites", "\(host.address)/api/files/favorite?path=C%2B%2B%20notes/a.txt",
+            "\(host.address)/api/files/favorites?people=true", "\(host.address)/api/files/favorite?path=C%2B%2B%20notes/a.txt",
         ])
     }
 

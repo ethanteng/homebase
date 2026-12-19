@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SyntheticEvent } from "react";
-import { ChevronRight, Folder, RefreshCw, X } from "lucide-react";
+import { ChevronRight, Folder, RefreshCw, Users, X } from "lucide-react";
 import { api } from "./api";
 import type {
   DirectoryListing,
@@ -8,6 +8,9 @@ import type {
   EditedEntry,
   LibraryEntry,
 } from "./api";
+import { isShared } from "./notesApi";
+import { crumbsOf, mayTake } from "./sharedFiles";
+import { Whose } from "./Whose";
 
 export interface Edit {
   action: EditAction;
@@ -24,16 +27,25 @@ interface Props {
   onClose: () => void;
   /** Called once the change is made, with a sentence saying what happened. */
   onDone: (summary: string) => void;
-  /** Whether any of it, or anything inside it, is on a shared link. Deleting takes it off that link. */
+  /** Whether any of it, or anything inside it, is shared by link or with people here. Deleting ends that. */
   shared?: boolean;
 }
 
 const nameOf = (path: string) => path.split("/").at(-1) || "My files";
+/** Where the folders people here share are chosen from, among the folders in My files. Nothing goes into it itself. */
+const SHARED = ".shared";
 
 export function describe(entries: LibraryEntry[]) {
   return entries.length === 1
     ? `“${entries[0].name}”`
     : `${entries.length} items`;
+}
+
+/** Whose Trash it goes to: your own, or that of whoever shares it. */
+function trashOf(entries: LibraryEntry[]) {
+  const owner = entries[0]?.owner;
+  if (entries.every((entry) => entry.owner?.id === owner?.id)) return owner ? `${owner.name}’s Trash` : "Trash";
+  return "their owners’ Trash";
 }
 
 /**
@@ -42,7 +54,7 @@ export function describe(entries: LibraryEntry[]) {
  */
 export function summarize(edit: Edit, destination: string, items: EditedEntry[]) {
   if (edit.action === "delete")
-    return `Moved ${describe(edit.entries)} to Trash.`;
+    return `Moved ${describe(edit.entries)} to ${trashOf(edit.entries)}.`;
   const done = `${edit.action === "copy" ? "Copied" : "Moved"} ${describe(edit.entries)} to ${nameOf(destination)}.`;
   const renamed = items.filter((item) => nameOf(item.from) !== nameOf(item.to));
   if (renamed.length === 0) return done;
@@ -59,6 +71,9 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
   const [element, setElement] = useState<HTMLDialogElement | null>(null);
   const [folder, setFolder] = useState(from);
   const [folders, setFolders] = useState<LibraryEntry[] | null>(null);
+  // Whose the folder that's open is, when it's somebody else's, and whether there's anybody's to choose one of.
+  const [owner, setOwner] = useState<LibraryEntry["owner"]>(null);
+  const [others, setOthers] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
@@ -103,13 +118,26 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
     if (!choosing) return;
     const controller = new AbortController();
     setFolders(null);
+    setOwner(null);
     setError("");
-    api<DirectoryListing>(`/files?${new URLSearchParams({ path: folder })}`, {
-      signal: controller.signal,
-    })
-      .then((listing) => {
-        if (!controller.signal.aborted)
-          setFolders(listing.entries.filter((entry) => entry.isDirectory));
+    // Only folders that something can be put in.
+    const within = (entries: LibraryEntry[]) => entries.filter((entry) => entry.isDirectory && mayTake(entry));
+    const shared = () =>
+      api<Pick<DirectoryListing, "entries">>("/files/shared", { signal: controller.signal }).then((listing) => within(listing.entries));
+    if (folder === "")
+      shared()
+        .then((theirs) => !controller.signal.aborted && setOthers(theirs.length > 0))
+        // One's own folders are still there to choose.
+        .catch(() => {});
+    (folder === SHARED
+      ? shared()
+      : api<DirectoryListing>(`/files?${new URLSearchParams({ path: folder })}`, { signal: controller.signal }).then((listing) => {
+          if (!controller.signal.aborted) setOwner(listing.owner ?? null);
+          return within(listing.entries);
+        })
+    )
+      .then((found) => {
+        if (!controller.signal.aborted) setFolders(found);
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
@@ -187,6 +215,9 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
     naming &&
     (name.trim() === "" || (edit?.action === "rename" && name.trim() === edit.entries[0].name));
   const folderCount = edit?.entries.filter((entry) => entry.isDirectory).length ?? 0;
+  const theirs = edit?.entries.some((entry) => entry.owner) ?? false;
+  // From one person's files to another's, what's moved is copied, and whoever had it has the original in Trash.
+  const leaving = edit?.action === "move" && folder !== SHARED ? edit.entries.filter((entry) => entry.owner?.id !== owner?.id) : [];
 
   return (
     <dialog
@@ -224,23 +255,22 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
               <p>
                 {one
                   ? edit.entries[0].isDirectory
-                    ? `“${edit.entries[0].name}” and everything in it will move to Trash.`
-                    : `“${edit.entries[0].name}” will move to Trash.`
+                    ? `“${edit.entries[0].name}” and everything in it will move to ${trashOf(edit.entries)}.`
+                    : `“${edit.entries[0].name}” will move to ${trashOf(edit.entries)}.`
                   : folderCount > 0
-                    ? `These ${edit.entries.length} items, including everything in the folders, will move to Trash.`
-                    : `These ${edit.entries.length} files will move to Trash.`}{" "}
-                You can restore {one ? "it" : "them"} for 30 days.
+                    ? `These ${edit.entries.length} items, including everything in the folders, will move to ${trashOf(edit.entries)}.`
+                    : `These ${edit.entries.length} files will move to ${trashOf(edit.entries)}.`}{" "}
+                {theirs ? `Only its owner can restore ${one ? "it" : "them"}.` : `You can restore ${one ? "it" : "them"} for 30 days.`}
               </p>
-              <p className="field-help">
-                Also removed from your synced computers. Restoring puts {one ? "it" : "them"} back
-                there too.
-              </p>
+              {!theirs && (
+                <p className="field-help">
+                  Also removed from your synced computers. Restoring puts {one ? "it" : "them"} back
+                  there too.
+                </p>
+              )}
               {shared && (
                 <p className="field-help">
-                  {one && !edit.entries[0].isDirectory
-                    ? "It’s shared by link. Deleting it removes it from the link, which keeps working if it still shares anything else."
-                    : "Deleted items are removed from their links, which keep working if they still share anything else."}{" "}
-                  Restoring won’t share anything again.
+                  Deleting {one && !edit.entries[0].isDirectory ? "it" : "what’s shared"} stops sharing it. Restoring won’t share it again.
                 </p>
               )}
             </div>
@@ -280,21 +310,23 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
                 >
                   My files
                 </button>
-                {folder
-                  .split("/")
-                  .filter(Boolean)
-                  .map((part, index, parts) => (
-                    <span key={index}>
+                {(folder === SHARED || isShared(folder)) && (
+                  <span>
+                    <ChevronRight size={14} />
+                    <button aria-current={folder === SHARED ? "location" : undefined} onClick={() => setFolder(SHARED)}>
+                      Shared with me
+                    </button>
+                  </span>
+                )}
+                {folder !== SHARED &&
+                  crumbsOf(folder).map((crumb) => (
+                    <span key={crumb.path}>
                       <ChevronRight size={14} />
                       <button
-                        aria-current={
-                          index === parts.length - 1 ? "location" : undefined
-                        }
-                        onClick={() =>
-                          setFolder(parts.slice(0, index + 1).join("/"))
-                        }
+                        aria-current={crumb.path === folder ? "location" : undefined}
+                        onClick={() => setFolder(crumb.path)}
                       >
-                        {part}
+                        {crumb.name}
                       </button>
                     </span>
                   ))}
@@ -305,34 +337,51 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
                     <RefreshCw className="spin" size={15} />
                     Opening…
                   </li>
-                ) : folders.length === 0 ? (
+                ) : folders.length === 0 && !(others && folder === "") ? (
                   <li className="folder-list-note">No folders in here.</li>
                 ) : (
-                  folders.map((entry) => (
-                    <li key={entry.path}>
-                      <button
-                        className="folder-choice"
-                        disabled={moving.has(entry.path) || busy}
-                        title={
-                          moving.has(entry.path)
-                            ? "A folder can’t be moved into itself."
-                            : undefined
-                        }
-                        onClick={() => setFolder(entry.path)}
-                      >
-                        <Folder
-                          size={18}
-                          strokeWidth={1.6}
-                          fill="currentColor"
-                          fillOpacity={0.14}
-                        />
-                        <span>{entry.name}</span>
-                        <ChevronRight size={15} />
-                      </button>
-                    </li>
-                  ))
+                  <>
+                    {others && folder === "" && (
+                      <li>
+                        <button className="folder-choice" disabled={busy} onClick={() => setFolder(SHARED)}>
+                          <Users size={18} strokeWidth={1.6} />
+                          <span>Shared with me</span>
+                          <ChevronRight size={15} />
+                        </button>
+                      </li>
+                    )}
+                    {folders.map((entry) => (
+                      <li key={entry.path}>
+                        <button
+                          className="folder-choice"
+                          disabled={moving.has(entry.path) || busy}
+                          title={
+                            moving.has(entry.path)
+                              ? "A folder can’t be moved into itself."
+                              : undefined
+                          }
+                          onClick={() => setFolder(entry.path)}
+                        >
+                          <Folder
+                            size={18}
+                            strokeWidth={1.6}
+                            fill="currentColor"
+                            fillOpacity={0.14}
+                          />
+                          <span>{entry.name}</span>
+                          {folder === SHARED && entry.owner && <Whose owner={entry.owner} />}
+                          <ChevronRight size={15} />
+                        </button>
+                      </li>
+                    ))}
+                  </>
                 )}
               </ul>
+              {leaving.length > 0 && (
+                <p className="field-help">
+                  {leaving.length === 1 ? "The original goes" : "The originals go"} to {leaving.some((entry) => entry.owner) ? trashOf(leaving) : "your Trash"}.
+                </p>
+              )}
               {alreadyThere && (
                 <p className="field-help">
                   {one ? "It’s" : "They’re"} already in this folder. Choose
@@ -358,7 +407,7 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
               className={`button ${edit.action === "delete" ? "danger" : "primary"}`}
               onClick={() => void submit()}
               disabled={
-                busy || alreadyThere || unnamed || (choosing && folders === null)
+                busy || alreadyThere || unnamed || (choosing && (folders === null || folder === SHARED))
               }
             >
               {busy && <RefreshCw className="spin" size={15} />}

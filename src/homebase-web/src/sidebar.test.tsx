@@ -90,7 +90,7 @@ describe("The sidebar", () => {
     const files = within(sidebar).getByRole("button", { name: "My files" });
     const computers = within(sidebar).getByRole("button", { name: "Computers" });
     expect(items[0]).toBe(files);
-    expect(items.slice(1, 4).map((item) => item.textContent)).toEqual(["Favorites", "Shared links", "Computers"]);
+    expect(items.slice(1, 5).map((item) => item.textContent)).toEqual(["Favorites", "Shared with me", "Shared links", "Computers"]);
     expect(within(sidebar).getByRole("button", { name: "Shared links" })).toHaveClass("sub");
     expect(computers).toHaveClass("sub");
     expect(files).not.toHaveClass("sub");

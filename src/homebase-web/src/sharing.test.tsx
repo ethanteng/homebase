@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import FileBrowser from "./FileBrowser";
 import SharedPage from "./SharedPage";
 import type { ShareLink } from "./api";
@@ -68,6 +68,11 @@ describe("sharing from My files", () => {
         return Promise.resolve(json({ removed: true }));
       }
       if (path.startsWith("/files/delete")) return Promise.resolve(json({ deleted: 1 }));
+      // Nobody else is here, so a link is the only way to share.
+      if (path === "/files/people") {
+        sent.pop();
+        return Promise.resolve(json({ people: [] }));
+      }
       return Promise.resolve(
         json({ path: "", entries: [entry("Docs", true), entry("a.txt"), entry("b.txt")], skippedCount: 0, indexedAt: "" }),
       );
@@ -93,7 +98,12 @@ describe("sharing from My files", () => {
     return onShowLinks;
   }
 
-  it("makes one link for what's ticked, only to look at unless asked, and copies it", async () => {
+  const choose = async (dialog: HTMLElement, level: string) => {
+    const link = within(dialog).getByRole("combobox", { name: "What anyone with the link can do" });
+    await act(async () => void fireEvent.change(link, { target: { value: level } }));
+  };
+
+  it("makes one link for what's ticked, and copies it", async () => {
     const copied: string[] = [];
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (text: string) => void copied.push(text) } });
     await open();
@@ -103,17 +113,13 @@ describe("sharing from My files", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("heading")).toHaveTextContent("Share 2 items");
-    await within(dialog).findByRole("button", { name: /Create link/ });
-    // Looking only is what a new link allows until somebody chooses otherwise.
-    expect(within(dialog).getByRole("radio", { name: /Viewer/ })).toBeChecked();
-    expect(within(dialog).getByRole("radio", { name: /Commenter/ })).not.toBeChecked();
-    expect(within(dialog).getByRole("radio", { name: /Editor/ })).not.toBeChecked();
-    await click(within(dialog).getByRole("button", { name: /Create link/ }));
+    // Nobody has one until somebody chooses that.
+    expect(await within(dialog).findByRole("combobox", { name: "What anyone with the link can do" })).toHaveDisplayValue("Off");
+    expect(within(dialog).queryByRole("textbox", { name: "Link" })).toBeNull();
+    await choose(dialog, "view");
 
     expect(sent).toEqual([{ method: "POST", path: "/shares", body: { paths: ["a.txt", "b.txt"], access: "view" } }]);
-    const field = await within(dialog).findByRole("textbox", { name: "Link" });
-    expect(field).toHaveValue("https://uncloud.example.ts.net/s/abc");
-    expect(dialog).toHaveTextContent("Anyone with this link can look at them, without an account.");
+    expect(await within(dialog).findByRole("textbox", { name: "Link" })).toHaveValue("https://uncloud.example.ts.net/s/abc");
     await click(within(dialog).getByRole("button", { name: /Copy link/ }));
     expect(copied).toEqual(["https://uncloud.example.ts.net/s/abc"]);
     await within(dialog).findByRole("button", { name: /Copied/ });
@@ -140,21 +146,13 @@ describe("sharing from My files", () => {
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("textbox", { name: "Link" });
 
-    await click(within(dialog).getByRole("radio", { name: /Commenter/ }));
+    await choose(dialog, "comment");
     await waitFor(() => expect(sent).toEqual([{ method: "PATCH", path: "/shares/link-1", body: { access: "comment" } }]));
-    await waitFor(() => expect(dialog).toHaveTextContent("Anyone with this link can look at and comment on it"));
-    await click(within(dialog).getByRole("radio", { name: /Editor/ }));
+    await choose(dialog, "edit");
     await waitFor(() => expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/shares/link-1", body: { access: "edit" } }));
-    await waitFor(() => expect(within(dialog).getByRole("radio", { name: /Editor/ })).toBeChecked());
-    expect(dialog).toHaveTextContent("Anyone with this link can look at, comment on, edit and download it");
-    // What an editor can change, and where a page's older version goes, is said before anybody's sent the link.
-    expect(dialog).toHaveTextContent("goes to your Trash");
-
-    await click(within(dialog).getByRole("button", { name: /Stop sharing/ }));
-    expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/shares/link-1", body: null });
-    await within(dialog).findByText("Stopped sharing. That link doesn’t work any more.");
-    // Sharing it again is one click away.
-    expect(within(dialog).getByRole("button", { name: /Create link/ })).toBeInTheDocument();
+    await choose(dialog, "");
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/shares/link-1", body: null }));
+    await waitFor(() => expect(within(dialog).queryByRole("textbox", { name: "Link" })).toBeNull());
   });
 
   it("says nobody else can open a link while this Uncloud can't be reached", async () => {
@@ -163,12 +161,14 @@ describe("sharing from My files", () => {
     await click(screen.getByRole("checkbox", { name: "Select a.txt" }));
     await click(screen.getByRole("button", { name: "Share…" }));
     const dialog = screen.getByRole("dialog");
+    await within(dialog).findByRole("combobox", { name: "What anyone with the link can do" });
+    await choose(dialog, "view");
 
     await within(dialog).findByText(/Nobody else can open links yet/);
     expect(dialog).toHaveTextContent("Ask whoever looks after this Uncloud to turn it on.");
   });
 
-  it("says deleting something shared stops its link", async () => {
+  it("says deleting something shared stops sharing it", async () => {
     links = [
       {
         id: "link-1",
@@ -186,7 +186,7 @@ describe("sharing from My files", () => {
     // What's inside a folder being deleted counts as much as the folder itself.
     await waitFor(() =>
       expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Deleted items are removed from their links, which keep working if they still share anything else.",
+        "Deleting what’s shared stops sharing it. Restoring won’t share it again.",
       ),
     );
   });

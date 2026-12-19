@@ -212,6 +212,53 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   goes the next time the account's bin is opened or added to, or Uncloud starts. The bin counts
   toward the account's usage until it lets go.
 
+**Sharing with people here**
+
+- Anybody can share files and folders of their own with the other accounts on the host, at the same three levels as a
+  link has. What's shared stays in its owner's folder, and is read and changed there: there's one of it, in its owner's
+  room, backups and synced computers, and in nobody else's. The user chose from drawings in December 2026: it has a page of
+  its own under **My files**, and isn't among one's own files, where two folders could have one name; and an Editor can do
+  everything in a folder, but nothing to the folder itself.
+
+  | | Viewer | Commenter | Editor |
+  | --- | --- | --- | --- |
+  | A file | looks at it, if Uncloud can show it | and comments, under their own name | and downloads and copies it, and changes a page |
+  | A folder | the same of all that's in it, now and later | the same | and adds, renames, moves and deletes in it |
+
+- **An address says nothing of where it is.** Somebody else's is `.shared/<share>/<name>[/<where in it>]`, which no path
+  in anybody's files can start with, since hidden names are refused. The name is there for whoever reads it and decides
+  nothing, so an address goes on working once its owner has renamed the folder. Every route under `/api/files` takes one
+  where it takes a path, and gives one back; so do `/api/uploads`' destinations. `PersonFiles`
+  (`src/Homebase.Core/Sharing`) is the one place that turns one into a person's folder and a path in it, for whoever's
+  asking and only as far as they were given it. From there the owner's own `LibraryService` does the work, under the same
+  path policy, so nothing above what's shared, hidden, or behind a link can be named.
+- **What somebody can do** with a thing is the most that any share of it, or of a folder it's in, lets them. Refusals are
+  `403`, and a share that has ended, or was never theirs, is `404` whichever it was.
+- **The thing that's shared** is its owner's to move, rename and delete, and to share. What's in a folder is an Editor's
+  too, except a folder that the owner's computers sync, or one with such a folder in it.
+- **Between two people's files**, copying and moving both make a copy where it goes. A move then deletes the original,
+  into the Trash of whoever had it, so nobody loses anything by somebody else moving it. Within one person's files a
+  move is a rename, and links, comments, shares and favorites follow, as when its owner does it.
+- **Uploads** are gathered in the sender's own `.homebase/uploads/`, so carrying on with one or throwing it away is theirs
+  alone, and are put in the owner's folder as they finish. Whether they still may is asked again then. Both people's
+  turns at editing are taken for that, neither held while waiting for the other, or two people adding to each other's
+  folders at once could wait for ever.
+- `GET /api/files/shared` answers `{ entries }`, each thing shared with whoever's asking by itself, with its `owner`,
+  `access`, whether it's `isNew`, and `leaves` (that it's the very thing that's shared). `POST /api/files/shared/seen?path=`
+  says it's been looked at, and `DELETE /api/files/shared?path=` takes it off their list and ends the share.
+  `GET /api/notes/shared/new` counts the new ones as `files`, beside notes and lists, so that an app asks once for all of them.
+  `POST /api/files/people` with `{ paths }` answers everybody else here with what they can do with those (`mixed` when it
+  isn't the same for all of them, and `folder` for what they can because of a folder it's in), and `PUT` with
+  `{ paths, person, access }` changes it for one, or stops with no `access`.
+- **Notes stay in Notes.** A note, a notebook or a to-do list is shared as that wherever it's shared from, and is in Notes or
+  To-dos for whoever has it ([notes.md](notes.md#sharing-with-people)), and not here as well. Anything else in those folders, or
+  all of **Notes**, is files like any other.
+- Shares are in `file_shares` in `homebase.db`, by owner, person and path. They follow a move or a rename, end when what
+  they're of is deleted, and aren't brought back by restoring it. Turning an account off ends nothing but hides what it
+  shares, and deleting one deletes its shares. A favorite of somebody else's file is kept by where its owner has it
+  (`file_share_favorites`), since it's nobody's but whoever made it one. `GET /api/files/favorites` has those only for
+  an app that says it knows what they are (`people=true`).
+
 **Sharing by link**
 
 - Anybody can share files and folders of their own by link, for people without an account, at one of
@@ -222,7 +269,8 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   account's folder (checked as a copy's would be: there, inside it, not the whole of it, and something
   inside another of them left out). `access` left out is `view`, so a request never gets more than it
   named; anything but the three words is `400`. The same set again is the same link, set to the level
-  asked for now. `GET /api/shares` answers `{ reachable, links }`, each link
+  asked for now. `GET /api/shares` answers `{ reachable, links, withPeople }`, the last being where everything is
+  that's shared with people here instead (below), and each link
   `{ id, url, access, createdAt, items: [{ path, name, isDirectory, here }] }`;
   `PATCH /api/shares/{id}` with `{ access }` changes one, and `DELETE /api/shares/{id}` turns it off.
   Only the account that made a link can see or change it; any other gets `404`.

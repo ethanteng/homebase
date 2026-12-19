@@ -27,6 +27,7 @@ import {
   TriangleAlert,
   UserRound,
   Users,
+  UsersRound,
   X,
 } from "lucide-react";
 import { api, EVERNOTE, EVERNOTE_FOLDER, EXPORT_PLACES, SignedOutError } from "./api";
@@ -59,6 +60,7 @@ import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
 import type { CalendarEvent } from "./calendarApi";
 import Reminders from "./Reminders";
+import { isShared } from "./notesApi";
 import Later, { later, PlaceContext, takePlace } from "./Later";
 import { useTheme } from "./theme";
 import { useLooked } from "./looked";
@@ -80,6 +82,7 @@ const Todos = later(() => import("./Todos"));
 type View =
   | "files"
   | "favorites"
+  | "sharedFiles"
   | "notes"
   | "todos"
   | "shares"
@@ -97,9 +100,10 @@ type View =
   | "settings"
   | "account";
 
-/** Pages that belong to another, under it in the sidebar: the favorites among files and what's done to them, what's to be done in notes, Mail's accounts, and Calendar's booking links and accounts. */
+/** Pages that belong to another, under it in the sidebar: the favorites among files, what's shared with them and what's done to them, what's to be done in notes, Mail's accounts, and Calendar's booking links and accounts. */
 const UNDER: Partial<Record<View, View>> = {
   favorites: "files",
+  sharedFiles: "files",
   shares: "files",
   sync: "files",
   backups: "files",
@@ -533,7 +537,7 @@ export default function App() {
     library?.rootPath != null ? (signedIn ?? null) : null,
     signedOut,
   );
-  // Notes and lists people here have shared that are yet to be looked at, beside Notes and To-dos.
+  // Files, notes and lists people here have shared that are yet to be looked at, beside each in the sidebar.
   const [newShared, sawShared] = useNewShared(library?.rootPath != null ? (signedIn ?? null) : null, signedOut);
   // A file to open in My files once its folder is listed, from a comment on it.
   const [opening, setOpening] = useState<string | null>(null);
@@ -858,10 +862,12 @@ export default function App() {
     // Under another in the sidebar, its name alone beside the sidebar's full width; and the one it's
     // under keeps its color while one of its own is open.
     const under = UNDER[target] !== undefined;
+    // A folder somebody shares is in what's shared, wherever it was opened from.
+    const here = view === "files" && isShared(path) ? "sharedFiles" : view;
     return (
       <button
-        className={`nav-item${under ? " sub" : ""}${view === target ? " active" : UNDER[view] === target ? " within" : ""}`}
-        aria-current={view === target ? "page" : undefined}
+        className={`nav-item${under ? " sub" : ""}${here === target ? " active" : UNDER[here] === target ? " within" : ""}`}
+        aria-current={here === target ? "page" : undefined}
         onClick={() => show(target)}
         disabled={disabled}
         title={sidebar.compact ? (counted ? `${label} · ${said}` : label) : undefined}
@@ -967,6 +973,7 @@ export default function App() {
             {navItem("files", <Files size={20} />, "My files")}
             {/* The favorites among them and what's done to files, under them: each one opens a folder in My files. */}
             {navItem("favorites", <Star size={18} />, "Favorites", { disabled: !hasFolder })}
+            {navItem("sharedFiles", <UsersRound size={18} />, "Shared with me", { disabled: !hasFolder, unread: newShared.files, kind: "newly shared" })}
             {navItem("shares", <Link2 size={18} />, "Shared links", {
               disabled: !hasFolder,
               unread: view === "shares" ? null : commentsUnseen,
@@ -1225,10 +1232,12 @@ export default function App() {
                   navigate(folder);
                 }}
               />
-            ) : hasFolder && view === "favorites" ? (
+            ) : hasFolder && (view === "favorites" || view === "sharedFiles") ? (
               <FileBrowser
-                key="favorites"
-                favorites
+                key={view}
+                favorites={view === "favorites"}
+                sharedWithMe={view === "sharedFiles"}
+                onSeen={sawShared}
                 rootPath={library!.rootPath!}
                 path=""
                 revision={revision}
@@ -1242,6 +1251,8 @@ export default function App() {
             ) : hasFolder ? (
               <FileBrowser
                 key="files"
+                onShowShared={() => show("sharedFiles")}
+                onSeen={sawShared}
                 rootPath={library!.rootPath!}
                 path={path}
                 revision={revision}
@@ -1307,6 +1318,7 @@ export default function App() {
             uploading={uploads.running}
             // Files from this device go into whichever folder is open behind the dialog.
             folder={path}
+            deviceOnly={view === "files" && isShared(path)}
             storage={storage}
             arrivedFromDropbox={arriving}
             from={addFrom}

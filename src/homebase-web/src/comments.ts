@@ -78,6 +78,9 @@ export const ownComments: CommentHost = {
   },
 };
 
+/** The same on files somebody here shares with you to comment on, under your own name. Only yours are yours to delete. */
+export const personComments: CommentHost = { ...ownComments, signer: "person" };
+
 /** Comments on a link's files, for whoever has a link that lets them comment. */
 export function sharedComments(token: string): CommentHost {
   const at = `/shared/${encodeURIComponent(token)}/comments`;

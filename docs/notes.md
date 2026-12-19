@@ -714,7 +714,7 @@ answered `401` when somebody else is signed in.
 | `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. With `sharedNotebooks`, other people's; `anyShared`, whether anything in Notes is; and `others`, whether there's anybody here to share with. |
 | `PATCH /notebooks?path=` | `{ name }`: [another name](#notebooks). Answers with the notebook as it is now. |
 | `GET`, `PUT /people?path=` | Everybody else here, each with the `access` they have to a note, a notebook or a list, and to the `notebook` it's in; and giving one of them some, `{ person, access }`, or none with no `access`. |
-| `GET /shared/new` | How many `notes` (and notebooks) and `lists` have been shared and not looked at. |
+| `GET /shared/new` | How many `notes` (and notebooks) and `lists` have been shared and not looked at, and how many `files` ([technical.md](technical.md#whats-built)). |
 | `POST /shared/seen?path=`, `DELETE /shared?path=` | It's been looked at; and off the person's list. |
 | `GET`, `PUT /shared/page?path=`, `POST /shared/page/copy?path=` | Somebody else's note, opened, saved and kept as a copy as one's own is at `/api/files/page`, with whether it's the person's `favorite`. |
 | `GET /shared/page-file?page=&src=`, `GET /shared/download?path=` | A picture or a file it names, and the note itself. Only an Editor downloads. |

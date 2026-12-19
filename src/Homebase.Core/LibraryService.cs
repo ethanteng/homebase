@@ -115,15 +115,26 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     /// is ever overwritten: a copy whose name is taken arrives as “name copy”, the way Finder keeps
     /// both. Hidden entries and links inside a folder are left behind, as they are when browsing.
     /// </summary>
-    public async Task<IReadOnlyList<EditedEntry>> CopyAsync(
-        IReadOnlyList<string>? paths, string? destination, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<EditedEntry>> CopyAsync(
+        IReadOnlyList<string>? paths, string? destination, CancellationToken cancellationToken) =>
+        CopyFromAsync(this, paths, destination, cancellationToken);
+
+    /// <summary>
+    /// The same of files and folders in somebody else's folder, which whoever asks has been found to have
+    /// (<see cref="Sharing.PersonFiles"/>). They go on being changed there meanwhile: only this folder's turn is taken, so
+    /// that a long copy holds up nobody else.
+    /// </summary>
+    /// <returns>Where each was in the folder it's from, and where its copy is in this one.</returns>
+    public async Task<IReadOnlyList<EditedEntry>> CopyFromAsync(
+        LibraryService from, IReadOnlyList<string>? paths, string? destination, CancellationToken cancellationToken)
     {
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var items = Items(paths);
+            var items = from.Items(paths);
             var folder = Folder(destination);
-            AwayFromImport(items, folder, "copied");
+            from.AwayFromImport(items, null, "copied");
+            AwayFromImport([], folder, "copied");
             var needed = items.Sum(item => Measure(item, cancellationToken).Bytes);
             var free = Space(root)?.FreeBytes;
             if (!Storage.Fits(needed, free))

@@ -744,6 +744,22 @@ public sealed partial class NotesService : IDisposable
     }
 
     /// <summary>
+    /// Whether what's at a path in My files is a note, a notebook or a to-do list, and so shared as that. The folder of all of
+    /// an app's notes is one to look in like any other, though notes straight in it have it for a notebook.
+    /// </summary>
+    internal async Task<bool> HasAsync(string path, CancellationToken cancellationToken)
+    {
+        if (path.IndexOf('/') is not (> 0 and var slash)
+            || !Areas.Any(area => area.Folder.Equals(path[..slash], StringComparison.OrdinalIgnoreCase))) return false;
+        try
+        {
+            await KindAsync(path, cancellationToken);
+            return true;
+        }
+        catch (LibraryException error) when (error.Code == "not_found") { return false; }
+    }
+
+    /// <summary>
     /// Which notebook a note is in, going only by where it is, as the index has it; whether it's a list instead; or null for
     /// a page that's neither. It says nothing of whether there is one.
     /// </summary>

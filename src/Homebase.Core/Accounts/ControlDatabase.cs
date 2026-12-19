@@ -172,6 +172,23 @@ public sealed class ControlDatabase(string directory)
                     favorite INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, place INTEGER,
                     PRIMARY KEY (person_id, owner_id, path)
                 );
+                -- Files and folders people here share with each other from My files (docs/technical.md, Sharing with people
+                -- here), by where each is in its owner's folder, and those of them that whoever has them has made favorites.
+                CREATE TABLE IF NOT EXISTS file_shares (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    person_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL, access TEXT NOT NULL,
+                    created_at TEXT NOT NULL, seen_at TEXT,
+                    UNIQUE (owner_id, person_id, path)
+                );
+                CREATE INDEX IF NOT EXISTS ix_file_shares_person ON file_shares(person_id);
+                CREATE TABLE IF NOT EXISTS file_share_favorites (
+                    person_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    PRIMARY KEY (person_id, owner_id, path)
+                );
                 -- What each person has made a favorite of in My files (docs/technical.md, Favorites): where it is in
                 -- their own folder, which goes with it when it's moved or renamed here.
                 CREATE TABLE IF NOT EXISTS file_favorites (
@@ -397,7 +414,7 @@ public sealed class ControlDatabase(string directory)
                     left_as TEXT, diff TEXT, undone INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_changes_app ON connected_app_changes(app_id, at);
-                PRAGMA user_version = 20;
+                PRAGMA user_version = 21;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

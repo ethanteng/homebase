@@ -40,10 +40,11 @@ public struct SessionState: Decodable, Sendable, Equatable {
     }
 }
 
-/// One file or folder in My files.
+/// One file or folder in My files, or in what somebody else here shares.
 public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
     public let name: String
-    /// Where it is inside the account's own folder, `/`-separated, which is how the host is asked for it.
+    /// Where it is inside the account's own folder, `/`-separated, which is how the host is asked for it. Somebody else's
+    /// is known by an address, which says nothing of where it is in theirs: `SharedAddress`.
     public let path: String
     public let isDirectory: Bool
     /// The file's size; nil for a folder, which the host doesn't measure in a listing.
@@ -51,8 +52,20 @@ public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
     public let modifiedAt: Date
     /// Whether the person has made it a favorite; nil from a host that's too old to keep them.
     public let favorite: Bool?
+    /// How the host can show it without it being downloaded, as image or text, or nil when it can't.
+    public let preview: String?
+    /// Whose it is, when it's somebody else's, and what the person can do with it, as `SharedLink.Access` says it.
+    public let owner: NoteOwner?
+    public let access: String?
+    /// Whether it's been shared since the person last looked, when it's somebody else's.
+    public var isNew: Bool?
+    /// Whether it's the very thing that's shared, rather than something in it.
+    public let leaves: Bool?
 
     public var id: String { path }
+
+    /// Whether the person can have it, rather than only look at it.
+    public var canDownload: Bool { owner == nil || access == SharedLink.Access.edit.rawValue }
 
     /// What comes after the last dot in the name, without it, or "" when there is none.
     public var fileExtension: String {
@@ -60,13 +73,33 @@ public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
         return String(name[name.index(after: dot)...])
     }
 
-    public init(name: String, path: String, isDirectory: Bool, size: Int64?, modifiedAt: Date, favorite: Bool? = nil) {
+    public init(name: String, path: String, isDirectory: Bool, size: Int64?, modifiedAt: Date, favorite: Bool? = nil, preview: String? = nil,
+                owner: NoteOwner? = nil, access: String? = nil, isNew: Bool? = nil, leaves: Bool? = nil) {
         self.name = name
         self.path = path
         self.isDirectory = isDirectory
         self.size = size
         self.modifiedAt = modifiedAt
         self.favorite = favorite
+        self.preview = preview
+        self.owner = owner
+        self.access = access
+        self.isNew = isNew
+        self.leaves = leaves
+    }
+}
+
+/// What something of somebody else's is known by: `.shared/`, the share, what the thing that's shared is called, and where
+/// in it. No path in anybody's own files starts that way.
+public enum SharedAddress {
+    public static func isOne(_ path: String) -> Bool { path.hasPrefix(".shared/") }
+
+    /// The very thing that's shared, of something in it.
+    public static func top(of path: String) -> String { path.split(separator: "/").prefix(3).joined(separator: "/") }
+
+    /// The folders that lead to a path, by name: none of what says whose share it is.
+    public static func names(in path: String) -> [String] {
+        Array(path.split(separator: "/").map(String.init).dropFirst(isOne(path) ? 2 : 0))
     }
 }
 
@@ -78,17 +111,28 @@ public struct DirectoryListing: Decodable, Sendable, Equatable {
     public let skippedCount: Int
     /// Whether the folder itself is a favorite; nil from a host that's too old to keep them.
     public let favorite: Bool?
+    /// Whose the folder is, when it's somebody else's, and what the person can do in it.
+    public let owner: NoteOwner?
+    public let access: String?
+    /// Whether what it's in has been shared since they last looked; nil from a host from before files could be shared with
+    /// people here.
+    public let isNew: Bool?
 
-    public init(path: String, entries: [LibraryEntry], skippedCount: Int, favorite: Bool? = nil) {
+    public init(path: String, entries: [LibraryEntry], skippedCount: Int, favorite: Bool? = nil, owner: NoteOwner? = nil,
+                access: String? = nil, isNew: Bool? = nil) {
         self.path = path
         self.entries = entries
         self.skippedCount = skippedCount
         self.favorite = favorite
+        self.owner = owner
+        self.access = access
+        self.isNew = isNew
     }
 }
 
-/// `GET /api/files/favorites`: the person's favorites, from whichever folder each is in.
-public struct FavoriteFiles: Decodable, Sendable, Equatable {
+/// `GET /api/files/favorites`: the person's favorites, from whichever folder each is in. `GET /api/files/shared`: what
+/// other people here share with them.
+public struct ListedFiles: Decodable, Sendable, Equatable {
     public let entries: [LibraryEntry]
 }
 

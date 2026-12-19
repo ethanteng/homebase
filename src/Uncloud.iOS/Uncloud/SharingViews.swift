@@ -27,9 +27,9 @@ struct NewMark: View {
     }
 }
 
-/// A note, a notebook or a list that's being shared.
+/// A note, a notebook or a list that's being shared, or a file or a folder in My files.
 struct Shareable: Identifiable {
-    enum Kind { case note, notebook, list }
+    enum Kind { case note, notebook, list, file }
 
     let path: String
     let title: String
@@ -56,6 +56,8 @@ extension SharedLink.Access {
 /// choice is made as it's chosen.
 struct ShareSheet: View {
     let what: Shareable
+    /// After what anybody can do with it changed, where that's shown: in Notes, unless it's said.
+    var changed: (() async -> Void)?
     @Environment(NotesModel.self) private var notes
     @Environment(\.dismiss) private var dismiss
     /// Nil until they've been read. None from a host that's too old for people here to share with each other.
@@ -82,7 +84,7 @@ struct ShareSheet: View {
                                 ShareLink(item: url) { Label("Share Link…", systemImage: "square.and.arrow.up") }
                                 Button("Copy Link", systemImage: "doc.on.doc") {
                                     UIPasteboard.general.url = url
-                                    notes.notice = String(localized: "Link copied.")
+                                    if what.kind != .file { notes.notice = String(localized: "Link copied.") }
                                     dismiss()
                                 }
                             }
@@ -110,8 +112,8 @@ struct ShareSheet: View {
             Level(choice: person.access.flatMap(SharedLink.Access.init(rawValue:)), none: "Not Shared", levels: what.levels) { give(person, $0) } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(person.name)
-                    if let access = person.notebook.flatMap(SharedLink.Access.init(rawValue:)) {
-                        HStack(spacing: 0) { Text(access.name); Text(" of its notebook") }
+                    if let access = (person.notebook ?? person.folder).flatMap(SharedLink.Access.init(rawValue:)) {
+                        HStack(spacing: 0) { Text(access.name); Text(what.kind == .file ? " of its folder" : " of its notebook") }
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -121,7 +123,8 @@ struct ShareSheet: View {
 
     private func read() async {
         do {
-            async let everybody = notes.sharesWithPeople ? notes.client.people(with: what.path) : []
+            async let everybody = what.kind == .file ? notes.client.people(withFile: what.path)
+                : notes.sharesWithPeople ? notes.client.people(with: what.path) : []
             async let shared = notes.client.sharedLinks()
             (people, links) = try await (everybody, shared)
         } catch { failure = error.localizedDescription }
@@ -134,6 +137,7 @@ struct ShareSheet: View {
             do {
                 try await work()
                 failure = nil
+                if let changed { return await changed() }
                 await notes.load()
                 await notes.todos.load()
             } catch { failure = error.localizedDescription }
@@ -141,7 +145,10 @@ struct ShareSheet: View {
     }
 
     private func give(_ person: PersonShare, _ access: SharedLink.Access?) {
-        change { people = try await notes.client.share(what.path, with: person.id, access: access) }
+        change {
+            people = what.kind == .file ? try await notes.client.share(file: what.path, with: person.id, access: access)
+                : try await notes.client.share(what.path, with: person.id, access: access)
+        }
     }
 
     private func giveLink(_ access: SharedLink.Access?) {

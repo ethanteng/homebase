@@ -108,10 +108,39 @@ public struct UncloudClient: Sendable {
         try await get("/api/files/search", query: ["path": path, "q": query])
     }
 
-    /// The files and folders the person has made favorites, wherever in My files each is.
+    /// The files and folders the person has made favorites, wherever in My files each is, or in what's shared with them.
     public func favoriteFiles() async throws -> [LibraryEntry] {
-        let found: FavoriteFiles = try await get("/api/files/favorites")
+        let found: ListedFiles = try await get("/api/files/favorites", query: ["people": "true"])
         return found.entries
+    }
+
+    // MARK: Files people here share
+
+    /// The files and folders other people here share with the person, each thing that was shared by itself.
+    public func sharedFiles() async throws -> [LibraryEntry] {
+        let found: ListedFiles = try await get("/api/files/shared")
+        return found.entries
+    }
+
+    /// Something shared has been looked at, so it's not new any more.
+    public func sawSharedFile(_ path: String) async throws { try await done(request("POST", "/api/files/shared/seen", items: [("path", path)])) }
+
+    /// Off the person's list. Whoever's it is still has it.
+    public func leaveSharedFile(_ path: String) async throws { try await done(request("DELETE", "/api/files/shared", items: [("path", path)])) }
+
+    private struct Sharing: Decodable { let people: [PersonShare] }
+
+    /// Everybody else here, and what each can do with a file or a folder of the person's.
+    public func people(withFile path: String) async throws -> [PersonShare] {
+        let answer: Sharing = try await get(request("POST", "/api/files/people", body: try JSONEncoder().encode(["paths": [path]])))
+        return answer.people
+    }
+
+    /// Lets somebody do this with it from now on, or nothing, and says what everybody can now.
+    public func share(file path: String, with person: String, access: SharedLink.Access?) async throws -> [PersonShare] {
+        struct Share: Encodable { let paths: [String]; let person: String; let access: SharedLink.Access? }
+        let answer: Sharing = try await get(request("PUT", "/api/files/people", body: try JSONEncoder().encode(Share(paths: [path], person: person, access: access))))
+        return answer.people
     }
 
     /// Makes a file or folder a favorite, or no longer one. It's no change to the file.
@@ -124,6 +153,13 @@ public struct UncloudClient: Sendable {
     public func downloadRequest(for path: String) -> URLRequest {
         var request = request("GET", "/api/files/download", query: ["path": path])
         // A download can be large, and Funnel is not quick: what counts is that bytes keep arriving.
+        request.timeoutInterval = 120
+        return request
+    }
+
+    /// The same of a file that's only to look at, as the host shows one.
+    public func viewRequest(for path: String) -> URLRequest {
+        var request = request("GET", "/api/files/file", query: ["path": path])
         request.timeoutInterval = 120
         return request
     }

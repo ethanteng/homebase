@@ -40,6 +40,9 @@ public sealed record PartArrived(string Path, long Bytes);
 public sealed record UnfinishedUpload(
     string Id, string? Destination, bool Merge, IReadOnlyList<string> Names, int Files, long Bytes,
     DateTimeOffset LastArrived, DateTimeOffset KeptUntil, bool Arriving, int Partly, long PartlyBytes);
+/// <summary>A folder in somebody else's files that an upload goes into.</summary>
+/// <param name="Path">Where it is in theirs.</param>
+public sealed record UploadInto(LibraryService Library, string Path);
 /// <summary>Where an upload went once it was put in place.</summary>
 /// <param name="Items">Where each thing at the top of it went, and anything deeper a merge had to give a new name.</param>
 /// <param name="Replaced">Files already there that a merge put something in place of, which are in the bin.</param>

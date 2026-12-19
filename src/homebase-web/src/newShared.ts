@@ -4,7 +4,7 @@ import { listNew } from "./notesApi";
 
 /** How often it's asked whether anything else has been shared. */
 const AGAIN = 60_000;
-const NOTHING = { notes: 0, lists: 0 };
+const NOTHING = { notes: 0, lists: 0, files: 0 };
 
 /**
  * How much other people have shared that's yet to be looked at, for Notes and To-dos in the sidebar. Asked once a minute
@@ -23,7 +23,7 @@ export function useNewShared(who: string | null, onSignedOut: () => void) {
     const read = () => {
       if (document.hidden) return;
       listNew(controller.signal)
-        .then((now) => !controller.signal.aborted && setCount({ notes: now.notes ?? 0, lists: now.lists ?? 0 }))
+        .then((now) => !controller.signal.aborted && setCount({ notes: now.notes ?? 0, lists: now.lists ?? 0, files: now.files ?? 0 }))
         .catch((failure: unknown) => {
           if (failure instanceof SignedOutError && !controller.signal.aborted) signedOut.current();
         });
