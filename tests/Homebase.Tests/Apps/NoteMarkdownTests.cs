@@ -67,6 +67,20 @@ public sealed class NoteMarkdownTests
     }
 
     [Fact]
+    public void Embedded_pictures_have_distinct_placeholders_across_parts_and_survive_edits()
+    {
+        const string first = "data:image/png;base64,iVBORw0KGgo=";
+        const string second = "data:image/png;base64,iVBORw0KGgoA";
+        var before = Kept($"<p><img src=\"{first}\" alt=\"Map\"/> Hello</p><p>World <img src=\"{second}\" alt=\"Chart\"/></p>");
+        var parts = NoteMarkdown.Parts(before);
+        Assert.All(parts, part => Assert.True(part.Exact));
+        Assert.Equal("![Map](embedded-picture-1) Hello\n\nWorld ![Chart](embedded-picture-2)", NoteMarkdown.Text(parts));
+        var after = Homebase.Core.Apps.NotesForApps.Changed(before,
+            [new Homebase.Core.Apps.AppNoteEdit("Hello\n\nWorld", "Goodbye\n\nWorld")], null, DateTimeOffset.UtcNow);
+        Assert.Equal(Kept($"<p><img src=\"{first}\" alt=\"Map\"/> Goodbye</p><p>World <img src=\"{second}\" alt=\"Chart\"/></p>"), after);
+    }
+
+    [Fact]
     public void A_line_keeps_what_Markdown_doesnt_say_of_it()
     {
         var before = Kept("<ul><li data-checked=\"true\" data-done=\"2026-12-01T10:00:00Z\"><p>Passes</p></li>"

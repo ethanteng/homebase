@@ -49,18 +49,20 @@ internal static partial class NoteMarkdown
     public static List<NotePart> Parts(string body)
     {
         var parts = new List<NotePart>();
+        var pictures = 0;
         foreach (var html in Split(body))
         {
-            var plain = Written(html, escaped: false);
+            var plain = Written(html, escaped: false, pictures);
             // Nearly always what's there reads as what it is. Where it wouldn't, such as a line that starts with a hash, it's
             // written so that it does.
-            if (Same(plain, html)) parts.Add(new NotePart(html, plain, Exact: true));
+            if (Same(plain, html, pictures)) parts.Add(new NotePart(html, plain, Exact: true));
             else
             {
-                var escaped = Written(html, escaped: true);
-                var exact = Same(escaped, html);
+                var escaped = Written(html, escaped: true, pictures);
+                var exact = Same(escaped, html, pictures);
                 parts.Add(new NotePart(html, exact ? escaped : plain, exact));
             }
+            pictures += EmbeddedPictures(html).Count;
         }
         return parts;
     }
@@ -135,11 +137,18 @@ internal static partial class NoteMarkdown
 
     // ───────────────────────────── Writing Markdown ─────────────────────────────
 
-    private static string Written(string html, bool escaped)
+    private static string Written(string html, bool escaped, int pictures)
     {
-        var pictures = 0;
         return Blocks(Fragment(html), escaped, ref pictures).Trim('\n');
     }
+
+    /// <summary>The embedded pictures in document order, shared between all the parts of the note.</summary>
+    internal static List<string> EmbeddedPictures(string html) => Fragment(html).OfType<IElement>()
+        .SelectMany(node => new[] { node }.Concat(node.QuerySelectorAll("img")))
+        .Where(element => element.LocalName == "img")
+        .Select(element => element.GetAttribute("src"))
+        .OfType<string>()
+        .Where(src => src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)).ToList();
 
     private static INodeList Fragment(string html)
     {
@@ -353,28 +362,31 @@ internal static partial class NoteMarkdown
     public static string ToContent(string markdown) => new Writer(null, DateTimeOffset.UtcNow).Write(markdown);
 
     /// <param name="now">For a line that's ticked here.</param>
-    public static string ToBody(string markdown, string? before, DateTimeOffset now) => PageMarkup.Render(new Writer(before, now).Write(markdown));
+    public static string ToBody(string markdown, string? before, DateTimeOffset now, IReadOnlyList<string>? pictures = null) =>
+        PageMarkup.Render(new Writer(before, now, pictures).Write(markdown));
 
     private sealed class Writer
     {
-        private readonly List<string> _embedded = [];
+        private readonly IReadOnlyList<string> _embedded;
+        private readonly int _pictureOffset;
         private readonly HashSet<string> _pictures = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Queue<LineMarks>> _lines = new(StringComparer.Ordinal);
         private readonly Queue<List<string?>> _widths = new();
         private readonly DateTimeOffset _now;
         private readonly StringBuilder _out = new();
 
-        public Writer(string? before, DateTimeOffset now)
+        public Writer(string? before, DateTimeOffset now, IReadOnlyList<string>? pictures = null, int pictureOffset = 0)
         {
             _now = now;
+            _pictureOffset = pictureOffset;
+            _embedded = pictures ?? (string.IsNullOrEmpty(before) ? [] : EmbeddedPictures(before));
             if (string.IsNullOrEmpty(before)) return;
             foreach (var node in Fragment(before).OfType<IElement>())
                 foreach (var element in new[] { node }.Concat(node.QuerySelectorAll("*")))
                     switch (element.LocalName)
                     {
                         case "img" when element.GetAttribute("src") is { } src:
-                            if (src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) _embedded.Add(src);
-                            else _pictures.Add(src);
+                            if (!src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) _pictures.Add(src);
                             break;
                         case "table":
                             _widths.Enqueue(element.QuerySelector("tr")?.Children.Select(cell => cell.GetAttribute("data-colwidth")).ToList() ?? []);
@@ -621,8 +633,8 @@ internal static partial class NoteMarkdown
         private void Picture(string src, string alt)
         {
             if (src.StartsWith(Embedded, StringComparison.Ordinal) && int.TryParse(src[Embedded.Length..], out var number)
-                && number >= 1 && number <= _embedded.Count)
-                src = _embedded[number - 1];
+                && number > _pictureOffset && number - _pictureOffset <= _embedded.Count)
+                src = _embedded[number - _pictureOffset - 1];
             // One that's in the note already stays in it. Any other is a link: nothing here fetches a picture from the web,
             // and whoever opened the page somewhere else would be telling its site that they had.
             else if (!_pictures.Contains(src))
@@ -659,9 +671,9 @@ internal static partial class NoteMarkdown
     // ───────────────────────────── Whether it's the same ─────────────────────────────
 
     /// <summary>Whether Markdown, written as a page again, says all that this did.</summary>
-    private static bool Same(string markdown, string html)
+    private static bool Same(string markdown, string html, int pictureOffset)
     {
-        try { return Signature(ToBody(markdown, html)) == Signature(html); }
+        try { return Signature(PageMarkup.Render(new Writer(html, DateTimeOffset.UtcNow, pictureOffset: pictureOffset).Write(markdown))) == Signature(html); }
         catch (LibraryException) { return false; }
     }
 

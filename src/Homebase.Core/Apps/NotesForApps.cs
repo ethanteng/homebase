@@ -369,6 +369,7 @@ public sealed class NotesForApps(
     {
         // With what each part is to take the place of, for what of that isn't in its words.
         var parts = NoteMarkdown.Parts(body).Select(part => (Part: part, Was: part.Html!)).ToList();
+        var pictures = NoteMarkdown.EmbeddedPictures(body);
         foreach (var edit in edits)
         {
             var find = (edit.Find ?? "").Replace("\r\n", "\n");
@@ -401,7 +402,7 @@ public sealed class NotesForApps(
             parts.Insert(low, (new NotePart(null, changed.Trim('\n'), Exact: true), was));
         }
         if (!string.IsNullOrWhiteSpace(add)) parts.Add((new NotePart(null, add.Replace("\r\n", "\n").Trim('\n'), Exact: true), ""));
-        return string.Concat(parts.Select(one => one.Part.Html ?? (one.Part.Text.Trim().Length == 0 ? "" : NoteMarkdown.ToBody(one.Part.Text, one.Was, now))));
+        return string.Concat(parts.Select(one => one.Part.Html ?? (one.Part.Text.Trim().Length == 0 ? "" : NoteMarkdown.ToBody(one.Part.Text, one.Was, now, pictures))));
     }
 
     /// <summary>Where words are in a note, which has to be one place.</summary>
