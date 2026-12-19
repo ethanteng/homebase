@@ -138,7 +138,7 @@ public sealed class ReminderWatch(ReminderDevices devices, ReminderPush push, Ca
                 coming.Add(new Coming(string.Join('\n', "event", what.Id, at, what.Title, what.Location, what.Start),
                     DateTimeOffset.Parse(at, CultureInfo.InvariantCulture)));
         var furthest = DateOnly.FromDateTime(options.Clock.GetUtcNow().UtcDateTime).AddDays(CalendarReader.MostDaysAhead + 1);
-        foreach (var todo in (await workspaces.For(account).Notes.TimedAsync(cancellationToken)).Where(todo => todo.Day <= furthest))
+        foreach (var todo in (await workspaces.For(account).Notes.UnseenTimedAsync(cancellationToken)).Where(todo => todo.Day <= furthest))
             // As late as it can be, for the same reason.
             coming.Add(new Coming(string.Join('\n', "to-do", todo.Id, todo.Day, todo.Time, todo.Text, todo.List, todo.Note),
                 new DateTimeOffset(todo.Day!.Value.ToDateTime(TimeOnly.Parse(todo.Time!, CultureInfo.InvariantCulture)), LastOffset)));

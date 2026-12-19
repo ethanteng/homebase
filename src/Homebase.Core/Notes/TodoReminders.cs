@@ -69,10 +69,16 @@ public sealed partial class NotesService
             ("$id", id), ("$day", TaskLines.Text(on)), ("$time", time)), cancellationToken);
     }
 
-    /// <summary>Everything still to do that has a time.</summary>
-    internal Task<IReadOnlyList<Todo>> TimedAsync(CancellationToken cancellationToken) =>
-        _index.AskAsync((connection, _) => Timed(connection), cancellationToken);
+    /// <summary>Everything still to do that has a time and whose reminder has not been seen.</summary>
+    internal Task<IReadOnlyList<Todo>> UnseenTimedAsync(CancellationToken cancellationToken) =>
+        _index.AskAsync((connection, _) => Timed(connection, unseen: true), cancellationToken);
 
-    private static IReadOnlyList<Todo> Timed(SqliteConnection connection) =>
-        [.. Read(connection, "t.done = 0 AND t.day IS NOT NULL AND t.time IS NOT NULL AND p.archived = 0", InPages, null).Select(row => row.Todo)];
+    private static IReadOnlyList<Todo> Timed(SqliteConnection connection, bool unseen = false)
+    {
+        var where = "t.done = 0 AND t.day IS NOT NULL AND t.time IS NOT NULL AND p.archived = 0";
+        if (unseen) where += """
+             AND NOT EXISTS (SELECT 1 FROM todo_reminders r WHERE r.id = t.id AND r.day = t.day AND r.time = t.time AND r.seen = 1)
+            """;
+        return [.. Read(connection, where, InPages, null).Select(row => row.Todo)];
+    }
 }

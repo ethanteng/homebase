@@ -140,6 +140,24 @@ public sealed class ReminderWatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_to_do_seen_in_an_earlier_time_zone_wakes_a_phone_that_still_has_it_scheduled()
+    {
+        var clock = new TestClock();
+        var now = DateTimeOffset.UtcNow.Date.AddDays(1).AddHours(14);
+        clock.Advance(now - clock.GetUtcNow().UtcDateTime);
+        await using var host = Host(clock);
+        var owner = await _home.OwnerAsync(host);
+        await Ok(await owner.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        var day = now.ToString("yyyy-MM-dd");
+        var todo = (await AddTodoAsync(owner, "Call the plumber", day, "09:00")).GetProperty("id").GetString()!;
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+
+        // That time has arrived in New York, but a phone further west still has a notification to deliver.
+        await Ok(await owner.PostAsJsonAsync("/api/notes/reminders/seen", new { id = todo, day, time = "09:00" }));
+        Assert.Equal(Woken, await _relay.ToldAsync(1));
+    }
+
+    [Fact]
     public async Task One_that_was_not_reached_is_woken_at_the_next_look_and_one_with_something_coming_once_a_day()
     {
         var clock = new TestClock();
