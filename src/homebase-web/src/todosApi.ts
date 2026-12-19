@@ -74,7 +74,7 @@ export const listDone = (of: { list: string } | { dated: true }, before: string 
  *
  * @param adding An id for this one, the same each time it's sent, so that it's added once.
  */
-export const addTodo = (text: string, when: When, list: string | null, adding: string) =>
+export const addTodo = (text: string, when: Omit<When, "turn">, list: string | null, adding: string) =>
   ask<Todo>("/notes/todos", { method: "POST", body: JSON.stringify({ text, ...when, list, adding }) });
 
 /** Said with the day it is here, for one that repeats to come back after. */

@@ -174,6 +174,19 @@ public sealed class NotesApiTests : IAsyncLifetime
         foreach (var wrong in new object[] { new { time = "7pm" }, new { repeat = "often" }, new { today = "now" }, new { order = 1 } })
             Assert.Equal(HttpStatusCode.BadRequest, (await _sam.PatchAsJsonAsync($"/api/notes/todos/{id}", wrong)).StatusCode);
 
+        // Moved by itself, which an app can tell the host can do, and then all of them.
+        Assert.True((await Todos()).GetProperty("turns").GetBoolean());
+        var rent = await Post("/api/notes/todos", new { text = "Rent", day = "2026-12-23", repeat = "FREQ=MONTHLY;BYMONTHDAY=23" });
+        async Task<(string?, string?)> Moves(object change)
+        {
+            var now = await Read(await _sam.PatchAsJsonAsync($"/api/notes/todos/{rent.GetProperty("id").GetString()}", change));
+            return (now.GetProperty("turn").GetString(), now.GetProperty("next").GetString());
+        }
+        Assert.Equal(("2026-12-23", "2027-01-23"), await Moves(new { day = "2026-12-21", turn = "2026-12-23", today = "2026-12-16" }));
+        Assert.Equal((null, "2027-01-21"), await Moves(new { repeat = "FREQ=MONTHLY;BYMONTHDAY=21", turn = (string?)null, today = "2026-12-16" }));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _sam.PatchAsJsonAsync($"/api/notes/todos/{id}", new { turn = "then" })).StatusCode);
+        await Read(await _sam.DeleteAsync($"/api/notes/todos/{rent.GetProperty("id").GetString()}"));
+
         var party = (await Post("/api/notes/lists", new { name = "Party" })).GetProperty("path").GetString()!;
         await Post("/api/notes/todos", new { text = "Cake", list = party });
         await Post($"/api/notes/lists/place?path={Query(party)}", new { after = (string?)null });

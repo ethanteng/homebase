@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { past, readTime, startsTime, timeInputName, timeName, whenName } from "./days";
-import { followDay, kindOf, readRepeat, repeatOf, repeatShort, repeatWords, writeRepeat } from "./repeats";
+import { chosenOver, past, readTime, startsTime, timeInputName, timeName, whenName } from "./days";
+import { followDay, goesBy, kindOf, readRepeat, repeatOf, repeatShort, repeatWords, writeRepeat } from "./repeats";
 
 /** How often a to-do comes back, in words and as it's chosen (docs/notes.md, Repeats). */
 
@@ -59,6 +59,24 @@ describe("a repeat", () => {
     expect(followDay("FREQ=DAILY", "2026-12-16", "2026-12-18")).toBe("FREQ=DAILY");
     expect(followDay(null, "2026-12-16", "2026-12-18")).toBeNull();
   });
+
+  it("goes by a day when nothing else says which it's on", () => {
+    const by = (text: string | null) => goesBy(text, "2026-12-23");
+    expect(["FREQ=DAILY;INTERVAL=3", "FREQ=WEEKLY;BYDAY=WE", "FREQ=MONTHLY;BYMONTHDAY=23", "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=23"].map(by)).toEqual(Array(4).fill(true));
+    expect(["FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=MONTHLY;BYMONTHDAY=31", null].map(by)).toEqual(Array(4).fill(false));
+  });
+
+  it("has whose turn it is from where its day and it were chosen", () => {
+    const monthly = "FREQ=MONTHLY;BYMONTHDAY=23";
+    const was = { day: "2026-12-23", time: null, repeat: monthly, turn: null };
+    const moved = { ...was, day: "2026-12-21", turn: "2026-12-23" };
+    expect(chosenOver(was, was, moved)).toEqual(moved);
+    // Moved somewhere else while only its time was being chosen.
+    expect(chosenOver(moved, was, { ...was, time: "09:00" })).toEqual({ ...moved, time: "09:00" });
+    // There's none for what no longer repeats, or is on that day anyway.
+    expect(chosenOver({ ...was, repeat: null }, was, moved)).toEqual({ ...moved, repeat: null, turn: null });
+    expect(chosenOver(moved, moved, { ...moved, day: "2026-12-23" }).turn).toBeNull();
+  });
 });
 
 describe("a time", () => {
@@ -101,7 +119,7 @@ describe("a time", () => {
   });
 
   it("has gone by when it has", () => {
-    const at = (day: string | null, time: string | null) => past({ day, time, repeat: null });
+    const at = (day: string | null, time: string | null) => past({ day, time, repeat: null, turn: null });
     expect([at("2026-12-15", "23:00"), at("2026-12-16", "11:30"), at("2026-12-16", "12:30"), at("2026-12-16", null), at("2026-12-17", "08:00"), at(null, null)]).toEqual([
       true, true, false, false, false, false,
     ]);

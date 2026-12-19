@@ -40,16 +40,52 @@ internal readonly record struct LineOrder(DateOnly On, long At);
 
 /// <summary>What a checklist line's own tags say of it.</summary>
 /// <param name="Time">When on its day, as 15:00, and <paramref name="Repeat"/> how it comes back, as a <see cref="RepeatRule"/> is written.</param>
+/// <param name="Turn">
+/// The day its repeat has it on, for one that's been moved to another by itself; null when that's the day it's for. What
+/// comes after it is counted from this, so the rest are when they would have been.
+/// </param>
 internal sealed record LineMarks(
-    bool Done = false, DateTimeOffset? DoneAt = null, DateOnly? Day = null, string? Time = null, string? Repeat = null, LineOrder? Order = null)
+    bool Done = false, DateTimeOffset? DoneAt = null, DateOnly? Day = null, string? Time = null, string? Repeat = null, LineOrder? Order = null,
+    DateOnly? Turn = null)
 {
-    /// <summary>Only what means something: a time, a repeat and an order go with a day, and when it was done with being done.</summary>
+    /// <summary>The day it comes back on, done now; null when it doesn't.</summary>
+    /// <param name="today">The day it is where the person is, or null when nobody said.</param>
+    public DateOnly? Next(DateOnly? today) => (Turn ?? Day) is { } day ? RepeatRule.Of(Repeat)?.Next(day, today) : null;
+
+    /// <summary>
+    /// As it is once its day, its time, its repeat and whose turn it is have been changed. Given another day and nothing
+    /// else, it's only this one that's moved, and it's still for the turn it was.
+    /// </summary>
+    public LineMarks With(LineChange change)
+    {
+        var now = this;
+        // Where it was among one day's says nothing of where it is among another's.
+        if (change.ChangesDay && change.Day != Day) now = now with { Day = change.Day, Order = null };
+        if (change.ChangesTime) now = now with { Time = change.Time };
+        if (change.ChangesRepeat) now = now with { Repeat = change.Repeat };
+        return (now with { Turn = change.ChangesTurn ? change.Turn : now.Day == Day && now.Repeat == Repeat ? Turn : now.Kept(this) }).Meant();
+    }
+
+    /// <summary>The turn this is still for, having been something else; null when it's for its day's own.</summary>
+    private DateOnly? Kept(LineMarks was)
+    {
+        if (Day is not { } day || (was.Turn ?? was.Day) is not { } turn || RepeatRule.Of(Repeat) is not { } rule) return null;
+        if (RepeatRule.Of(was.Repeat) is not { } before || !rule.SameDays(before)) return null;
+        // On a later day of its repeat it's that one's turn, as when one is skipped.
+        return day > turn && rule.Next(turn, day.AddDays(-1)) == day ? null : turn;
+    }
+
+    /// <summary>
+    /// Only what means something: a time, a repeat and an order go with a day, when it was done with being done, and a
+    /// turn with a repeat, where it isn't the day's own.
+    /// </summary>
     public LineMarks Meant() => this with
     {
         DoneAt = Done ? DoneAt : null,
         Time = Day is null ? null : Time,
         Repeat = Day is null ? null : Repeat,
-        Order = Day is null ? null : Order
+        Order = Day is null ? null : Order,
+        Turn = Day is null || Repeat is null || Turn == Day ? null : Turn
     };
 }
 
@@ -82,6 +118,9 @@ internal sealed record LineChange(LineKey? Line)
     public string? Time { get; init; }
     public bool ChangesRepeat { get; init; }
     public string? Repeat { get; init; }
+    /// <summary>Whether it's said whose turn it is. If it isn't, that goes by what else is changed (<see cref="LineMarks.With"/>).</summary>
+    public bool ChangesTurn { get; init; }
+    public DateOnly? Turn { get; init; }
     /// <summary>Where it goes among the rest for its day.</summary>
     public LineOrder? Order { get; init; }
     /// <summary>The day it comes back on, for one that repeats being ticked; null when it doesn't come back.</summary>
@@ -119,6 +158,7 @@ internal static partial class TaskLines
         Say("day", marks.Day is { } day ? Text(day) : null);
         Say("time", marks.Time);
         Say("repeat", marks.Repeat);
+        Say("turn", marks.Turn is { } turn ? Text(turn) : null);
         Say("order", marks.Order is { } order ? Text(order) : null);
         Say("done", marks.DoneAt?.UtcDateTime.ToString(MomentFormat, CultureInfo.InvariantCulture));
         return tag.Append('>').ToString();
@@ -181,7 +221,8 @@ internal static partial class TaskLines
                     Depth = open.Count,
                     Expects = true,
                     Marks = new LineMarks(Done: false, Moment(attributes.Value("data-done")), Day(attributes.Value("data-day")),
-                        Time(attributes.Value("data-time")), RepeatRule.Of(attributes.Value("data-repeat"))?.Text, Order(attributes.Value("data-order")))
+                        Time(attributes.Value("data-time")), RepeatRule.Of(attributes.Value("data-repeat"))?.Text, Order(attributes.Value("data-order")),
+                        Day(attributes.Value("data-turn")))
                 });
                 continue;
             }
@@ -302,7 +343,7 @@ internal static partial class TaskLines
         var lines = Read(html);
         if (change.Line is not { } key)
             return (change.Holding ?? (change.Words is { } added ? $"<p>{PageMarkup.Escape(added)}</p>" : null)) is { } holding
-                ? Add(html, lines, Opening(new LineMarks(change.Done == true, change.DoneAt, change.Day, change.Time, change.Repeat, change.Order)) + holding + "</li>")
+                ? Add(html, lines, Opening(new LineMarks(change.Done == true, change.DoneAt, change.Day, change.Time, change.Repeat, change.Order, change.Turn)) + holding + "</li>")
                 : html;
         var line = Find(lines, key)
             ?? (loosely && key.Same == 1 && !change.Removes && change.Words is null && change.Beside is null
@@ -313,12 +354,8 @@ internal static partial class TaskLines
         if (change.Removes) return Remove(html, line);
         if (change.Beside is { } beside) return Find(lines, beside) is { } other ? Move(html, line, other, change.Below) : html;
 
-        var marks = line.Marks;
+        var marks = line.Marks.With(change);
         if (change.Done is { } done) marks = marks with { Done = done, DoneAt = change.DoneAt };
-        // Where it was among one day's says nothing of where it is among another's.
-        if (change.ChangesDay && change.Day != marks.Day) marks = marks with { Day = change.Day, Order = null };
-        if (change.ChangesTime) marks = marks with { Time = change.Time };
-        if (change.ChangesRepeat) marks = marks with { Repeat = change.Repeat };
         if (change.Order is { } order) marks = marks with { Order = order };
         // From the last of them to the first, so each is still where it was found.
         var page = html;
@@ -344,10 +381,10 @@ internal static partial class TaskLines
         // one at a time, each would move where the next is.
         var changes = new List<(Range Where, string With)>();
         foreach (var line in Read(html))
-            if (line is { Done: true, Day: { } day } && line.Marks.Repeat is { } repeat)
+            if (line is { Done: true, Day: not null, Marks.Repeat: not null })
             {
                 changes.Add((line.At.Item, Tag(line.Marks with { Repeat = null })));
-                if (RepeatRule.Of(repeat)!.Next(day, today) is { } next)
+                if (line.Marks.Next(today) is { } next)
                     changes.Add((line.At.Whole.End..line.At.Whole.End, Coming(html, line, line.Marks, next)));
             }
         var page = new StringBuilder();
@@ -361,13 +398,31 @@ internal static partial class TaskLines
         return page.Append(html, at, html.Length - at).ToString();
     }
 
+    /// <summary>
+    /// What an editor that doesn't know of turns sent, with those there were on the lines that are as they were. It leaves
+    /// them all out, and one that was moved would come back on the very day it was moved from.
+    /// </summary>
+    public static string KeepTurns(string html, string before)
+    {
+        if (!before.Contains(" data-turn=", StringComparison.Ordinal)) return html;
+        var lines = Read(html);
+        var page = html;
+        // From the last of them to the first, so each is still where it was found.
+        foreach (var (line, turn) in Read(before).Where(line => line.Marks.Turn is not null)
+            .Select(was => (Line: lines.FirstOrDefault(line => line.Words == was.Words && line.Nth == was.Nth
+                && line.Day == was.Day && line.Marks.Repeat == was.Marks.Repeat), was.Marks.Turn))
+            .Where(kept => kept.Line is not null).OrderByDescending(kept => kept.Line!.Number))
+            page = Replace(page, line!.At.Item, Tag(line.Marks with { Turn = turn }));
+        return page;
+    }
+
     /// <summary>The page with a line that's done come back after it, for its next day, if it has one.</summary>
     private static string Again(string html, TaskLine line, LineMarks marks, DateOnly? next) =>
         next is { } day ? html.Insert(line.At.Whole.End.Value, Coming(html, line, marks, day)) : html;
 
     /// <summary>A line as it comes back, for its next day, with all it holds but the lines under it.</summary>
     private static string Coming(string html, TaskLine line, LineMarks marks, DateOnly next) =>
-        $"{Opening(marks with { Done = false, Day = next, Order = null })}{Holding(html, line)}</li>";
+        $"{Opening(marks with { Done = false, Day = next, Order = null, Turn = null })}{Holding(html, line)}</li>";
 
     /// <summary>The page with a line, and all that's under it, ahead of another or after it, or as it was when that's where it is.</summary>
     private static string Move(string html, TaskLine line, TaskLine beside, bool below)

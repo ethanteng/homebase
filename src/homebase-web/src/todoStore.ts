@@ -232,14 +232,15 @@ export class TodoStore {
     const to = change.list === undefined ? undefined : this.current(change.list);
     const list = to === undefined ? undefined : (this.lists.find((one) => one.path === to) ?? NO_LIST);
     this.error = "";
-    const { day, time, repeat } = change;
+    const { day, time, repeat, turn } = change;
     this.set(key, {
       ...(change.done !== undefined && { done: change.done, justDone: change.done, doneAt: change.done ? new Date().toISOString() : null }),
       ...(day !== undefined && { day }),
       ...(time !== undefined && { time }),
       ...(repeat !== undefined && { repeat }),
-      // Both go with its day.
-      ...(day === null && { time: null, repeat: null }),
+      ...(turn !== undefined && { turn }),
+      // All of it goes with its day.
+      ...(day === null && { time: null, repeat: null, turn: null }),
       ...(change.text !== undefined && { text: change.text, unsaved: undefined }),
       ...(list && { list: list.name, path: list.path }),
     });
@@ -272,7 +273,7 @@ export class TodoStore {
         for (const name of Object.keys(change) as (keyof TodoChange)[])
           if (name === "list") Object.assign(back, { list: this.lists.find((one) => one.path === from)?.name ?? before.list, path: from });
           else if (name === "done") Object.assign(back, { done: before.done, doneAt: before.doneAt });
-          else if (name === "day") Object.assign(back, { day: before.day, time: before.time, repeat: before.repeat });
+          else if (name === "day") Object.assign(back, { day: before.day, time: before.time, repeat: before.repeat, turn: before.turn });
           else Object.assign(back, { [name]: before[name] });
         this.set(key, { ...back, ...(change.text !== undefined && { unsaved: change.text }) });
       }
@@ -316,7 +317,10 @@ export class TodoStore {
     const ahead = group.slice(0, at).reverse();
     const behind = group.slice(at + 1);
     if ("day" in to) {
-      const now = { ...row, day: row.day !== null && under(row.day) === to.day ? row.day : to.day };
+      const on = row.day !== null && under(row.day) === to.day ? row.day : to.day;
+      // Only this one, of those that repeat.
+      const turn = row.turn ?? row.day;
+      const now = { ...row, day: on, turn: row.repeat === null || turn === on ? null : turn };
       const rest = before.filter((one) => one !== row);
       const last = rest.findIndex((one) => one.key === ahead[0]);
       const next = rest.findIndex((one) => one.key === behind[0]);
@@ -349,7 +353,7 @@ export class TodoStore {
         // Back where it was among whatever is here now.
         const order = new Map(before.map((other, index) => [other.key, index]));
         const from = this.current(row.path);
-        this.set(key, { day: row.day, line: row.line, path: from, list: this.lists.find((list) => list.path === from)?.name ?? row.list });
+        this.set(key, { day: row.day, turn: row.turn, line: row.line, path: from, list: this.lists.find((list) => list.path === from)?.name ?? row.list });
         this.rows = [...(this.rows ?? [])].sort((a, b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity) || 0);
         this.emit();
       }
