@@ -172,6 +172,13 @@ public sealed class ControlDatabase(string directory)
                     favorite INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, place INTEGER,
                     PRIMARY KEY (person_id, owner_id, path)
                 );
+                -- Folders beside notes that are known to be the note's own and not only linked to from it, since whoever a
+                -- note is shared with can have typed the link (docs/notes.md, Sharing with people).
+                CREATE TABLE IF NOT EXISTS note_folders (
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    PRIMARY KEY (owner_id, path)
+                );
                 -- Files and folders people here share with each other from My files (docs/technical.md, Sharing with people
                 -- here), by where each is in its owner's folder, and those of them that whoever has them has made favorites.
                 CREATE TABLE IF NOT EXISTS file_shares (

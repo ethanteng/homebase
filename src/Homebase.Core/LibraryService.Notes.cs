@@ -306,7 +306,12 @@ public sealed partial class LibraryService
     /// Names a note's file for its title, if Uncloud chose the name it has. One somebody renamed keeps the name they
     /// gave it, as does one that came with a name of its own.
     /// </summary>
-    public Task<PlacedPage> NamePageAsync(string path, IReadOnlyCollection<string> synced, CancellationToken cancellationToken) =>
+    /// <param name="takes">
+    /// Whether a folder beside it goes along, when it's not its owner naming it: one that's the note's only by a link they can
+    /// have typed isn't theirs to move. Null for every one that's the note's.
+    /// </param>
+    public Task<PlacedPage> NamePageAsync(
+        string path, IReadOnlyCollection<string> synced, CancellationToken cancellationToken, Func<string, bool>? takes = null) =>
         RelocateAsync(path, synced, "renamed", (folder, name, html) =>
         {
             if (!NamedByUncloud(html, name)) return null;
@@ -316,7 +321,7 @@ public sealed partial class LibraryService
             if (stem == wanted || (stem.StartsWith(wanted + " ", StringComparison.Ordinal) && Number().IsMatch(stem[(wanted.Length + 1)..])))
                 return null;
             return (folder, wanted, false);
-        }, cancellationToken);
+        }, cancellationToken, takes);
 
     /// <summary>Gives a page exactly this name, without its ending, and takes its pictures' folder along. Refused when it's taken.</summary>
     public Task<PlacedPage> RenamePageAsync(
@@ -406,7 +411,8 @@ public sealed partial class LibraryService
     /// </param>
     private async Task<PlacedPage> RelocateAsync(
         string path, IReadOnlyCollection<string> synced, string verb,
-        Func<string, string, string, (string Folder, string Stem, bool Exactly)?> choose, CancellationToken cancellationToken)
+        Func<string, string, string, (string Folder, string Stem, bool Exactly)?> choose, CancellationToken cancellationToken,
+        Func<string, bool>? takes = null)
     {
         await _edits.WaitAsync(cancellationToken);
         string? temporary = null;
@@ -425,7 +431,7 @@ public sealed partial class LibraryService
 
             var oldStem = Path.GetFileNameWithoutExtension(item.Name);
             var ending = Path.GetExtension(item.Name);
-            var beside = Beside(fullPath, before.Html).ToArray();
+            var beside = Beside(fullPath, before.Html).Where(suffix => takes?.Invoke(Join(from, oldStem + suffix)) != false).ToArray();
             foreach (var suffix in beside) KeepSynced(new Item(Join(from, oldStem + suffix), Path.Combine(from, oldStem + suffix), true), synced, verb);
             // Its pictures' folder has to be free where it's going even if it has none yet.
             var suffixes = beside.Append(PicturesSuffix).Distinct().ToArray();
@@ -853,11 +859,39 @@ public sealed partial class LibraryService
             : null;
     }
 
-    /// <summary>Whether a file belongs to a page's actual companion folders.</summary>
-    internal async Task<bool> HoldsBesidePageAsync(string path, string file, CancellationToken cancellationToken)
+    /// <summary>The folders beside a page that are its own, by how that's known (<see cref="FoldersOfAsync"/>).</summary>
+    /// <param name="Kept">Those that are whatever the page says: Uncloud's for its pictures and files, with no web pages in it.</param>
+    /// <param name="Linked">Those that are only because the page shows or links to something in them.</param>
+    /// <param name="Untouched">
+    /// Whether the page is as it was brought in, never saved from the editor, so that its links are nobody's here. The
+    /// editor says in the head of every page it saves that it's Uncloud's, which nothing typed in one can change.
+    /// </param>
+    internal sealed record PageFolders(IReadOnlyList<string> Kept, IReadOnlyList<string> Linked, bool Untouched);
+
+    /// <summary>
+    /// The folders beside a page that are its own, for saying what somebody it's shared with has along with it. The page
+    /// isn't read unless there's a folder that only its links could make its own.
+    /// </summary>
+    internal async Task<PageFolders> FoldersOfAsync(string path, CancellationToken cancellationToken)
     {
-        if (!PageSource.Companions(path).Any(folder => PageSource.Inside(file, folder))) return false;
-        return (await CompanionFoldersAsync(path, cancellationToken)).Any(folder => PageSource.Inside(file, folder));
+        if (!PageSource.IsPage(path)) return new([], [], false);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var page = PathPolicy.Resolve(root, path);
+            if (!File.Exists(page)) return new([], [], false);
+            var own = Path.Combine(Path.GetDirectoryName(page)!, Path.GetFileNameWithoutExtension(page));
+            var pictures = own + PicturesSuffix;
+            var there = Directory.Exists(pictures) && !IsLink(pictures);
+            var kept = there && !HoldsPages(pictures) ? new[] { Relative(pictures) } : [];
+            if (!Directory.Exists(own) && (!there || kept.Length > 0)) return new(kept, [], false);
+            PageRead read;
+            try { read = PageSource.Read(await ReadPage(page, cancellationToken)); }
+            // One that can't be opened here shows nobody anything.
+            catch (LibraryException error) when (error.Code is "too_large" or "unreadable") { return new(kept, [], false); }
+            return new(kept, Beside(page, read.Html).Select(suffix => Relative(own + suffix)).Except(kept).ToArray(), read.Kind != PageKind.Uncloud);
+        }
+        finally { _gate.Release(); }
     }
 
     /// <summary>The actual companion folders of a page, to record when its owner shares it.</summary>
