@@ -87,16 +87,21 @@ export function kindOf(text: string | null, day: string): Kind {
   return (["day", "weekday", "week", "month", "year"] as const).find((kind) => repeatOf(kind, day) === text) ?? "custom";
 }
 
+/** Whether a repeat is on a day only because something of that day is: its one weekday, or its date. Then it can follow it. */
+export function goesBy(text: string | null, day: string): boolean {
+  const repeat = readRepeat(text);
+  if (!repeat) return false;
+  const was = repeatFrom(day, repeat.unit);
+  return was.days.join() === repeat.days.join() && was.date === repeat.date && was.month === repeat.month;
+}
+
 /**
  * A repeat for a to-do that's been given another day. What went by the day it had goes by the new one: every
  * Wednesday, moved to a Friday, is every Friday. Days that were chosen apart from it stay.
  */
 export function followDay(text: string | null, from: string | null, to: string): string | null {
   const repeat = readRepeat(text);
-  if (!repeat || from === null) return text;
-  const was = repeatFrom(from, repeat.unit);
-  const alone = was.days.join() === repeat.days.join() && was.date === repeat.date && was.month === repeat.month;
-  return alone ? writeRepeat(repeatFrom(to, repeat.unit, repeat.every, repeat.until)) : text;
+  return repeat && from !== null && goesBy(text, from) ? writeRepeat(repeatFrom(to, repeat.unit, repeat.every, repeat.until)) : text;
 }
 
 const names = (style: "long" | "short" | "narrow") => {

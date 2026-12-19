@@ -321,11 +321,12 @@ describe("a line that repeats", () => {
 
   it("keeps all that's said of it, and nothing that isn't what it should be", () => {
     const line = (rest: string) => `<ul><li data-checked="false"${rest}><p>Bins</p></li></ul>`;
-    const all = ' data-day="2026-12-16" data-time="19:00" data-repeat="FREQ=DAILY;INTERVAL=3" data-order="2026-12-16/-2048"';
+    const all = ' data-day="2026-12-16" data-time="19:00" data-repeat="FREQ=DAILY;INTERVAL=3" data-turn="2026-12-15" data-order="2026-12-16/-2048"';
     const read = (rest: string) => toXhtml(readPage(written(line(rest))).doc);
     expect(read(all)).toBe(line(all));
     expect(read(' data-time="19:00" data-repeat="FREQ=DAILY" data-order="2026-12-16/1"')).toBe(line(""));
-    expect(read(' data-day="2026-12-16" data-time="7pm" data-repeat="often" data-order="first"')).toBe(line(' data-day="2026-12-16"'));
+    expect(read(' data-day="2026-12-16" data-time="7pm" data-repeat="often" data-turn="2026-12-15" data-order="first"')).toBe(line(' data-day="2026-12-16"'));
+    expect(read(' data-day="2026-12-16" data-repeat="FREQ=DAILY" data-turn="then"')).toBe(line(' data-day="2026-12-16" data-repeat="FREQ=DAILY"'));
   });
 });
 

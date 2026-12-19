@@ -50,7 +50,7 @@ struct NoteScreen: View {
             }
             .onDisappear { editor.leave(id) }
             .sheet(item: mine ? $editor.picking : .constant(nil)) { picking in
-                WhenSheet(when: picking.when, plans: notes.todos.plans) { chosen, _ in editor.setWhen(chosen) }
+                WhenSheet(when: picking.when, plans: notes.todos.plans, turns: notes.todos.turns) { chosen, _ in editor.setWhen(chosen) }
             }
             .sheet(isPresented: $moving) {
                 MoveNoteSheet(books: notes.books?.notebooks ?? []) { notebook in act { await notes.move(to: notebook) } }

@@ -2,12 +2,22 @@ import SwiftUI
 import UncloudKit
 
 /// When a to-do is for, in a form (docs/notes.md, The iPhone app): today, tomorrow, the end of the week, no day or a day
-/// from a month; then a time on it, and how it comes back. Days gone by can't be picked.
+/// from a month; then a time on it, and how it comes back. Days gone by can't be picked. One that repeats can be moved by
+/// itself, which is what another day does until it's said that all of them go: then how it repeats follows the day.
 struct WhenChoice: View {
     @Binding var when: TodoWhen
     /// Whether the host keeps a time and a repeat.
     let plans: Bool
+    /// The day its repeat had it on as this was opened, for one that can be moved by itself.
+    @State private var home: CalendarDay?
     private let days = NoteDays()
+
+    /// - Parameter alone: Whether it's there already, with others to leave where they are.
+    init(when: Binding<TodoWhen>, plans: Bool, alone: Bool) {
+        _when = when
+        self.plans = plans
+        _home = State(initialValue: alone ? when.wrappedValue.home : nil)
+    }
 
     var body: some View {
         Section {
@@ -22,17 +32,35 @@ struct WhenChoice: View {
             MultiDatePicker("Day", selection: picked, in: days.today.start(in: .current)...)
                 .tint(.accentColor)
         }
+        if let home, let day = when.day, when.asks(from: home) {
+            Section {
+                Picker("Which to Move", selection: Binding { when.turn == nil } set: { when = $0 ? when.on(day) : when.alone(on: day, from: home) }) {
+                    Text("Just This One").tag(false)
+                    Text("All of Them").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+        }
         if plans {
             Section {
                 TimeRow(when: $when, today: days.today)
-                RepeatRow(when: $when, today: days.today)
+                RepeatRow(when: when, today: days.today, choose: repeats)
             }
         }
     }
 
+    /// However it repeats from now on, it's from the turn it's for.
+    private func repeats(_ next: Repeat?) {
+        if home != nil { home = next == nil ? nil : when.by }
+        when.repeats = next?.text
+        if next == nil { when.turn = nil } else if when.day == nil { when.day = days.today }
+    }
+
     private func chip(_ name: String, _ its: CalendarDay?) -> some View {
         let on = its == when.day
-        return Button { when = when.on(its) } label: {
+        return Button { when = when.picking(its, from: home) } label: {
             Text(name)
                 .font(.subheadline.weight(on ? .semibold : .regular))
                 .lineLimit(1)
@@ -51,7 +79,7 @@ struct WhenChoice: View {
             Set([when.day].compactMap(\.self).map { Calendar.current.dateComponents([.calendar, .era, .year, .month, .day], from: $0.start(in: .current)) })
         } set: { chosen in
             let all = chosen.compactMap { one in Calendar.current.date(from: one).map { CalendarDay($0, in: .current) } }
-            if let new = all.first(where: { $0 != when.day }) ?? when.day { when = when.on(new) }
+            if let new = all.first(where: { $0 != when.day }) ?? when.day { when = when.picking(new, from: home) }
         }
     }
 }
@@ -107,11 +135,12 @@ private struct TimeRow: View {
 
 /// How it comes back: one of those with a name, or a schedule of somebody's own.
 private struct RepeatRow: View {
-    @Binding var when: TodoWhen
+    let when: TodoWhen
     let today: CalendarDay
+    let choose: (Repeat?) -> Void
     @State private var own = false
 
-    private var day: CalendarDay { when.day ?? today }
+    private var day: CalendarDay { when.by ?? today }
     private var now: Repeat? { Repeat(when.repeats) }
 
     var body: some View {
@@ -120,10 +149,10 @@ private struct RepeatRow: View {
             Label("Repeat", systemImage: "repeat").foregroundStyle(.primary)
             Spacer()
             Menu {
-                pick("Never", on: now == nil) { when.repeats = nil }
+                pick("Never", on: now == nil) { choose(nil) }
                 ForEach(Repeat.Kind.allCases, id: \.self) { kind in
                     let one = Repeat(kind, from: day)
-                    pick(one.title, on: now == one) { when = TodoWhen(day: day, time: when.time, repeats: one.text) }
+                    pick(one.title, on: now == one) { choose(one) }
                 }
                 Divider()
                 pick("Custom…", on: now != nil && now?.kind(on: day) == nil) {
@@ -131,7 +160,7 @@ private struct RepeatRow: View {
                         // Somewhere to start from that isn't one of those with a name: every other week.
                         var one = now ?? Repeat(.weeks, from: day)
                         one.every = 2
-                        when = TodoWhen(day: day, time: when.time, repeats: one.text)
+                        choose(one)
                     }
                     own = true
                 }
@@ -144,12 +173,12 @@ private struct RepeatRow: View {
             }
         }
         .navigationDestination(isPresented: $own) {
-            OwnSchedule(schedule: Binding { self.now ?? Repeat(.weeks, from: day) } set: { when.repeats = $0.text }, day: day)
+            OwnSchedule(schedule: Binding { self.now ?? Repeat(.weeks, from: day) } set: { choose($0) }, day: day)
         }
     }
 
-    private func pick(_ name: String, on: Bool, _ choose: @escaping () -> Void) -> some View {
-        Toggle(name, isOn: Binding(get: { on }, set: { _ in choose() }))
+    private func pick(_ name: String, on: Bool, _ picked: @escaping () -> Void) -> some View {
+        Toggle(name, isOn: Binding(get: { on }, set: { _ in picked() }))
     }
 }
 
@@ -237,6 +266,8 @@ extension Repeat {
 /// When something is for, chosen on its own: for a line of a note, or a to-do where it is.
 struct WhenSheet: View {
     let plans: Bool
+    /// Whether it can move one that repeats by itself.
+    let turns: Bool
     /// Told what's been chosen, and what it was chosen from.
     let pick: (TodoWhen, TodoWhen) -> Void
     /// As it was when this was opened, whatever has become of it since.
@@ -244,8 +275,9 @@ struct WhenSheet: View {
     @State private var when: TodoWhen
     @Environment(\.dismiss) private var dismiss
 
-    init(when: TodoWhen, plans: Bool, pick: @escaping (TodoWhen, TodoWhen) -> Void) {
+    init(when: TodoWhen, plans: Bool, turns: Bool, pick: @escaping (TodoWhen, TodoWhen) -> Void) {
         self.plans = plans
+        self.turns = turns
         self.pick = pick
         _was = State(initialValue: when)
         _when = State(initialValue: when)
@@ -253,7 +285,7 @@ struct WhenSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form { WhenChoice(when: $when, plans: plans) }
+            Form { WhenChoice(when: $when, plans: plans, alone: turns) }
                 .listSectionSpacing(12)
                 .contentMargins(.top, 8, for: .scrollContent)
                 .navigationTitle("Day")
@@ -268,6 +300,9 @@ struct WhenSheet: View {
                     }
                 }
         }
-        .presentationDetents([.height(plans ? 640 : 520), .large])
+        .presentationDetents([.height(plans ? asks ? 702 : 640 : 520), .large])
     }
+
+    /// Whether which to move is asked too, which takes as much more room.
+    private var asks: Bool { when.asks(from: turns ? was.home : nil) }
 }

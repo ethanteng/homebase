@@ -322,7 +322,7 @@ It's the line a checklist has today, with two more attributes. They're attribute
 can't be typed over or left behind by a bad edit, and a reader that doesn't know of them shows the line as
 before. The page's own stylesheet shows the day at the end of the line, in any browser.
 
-A line with a day can say three more things:
+A line with a day can say four more things:
 
 ```html
 <li class="task" data-day="2026-12-16" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=WE" data-order="2026-12-16/2048">
@@ -330,11 +330,12 @@ A line with a day can say three more things:
 
 - `data-time` is when on that day, which is only shown: nothing reminds anybody of it.
 - `data-repeat` is [how it comes back](#repeats).
+- `data-turn` is the day its repeat has it on, when [only this one](#moving-only-one) has been moved to another.
 - `data-order` is [where somebody put it](#in-order) among the rest for a day.
 
 The editor sends the same on its `<li>`, beside `data-checked`. The host checks them as it checks everything
 (`PageMarkup`): each has to be what it should be, such as a real date, or the save is refused. Where they mean
-nothing they're left out: `data-done` on a line that isn't ticked, the three on one with no day, and any of them
+nothing they're left out: `data-done` on a line that isn't ticked, the four on one with no day, `data-turn` on one that doesn't repeat, and any of them
 on a line that isn't a checklist's.
 
 ### Lists
@@ -394,6 +395,30 @@ doesn't say what day it is gets the next day after the one the line was for.
 
 **Skipping** one gives it its next day, which a to-do says (`next`).
 
+#### Moving only one
+
+Rent is due on the 23rd of every month, and this month it's to be paid on the 21st:
+
+```html
+<li class="task" data-day="2026-12-21" data-repeat="FREQ=MONTHLY;BYMONTHDAY=23" data-turn="2026-12-23">
+```
+
+It's for the 21st, and it's still December's: `data-turn` is the day its repeat has it on. What comes next is counted from
+that and not from the day it was moved to, so whenever it's ticked, January's is on the 23rd. Counted from the 21st, one
+ticked that day would be back two days later. The next one has no turn of its own to say, being on its own day.
+
+In the panel for choosing when, another day for one that repeats is for **Just this one**, until somebody presses **All of
+them**. Then its repeat follows the day, as a new to-do's does (every month on the 21st), and it has no turn to say. It isn't
+asked about one on several days of the week, such as every weekday, or on the 31st in a shorter month: another day for one of
+those says nothing of the rest, so it's only that one that moves. Changing how it repeats changes it from its turn on.
+
+Dragging one to another day moves only that one. So does anything that gives it another day and says nothing more, such as an
+older app, where its repeat stays on the same days; unless the day is a later one that its repeat has it on anyway, as when it's
+skipped. The time is the line's, so the next has it too.
+
+An editor says it can keep turns with `supportsTaskTurns`. From one that doesn't, the host puts back those of the lines
+that are for the day they were (`TaskLines.KeepTurns`).
+
 ### Done
 
 Ticking a to-do in To-dos writes when it was done (`data-done`). Ticking one in the editor does too. The page shows
@@ -427,6 +452,7 @@ The host puts them in order (`TodoOrder`), knowing what day it is from `today`, 
 | --- | --- | --- |
 | Tick, untick | Yes | Yes |
 | Give it a day, a time or a repeat, change them | Yes | Yes |
+| Move [only one](#moving-only-one) of those that repeat | Yes | Yes |
 | Put it in order for its day, or on another | Yes | Yes |
 | Take its day away | Goes to the list's card | Leaves To-dos, and stays in the note |
 | Change its words, move it to another list, delete it | Yes | No: it opens the note |
@@ -507,7 +533,7 @@ note_pages(id, path, area, notebook, size, changed,    -- the file, as it was wh
            attached,                                   -- a web page attached to a note, so no note itself
            favorite, archived, place)                  -- what its head says of it
 note_todos(page, line, id, words, done, done_at, day,  -- every checklist line of a list, and those of a
-           time, repeat, placed)                       -- note that have a day
+           time, repeat, turn, placed)                 -- note that have a day
 note_search(title, words)                              -- what to find a note by, with no copy of its words
 ```
 
@@ -560,10 +586,10 @@ answered `401` when somebody else is signed in.
 | `POST /favorite?path=` | `{ favorite }`: whether it's [a favorite](#favorites). |
 | `POST /pictures?path=&name=&uploadId=` | A picture, as the request body, kept beside the note. With an `uploadId`, a GUID, sending it again answers with the one that's there. Answers with its `src` for the page, and its `path`. |
 | `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. |
-| `GET /todos?since=&today=` | Every to-do still to do, and those ticked since that moment, by day and [in order](#in-order), with the undated last; and the `lists` and those `archived`, each with `path`, `name`, `shared`, how many are `open`, and whether it's `noList`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, `time`, `repeat`, the `next` day it would come back on, the `path` of its page, which `line` of it that is, and `list` or `note` with that page's name. |
+| `GET /todos?since=&today=` | Every to-do still to do, and those ticked since that moment, by day and [in order](#in-order), with the undated last; and the `lists` and those `archived`, each with `path`, `name`, `shared`, how many are `open`, and whether it's `noList`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, `time`, `repeat`, the `next` day it would come back on, the `turn` it's for if it was moved by itself, the `path` of its page, which `line` of it that is, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=&list=&dated=` | What's been done, the last first, at most 500: all of it, what was in one list, or with `dated=true` what had a day. |
 | `POST /todos` | `{ text, day, time, repeat, list, adding }`: at the end of a list, or in none. `adding` is an id for this one to-do, the same each time it's sent: asked for again by somebody who never heard, it's answered with the one that was added. Remembered as sittings are. |
-| `PATCH /todos/{id}` | `{ done, day, time, repeat, text, list, today }`. What's said is changed, null included for a day, a time and a repeat, and the rest stays. An empty `list` is none. Answers with it as it is now, whose id may be new. |
+| `PATCH /todos/{id}` | `{ done, day, time, repeat, turn, text, list, today }`. What's said is changed, null included for a day, a time, a repeat and a turn, and the rest stays. A `turn` of null moves all of them; a `day` with none said moves [only this one](#moving-only-one). An empty `list` is none. Answers with it as it is now, whose id may be new. |
 | `POST /todos/{id}/place` | `{ day, list, after, before, today }`: among the rest for a day, or, with no `day`, of a list, where it keeps the day it has. `after` and `before` are the id of one it goes beside. Answers as a change does. |
 | `DELETE /todos/{id}` | Out of its list, leaving any lines under it there. Answers with `deleted` and `updatedIds`, a map from the previous IDs of surviving duplicates to their new IDs. `updatedIds` is null if the mapping is unavailable. |
 | `POST /lists`, `PATCH`, `DELETE /lists?path=` | `{ name }`: making a list and renaming one; and deleting one, to Trash. |
@@ -731,4 +757,6 @@ needs the host, and says so. What's still to do is [still open](#still-open).
 4. **Favorites, times, repeats, order and archiving**: built, December 2026. Tested in `TodoPlansTests`, on the host
    and in the iPhone app's package, and in `todos.test.tsx`, `repeats.test.ts`, `sitting.test.tsx` and
    `phone.test.tsx`. The iPhone app's part was tried in the simulator, and not yet on a phone.
-5. **Later**: what's [still open](#still-open).
+5. **Moving only one of those that repeat**: built, December 2026. Tested in `TodoPlansTests`, on the host and in the iPhone
+   app's package, and in `todos.test.tsx`, `repeats.test.ts`, `sitting.test.tsx` and `phone.test.tsx`.
+6. **Later**: what's [still open](#still-open).

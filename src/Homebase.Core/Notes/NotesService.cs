@@ -34,9 +34,10 @@ public sealed record NotebookList(IReadOnlyList<Notebook> Notebooks, int Notes, 
 /// <param name="Time">When on its day, as 15:00, or null for any time.</param>
 /// <param name="Repeat">How it comes back once it's done, as a page says it, or null when it doesn't.</param>
 /// <param name="Next">The day it would come back on, done now.</param>
+/// <param name="Turn">The day its repeat has it on, when it's been moved to another by itself; null when that's its day.</param>
 /// <param name="Line">Which checklist line of its page it is, which is the order a list has them in.</param>
 public sealed record Todo(string Id, string Text, bool Done, DateTimeOffset? DoneAt, DateOnly? Day, string Path, string? List, string? Note,
-    string? Time = null, string? Repeat = null, DateOnly? Next = null, int Line = 0);
+    string? Time = null, string? Repeat = null, DateOnly? Next = null, int Line = 0, DateOnly? Turn = null);
 
 /// <param name="Open">How many to-dos in it are still to do, with a day or without.</param>
 /// <param name="NoList">Whether it's where to-dos go that aren't in any list, as far as whoever added them is concerned.</param>
@@ -56,6 +57,12 @@ public sealed record TodoChange(bool? Done, bool ChangesDay, DateOnly? Day, stri
     public string? Time { get; init; }
     public bool ChangesRepeat { get; init; }
     public string? Repeat { get; init; }
+    /// <summary>
+    /// Whether it's said which day its repeat has it on: null for the day it's for, so that it and all after it go by that.
+    /// Not said, another day moves only this one.
+    /// </summary>
+    public bool ChangesTurn { get; init; }
+    public DateOnly? Turn { get; init; }
     /// <summary>The day it is where the person is, for one that repeats to come back after.</summary>
     public DateOnly? Today { get; init; }
 }
@@ -194,7 +201,7 @@ public sealed class NotesService : IDisposable
     /// </param>
     public async Task<PlacedPage> CreateAsync(
         string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken,
-        bool supportsTaskPlans = true)
+        bool supportsTaskPlans = true, bool supportsTaskTurns = true)
     {
         // Keep the sitting lookup, retry and first creation together. The notebook lookup can use the index
         // without holding the library's edit lock.
@@ -205,7 +212,7 @@ public sealed class NotesService : IDisposable
                 try
                 {
                     var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken,
-                        making: true, supportsTaskPlans: supportsTaskPlans);
+                        making: true, supportsTaskPlans: supportsTaskPlans, supportsTaskTurns: supportsTaskTurns);
                     return new PlacedPage(made.Path, saved.Tag, [], saved.Merged);
                 }
                 catch (LibraryException error) when (error.Code is "stale" or "not_found")
@@ -417,7 +424,15 @@ public sealed class NotesService : IDisposable
                 page = await _library.ChangeLineAsync(one.Path, lines =>
                 {
                     line = Line(lines, one);
-                    return new LineChange(line.Key(lines)) { ChangesDay = moves, Day = day, Order = order };
+                    return new LineChange(line.Key(lines))
+                    {
+                        ChangesDay = moves,
+                        Day = day,
+                        // Dragging moves only this occurrence, even onto a later day of its repeat.
+                        ChangesTurn = moves,
+                        Turn = line.Marks.Turn ?? line.Day,
+                        Order = order
+                    };
                 }, keep: false, cancellationToken);
             }
             // Another of them has gone since: there's nothing to put anywhere.
@@ -626,6 +641,7 @@ public sealed class NotesService : IDisposable
             Day = now.Day,
             Time = now.Marks.Time,
             Repeat = now.Marks.Repeat,
+            Turn = now.Marks.Turn,
             Order = now.Marks.Order
         }, cancellationToken);
         try { await RemoveLineAsync(todo, keep: false, cancellationToken, read: line); }
@@ -654,7 +670,7 @@ public sealed class NotesService : IDisposable
     {
         // Ticked already, such as on another phone a moment ago: when it was done stays as it was.
         var ticks = change.Done is { } done && done != line.Done;
-        return new LineChange(line.Key(lines))
+        var edit = new LineChange(line.Key(lines))
         {
             Done = ticks ? change.Done : null,
             DoneAt = ticks && change.Done == true ? Second(_library.Clock.GetUtcNow()) : null,
@@ -664,18 +680,16 @@ public sealed class NotesService : IDisposable
             Time = change.Time,
             ChangesRepeat = change.ChangesRepeat,
             Repeat = change.Repeat,
-            Next = ticks && change.Done == true
-                ? Next(change.ChangesDay ? change.Day : line.Day, change.ChangesRepeat ? change.Repeat : line.Marks.Repeat, change.Today)
-                : null,
+            ChangesTurn = change.ChangesTurn,
+            Turn = change.Turn,
             Words = change.Text == line.Words ? null : change.Text
         };
+        return ticks && change.Done == true ? edit with { Next = line.Marks.With(edit).Next(change.Today) } : edit;
     }
 
-    private static DateOnly? Next(DateOnly? day, string? repeat, DateOnly? today) =>
-        day is { } on ? RepeatRule.Of(repeat)?.Next(on, today) : null;
-
     /// <summary>A to-do with the day it would come back on, if it would.</summary>
-    private static Todo Upcoming(Todo todo, DateOnly? today) => todo.Done ? todo : todo with { Next = Next(todo.Day, todo.Repeat, today) };
+    private static Todo Upcoming(Todo todo, DateOnly? today) =>
+        todo.Done ? todo : todo with { Next = new LineMarks(Day: todo.Day, Repeat: todo.Repeat, Turn: todo.Turn).Next(today) };
 
     private static void NeedDay(DateOnly? day, string? time, string? repeat)
     {
@@ -694,7 +708,7 @@ public sealed class NotesService : IDisposable
     private static List<(Todo Todo, long At, long Row, LineOrder? Order)> Read(
         SqliteConnection connection, string where, string order, int? limit, params (string, object?)[] values) =>
         Sql.Rows(connection, null, $"""
-            SELECT t.id, t.words, t.done, t.done_at, t.day, p.path, p.area, p.title, t.rowid, t.time, t.repeat, t.placed, t.line
+            SELECT t.id, t.words, t.done, t.done_at, t.day, p.path, p.area, p.title, t.rowid, t.time, t.repeat, t.placed, t.line, t.turn
             FROM note_todos t JOIN note_pages p ON p.id = t.page WHERE ({where}) ORDER BY {order} LIMIT {limit ?? -1}
             """, row =>
         {
@@ -702,7 +716,8 @@ public sealed class NotesService : IDisposable
             var at = row.IsDBNull(3) ? (long?)null : row.GetInt64(3);
             return (new Todo(row.GetString(0), row.GetString(1), row.GetInt64(2) != 0,
                 at is { } done ? DateTimeOffset.FromUnixTimeMilliseconds(done) : null, TaskLines.Day(row.Text(4)), row.GetString(5),
-                list ? row.GetString(7) : null, list ? null : row.GetString(7), row.Text(9), row.Text(10), Line: (int)row.GetInt64(12)), at ?? 0, row.GetInt64(8),
+                list ? row.GetString(7) : null, list ? null : row.GetString(7), row.Text(9), row.Text(10), Line: (int)row.GetInt64(12),
+                Turn: TaskLines.Day(row.Text(13))), at ?? 0, row.GetInt64(8),
                 TaskLines.Order(row.Text(11)));
         }, values);
 
@@ -715,6 +730,7 @@ public sealed class NotesService : IDisposable
         Day = line.Day,
         Time = line.Marks.Time,
         Repeat = line.Marks.Repeat,
+        Turn = line.Marks.Turn,
         Line = line.Number
     };
 
