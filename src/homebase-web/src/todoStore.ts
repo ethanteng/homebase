@@ -233,12 +233,15 @@ export class TodoStore {
     const list = to === undefined ? undefined : (this.lists.find((one) => one.path === to) ?? NO_LIST);
     this.error = "";
     const { day, time, repeat, turn } = change;
+    const newDay = day === undefined ? before.day : day;
+    const newRepeat = repeat === undefined ? before.repeat : repeat;
+    const newTurn = turn === undefined ? before.turn : turn;
     this.set(key, {
       ...(change.done !== undefined && { done: change.done, justDone: change.done, doneAt: change.done ? new Date().toISOString() : null }),
       ...(day !== undefined && { day }),
       ...(time !== undefined && { time }),
       ...(repeat !== undefined && { repeat }),
-      ...(turn !== undefined && { turn }),
+      turn: newDay === null || newRepeat === null || newTurn === newDay ? null : newTurn,
       // All of it goes with its day.
       ...(day === null && { time: null, repeat: null, turn: null }),
       ...(change.text !== undefined && { text: change.text, unsaved: undefined }),
@@ -274,6 +277,7 @@ export class TodoStore {
           if (name === "list") Object.assign(back, { list: this.lists.find((one) => one.path === from)?.name ?? before.list, path: from });
           else if (name === "done") Object.assign(back, { done: before.done, doneAt: before.doneAt });
           else if (name === "day") Object.assign(back, { day: before.day, time: before.time, repeat: before.repeat, turn: before.turn });
+          else if (name === "repeat") Object.assign(back, { repeat: before.repeat, turn: before.turn });
           else Object.assign(back, { [name]: before[name] });
         this.set(key, { ...back, ...(change.text !== undefined && { unsaved: change.text }) });
       }

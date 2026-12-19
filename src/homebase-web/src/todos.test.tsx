@@ -142,6 +142,7 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
       Object.assign(todo, { repeat: null, turn: null, next: null });
     }
     Object.assign(todo, rest, rest.day === null ? { time: null, repeat: null, turn: null } : {});
+    if (todo.repeat === null || todo.turn === todo.day) todo.turn = null;
     if (rest.done !== undefined) todo.doneAt = rest.done ? new Date().toISOString() : null;
     if (list) Object.assign(todo, { path: list, list: lists.find((one) => one.path === list)!.name });
     return json(shown(todo));
@@ -620,6 +621,36 @@ describe("To-dos", () => {
       expect(which()).toBeNull();
       await shut();
       expect(sent().at(-1)).toEqual({ repeat: null });
+    });
+
+    it("start a new repeat from the task's day while removing its old repeat is still pending", async () => {
+      todos = [inList("Rent", "House", "2026-12-21", { ...monthly, turn: "2026-12-23" })];
+      open();
+      await choose("Rent");
+      let arrive = () => {};
+      before = (what) => (what.startsWith("PATCH") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "never" } });
+      fireEvent.pointerDown(document.body);
+      await waitFor(() => expect(sent()).toEqual([{ repeat: null }]));
+      await choose("Rent");
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "month" } });
+      expect(repeats()).toBe("Every month on the 21st");
+      fireEvent.pointerDown(document.body);
+      before = null;
+      await act(async () => { arrive(); await todoStore(`u${person}`).settle(); });
+      expect(sent().at(-1)).toEqual({ repeat: "FREQ=MONTHLY;BYMONTHDAY=21", turn: null });
+    });
+
+    it("restore the prior turn if removing the repeat fails", async () => {
+      todos = [inList("Rent", "House", "2026-12-21", { ...monthly, turn: "2026-12-23" })];
+      open();
+      await choose("Rent");
+      before = () => unreachable();
+      fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "never" } });
+      await shut();
+      await choose("Rent");
+      expect(repeats()).toBe("Every month on the 23rd");
+      expect(todoStore(`u${person}`).rows!.find((row) => row.text === "Rent")?.turn).toBe("2026-12-23");
     });
 
     it("have no others to leave alone before they're added", async () => {
