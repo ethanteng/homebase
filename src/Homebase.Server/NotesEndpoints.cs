@@ -310,13 +310,14 @@ internal static class NotesEndpoints
             var page = person.Reach(path);
             var read = await page.Workspace.Library.ReadPageAsync(page.Path, cancellationToken);
             var editable = page.CanEdit && read.Editable;
-            var tag = PageAnswers.SharedTag(read.Tag, editable);
+            var favorite = person.IsFavorite(page);
+            var tag = PageAnswers.PersonTag(read.Tag, editable, favorite);
             context.Response.Headers.CacheControl = "private, no-cache";
             context.Response.Headers.ETag = tag;
             if (PageAnswers.AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
             return Results.Ok(new
             {
-                html = PageDocument.Unlabelled(read.Html), kind = PageAnswers.Kind(read.Kind), editable, favorite = person.IsFavorite(page)
+                html = PageDocument.Unlabelled(read.Html), kind = PageAnswers.Kind(read.Kind), editable, favorite
             });
         });
 
@@ -328,6 +329,7 @@ internal static class NotesEndpoints
                 PageAnswers.OwnTag(context.Request.Headers.IfMatch.ToString()), request.Sitting, request.Number, cancellationToken,
                 today: NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans);
             usage.Invalidate(page.Workspace.Root);
+            // This answer doesn't carry favorite state, so a subsequent conditional GET must refresh it.
             var tag = PageAnswers.SharedTag(saved.Tag, editable: true);
             context.Response.Headers.ETag = tag;
             return Results.Ok(new { etag = tag, saved.Merged });

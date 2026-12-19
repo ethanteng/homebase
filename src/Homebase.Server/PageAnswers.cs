@@ -22,8 +22,22 @@ internal static class PageAnswers
     /// </summary>
     public static string SharedTag(string tag, bool editable) => tag[..^1] + (editable ? Editable : "-read\"");
 
+    private const string Favorite = "-favorite";
+    private const string NotFavorite = "-plain";
+
+    /// <summary>A person's version of a shared page includes their own favorite state.</summary>
+    public static string PersonTag(string tag, bool editable, bool favorite) =>
+        SharedTag(tag[..^1] + (favorite ? Favorite : NotFavorite) + '"', editable);
+
     /// <summary>The page's own version, from what an editor says it has: one it was shown, or one a save of its answered with.</summary>
-    public static string OwnTag(string tag) => tag.EndsWith(Editable, StringComparison.Ordinal) ? tag[..^Editable.Length] + '"' : tag;
+    public static string OwnTag(string tag)
+    {
+        if (!tag.EndsWith(Editable, StringComparison.Ordinal)) return tag;
+        var own = tag[..^Editable.Length];
+        if (own.EndsWith(Favorite, StringComparison.Ordinal)) own = own[..^Favorite.Length];
+        else if (own.EndsWith(NotFavorite, StringComparison.Ordinal)) own = own[..^NotFavorite.Length];
+        return own + '"';
+    }
 
     /// <summary>
     /// A comment as somebody reading it sees it. Never where the file is in its owner's folder, nor which link it came by,

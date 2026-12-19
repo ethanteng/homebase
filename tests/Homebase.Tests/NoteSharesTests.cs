@@ -173,6 +173,36 @@ public sealed class NoteSharesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Conditional_reads_of_a_shared_page_include_the_readers_favorite_and_its_tag_allows_saves()
+    {
+        var path = await Note(_sam, "Trip");
+        await Read(await Share(_sam, path, "priya", "edit"));
+        var address = Text(Assert.Single(await Notes(_priya)), "path");
+        var at = $"/api/notes/shared/page?path={Query(address)}";
+        var (_, tag, page) = await Open(_priya, address);
+        Assert.False(page.GetProperty("favorite").GetBoolean());
+
+        async Task<HttpResponseMessage> Look(string known)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, at);
+            request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(known));
+            return await _priya.SendAsync(request);
+        }
+        Assert.Equal(HttpStatusCode.NotModified, (await Look(tag)).StatusCode);
+        await Read(await _priya.PostAsJsonAsync($"/api/notes/favorite?path={Query(address)}", new { favorite = true }));
+        var changed = await Look(tag);
+        Assert.True((await Read(changed)).GetProperty("favorite").GetBoolean());
+        var marked = changed.Headers.ETag!.ToString();
+        Assert.NotEqual(tag, marked);
+        Assert.Equal(HttpStatusCode.NotModified, (await Look(marked)).StatusCode);
+
+        var saved = await Read(await Save(_priya, at, "<h1>Trip</h1><p>New plans</p>", marked));
+        await Read(await _priya.PostAsJsonAsync($"/api/notes/favorite?path={Query(address)}", new { favorite = false }));
+        Assert.False((await Read(await Look(Text(saved, "etag")))).GetProperty("favorite").GetBoolean());
+        Assert.Contains("New plans", (await Open(_priya, address)).Html);
+    }
+
+    [Fact]
     public async Task Each_can_do_what_they_were_given_and_no_more()
     {
         var path = await Note(_sam, "Trip");
