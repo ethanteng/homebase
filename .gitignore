@@ -1,6 +1,8 @@
 **/bin/
 **/obj/
 **/node_modules/
+# Where a stopped test run says which test was stuck (scripts/check.sh).
+**/TestResults/
 src/Homebase.Server/wwwroot/
 .tools/
 .local/

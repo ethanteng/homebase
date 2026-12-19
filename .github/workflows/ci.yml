@@ -84,16 +84,23 @@ jobs:
           fi
           node scripts/changed-apps.mjs "$mac" "$ios" >> "$GITHUB_OUTPUT"
 
+  # macOS is the target platform; Linux catches path assumptions early. On macOS it's done in two halves side
+  # by side (scripts/check.sh). One machine took 20 to 26 minutes over it, and publishing the Mac app waits for
+  # it: when it ran out of time, the app wasn't published. Not more than two: with the iPhone app and both Mac
+  # apps that's five Macs, which is as many as GitHub gives at once.
   check:
-    name: check (${{ matrix.os }})
+    name: check (${{ matrix.os }}${{ matrix.half && format(', {0} of 2', matrix.half) }})
     runs-on: ${{ matrix.os }}
-    # On macOS this takes most of twenty minutes, and running out of time skips publishing the Mac app.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # macOS is the target platform; Linux catches path assumptions early.
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+            half: 1
+          - os: macos-latest
+            half: 2
 
     steps:
       - uses: actions/checkout@v4
@@ -110,14 +117,15 @@ jobs:
 
       # The tunnel Uncloud ships is Go. tailscale.com pins a newer toolchain than this,
       # which GOTOOLCHAIN=auto fetches rather than failing on.
-      - uses: actions/setup-go@v5
+      - if: matrix.half != 2
+        uses: actions/setup-go@v5
         with:
           go-version: '1.24'
           cache-dependency-path: tools/uncloud-tunnel/go.sum
 
       # Builds and type-checks the frontend, then runs the backend integration
       # tests: the same script a contributor runs locally.
-      - run: ./scripts/check.sh
+      - run: ./scripts/check.sh ${{ matrix.half }}
 
       # The scripts that run as root on somebody's Mac, the one that tries them for real, and the one
       # that re-runs CI's jobs on main.
@@ -127,12 +135,16 @@ jobs:
       # The Syncthing and restic Uncloud ships are pinned releases checked against pinned SHA-256s.
       # Fetching them here means a pin that no longer matches fails a pull request, not somebody's
       # install.
-      - run: ./scripts/fetch-syncthing.sh "$RUNNER_TEMP/syncthing" && "$RUNNER_TEMP/syncthing/syncthing" --version
-      - run: ./scripts/go-notices.sh --check syncthing "$RUNNER_TEMP/syncthing/syncthing"
-      - run: ./scripts/fetch-restic.sh "$RUNNER_TEMP/restic" && "$RUNNER_TEMP/restic/restic" version
+      - if: matrix.half != 2
+        run: ./scripts/fetch-syncthing.sh "$RUNNER_TEMP/syncthing" && "$RUNNER_TEMP/syncthing/syncthing" --version
+      - if: matrix.half != 2
+        run: ./scripts/go-notices.sh --check syncthing "$RUNNER_TEMP/syncthing/syncthing"
+      - if: matrix.half != 2
+        run: ./scripts/fetch-restic.sh "$RUNNER_TEMP/restic" && "$RUNNER_TEMP/restic/restic" version
       # Everything compiled into each has its licence and notices in a THIRD_PARTY_* file, which
       # ships in the app. One linking anything else fails here until it's regenerated.
-      - run: ./scripts/go-notices.sh --check restic "$RUNNER_TEMP/restic/restic"
+      - if: matrix.half != 2
+        run: ./scripts/go-notices.sh --check restic "$RUNNER_TEMP/restic/restic"
 
   # The iPhone and iPad app. Its library's tests run on an iPhone and an iPad simulator, and the app
   # is built for the simulator and for a real device, unsigned: signing is only for what goes to

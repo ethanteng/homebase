@@ -458,6 +458,9 @@ public sealed class MailRemovalTests : IAsyncDisposable
         await LookAsync(app, id);
         Assert.Single(_server.Uids("INBOX"));
         (await ChooseAsync(client, id, "never")).EnsureSuccessStatusCode();
+        // A look already under way may have read the setting before it changed, so it's over before the provider
+        // would let anything go.
+        await LookAsync(app, id);
         _server.RefuseChanges = false;
         await LookAsync(app, id);
 
