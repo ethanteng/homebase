@@ -13,6 +13,7 @@ export interface Shareable {
   path: string;
   name: string;
   kind: "note" | "notebook" | "list";
+  peopleSupported: boolean;
 }
 
 /** What a choice of level is for none at all. */
@@ -75,7 +76,7 @@ export default function ShareWith({
   onShowLinks: () => void;
   onOpenSettings?: () => void;
 }) {
-  const { path, name, kind } = what;
+  const { path, name, kind, peopleSupported } = what;
   const [people, setPeople] = useState<PersonShare[] | null>(null);
   const [links, setLinks] = useState<ShareList | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -84,7 +85,7 @@ export default function ShareWith({
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([listPeople(path, controller.signal), api<ShareList>("/shares", { signal: controller.signal })])
+    Promise.all([peopleSupported ? listPeople(path, controller.signal) : Promise.resolve([]), api<ShareList>("/shares", { signal: controller.signal })])
       .then(([everybody, shares]) => {
         if (controller.signal.aborted) return;
         setPeople(everybody);
@@ -92,7 +93,7 @@ export default function ShareWith({
       })
       .catch((failure: unknown) => !controller.signal.aborted && failed(failure));
     return () => controller.abort();
-  }, [path, failed]);
+  }, [path, peopleSupported, failed]);
 
   const link = links?.links.find((one) => one.items.length === 1 && one.items[0].path === path) ?? null;
   const elsewhere = links?.links.filter((one) => one !== link && one.items.some((item) => item.path === path)).length ?? 0;
