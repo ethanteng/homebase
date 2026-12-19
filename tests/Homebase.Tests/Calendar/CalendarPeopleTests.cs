@@ -538,7 +538,7 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         await Ok(await member.PatchAsJsonAsync($"/api/calendar/accounts/{account}", new { adding = false }));
         await Ok(await member.DeleteAsync($"/api/calendar/accounts/{account}"));
         Assert.InRange(Homebase.Core.Accounts.UsageService.Walk(Path.Combine(root, ".calendar")), 0, 300_000);
-        Assert.DoesNotContain("nnnnnnnn", string.Concat(Directory.GetFiles(Path.Combine(root, ".calendar")).Select(file => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file)))));
+        Assert.DoesNotContain("nnnnnnnn", await OnDisk.ReadAsync(() => Directory.GetFiles(Path.Combine(root, ".calendar"))));
     }
 
     [Fact]

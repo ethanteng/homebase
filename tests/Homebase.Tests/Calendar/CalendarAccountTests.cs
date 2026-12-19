@@ -74,15 +74,10 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         await ConnectAsync(host, owner, new { link });
 
         // Nowhere on the disk, the person's own copy included, nor in any answer.
-        foreach (var file in Directory.EnumerateFiles(_home.Config).Concat(Directory.EnumerateFiles(_home.Files, "*", SearchOption.AllDirectories)))
-        {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var read = new MemoryStream();
-            await stream.CopyToAsync(read);
-            var text = Encoding.UTF8.GetString(read.ToArray());
-            Assert.DoesNotContain(_home.Dav.Password, text);
-            Assert.DoesNotContain("secret-link", text);
-        }
+        var kept = await OnDisk.ReadAsync(() => Directory.EnumerateFiles(_home.Config).Concat(Directory.EnumerateFiles(_home.Files, "*", SearchOption.AllDirectories)));
+        Assert.Contains(_home.Dav.Address, kept);
+        Assert.DoesNotContain(_home.Dav.Password, kept);
+        Assert.DoesNotContain("secret-link", kept);
         Assert.DoesNotContain("secret-link", (await GetAsync(owner, "accounts")).GetRawText() + (await GetAsync(owner, "calendars")).GetRawText());
 
         // Moved to somebody else's row, it doesn't open.

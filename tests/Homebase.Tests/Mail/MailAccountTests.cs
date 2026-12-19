@@ -81,11 +81,9 @@ public sealed class MailAccountTests : IAsyncDisposable
         var client = await app.SignUpAsync(mail: true);
         (await client.PostAsJsonAsync("/api/mail/accounts", Connection())).EnsureSuccessStatusCode();
 
-        foreach (var file in Directory.EnumerateFiles(Config))
-        {
-            var bytes = await File.ReadAllBytesAsync(file);
-            Assert.DoesNotContain(_server.Password, Encoding.UTF8.GetString(bytes));
-        }
+        var kept = await OnDisk.ReadAsync(() => Directory.EnumerateFiles(Config));
+        Assert.Contains(_server.Address, kept);
+        Assert.DoesNotContain(_server.Password, kept);
     }
 
     [Fact]
