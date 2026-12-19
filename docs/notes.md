@@ -642,6 +642,15 @@ owner's room.
   for its title when an Editor leaves it, as when its owner does.
 - **A note reached both ways**, by itself and with its notebook, is listed once, and whoever has it can do the more
   of the two.
+- **With a note comes what's its own**: its pictures and what's attached to it, for an Editor of the note to download.
+  Anything else in a notebook that's shared is had as the notebook is, so an Editor of one note in a notebook that's
+  only to look at downloads nothing else from there.
+- **Which folder is a note's own** is never taken from what somebody else may have typed. Its `… files` folder is, with no
+  web pages in it. One that's only its own because the note links into it, as Notion's pages have theirs, has to be known
+  for that (`note_folders`) from when its owner first shared the note, or else the page has to be as it was brought in,
+  which its head says. Otherwise an Editor could have any folder of its owner's by linking to it and calling the note what
+  it's called. Nor does such a folder go along to a new name that an Editor gives the note. Giving somebody more or less of
+  a note settles nothing again; stopping sharing it with everybody and sharing it anew does, by what it links to then.
 - **A favorite**, a list that's put away and where a list is among the others are whoever's they are and nobody
   else's. Of one's own they're said in the page. Of somebody else's they can't be, so they're kept with the accounts
   (`note_marks`).
@@ -714,10 +723,10 @@ answered `401` when somebody else is signed in.
 | `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. With `sharedNotebooks`, other people's; `anyShared`, whether anything in Notes is; and `others`, whether there's anybody here to share with. |
 | `PATCH /notebooks?path=` | `{ name }`: [another name](#notebooks). Answers with the notebook as it is now. |
 | `GET`, `PUT /people?path=` | Everybody else here, each with the `access` they have to a note, a notebook or a list, and to the `notebook` it's in; and giving one of them some, `{ person, access }`, or none with no `access`. |
-| `GET /shared/new` | How many `notes` (and notebooks) and `lists` have been shared and not looked at. |
+| `GET /shared/new` | How many `notes` (and notebooks) and `lists` have been shared and not looked at, and how many `files` ([technical.md](technical.md#whats-built)). |
 | `POST /shared/seen?path=`, `DELETE /shared?path=` | It's been looked at; and off the person's list. |
 | `GET`, `PUT /shared/page?path=`, `POST /shared/page/copy?path=` | Somebody else's note, opened, saved and kept as a copy as one's own is at `/api/files/page`, with whether it's the person's `favorite`. |
-| `GET /shared/page-file?page=&src=`, `GET /shared/download?path=` | A picture or a file it names, and the note itself. Only an Editor downloads. |
+| `GET /shared/page-file?page=&src=`, `GET /shared/download?path=` | A picture or a file it names, and the note itself. Only an Editor downloads: of the note, what's the note's own, and of its notebook, anything in it. |
 | `GET`, `POST /shared/comments?path=`, and `/{id}/resolve` and `DELETE /{id}` | [Comments](technical.md#whats-built) on it, for a Commenter or an Editor. |
 | `GET /todos?since=&today=` | Every to-do still to do, and those ticked since that moment, by day and [in order](#in-order), with the undated last; and the `lists` and those `archived`, each with `path`, `name`, `shared`, how many are `open`, and whether it's `noList`. With `people=true`, lists that are shared too, as with notes. A to-do has `id`, `text`, `done`, `doneAt`, `day`, `time`, `repeat`, the `next` day it would come back on, the `turn` it's for if it was moved by itself, the `path` of its page, which `line` of it that is, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=&list=&dated=` | What's been done, the last first, at most 500: all of it, what was in one list, or with `dated=true` what had a day. |

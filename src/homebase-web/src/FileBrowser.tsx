@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import {
   ArrowDown,
@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ChevronRight,
   CircleCheck,
+  CircleMinus,
   Copy,
   Eye,
   File,
@@ -27,10 +28,12 @@ import {
   Trash2,
   TriangleAlert,
   Upload,
+  Users,
+  UsersRound,
   Video,
   X,
 } from "lucide-react";
-import { api, downloadUrl, fileUrl, formatSize } from "./api";
+import { api, downloadUrl, fileUrl, formatSize, nameTogether } from "./api";
 import type {
   DirectoryListing,
   EditAction,
@@ -44,17 +47,26 @@ import type { Edit } from "./FileEdits";
 import { useFolderSizes } from "./folderSizes";
 import { starsHeard, useStars } from "./stars";
 import { Viewer } from "./Preview";
-import { ownPages } from "./pages/hosts";
-import { ownComments } from "./comments";
-import ShareDialog from "./ShareDialog";
+import { ownComments, personComments } from "./comments";
+import { isShared } from "./notesApi";
+import { crumbsOf, filePages, leaveSharedFile, mayMove, mayTake, readable, rootOf, sawSharedFile } from "./sharedFiles";
+import ShareWith from "./ShareWith";
+import type { Shareable } from "./ShareWith";
 import { pickedFromDrop } from "./Uploads";
 import type { Picked } from "./Uploads";
+import { NewMark, Whose } from "./Whose";
 
 interface Props {
   rootPath: string;
   path: string;
   /** The favorites from every folder, in place of what's in one. Nothing can be added to them, only starred. */
   favorites?: boolean;
+  /** Everything people here share with whoever's signed in, in place of what's in a folder. */
+  sharedWithMe?: boolean;
+  /** Opens that, from a folder somebody shares. */
+  onShowShared?: () => void;
+  /** After something newly shared has been looked at, or taken off the list. */
+  onSeen?: () => void;
   revision: number;
   navigate: (path: string) => void;
   onAdd?: () => void;
@@ -81,13 +93,14 @@ interface Props {
   /** Whether that file is only shown in the list, with its details, as somebody coming from Notes asks. */
   onlyShow?: boolean;
 }
-type Sort = "name" | "modified" | "size";
+type Sort = "name" | "owner" | "modified" | "size";
+const SORTS: Record<Sort, string> = { name: "Name", owner: "Shared by", modified: "Date modified", size: "Size" };
 /** A folder something held over the list would go into: a folder's row, or one in the path above. */
 interface Target {
   path: string;
   name: string;
 }
-const nameOf = (folder: string) => (folder ? folder.split("/").at(-1)! : "My files");
+const nameOf = (folder: string) => crumbsOf(folder).at(-1)?.name ?? rootOf(folder);
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /**
  * Text as search compares it, as near as a browser comes to the host: case, accents, full-width
@@ -130,6 +143,9 @@ export default function FileBrowser({
   rootPath,
   path,
   favorites = false,
+  sharedWithMe = false,
+  onShowShared,
+  onSeen,
   revision,
   navigate,
   onAdd,
@@ -144,8 +160,6 @@ export default function FileBrowser({
   onOpened,
   onlyShow = false,
 }: Props) {
-  // Your own pages, which go back to signing in when the session has ended.
-  const pages = useMemo(() => ({ ...ownPages, signedOut: onSignedOut }), [onSignedOut]);
   const [listing, setListing] = useState<(DirectoryListing & { starVersion: number }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -181,10 +195,12 @@ export default function FileBrowser({
   const [copying, setCopying] = useState(false);
   // What dropping them set going, while it's under way.
   const [moving, setMoving] = useState("");
-  // What's being shared by link, while the dialog for it is open.
-  const [sharing, setSharing] = useState<LibraryEntry[] | null>(null);
+  // What's being shared, while the dialog for it is open.
+  const [sharing, setSharing] = useState<Shareable | null>(null);
   // Everything this account shares by link, by path, so a shared row can say so.
   const [shared, setShared] = useState<ReadonlySet<string>>(new Set());
+  // The same of what people here have. A row says who; this is for what's in a folder that's being deleted.
+  const [withPeople, setWithPeople] = useState<readonly string[]>([]);
   const [linksChanged, setLinksChanged] = useState(0);
   // The details stay in sight as the list scrolls, and scroll on their own when they're taller
   // than the window. Each file starts from the top of its details, its name and picture, rather
@@ -228,22 +244,32 @@ export default function FileBrowser({
   }, [selectedPath]);
 
   useEffect(() => {
+    // Nothing of somebody else's is shared by a link of one's own.
+    if (sharedWithMe) return;
     const controller = new AbortController();
     api<ShareList>("/shares", { signal: controller.signal })
       .then((list) => {
-        if (!controller.signal.aborted)
-          setShared(new Set(list.links.flatMap((link) => link.items.map((item) => item.path))));
+        if (controller.signal.aborted) return;
+        setShared(new Set(list.links.flatMap((link) => link.items.map((item) => item.path))));
+        setWithPeople(list.withPeople ?? []);
       })
       .catch(() => {
         // Only a marker beside a name; the files themselves are what matter.
       });
     return () => controller.abort();
-  }, [rootPath, revision, refresh, linksChanged]);
-  /** Whether this, or something inside it, is shared by link. */
+  }, [rootPath, revision, refresh, linksChanged, sharedWithMe]);
+  /** Whether this, or something inside it, is shared by link or with people here. */
   const sharesAny = (entries: LibraryEntry[]) =>
     entries.some((entry) =>
-      [...shared].some((path) => path === entry.path || path.startsWith(`${entry.path}/`)),
+      [...shared, ...withPeople].some((path) => path === entry.path || path.startsWith(`${entry.path}/`)),
     );
+
+  const seen = useRef(onSeen);
+  seen.current = onSeen;
+  // Something newly shared has been looked at. If it can't be said, it's said the next time it's looked at.
+  const saw = useCallback((which: string) => {
+    void sawSharedFile(which).then(() => seen.current?.(), () => {});
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -261,11 +287,13 @@ export default function FileBrowser({
         if (controller.signal.aborted) return;
         const listedAt = starVersion();
         const stillSending = outstanding();
-        const result = favorites
-          ? await api<Pick<DirectoryListing, "entries">>("/files/favorites", { signal: controller.signal })
+        const result = favorites || sharedWithMe
+          ? await api<Pick<DirectoryListing, "entries">>(favorites ? "/files/favorites?people=true" : "/files/shared", { signal: controller.signal })
           : await api<DirectoryListing>(`/files?${new URLSearchParams({ path })}`, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setListing({ path, skippedCount: 0, indexedAt: "", ...result, starVersion: listedAt });
+        const listed: DirectoryListing = { path, skippedCount: 0, indexedAt: "", ...result };
+        setListing({ ...listed, starVersion: listedAt });
+        if (listed.isNew) saw(path);
         // If the wait was cut short, a favorite may not have been listed at all. Read again once
         // those writes settle, even if they were made on the other page.
         if (favorites && stillSending) {
@@ -281,14 +309,35 @@ export default function FileBrowser({
               ? error.message
               : favorites
                 ? "Couldn’t read your favorites."
-                : "Couldn’t read this folder.",
+                : sharedWithMe
+                  ? "Couldn’t read what’s shared with you."
+                  : "Couldn’t read this folder.",
           );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [rootPath, path, favorites, refresh, revision, starVersion, outstanding]);
+  }, [rootPath, path, favorites, sharedWithMe, refresh, revision, starVersion, outstanding, saw]);
+  // Something was shared, or stopped being: each row says who has it now, and the list is otherwise as it was, with what's
+  // ticked in it.
+  useEffect(() => {
+    if (linksChanged === 0 || sharedWithMe) return;
+    const controller = new AbortController();
+    api<Pick<DirectoryListing, "entries">>(favorites ? "/files/favorites?people=true" : `/files?${new URLSearchParams({ path })}`, { signal: controller.signal })
+      .then(({ entries: now }) => {
+        if (controller.signal.aborted) return;
+        const people = new Map(now.map((entry) => [entry.path, entry.people]));
+        const said = (entry: LibraryEntry) => (people.has(entry.path) ? { ...entry, people: people.get(entry.path) } : entry);
+        setListing((before) => before && { ...before, entries: before.entries.map(said) });
+        setSelected((before) => before && said(before));
+      })
+      // Said the next time the folder's opened.
+      .catch(() => {});
+    return () => controller.abort();
+    // Only for a change made here: what's open is read whole when that's something else.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linksChanged]);
   // A file asked for from elsewhere, opened once its folder is listed.
   useEffect(() => {
     if (!opening || !listing) return;
@@ -387,6 +436,8 @@ export default function FileBrowser({
           ? new Date(a.modifiedAt).getTime() - new Date(b.modifiedAt).getTime()
           : sort === "size"
             ? (sizeOf(a) ?? 0) - (sizeOf(b) ?? 0)
+            : sort === "owner" && a.owner?.name !== b.owner?.name
+            ? (a.owner?.name ?? "").localeCompare(b.owner?.name ?? "", undefined, { sensitivity: "base" })
             : a.name.localeCompare(b.name, undefined, {
                 numeric: true,
                 sensitivity: "base",
@@ -435,11 +486,22 @@ export default function FileBrowser({
     setViewing(entry?.path ?? null);
     if (entry) setSelected(entry);
   }
-  const allChosen = entries.length > 0 && chosen.length === entries.length;
+  // What's being looked at in the viewer, or could be from the details, and whether it can be had.
+  const looking = viewIndex < 0 ? selected : files[viewIndex];
+  const taking = !looking || mayTake(looking);
+  // Pages, which go back to signing in when the session has ended.
+  const pages = useMemo(() => ({ ...filePages(taking), signedOut: onSignedOut }), [taking, onSignedOut]);
+  const comments = !looking?.owner ? ownComments : looking.access === "view" ? undefined : personComments;
+  // Whether files can be added to the folder that's open, and whether anything listed can be ticked to do something to it.
+  const adding = !favorites && !sharedWithMe && mayTake(listing ?? {});
+  const tickable = (entry: LibraryEntry) => sharedWithMe || mayTake(entry);
+  const ticking = entries.some(tickable);
+  const allChosen = chosen.length > 0 && chosen.length === entries.filter(tickable).length;
   /** Where something search found is, from the folder searched; nothing when it's right here. A favorite's always said. */
   function foundIn(entry: LibraryEntry) {
     const folder = folderOf(entry.path);
-    if (favorites) return folder ? folder.split("/").join(" › ") : nameOf("");
+    // Whose it is says where somebody else's is, if it's what they shared.
+    if (favorites) return crumbsOf(folder).map((crumb) => crumb.name).join(" › ") || (entry.owner ? "" : nameOf(""));
     if (!term || folder === path) return "";
     return (path ? folder.slice(path.length + 1) : folder).split("/").join(" › ");
   }
@@ -447,6 +509,28 @@ export default function FileBrowser({
   function changeStar(which: string, on: boolean) {
     setProblem("");
     void star(which, on);
+  }
+  /** Shows a file's details, which is looking at it when it's newly shared. */
+  function look(entry: LibraryEntry) {
+    setSelected(entry);
+    if (!entry.isNew) return;
+    saw(entry.path);
+    setListing((before) => before && { ...before, entries: before.entries.map((one) => (one.path === entry.path ? { ...one, isNew: false } : one)) });
+  }
+  /** Takes what somebody shares off the list. They still have it. */
+  async function leave(which: LibraryEntry[]) {
+    setProblem("");
+    setNotice("");
+    try {
+      for (const entry of which) await leaveSharedFile(entry.path);
+      setNotice(`Removed ${describe(which)} from Shared with me.`);
+      setChecked(new Set());
+    } catch (failure) {
+      setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t make that change.");
+    } finally {
+      setRefresh((value) => value + 1);
+      seen.current?.();
+    }
   }
   function toggle(entry: LibraryEntry) {
     setNotice("");
@@ -459,7 +543,7 @@ export default function FileBrowser({
   function toggleAll() {
     setNotice("");
     setChecked(
-      allChosen ? new Set() : new Set(entries.map((entry) => entry.path)),
+      allChosen ? new Set() : new Set(entries.filter(tickable).map((entry) => entry.path)),
     );
   }
   function start(action: EditAction, targets: LibraryEntry[]) {
@@ -478,7 +562,7 @@ export default function FileBrowser({
   // Rows picked up here are moving within My files; anything else held over the list is this
   // list's to take only if it carries files from outside the page.
   const holding = (event: DragEvent) =>
-    dragged ? "rows" : onDropFiles && event.dataTransfer.types.includes("Files") ? "files" : null;
+    dragged ? "rows" : onDropFiles && adding && event.dataTransfer.types.includes("Files") ? "files" : null;
   /** The folder whose row or path the pointer is on, if it's on one; anywhere else in the list is the folder on screen. */
   const folderUnder = (event: DragEvent): Target | null => {
     const folder = (event.target as Element).closest?.("[data-folder]")?.getAttribute("data-folder");
@@ -494,6 +578,10 @@ export default function FileBrowser({
   const rowsInto = (event: DragEvent) => {
     const under = folderUnder(event);
     if (!under || under.path === path || !dragged?.length) return null;
+    // What isn't theirs to take away is only copied, and nothing goes into a folder they can't change.
+    if (!copies(event) && !dragged.every(mayMove)) return null;
+    const into = entries.find((entry) => entry.path === under.path);
+    if (into && !mayTake(into)) return null;
     if (dragged.some((entry) => entry.path === under.path)) return null;
     if (copies(event)) return under;
     if (
@@ -509,7 +597,7 @@ export default function FileBrowser({
 
   function pickUp(event: DragEvent, entry: LibraryEntry) {
     // A ticked row brings everything else ticked with it; any other comes alone.
-    const rows = checked.has(entry.path) ? chosen : [entry];
+    const rows = (checked.has(entry.path) ? chosen : [entry]).filter(mayTake);
     event.dataTransfer.effectAllowed = "copyMove";
     // Not every browser starts a drag that carries nothing, though only this page reads it.
     event.dataTransfer.setData(
@@ -591,18 +679,29 @@ export default function FileBrowser({
     <>
       <div className="page-heading">
         <div className="page-title">
-          <h1>{favorites ? "Favorites" : nameOf(path)}</h1>
+          <h1>{favorites ? "Favorites" : sharedWithMe ? "Shared with me" : nameOf(path)}</h1>
           {path && listing && (
             <StarButton name={nameOf(path)} on={starred({ path, favorite: listing.favorite }, listing.starVersion)} size={22} onStar={(on) => changeStar(path, on)} />
           )}
-          {!path && !favorites && (
+          {listing?.owner && (
+            <>
+              <Whose owner={listing.owner} />
+              {listing.access === "view" && (
+                <span className="private-chip">
+                  <Eye size={15} />
+                  View only
+                </span>
+              )}
+            </>
+          )}
+          {!path && !favorites && !sharedWithMe && (
             <span className="private-chip">
               <Lock size={15} />
               Private
             </span>
           )}
         </div>
-        {!favorites && (
+        {adding && (
           <div className="heading-actions">
             <button
               className="button secondary refresh-button"
@@ -632,7 +731,7 @@ export default function FileBrowser({
         )}
       </div>
       {status}
-      {!favorites && (
+      {!favorites && !sharedWithMe && (
         <div className="library-summary">
           <span>
             <FolderOpen size={18} />
@@ -663,8 +762,8 @@ export default function FileBrowser({
       )}
       <div className="browser-layout">
         <section
-          className={`file-panel${dropping ? " dropping" : ""}${favorites ? " favorites" : ""}`}
-          aria-label={favorites ? "Favorites" : "File browser"}
+          className={`file-panel${dropping ? " dropping" : ""}${favorites ? " favorites" : ""}${sharedWithMe ? " shared-files" : ""}`}
+          aria-label={favorites ? "Favorites" : sharedWithMe ? "Shared with me" : "File browser"}
           aria-busy={loading || searching}
           onDragEnter={(event) => {
             const kind = holding(event);
@@ -714,22 +813,19 @@ export default function FileBrowser({
               <span>{banner}</span>
             </div>
           )}
-          {!favorites && (
+          {!favorites && !sharedWithMe && (
             <div className="file-toolbar">
               {/* Each folder above this one is somewhere to drop things too. */}
               <nav aria-label="Folder path" className="breadcrumbs">
                 <button
-                  data-folder={path ? "" : undefined}
+                  data-folder={path && !isShared(path) ? "" : undefined}
                   className={path && dropInto?.path === "" ? "drop-target" : undefined}
-                  onClick={() => navigate("")}
+                  onClick={() => (isShared(path) ? onShowShared?.() : navigate(""))}
                 >
-                  My files
+                  {rootOf(path)}
                 </button>
-                {path
-                  .split("/")
-                  .filter(Boolean)
-                  .map((part, index, parts) => {
-                    const folder = parts.slice(0, index + 1).join("/");
+                {crumbsOf(path)
+                  .map(({ name: part, path: folder }, index, parts) => {
                     const current = index === parts.length - 1;
                     return (
                       <span key={index}>
@@ -766,32 +862,38 @@ export default function FileBrowser({
             >
               <span>{chosen.length} selected</span>
               <div className="selection-actions">
-                <button
-                  className="row-action"
-                  onClick={() => start("copy", chosen)}
-                >
-                  <Copy size={15} />
-                  Copy to…
-                </button>
-                <button
-                  className="row-action"
-                  onClick={() => start("move", chosen)}
-                >
-                  <FolderInput size={15} />
-                  Move to…
-                </button>
-                <button
-                  className="row-action"
-                  onClick={() => {
-                    setNotice("");
-                    setSharing(chosen);
-                  }}
-                >
-                  <Link2 size={15} />
-                  Share…
-                </button>
+                {chosen.every(mayTake) && (
+                  <button
+                    className="row-action"
+                    onClick={() => start("copy", chosen)}
+                  >
+                    <Copy size={15} />
+                    Copy to…
+                  </button>
+                )}
+                {chosen.every(mayMove) && (
+                  <button
+                    className="row-action"
+                    onClick={() => start("move", chosen)}
+                  >
+                    <FolderInput size={15} />
+                    Move to…
+                  </button>
+                )}
+                {chosen.every((entry) => !entry.owner) && (
+                  <button
+                    className="row-action"
+                    onClick={() => {
+                      setNotice("");
+                      setSharing({ kind: "files", entries: chosen });
+                    }}
+                  >
+                    <UsersRound size={15} />
+                    Share…
+                  </button>
+                )}
                 {/* One name at a time: there is no one new name for several things. */}
-                {chosen.length === 1 && (
+                {chosen.length === 1 && chosen.every(mayMove) && (
                   <button
                     className="row-action"
                     onClick={() => start("rename", chosen)}
@@ -800,13 +902,21 @@ export default function FileBrowser({
                     Rename…
                   </button>
                 )}
-                <button
-                  className="row-action danger"
-                  onClick={() => start("delete", chosen)}
-                >
-                  <Trash2 size={15} />
-                  Delete
-                </button>
+                {chosen.every(mayMove) && (
+                  <button
+                    className="row-action danger"
+                    onClick={() => start("delete", chosen)}
+                  >
+                    <Trash2 size={15} />
+                    Delete
+                  </button>
+                )}
+                {chosen.every((entry) => entry.leaves) && (
+                  <button className="row-action danger" onClick={() => void leave(chosen)}>
+                    <CircleMinus size={15} />
+                    Remove from Shared with me
+                  </button>
+                )}
                 <button
                   className="icon-button"
                   aria-label="Clear selection"
@@ -850,8 +960,8 @@ export default function FileBrowser({
           )}
           {error ? (
             <div className="empty-state" role="alert">
-              {favorites ? <Star size={36} /> : <FolderOpen size={36} />}
-              <h2>{favorites ? "Couldn’t open your favorites" : "Couldn’t open this folder"}</h2>
+              {favorites ? <Star size={36} /> : sharedWithMe ? <Users size={36} /> : <FolderOpen size={36} />}
+              <h2>{favorites ? "Couldn’t open your favorites" : sharedWithMe ? "Couldn’t open Shared with me" : "Couldn’t open this folder"}</h2>
               <p>{error}</p>
               <div className="empty-actions">
                 <button
@@ -863,9 +973,9 @@ export default function FileBrowser({
                 {path && (
                   <button
                     className="button secondary"
-                    onClick={() => navigate("")}
+                    onClick={() => (isShared(path) ? onShowShared?.() : navigate(""))}
                   >
-                    Back to My files
+                    Back to {rootOf(path)}
                   </button>
                 )}
               </div>
@@ -901,6 +1011,11 @@ export default function FileBrowser({
             <div className="empty-state">
               <Star size={38} />
               <h2>No favorites yet</h2>
+            </div>
+          ) : entries.length === 0 && sharedWithMe ? (
+            <div className="empty-state">
+              <Users size={38} />
+              <h2>Nothing’s shared with you yet</h2>
             </div>
           ) : entries.length === 0 ? (
             <div className="empty-state">
@@ -940,12 +1055,10 @@ export default function FileBrowser({
               <table>
                 <thead>
                   <tr>
-                    {(["name", "modified", "size"] as const).map((value) => {
+                    {(sharedWithMe ? (["name", "owner", "modified", "size"] as const) : (["name", "modified", "size"] as const)).map((value) => {
                       const sortButton = (
                         <button onClick={() => changeSort(value)}>
-                          {value === "modified"
-                            ? "Date modified"
-                            : value[0].toUpperCase() + value.slice(1)}
+                          {SORTS[value]}
                           {sort === value && <SortArrow size={13} />}
                         </button>
                       );
@@ -963,18 +1076,20 @@ export default function FileBrowser({
                         >
                           {value === "name" ? (
                             <div className="name-head">
-                              <input
-                                type="checkbox"
-                                className="check-box"
-                                aria-label="Select everything shown"
-                                checked={allChosen}
-                                ref={(box) => {
-                                  if (box)
-                                    box.indeterminate =
-                                      chosen.length > 0 && !allChosen;
-                                }}
-                                onChange={toggleAll}
-                              />
+                              {ticking && (
+                                <input
+                                  type="checkbox"
+                                  className="check-box"
+                                  aria-label="Select everything shown"
+                                  checked={allChosen}
+                                  ref={(box) => {
+                                    if (box)
+                                      box.indeterminate =
+                                        chosen.length > 0 && !allChosen;
+                                  }}
+                                  onChange={toggleAll}
+                                />
+                              )}
                               {sortButton}
                             </div>
                           ) : (
@@ -994,13 +1109,16 @@ export default function FileBrowser({
                     // reader hears, and it replaces the location written under the name.
                     const where = foundIn(entry);
                     const called = where ? `${entry.name}, in ${where}` : entry.name;
+                    // Beside one's own, whose it is. On Shared with me that has a column, and is under the name only where
+                    // there's no room for one; in a folder somebody shares it's said over them all.
+                    const whose = favorites || sharedWithMe ? entry.owner : null;
                     return (
                     <tr
                       key={entry.path}
                       data-path={entry.path}
                       data-folder={entry.isDirectory ? entry.path : undefined}
                       // Picked up to put in a folder here or above, as a Move to… or Copy to… would.
-                      draggable={!moving}
+                      draggable={!moving && !sharedWithMe && mayTake(entry)}
                       onDragStart={(event) => pickUp(event, entry)}
                       onDragEnd={letGo}
                       className={
@@ -1014,15 +1132,18 @@ export default function FileBrowser({
                     >
                       <td>
                         <div className="name-cell">
-                          <label className="check">
-                            <input
-                              type="checkbox"
-                              className="check-box"
-                              aria-label={`Select ${called}`}
-                              checked={checked.has(entry.path)}
-                              onChange={() => toggle(entry)}
-                            />
-                          </label>
+                          {ticking && (
+                            <label className="check">
+                              <input
+                                type="checkbox"
+                                className="check-box"
+                                aria-label={`Select ${called}`}
+                                checked={checked.has(entry.path)}
+                                disabled={!tickable(entry)}
+                                onChange={() => toggle(entry)}
+                              />
+                            </label>
+                          )}
                           <button
                             className="file-name"
                             aria-label={
@@ -1033,7 +1154,7 @@ export default function FileBrowser({
                             onClick={() =>
                               entry.isDirectory
                                 ? navigate(entry.path)
-                                : setSelected(entry)
+                                : look(entry)
                             }
                           >
                             <span
@@ -1041,15 +1162,30 @@ export default function FileBrowser({
                             >
                               <FileIcon entry={entry} />
                             </span>
-                            {foundIn(entry) ? (
+                            {entry.isNew && <NewMark />}
+                            {where || whose ? (
                               <span className="found-name">
                                 <span>{entry.name}</span>
-                                <span className="found-in">
-                                  <bdi>{foundIn(entry)}</bdi>
+                                <span className="found-where">
+                                  {whose && <Whose owner={whose} />}
+                                  {where && (
+                                    <span className="found-in">
+                                      <bdi>{where}</bdi>
+                                    </span>
+                                  )}
                                 </span>
                               </span>
                             ) : (
                               <span>{entry.name}</span>
+                            )}
+                            {entry.people && entry.people.length > 0 && (
+                              <UsersRound
+                                size={15}
+                                className="shared-mark"
+                                aria-label={`Shared with ${nameTogether(entry.people)}`}
+                              >
+                                <title>{`Shared with ${nameTogether(entry.people)}`}</title>
+                              </UsersRound>
                             )}
                             {shared.has(entry.path) && (
                               <Link2
@@ -1064,6 +1200,7 @@ export default function FileBrowser({
                           <StarButton name={called} on={starred(entry, entriesStarVersion)} onStar={(on) => changeStar(entry.path, on)} />
                         </div>
                       </td>
+                      {sharedWithMe && <td className="owner-cell">{entry.owner && <Whose owner={entry.owner} />}</td>}
                       <td className="date-cell">
                         {dateFormat.format(new Date(entry.modifiedAt))}
                       </td>
@@ -1086,14 +1223,16 @@ export default function FileBrowser({
                             <ChevronRight size={17} />
                           </button>
                         ) : (
-                          <a
-                            className="icon-button"
-                            href={downloadUrl(entry.path)}
-                            download
-                            aria-label={`Download ${called}`}
-                          >
-                            <ArrowDownToLine size={17} />
-                          </a>
+                          mayTake(entry) && (
+                            <a
+                              className="icon-button"
+                              href={downloadUrl(entry.path)}
+                              download
+                              aria-label={`Download ${called}`}
+                            >
+                              <ArrowDownToLine size={17} />
+                            </a>
+                          )
                         )}
                       </td>
                     </tr>
@@ -1150,8 +1289,14 @@ export default function FileBrowser({
               <dd>{formatSize(selected.size)}</dd>
               <dt>Modified</dt>
               <dd>{new Date(selected.modifiedAt).toLocaleString()}</dd>
+              {selected.owner && (
+                <>
+                  <dt>Shared by</dt>
+                  <dd>{selected.owner.name}</dd>
+                </>
+              )}
               <dt>Location</dt>
-              <dd className="detail-path">{selected.path}</dd>
+              <dd className="detail-path">{readable(selected.path)}</dd>
             </dl>
             <div className="details-buttons">
               {selected.preview && (
@@ -1163,51 +1308,67 @@ export default function FileBrowser({
                   {selected.preview === "page" ? "Open" : "Preview"}
                 </button>
               )}
-              <a
-                className="button primary"
-                href={downloadUrl(selected.path)}
-                download
-              >
-                <ArrowDownToLine size={16} />
-                Download file
-              </a>
+              {mayTake(selected) && (
+                <a
+                  className="button primary"
+                  href={downloadUrl(selected.path)}
+                  download
+                >
+                  <ArrowDownToLine size={16} />
+                  Download file
+                </a>
+              )}
             </div>
             <div className="details-actions">
-              <button
-                className="row-action"
-                onClick={() => setSharing([selected])}
-              >
-                <Link2 size={15} />
-                {shared.has(selected.path) ? "Shared…" : "Share…"}
-              </button>
-              <button
-                className="row-action"
-                onClick={() => start("copy", [selected])}
-              >
-                <Copy size={15} />
-                Copy to…
-              </button>
-              <button
-                className="row-action"
-                onClick={() => start("move", [selected])}
-              >
-                <FolderInput size={15} />
-                Move to…
-              </button>
-              <button
-                className="row-action"
-                onClick={() => start("rename", [selected])}
-              >
-                <Pencil size={15} />
-                Rename…
-              </button>
-              <button
-                className="row-action danger"
-                onClick={() => start("delete", [selected])}
-              >
-                <Trash2 size={15} />
-                Delete
-              </button>
+              {!selected.owner && (
+                <button
+                  className="row-action"
+                  onClick={() => setSharing({ kind: "files", entries: [selected] })}
+                >
+                  <UsersRound size={15} />
+                  {shared.has(selected.path) || selected.people?.length ? "Shared…" : "Share…"}
+                </button>
+              )}
+              {mayTake(selected) && (
+                <button
+                  className="row-action"
+                  onClick={() => start("copy", [selected])}
+                >
+                  <Copy size={15} />
+                  Copy to…
+                </button>
+              )}
+              {mayMove(selected) && (
+                <>
+                  <button
+                    className="row-action"
+                    onClick={() => start("move", [selected])}
+                  >
+                    <FolderInput size={15} />
+                    Move to…
+                  </button>
+                  <button
+                    className="row-action"
+                    onClick={() => start("rename", [selected])}
+                  >
+                    <Pencil size={15} />
+                    Rename…
+                  </button>
+                  <button
+                    className="row-action danger"
+                    onClick={() => start("delete", [selected])}
+                  >
+                    <Trash2 size={15} />
+                    Delete
+                  </button>
+                </>
+              )}
+              {selected.leaves && (
+                <button className="row-action danger" onClick={() => void leave([selected])}>
+                  <CircleMinus size={15} />
+                  Remove from Shared with me
+                </button>
+              )}
             </div>
           </aside>
         )}
@@ -1217,27 +1378,29 @@ export default function FileBrowser({
         index={viewIndex < 0 ? null : viewIndex}
         onIndex={view}
         src={(entry) => fileUrl(entry.path)}
-        download={(entry) => downloadUrl(entry.path)}
+        download={taking ? (entry) => downloadUrl(entry.path) : null}
         pages={pages}
-        comments={ownComments}
+        comments={comments}
       />
-      <ShareDialog
-        entries={sharing}
-        isAdmin={isAdmin}
-        onClose={() => setSharing(null)}
-        onChanged={() => setLinksChanged((value) => value + 1)}
-        onShowLinks={() => {
-          setSharing(null);
-          onShowLinks?.();
-        }}
-        onOpenSettings={
-          onOpenSettings &&
-          (() => {
+      {sharing && (
+        <ShareWith
+          what={sharing}
+          isAdmin={isAdmin}
+          onClose={() => setSharing(null)}
+          onChanged={() => setLinksChanged((value) => value + 1)}
+          onShowLinks={() => {
             setSharing(null);
-            onOpenSettings();
-          })
-        }
-      />
+            onShowLinks?.();
+          }}
+          onOpenSettings={
+            onOpenSettings &&
+            (() => {
+              setSharing(null);
+              onOpenSettings();
+            })
+          }
+        />
+      )}
       <EditDialog
         edit={edit}
         from={path}

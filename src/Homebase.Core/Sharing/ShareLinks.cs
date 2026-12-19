@@ -28,6 +28,14 @@ public static class ShareAccessNames
         _ => "view"
     };
 
+    /// <summary>What was kept of one. A word from a newer version is taken as the least there is.</summary>
+    public static ShareAccess Kept(string name) => name switch
+    {
+        "comment" => ShareAccess.Comment,
+        "edit" => ShareAccess.Edit,
+        _ => ShareAccess.View
+    };
+
     /// <summary>What a request asked for. Nothing said is only to look: a link never gets more than was chosen.</summary>
     public static ShareAccess Parse(string? name) => name?.Trim().ToLowerInvariant() switch
     {
@@ -301,7 +309,7 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         null,
         JsonSerializer.Deserialize<string[]>(reader.GetString(3)) ?? [],
         // A word this version doesn't know, from a newer one, is taken as the least a link can do.
-        reader.GetString(4) switch { "comment" => ShareAccess.Comment, "edit" => ShareAccess.Edit, _ => ShareAccess.View },
+        ShareAccessNames.Kept(reader.GetString(4)),
         DateTimeOffset.Parse(reader.GetString(5)));
 
     private static void SetAccess(SqliteConnection connection, SqliteTransaction transaction, string id, ShareAccess access)

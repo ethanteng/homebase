@@ -31,6 +31,8 @@ final class AppModel {
     private(set) var opening: Opening?
     /// The downloaded file Quick Look is showing.
     var preview: URL?
+    /// The same, of a file that's shared with the person only to look at.
+    var looking: LookOnly?
     /// Why the last file couldn't be opened.
     var openingFailure: String?
     /// The person's mail, when mail is turned on for them here (docs/mail.md, The iPhone app).
@@ -62,6 +64,9 @@ final class AppModel {
     @ObservationIgnored private var listings: [String: DirectoryListing] = [:]
     /// The favorites as they were last time they were asked for, to show while they're asked for again.
     @ObservationIgnored private(set) var lastFavorites: DirectoryListing?
+    @ObservationIgnored private(set) var lastShared: DirectoryListing?
+    /// What's shared that has been looked at here.
+    private var seen: Set<String> = []
     /// What the host is being told of each favorite, one thing after another, so the last said of it is what it keeps.
     @ObservationIgnored private var starring: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var openTask: Task<Void, Never>?
@@ -409,6 +414,54 @@ final class AppModel {
         }
     }
 
+    /// What other people here share with the person, as if it were in one folder.
+    func sharedFiles() async throws -> DirectoryListing {
+        guard let client else { throw CancellationError() }
+        do {
+            let asking = stars.asking()
+            let entries = try await client.sharedFiles()
+            guard self.client?.token == client.token else { throw CancellationError() }
+            stars.learn(entries, since: asking)
+            let listing = DirectoryListing(path: "", entries: entries, skippedCount: 0)
+            lastShared = listing
+            // More than was known of: it's counted again, for the marks.
+            if entries.count(where: { $0.isNew == true }) != newFiles { Task { await notes?.readNew() } }
+            return listing
+        } catch UncloudError.signedOut(let message) {
+            if self.client?.token == client.token { sessionEnded(message) }
+            throw CancellationError()
+        }
+    }
+
+    /// How many files and folders are newly shared. An Uncloud that doesn't have them in the number on the icon says it by itself.
+    var newFiles: Int { PhoneBadge.shared.counts?.files ?? notes?.newlyShared.files ?? 0 }
+
+    /// Something newly shared has been looked at, or what's in it has: it isn't new here at once, or to the host from now on.
+    /// Shared again after it stopped being, it's known by something else.
+    func see(_ path: String) {
+        let top = SharedAddress.top(of: path)
+        guard let client, seen.insert(top).inserted else { return }
+        Task {
+            // If it can't be said, it's said the next time it's looked at.
+            do { try await client.sawSharedFile(top) } catch { seen.remove(top) }
+            await notes?.readNew(afterChange: true)
+        }
+    }
+
+    /// Whether something's been shared since the person last looked.
+    func isNew(_ entry: LibraryEntry) -> Bool { entry.isNew == true && !seen.contains(entry.path) }
+
+    /// Has something that's somebody else's off the list.
+    func leave(_ entry: LibraryEntry) async throws {
+        guard let client else { return }
+        do {
+            try await client.leaveSharedFile(entry.path)
+            await notes?.readNew(afterChange: true)
+        } catch UncloudError.signedOut(let message) {
+            if self.client?.token == client.token { sessionEnded(message) }
+        }
+    }
+
     /// Makes a file or folder a favorite, or no longer one: here at once, and on the host in its turn.
     func favorite(_ path: String, _ on: Bool) {
         guard let client else { return }
@@ -450,6 +503,8 @@ final class AppModel {
     private func forgetListings() {
         listings = [:]
         lastFavorites = nil
+        lastShared = nil
+        seen = []
         stars = FileStars()
         starFailure = nil
         starring = [:]
@@ -458,7 +513,14 @@ final class AppModel {
     /// Opens a file in Quick Look, downloading it first unless it's here already and unchanged.
     func open(_ entry: LibraryEntry) {
         guard let client else { return }
-        open(entry, by: client.downloadRequest(for: entry.path))
+        if entry.isNew == true { see(entry.path) }
+        if entry.canDownload { return open(entry, by: client.downloadRequest(for: entry.path)) }
+        // Only to look at, it's as the host shows it, which it can with the kinds that run nothing.
+        guard let preview = entry.preview, preview != "page" else {
+            openingFailure = String(localized: "\(entry.owner?.name ?? "") shared this only to look at, and it can’t be shown here.")
+            return
+        }
+        open(entry, by: client.viewRequest(for: entry.path))
     }
 
     /// The same, of a file attached to somebody else's note, which isn't in My files: by what the note's editor says to ask
@@ -474,20 +536,20 @@ final class AppModel {
         openingFailure = nil
         let cache = self.cache(for: account)
         if let file = cache.file(for: entry) {
-            preview = file
+            show(file, of: entry)
             return
         }
         opening = Opening(entry: entry, expected: entry.size)
         let transfers = self.transfers
         openTask = Task {
             do {
-                let downloaded = try await transfers.download(request, expectedBytes: entry.size) { received, expected in
+                let downloaded = try await transfers.downloadWithName(request, expectedBytes: entry.size) { received, expected in
                     Task { @MainActor in self.progress(of: entry, received: received, expected: expected) }
                 }
-                let file = try cache.keep(downloaded, for: entry)
+                let file = try cache.keep(downloaded.file, for: entry, name: entry.canDownload ? nil : downloaded.name)
                 guard !Task.isCancelled, opening?.entry == entry else { return }
                 opening = nil
-                preview = file
+                show(file, of: entry)
             } catch is CancellationError {
             } catch UncloudError.signedOut(let message) {
                 sessionEnded(message)
@@ -497,6 +559,10 @@ final class AppModel {
                 openingFailure = error.localizedDescription
             }
         }
+    }
+
+    private func show(_ file: URL, of entry: LibraryEntry) {
+        if entry.canDownload { preview = file } else { looking = LookOnly(file: file, name: entry.name) }
     }
 
     /// Opens a file by where it is, as a link in a note names one.

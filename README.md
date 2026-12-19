@@ -65,6 +65,8 @@ plugged into it.
   [Notes](#notes).
 - Keep to-do lists, and see on one page what's to be done on which day, whether it's in a list or in a
   checklist in the middle of a note. See [To-dos](#to-dos).
+- Share files, folders, notes and to-do lists with the other people on your Uncloud, to look at, comment on or
+  change. See [Share files with people here](#share-files-with-people-here).
 - Share files and folders with anyone by link, as a Viewer, a Commenter or an Editor, and turn a link
   off whenever you like. Nobody needs an account to open one.
 - See how much room is left on the host at a glance, on every page.
@@ -84,9 +86,8 @@ plugged into it.
   start up again by itself after a power cut. A laptop still sleeps when its lid is closed. Uncloud
   starts again by itself after a restart, but with FileVault on, as it usually is, only once
   somebody has signed in at the Mac. **Settings** says what could stop the host staying on.
-- **Only notes, notebooks and to-do lists are shared between people's spaces**, and there are no storage
-  limits per person. You can [share other files by link](#share-files-by-link), and a folder on the host
-  can be shared for others to add from.
+- **There are no storage limits per person**, and a folder somebody shares with you doesn't sync with your
+  computers: only your own files do.
 - **Offsite backup is a trial.** Joining needs an invite code. Otherwise Uncloud keeps one copy of
   everything. [Set up a backup](#keeping-your-files-safe).
 - **No Google Drive, iCloud, Evernote or Notion sign-in.** For Google Drive and iCloud, download your
@@ -401,11 +402,36 @@ delete it, and right to skip one that repeats. Swipe a list left to archive it. 
 A list is a file in a **To-dos** folder in **My files**, as a note is. To-dos in no list are in one there too,
 called **To-dos**. There are no reminders yet, and no giving a to-do to somebody.
 
+### Share files with people here
+
+To share files or folders with somebody else on your Uncloud, tick them in **My files** (or open a file's
+details) and choose **Share…**. Everybody is listed, and for each you choose:
+
+- **Viewer**: they can look, and download nothing. What Uncloud can't show, such as a zip, they can't open.
+- **Commenter**: they can also comment on files.
+- **Editor**: they can also download, and change notes and pages. In a folder they can do all that you can: add
+  files and folders, and rename, move and delete what's there.
+
+What's shared with you is under **Shared with me**, below **My files**, with whose each thing is and a number for
+how many you haven't looked at. Click a star to have one in your **Favorites**. In the iPhone app, **Shared with Me**
+is above your files, and holding a file or folder of your own has **Share…**.
+
+Good to know:
+
+- There's one copy, in its owner's space, and what an Editor adds is the owner's and takes up their room.
+- The shared folder itself is its owner's to rename, move or delete.
+- What an Editor deletes goes to the owner's **Trash**, for them to restore.
+- **Copy to…** and **Move to…** go between your files and a folder you can edit. Whatever you move, whoever had it
+  keeps the original in their **Trash**.
+- Tick something and choose **Remove from Shared with me** to take it off your list. Its owner still has it.
+- A share goes with a file that's moved or renamed in Uncloud, and ends when it's deleted.
+- Notes, notebooks and to-do lists are in **Notes** and **To-dos** for whoever has them, wherever you share them from.
+
 ### Share files by link
 
-To let somebody see files of yours, such as holiday photos for a grandparent, tick them in **My
-files** (or open a file's details) and choose **Share…**. Then choose what people with the link can
-do, as in Google Docs:
+To let somebody without an account see files of yours, such as holiday photos for a grandparent, tick them in **My
+files** (or open a file's details) and choose **Share…**. Beside **Anyone with the link**, choose what people with it
+can do, as in Google Docs:
 
 - **Viewer**: look at them in their browser. Photos, videos, music, PDFs, text files and notes and
   pages from Evernote and Notion open on the page; other kinds of file are listed but can't be opened.
@@ -419,12 +445,12 @@ do, as in Google Docs:
   meanwhile, their version is kept as a copy beside it instead of saving over yours. An editor can't
   add, rename or delete files.
 
-Click **Create link**, then **Copy link**, and send it however you like. Whoever has it can open it
+Click **Copy link**, and send it however you like. Whoever has it can open it
 without an account. A link to a folder shows everything in it, including what you add later. Things
 ticked together share one link.
 
 **Shared links**, in the sidebar, lists every link you've made. From there, or from **Share…** again,
-you can copy a link, change what it allows, or click **Stop sharing**, after which it stops working
+you can copy a link, change what it allows, or turn it off, after which it stops working
 straight away. Something you've shared has a small link beside its name in **My files**.
 
 **Comments.** The first time somebody with a link comments, they're asked for their name, and their
@@ -767,8 +793,8 @@ still to come.
 **Who can see what:**
 
 - In Uncloud, each person's files are visible only to them, and to whoever they share something with:
-  a note, a notebook or a to-do list with [people here](#share-notes-and-lists-with-people-here), or
-  files by link. That includes the people who look
+  [files](#share-files-with-people-here) or [notes and lists](#share-notes-and-lists-with-people-here) with people
+  here, or files by link. That includes the people who look
   after Uncloud: they manage accounts, but can't browse anyone else's files. They can give someone
   a new password, but that signs the person out, so they'd notice.
 - Files you [share by link](#share-files-by-link) can be opened by anyone who has the link, without

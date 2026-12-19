@@ -209,8 +209,8 @@ export async function leaveShared(path: string, account: string): Promise<void> 
   await ownApi(`/notes/shared?${at(path)}`, { method: "DELETE", headers: { "X-Homebase-User": account } });
 }
 
-/** How much is shared that's yet to be looked at, in Notes and in To-dos. */
-export const listNew = (signal?: AbortSignal) => ownApi<{ notes: number; lists: number }>("/notes/shared/new", { signal });
+/** How much is shared that's yet to be looked at, in Notes, in To-dos and among files. */
+export const listNew = (signal?: AbortSignal) => ownApi<{ notes: number; lists: number; files?: number }>("/notes/shared/new", { signal });
 
 /** Somebody else here, and what they can do with something that's being shared. */
 export interface PersonShare {

@@ -7,7 +7,7 @@ namespace Homebase.Core.Sharing;
 /// star, and the folders apps are kept out of. It goes with the file when it's moved or renamed here, and most of it ends
 /// when the file is deleted.
 /// </summary>
-public sealed class FileFollowers(ShareLinks links, ShareComments comments, NoteShares shares, FileFavorites favorites, ConnectedApps apps)
+public sealed class FileFollowers(ShareLinks links, ShareComments comments, NoteShares shares, FileShares files, FileFavorites favorites, ConnectedApps apps)
 {
     /// <summary>A turn at moving or deleting this account's files, held until everything has followed (<see cref="FileFavorites.TurnAsync"/>).</summary>
     public Task<IDisposable> TurnAsync(string ownerId, CancellationToken cancellationToken) => favorites.TurnAsync(ownerId, cancellationToken);
@@ -19,6 +19,7 @@ public sealed class FileFollowers(ShareLinks links, ShareComments comments, Note
         links.Follow(ownerId, moved);
         comments.Follow(ownerId, moved);
         shares.Follow(ownerId, moved);
+        files.Follow(ownerId, moved);
         favorites.Follow(ownerId, moved);
     }
 
@@ -31,6 +32,7 @@ public sealed class FileFollowers(ShareLinks links, ShareComments comments, Note
         links.Forget(ownerId, deleted);
         comments.Forget(ownerId, deleted);
         shares.Forget(ownerId, deleted);
+        files.Forget(ownerId, deleted);
         favorites.Forget(ownerId, deleted);
     }
 
@@ -39,7 +41,7 @@ public sealed class FileFollowers(ShareLinks links, ShareComments comments, Note
     /// by a link or because it's shared with them, or has commented on it, or on something in it.
     /// </summary>
     public bool HasMore(string ownerId, string path) =>
-        links.Reaching(ownerId, path).Count > 0 || shares.By(ownerId).Any(share => Within(path, share.Path)) || HasItsOwn(ownerId, path);
+        links.Reaching(ownerId, path).Count > 0 || Shared(ownerId).Any(shared => Within(path, shared)) || HasItsOwn(ownerId, path);
 
     /// <summary>
     /// Whether any of that is of the thing itself, or of something in it, and so ends with it. A folder it's in that's
@@ -47,8 +49,12 @@ public sealed class FileFollowers(ShareLinks links, ShareComments comments, Note
     /// </summary>
     public bool HasItsOwn(string ownerId, string path) =>
         links.List(ownerId).Any(link => link.Paths.Any(shared => Within(shared, path)))
-        || shares.By(ownerId).Any(share => Within(share.Path, path))
+        || Shared(ownerId).Any(shared => Within(shared, path))
         || comments.Any(ownerId, path);
+
+    /// <summary>What this account shares with people here, from Notes and from My files.</summary>
+    private IEnumerable<string> Shared(string ownerId) =>
+        shares.By(ownerId).Select(share => share.Path).Concat(files.By(ownerId).Select(share => share.Path));
 
     /// <summary>Whether anybody can see something of this account's by a link, to it or to a folder it's in.</summary>
     public bool IsLinked(string ownerId, string path) => links.Reaching(ownerId, path).Count > 0;

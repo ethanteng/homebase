@@ -24,14 +24,15 @@ internal static class ReminderEndpoints
         app.MapDelete("/api/reminders/device", (CurrentUser user, ReminderDevices devices) =>
             Results.Ok(new { removed = devices.Forget(user.Token) }));
 
-        // The number for the phone asking, of what it's told of and the person hasn't looked at since.
-        app.MapGet("/api/badge", (CurrentUser user, Badge badge) => Results.Ok(badge.For(user.Account, user.Token)));
+        // The number for the phone asking, of what it's told of and the person hasn't looked at since. Files that are shared
+        // are in it for an app that says it shows them.
+        app.MapGet("/api/badge", (bool? files, CurrentUser user, Badge badge) => Results.Ok(badge.For(user.Account, user.Token, files == true)));
 
         // They've looked at Mail, Chat or Calendar, here or in the web app. It answers with what the number is then.
-        app.MapPost("/api/badge/looked", (Looked request, CurrentUser user, Badge badge) =>
+        app.MapPost("/api/badge/looked", (Looked request, bool? files, CurrentUser user, Badge badge) =>
         {
             badge.Looked(user.Id, request.Section);
-            return Results.Ok(badge.For(user.Account, user.Token));
+            return Results.Ok(badge.For(user.Account, user.Token, files == true));
         });
     }
 }

@@ -37,16 +37,15 @@ public sealed record PersonShare(string Id, string Name, ShareAccess? Access, Sh
 /// <param name="Address">What it's known by to the person.</param>
 /// <param name="Notebook">The notebook it's in, when that's shared with them too.</param>
 public sealed record ReachedPage(
-    UserAccount Owner, UserWorkspace Workspace, string Path, string Address, ShareAccess Access, NoteShare Share, string? Notebook)
+    UserAccount Owner, UserWorkspace Workspace, string Path, string Address, ShareAccess Access, NoteShare Share, NoteShare? Notebook)
 {
     /// <summary>
-    /// Whether a file the page names can be had along with it: what's beside the page and its own, as a shared link has it,
-    /// and whatever's in its notebook when that's shared. A folder of a whole other app's notes, which notes straight in it
-    /// have for a notebook, holds other notebooks too, so being in there isn't enough.
+    /// What its notebook lets the person do with something in there, or null when it's not in one that's shared. A folder of
+    /// a whole other app's notes, which notes straight in it have for a notebook, holds other notebooks too, so being in
+    /// there isn't enough.
     /// </summary>
-    public async Task<bool> HoldsAsync(string file, CancellationToken cancellationToken) =>
-        (Notebook?.Contains('/') == true && PageSource.Inside(file, Notebook))
-        || await Workspace.Library.HoldsBesidePageAsync(Path, file, cancellationToken);
+    internal ShareAccess? InNotebook(string path) =>
+        Notebook is { } book && book.Path.Contains('/') && PageSource.Inside(path, book.Path) ? book.Access : null;
 
     public bool CanEdit => Access == ShareAccess.Edit;
     public bool CanComment => Access >= ShareAccess.Comment;
@@ -225,9 +224,41 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
                     throw new LibraryException(need == ShareAccess.Comment ? $"{sharer.Owner.Name} hasn’t shared this for comments."
                         : $"{sharer.Owner.Name} shared this only to look at.", "forbidden");
                 return new ReachedPage(sharer.Account, sharer.Workspace, path,
-                    alone is not null ? Address(alone) : $"{Address(book!)}{path[book!.Path.Length..]}", access, alone ?? book!, book?.Path);
+                    alone is not null ? Address(alone) : $"{Address(book!)}{path[book!.Path.Length..]}", access, alone ?? book!, book);
             }
         throw NotShared();
+    }
+
+    /// <summary>
+    /// What the person can do with each file a page of somebody else's names, by where it is, or null for one they don't have
+    /// along with it. What's the page's own is theirs as the page is, and whatever else is in a notebook that's shared as that is.
+    /// </summary>
+    public async Task<Func<string, ShareAccess?>> FilesOfAsync(ReachedPage page, CancellationToken cancellationToken)
+    {
+        var own = await FoldersOfAsync(page, cancellationToken);
+        return file => own.Any(folder => PageSource.Inside(file, folder)) ? page.Access : page.InNotebook(file);
+    }
+
+    /// <summary>Whether a folder beside a page of somebody else's goes along when the person gives the page another name.</summary>
+    public async Task<Func<string, bool>> TakesAlongAsync(ReachedPage page, CancellationToken cancellationToken)
+    {
+        var own = await FoldersOfAsync(page, cancellationToken);
+        return folder => own.Contains(folder) || page.InNotebook(folder) == ShareAccess.Edit;
+    }
+
+    /// <summary>
+    /// The folders beside a page of somebody else's that are its own. One that's so only because the page links into it has to
+    /// be known for it from before anybody else could have typed that, or an editor could have any folder of its owner's by
+    /// calling the note what that's called. It's known from when its owner shared it (<see cref="SettleAsync"/>), or now, when
+    /// the page is still as it was brought in.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> FoldersOfAsync(ReachedPage page, CancellationToken cancellationToken)
+    {
+        var (kept, linked, untouched) = await page.Workspace.Library.FoldersOfAsync(page.Path, cancellationToken);
+        var known = linked.Where(folder => shares.Owns(page.Owner.Id, folder)).ToArray();
+        if (known.Length == linked.Count || !untouched) return [.. kept, .. known];
+        shares.Own(page.Owner.Id, linked);
+        return [.. kept, .. linked];
     }
 
     /// <summary>Whether there's a page there, named in the one way its path is written and no other that leads to it.</summary>
@@ -339,14 +370,22 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     {
         var mine = shares.By(me.Id);
         var book = kind == NoteShareKind.Note ? NotesService.Whereabouts(path)?.Notebook : null;
+        return Others(users, me).Select(person => new PersonShare(person.Id, person.Name,
+            mine.FirstOrDefault(share => share.PersonId == person.Id && share.Path == path)?.Access,
+            book is null ? null : mine.FirstOrDefault(share => share.PersonId == person.Id && share.Path == book)?.Access)).ToArray();
+    }
+
+    /// <summary>
+    /// Everybody else here, for sharing something with, by name. Two people can have the same one, and then each is told
+    /// apart by the one they sign in with.
+    /// </summary>
+    internal static IReadOnlyList<NoteOwner> Others(UserStore users, UserAccount me)
+    {
         var others = users.List().Where(user => user.IsActive && user.Id != me.Id).ToArray();
-        // Two people can have the same name, and then each is told apart by the one they sign in with.
         var twice = others.GroupBy(user => user.DisplayName, StringComparer.OrdinalIgnoreCase).Where(same => same.Count() > 1)
             .Select(same => same.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return others.OrderBy(user => user.DisplayName, StringComparer.OrdinalIgnoreCase).Select(user => new PersonShare(user.Id,
-            twice.Contains(user.DisplayName) ? $"{user.DisplayName} ({user.Username})" : user.DisplayName,
-            mine.FirstOrDefault(share => share.PersonId == user.Id && share.Path == path)?.Access,
-            book is null ? null : mine.FirstOrDefault(share => share.PersonId == user.Id && share.Path == book)?.Access)).ToArray();
+        return others.OrderBy(user => user.DisplayName, StringComparer.OrdinalIgnoreCase).Select(user => new NoteOwner(user.Id,
+            twice.Contains(user.DisplayName) ? $"{user.DisplayName} ({user.Username})" : user.DisplayName)).ToArray();
     }
 
     /// <summary>Shares something of the person's with somebody here, changes what they can do with it, or stops.</summary>
@@ -360,9 +399,25 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
         {
             if (personId is null || personId == me.Id || users.Find(personId) is not { IsActive: true })
                 throw new LibraryException("That person isn’t here any more.", "not_found");
+            await SettleAsync(what, kind, cancellationToken);
             shares.Share(me.Id, personId, what, kind, level);
         }
         return People(what, kind);
+    }
+
+    /// <summary>
+    /// Keeps which folders are a note's own before anybody else has it, or each note's in a notebook, while the person is the
+    /// only one who can have written what it links to. Of one that's shared already, it stays as it was known then, whatever
+    /// can be done with it now: whoever it's only for looking at may have been able to change it before.
+    /// </summary>
+    private async Task SettleAsync(string path, NoteShareKind kind, CancellationToken cancellationToken)
+    {
+        if (kind == NoteShareKind.List) return;
+        var shared = shares.By(me.Id).Select(share => share.Path).ToHashSet(StringComparer.Ordinal);
+        foreach (var note in kind == NoteShareKind.Note ? [path] : await Own.PathsInAsync(path, cancellationToken))
+            if (!shared.Contains(note) && !(NotesService.Whereabouts(note)?.Notebook is { } book && shared.Contains(book))
+                && await workspaces.For(me).Library.FoldersOfAsync(note, cancellationToken) is { Linked.Count: > 0 } folders)
+                shares.Own(me.Id, folders.Linked);
     }
 
     /// <summary>Whether a page or a notebook of the person's is shared with anybody here, by itself or with the notebook it's in.</summary>

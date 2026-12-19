@@ -62,6 +62,8 @@ struct SignedInView: View {
             Tab("Files", systemImage: "folder", value: Shown.files) {
                 FilesView(account: account)
             }
+            // What other people here have shared that's yet to be looked at, as Notes' is.
+            .badge(model.newFiles)
             if let notes = model.notes {
                 Tab("Notes", systemImage: "note.text", value: Shown.notes) {
                     NotesScreen(notes: notes)
@@ -92,6 +94,7 @@ struct SignedInView: View {
         .tabViewStyle(.sidebarAdaptable)
         // A file opened from Files, or from a link in a note.
         .quickLookPreview($model.preview)
+        .fullScreenCover(item: $model.looking) { LookOnlyView(what: $0) }
         .alert("Can’t Open This File", isPresented: $model.showingOpeningFailure, presenting: model.openingFailure) { _ in
             Button("OK", role: .cancel) {}
         } message: { failure in

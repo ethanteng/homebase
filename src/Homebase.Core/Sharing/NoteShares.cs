@@ -1,5 +1,6 @@
 using Homebase.Core.Accounts;
 using Homebase.Core.Chat;
+using Homebase.Core.Pages;
 using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core.Sharing;
@@ -106,18 +107,8 @@ public sealed class NoteShares(ControlDatabase database)
     /// </summary>
     public void Follow(string ownerId, IEnumerable<EditedEntry> moved)
     {
-        var moves = moved.Where(move => move.From != move.To).ToArray();
+        var moves = OwnersPaths.Follow(database, Tables, ownerId, moved);
         if (moves.Length == 0) return;
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction(deferred: false);
-        foreach (var move in moves)
-            foreach (var table in Tables)
-                // What's still said of the new name is of something that isn't there any more, or this couldn't have it.
-                Sql.Run(connection, transaction, $"""
-                    UPDATE OR REPLACE {table} SET path = CASE WHEN path = $from THEN $to ELSE $to || substr(path, length($from) + 1) END
-                    WHERE owner_id = $owner AND {Within("$from")}
-                    """, ("$owner", ownerId), ("$from", move.From), ("$to", move.To));
-        transaction.Commit();
         lock (_moves)
         {
             if (!_moves.TryGetValue(ownerId, out var kept)) _moves[ownerId] = kept = [];
@@ -126,18 +117,35 @@ public sealed class NoteShares(ControlDatabase database)
         }
     }
 
-    /// <summary>Things deleted from this account's folder, which nobody is shared any more, nor once they're back from Trash.</summary>
-    public void Forget(string ownerId, IEnumerable<string> deleted)
+    /// <summary>
+    /// Things deleted from this account's folder, which nobody is shared any more, nor once they're back from Trash. A folder
+    /// that was a deleted page's own isn't that of the next page to have its name.
+    /// </summary>
+    public void Forget(string ownerId, IReadOnlyCollection<string> deleted)
     {
-        var gone = deleted.Select(path => path.Trim('/')).Where(path => path.Length > 0).ToArray();
-        if (gone.Length == 0) return;
+        OwnersPaths.Forget(database, Tables, ownerId, deleted);
         using var connection = database.Open();
-        using var transaction = connection.BeginTransaction(deferred: false);
-        foreach (var path in gone)
-            foreach (var table in Tables)
-                Sql.Run(connection, transaction, $"DELETE FROM {table} WHERE owner_id = $owner AND {Within("$path")}",
-                    ("$owner", ownerId), ("$path", path));
-        transaction.Commit();
+        foreach (var folder in deleted.Where(PageSource.IsPage).SelectMany(PageSource.Companions))
+            Sql.Run(connection, null, "DELETE FROM note_folders WHERE owner_id = $owner AND path = $path", ("$owner", ownerId), ("$path", folder));
+    }
+
+    /// <summary>
+    /// Keeps that folders beside notes of somebody's are those notes' own. Only for what nobody else can have had a hand in:
+    /// <see cref="Notes.PersonNotes"/> knows when that is.
+    /// </summary>
+    public void Own(string ownerId, IEnumerable<string> folders)
+    {
+        using var connection = database.Open();
+        foreach (var folder in folders)
+            Sql.Run(connection, null, "INSERT OR IGNORE INTO note_folders(owner_id, path) VALUES ($owner, $path)", ("$owner", ownerId), ("$path", folder));
+    }
+
+    /// <summary>Whether a folder of somebody's is known to be the own of the note it's beside.</summary>
+    public bool Owns(string ownerId, string folder)
+    {
+        using var connection = database.Open();
+        return Sql.Rows(connection, null, "SELECT 1 FROM note_folders WHERE owner_id = $owner AND path = $path", row => row.GetInt64(0),
+            ("$owner", ownerId), ("$path", folder)).Count > 0;
     }
 
     /// <summary>
@@ -154,9 +162,7 @@ public sealed class NoteShares(ControlDatabase database)
         return now == path ? null : now;
     }
 
-    private static readonly string[] Tables = ["note_shares", "note_marks"];
-
-    private static string Within(string path) => $"(path = {path} OR substr(path, 1, length({path}) + 1) = {path} || '/')";
+    private static readonly string[] Tables = ["note_shares", "note_marks", "note_folders"];
 
     private const string Columns = "SELECT id, owner_id, person_id, path, kind, access, seen_at IS NOT NULL FROM note_shares";
 
@@ -168,7 +174,5 @@ public sealed class NoteShares(ControlDatabase database)
 
     private static NoteShare Row(SqliteDataReader row) => new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
         row.GetString(4) switch { "notebook" => NoteShareKind.Notebook, "list" => NoteShareKind.List, _ => NoteShareKind.Note },
-        // A word from a newer version is taken as the least there is.
-        row.GetString(5) switch { "comment" => ShareAccess.Comment, "edit" => ShareAccess.Edit, _ => ShareAccess.View },
-        row.GetInt64(6) != 0);
+        ShareAccessNames.Kept(row.GetString(5)), row.GetInt64(6) != 0);
 }

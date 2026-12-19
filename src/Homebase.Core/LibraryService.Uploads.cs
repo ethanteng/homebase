@@ -83,14 +83,21 @@ public sealed partial class LibraryService
     /// <param name="bytes">What the browser says it is about to send, all of it together.</param>
     /// <param name="merge">Whether it's to be finished by bringing what's there up to date, kept for after the page has gone.</param>
     /// <param name="files">What the browser is about to send, which is how an upload of the same files is found.</param>
+    /// <param name="into">
+    /// Where it goes when that's a folder in somebody else's files, which whoever asks may add to. It's gathered here all the
+    /// same, so it's theirs to carry on with or throw away until it's there, and <paramref name="destination"/> is what that
+    /// folder is known to them by.
+    /// </param>
     public async Task<BegunUpload> BeginUploadAsync(
-        string? destination, long bytes, bool merge, IReadOnlyList<UploadFile>? files, CancellationToken cancellationToken)
+        string? destination, long bytes, bool merge, IReadOnlyList<UploadFile>? files, CancellationToken cancellationToken,
+        UploadInto? into = null)
     {
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var folder = Folder(destination);
-            AwayFromImport([], folder, "added");
+            var library = into?.Library ?? this;
+            var folder = library.Folder(into is null ? destination : into.Path);
+            library.AwayFromImport([], folder, "added");
             var uploads = UploadsFolder();
             PurgeUploads(uploads);
             var resumed = files is null ? null : Resumable(uploads, files);
@@ -102,7 +109,7 @@ public sealed partial class LibraryService
             // Picked up again, it goes where it's being added now and is finished the way chosen now.
             var intent = Path.Combine(upload, IntentFile);
             PathPolicy.RejectLink(intent);
-            File.WriteAllText(intent, JsonSerializer.Serialize(new Intent(Relative(folder), merge), RecordFormat));
+            File.WriteAllText(intent, JsonSerializer.Serialize(new Intent(into is null ? Relative(folder) : destination, merge), RecordFormat));
             return new BegunUpload(id, resumed?.Arrived ?? [], resumed?.Partly ?? []);
         }
         finally { _edits.Release(); }
@@ -718,26 +725,32 @@ public sealed partial class LibraryService
     /// Whether this is a folder added again, to bring what is new or changed in it into the copy
     /// already here. Only what differed was sent, so whatever wasn't is left as it is.
     /// </param>
+    /// <param name="into">As for <see cref="BeginUploadAsync(string?, long, bool, IReadOnlyList{UploadFile}?, CancellationToken, UploadInto?)"/>.</param>
+    /// <returns>Where everything went, in the folder of whoever's files it went into.</returns>
     public async Task<FinishedUpload> FinishUploadAsync(
-        string? id, string? destination, bool merge, CancellationToken cancellationToken)
+        string? id, string? destination, bool merge, CancellationToken cancellationToken, UploadInto? into = null,
+        Func<IDisposable>? authorize = null)
     {
-        await _edits.WaitAsync(cancellationToken);
+        var library = into?.Library ?? this;
+        await TakeTurnsAsync(library, cancellationToken);
         try
         {
+            // A shared destination must still be authorized after waiting for both libraries.
+            using var permission = authorize?.Invoke();
             var upload = Upload(id);
-            var folder = Folder(destination);
-            AwayFromImport([], folder, "added");
+            var folder = library.Folder(into is null ? destination : into.Path);
+            library.AwayFromImport([], folder, "added");
             var placed = new List<EditedEntry>();
             var replaced = 0;
             // Not given up partway, even if whoever asked has gone: each move is a rename, so this is
             // quick, and stopping between two would leave some of the upload in My files and the rest
             // waiting to be thrown away.
-            if (merge) replaced = Merge(upload, folder, "", BinFolder(), placed);
+            if (merge) replaced = library.Merge(upload, folder, "", library.BinFolder(), placed);
             else
                 foreach (var entry in Gathered(upload))
                 {
                     var name = Place(entry.FullName, folder, entry.Name, entry is DirectoryInfo, copy: false);
-                    placed.Add(new EditedEntry(entry.Name, Join(folder, name)));
+                    placed.Add(new EditedEntry(entry.Name, library.Join(folder, name)));
                 }
             // What arrived of a file sent in pieces can't be put in place without the rest, and isn't
             // thrown away with what was: the upload stays with only that in it, so adding the file again
@@ -748,7 +761,28 @@ public sealed partial class LibraryService
             if (id is not null) _quietUntil.TryRemove(id, out _);
             return new FinishedUpload(placed, replaced);
         }
-        finally { _edits.Release(); }
+        finally
+        {
+            _edits.Release();
+            if (library != this) library._edits.Release();
+        }
+    }
+
+    /// <summary>
+    /// The edits' turn here and in somebody else's folder together. Neither is held while the other's waited for: two people
+    /// adding to each other's folders would each wait for the other for ever, and one's long copy would hold up both.
+    /// </summary>
+    private async Task TakeTurnsAsync(LibraryService other, CancellationToken cancellationToken)
+    {
+        var (waiting, free) = (this, other);
+        await waiting._edits.WaitAsync(cancellationToken);
+        if (other == this) return;
+        while (!free._edits.Wait(0, CancellationToken.None))
+        {
+            waiting._edits.Release();
+            (waiting, free) = (free, waiting);
+            await waiting._edits.WaitAsync(cancellationToken);
+        }
     }
 
     /// <summary>

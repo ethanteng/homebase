@@ -2861,6 +2861,10 @@ tbody tr.selected {
   min-width: 0;
   padding-left: 8px;
 }
+/* With nothing to tick, as in a folder that's only to look at. */
+.name-cell .file-name:first-child {
+  padding-left: 21px;
+}
 /* A favorite's star always shows; one to make something a favorite waits for the pointer, or the keyboard, to be
    on its row. Not among the favorites, where one let go of can be taken back, nor where there's no pointer. */
 .name-cell .star-button {
@@ -3019,6 +3023,9 @@ tbody tr.selected {
   }
   .name-cell .file-name {
     padding-left: 6px;
+  }
+  .name-cell .file-name:first-child {
+    padding-left: 14px;
   }
   .name-cell .star-button {
     width: 34px;
@@ -4318,8 +4325,69 @@ dialog.side-sheet::backdrop {
   color: var(--accent-text);
   flex-shrink: 0;
 }
-.share-dialog {
-  width: 540px;
+/* What people here share: whose each thing is has a column between its name and its date. */
+.shared-files th:first-child {
+  width: 45%;
+}
+.shared-files th:nth-child(2) {
+  width: 18%;
+}
+.shared-files th:nth-child(3) {
+  width: 20%;
+}
+.shared-files th:nth-child(4) {
+  width: 13%;
+}
+.shared-files .found-where {
+  display: none;
+}
+.owner-cell .whose {
+  max-width: 100%;
+  padding-right: 12px;
+  color: var(--text);
+  font-size: 16px;
+}
+/* Under a favorite's name: whose it is, and where it is in that. */
+.found-where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+}
+.found-where .whose {
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.found-where .chat-avatar.small {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+@media (max-width: 580px) {
+  /* Whose it is goes under the name, where there's room for it. */
+  .shared-files .found-where {
+    display: flex;
+  }
+  .shared-files th:first-child {
+    width: 67%;
+  }
+  .shared-files th:nth-child(3),
+  .shared-files td:nth-child(3) {
+    display: none;
+  }
+  .shared-files th:nth-child(4) {
+    width: 23%;
+  }
+}
+.page-title .whose {
+  gap: 9px;
+  font-size: 17px;
+}
+.folder-choice .whose {
+  margin-left: auto;
+  color: var(--muted);
 }
 .share-link-row {
   display: flex;
@@ -4334,18 +4402,6 @@ dialog.side-sheet::backdrop {
 }
 .share-link-row .button {
   flex-shrink: 0;
-}
-.access-choices legend {
-  font-size: 15px;
-}
-.share-notice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-}
-.share-notice svg {
-  color: var(--ok);
 }
 .share-reach {
   margin: 4px 0 0;

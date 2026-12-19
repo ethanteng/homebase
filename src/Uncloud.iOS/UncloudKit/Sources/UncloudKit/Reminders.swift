@@ -51,8 +51,10 @@ public struct BadgeCount: Decodable, Sendable, Equatable {
     /// Whether the host counts Chat for this phone. Nil from a host before it reported notification eligibility.
     public let chatNotifications: Bool?
     public let calendar: Int
-    /// What others have newly shared. Nil from a host from before it was in the number.
+    /// What others have newly shared in Notes. Nil from a host from before it was in the number.
     public let notes: Int?
+    /// The same of files and folders.
+    public let files: Int?
 
     /// What somebody can have looked at.
     public enum Section: String, Encodable, Sendable {
@@ -85,14 +87,14 @@ extension UncloudClient {
         let _: Removed = try await get(request("DELETE", "/api/reminders/device"))
     }
 
-    /// The number for this phone's icon.
+    /// The number for this phone's icon. Files that are shared are in it, since this app shows them.
     public func badge() async throws -> BadgeCount {
-        try await get("/api/badge")
+        try await get("/api/badge", query: ["files": "true"])
     }
 
     /// The person has looked at Mail, Chat or Calendar, and what the number is then.
     public func looked(at section: BadgeCount.Section) async throws -> BadgeCount {
         struct Looked: Encodable { let section: BadgeCount.Section }
-        return try await get(request("POST", "/api/badge/looked", body: try JSONEncoder().encode(Looked(section: section))))
+        return try await get(request("POST", "/api/badge/looked", query: ["files": "true"], body: try JSONEncoder().encode(Looked(section: section))))
     }
 }

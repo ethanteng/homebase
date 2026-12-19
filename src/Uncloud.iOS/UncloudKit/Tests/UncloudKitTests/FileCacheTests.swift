@@ -44,6 +44,33 @@ struct FileCacheTests {
         #expect(cache.file(for: entry()) == nil)
     }
 
+    @Test func previewsAndOriginalsHaveIndependentNamesAndCacheEntries() throws {
+        defer { try? cache.removeAll() }
+        let path = ".shared/a/Beach.HEIC"
+        let owner = NoteOwner(id: "u2", name: "Priya")
+        let viewer = LibraryEntry(name: "Beach.HEIC", path: path, isDirectory: false, size: 5, modifiedAt: modified,
+                                  owner: owner, access: "view")
+        let editor = LibraryEntry(name: viewer.name, path: path, isDirectory: false, size: 5, modifiedAt: modified,
+                                  owner: owner, access: "edit")
+        let preview = try cache.keep(try downloaded("jpeg"), for: viewer, name: "Beach.jpg")
+        #expect(preview.lastPathComponent == "Beach.jpg")
+        #expect(cache.file(for: editor) == nil)
+        let original = try cache.keep(try downloaded("heic"), for: editor)
+        #expect(original.lastPathComponent == "Beach.HEIC")
+        #expect(try String(contentsOf: #require(cache.file(for: viewer)), encoding: .utf8) == "jpeg")
+        #expect(try String(contentsOf: #require(cache.file(for: editor)), encoding: .utf8) == "heic")
+    }
+
+    @Test func refusesAStampFromBeforePreviewsAndOriginalsWereSeparate() throws {
+        defer { try? cache.removeAll() }
+        let item = entry()
+        let kept = try cache.keep(try downloaded("old preview"), for: item)
+        let stamp = kept.deletingLastPathComponent().appendingPathComponent(".entry.json")
+        let old = ["path": item.path, "size": item.size!, "modified": item.modifiedAt.timeIntervalSince1970] as [String: Any]
+        try JSONSerialization.data(withJSONObject: old).write(to: stamp)
+        #expect(cache.file(for: item) == nil)
+    }
+
     @Test func forgetsEverythingAtOnce() throws {
         try cache.keep(try downloaded(), for: entry())
         try cache.removeAll()

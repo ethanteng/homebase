@@ -92,7 +92,8 @@ internal static class NotesEndpoints
             var person = everybody.For(user.Account);
             var page = person.Reach(path, ShareAccess.Edit);
             using var turn = await followers.TurnAsync(page.Owner.Id, cancellationToken);
-            var placed = await page.Workspace.Notes.NameAsync(page.Path, Synced(ownership, page.Owner.Id), cancellationToken);
+            var placed = await page.Workspace.Notes.NameAsync(page.Path, Synced(ownership, page.Owner.Id), cancellationToken,
+                await person.TakesAlongAsync(page, cancellationToken));
             followers.Follow(page.Owner.Id, placed.Moved);
             var tag = PageAnswers.SharedTag(placed.Tag, editable: true);
             context.Response.Headers.ETag = tag;
@@ -311,11 +312,12 @@ internal static class NotesEndpoints
             Results.Ok(People(await everybody.For(user.Account).ShareAsync(path, request.Person,
                 string.IsNullOrEmpty(request.Access) ? null : ShareAccessNames.Parse(request.Access), cancellationToken))));
 
-        // How much is shared with the person that they've yet to look at, for a mark on Notes and one on To-dos.
-        app.MapGet("/api/notes/shared/new", (CurrentUser user, PeopleNotes everybody) =>
+        // How much is shared with the person that they've yet to look at, for a mark on Notes, one on To-dos, and one on Files,
+        // which is here so that an app asks once for all of them.
+        app.MapGet("/api/notes/shared/new", (CurrentUser user, PeopleNotes everybody, PeopleFiles people) =>
         {
             var (notes, lists) = everybody.For(user.Account).News();
-            return Results.Ok(new { notes, lists });
+            return Results.Ok(new { notes, lists, files = people.For(user.Account).News() });
         });
 
         app.MapPost("/api/notes/shared/seen", (string? path, CurrentUser user, PeopleNotes everybody) =>
@@ -340,7 +342,9 @@ internal static class NotesEndpoints
             var read = await page.Workspace.Library.ReadPageAsync(page.Path, cancellationToken);
             var editable = page.CanEdit && read.Editable;
             var favorite = person.IsFavorite(page);
-            var files = page.Workspace.Library.AttachedTo(page.Path, read.Html, out var attachmentFolder);
+            var given = await person.FilesOfAsync(page, cancellationToken);
+            var files = page.Workspace.Library.AttachedTo(page.Path, read.Html, out var attachmentFolder)
+                .Where(file => PageSource.Resolve(page.Path, file.Href) is { } at && given(at) is not null).ToArray();
             var tag = PageAnswers.WithFiles(PageAnswers.PersonTag(read.Tag, editable, favorite), attachmentFolder, files);
             context.Response.Headers.CacheControl = "private, no-cache";
             context.Response.Headers.ETag = tag;
@@ -381,18 +385,19 @@ internal static class NotesEndpoints
         });
 
         // A picture a shared note shows, or a file it links to, as the note names it: what's beside the note and its own, or
-        // in the notebook that's shared, and nothing else of its owner's.
+        // in the notebook that's shared, and nothing else of its owner's. Being able to change the note lets somebody download
+        // what's the note's own, and what else is in the notebook only if they can change that.
         app.MapGet("/api/notes/shared/page-file", async (string? page, string? src, bool? download, HttpContext context, CurrentUser user,
             PeopleNotes everybody, PhotoPreviews previews, CancellationToken cancellationToken) =>
         {
-            var reached = everybody.For(user.Account).Reach(page);
+            var person = everybody.For(user.Account);
+            var reached = person.Reach(page);
             var library = reached.Workspace.Library;
-            var target = PageSource.Resolve(reached.Path, src) is { } resolved && await reached.HoldsAsync(resolved, cancellationToken)
-                && library.Find(resolved) is { IsDirectory: false } found && found.Path == resolved
-                    ? resolved
-                    : throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
+            if (PageSource.Resolve(reached.Path, src) is not { } target || (await person.FilesOfAsync(reached, cancellationToken))(target) is not { } access
+                || library.Find(target) is not { IsDirectory: false } found || found.Path != target)
+                throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
             if (download != true) return await ShownFile.AnswerAsync(context, library, target, previews, cancellationToken);
-            if (!reached.CanEdit) throw OnlyToLookAt();
+            if (access != ShareAccess.Edit) throw OnlyToLookAt();
             var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
             return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
         });

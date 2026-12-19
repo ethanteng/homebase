@@ -39,6 +39,11 @@ then the same problem v0 already solved — `PathPolicy.Resolve` rejects `..`, a
 backslashes, NULs, dot-prefixed segments and symbolic links at every level — except that the
 root it resolves against is now the user's rather than the host's.
 
+There are two ways round it, each through one class and only for what somebody has shared with whoever's asking:
+`PersonNotes` for notes and to-do lists ([notes.md](notes.md#sharing-with-people)), and `PersonFiles` for files and folders
+([technical.md](technical.md#whats-built)). A request names a share, by an address no path can look like, and never a
+person or a place in their folder.
+
 ## Storage layout
 
 The host operator picks one directory. Everything lives under it, and everyone draws from

@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink, File, Folder, Link2, Link2Off, MessageSquare
 import { api } from "./api";
 import type { ShareAccess, ShareItem, ShareLink, ShareList } from "./api";
 import type { RecentComments } from "./comments";
-import { accessSaid, ACCESS_NAMES, copyText, describeLink, ReachNote } from "./ShareDialog";
+import { accessSaid, ACCESS_NAMES, copyText, describeLink, ReachNote } from "./LinkParts";
 
 interface Props {
   isAdmin: boolean;

@@ -295,8 +295,10 @@ public sealed partial class NotesService : IDisposable
     }
 
     /// <summary>Names a note's file for its title, if the name it has is Uncloud's. Says where it is now, moved or not.</summary>
-    public async Task<PlacedPage> NameAsync(string path, IReadOnlyCollection<string> synced, CancellationToken cancellationToken) =>
-        await _library.NamePageAsync(await PageAsync(path, list: false, cancellationToken), synced, cancellationToken);
+    /// <param name="takes">As for <see cref="LibraryService.NamePageAsync"/>.</param>
+    public async Task<PlacedPage> NameAsync(
+        string path, IReadOnlyCollection<string> synced, CancellationToken cancellationToken, Func<string, bool>? takes = null) =>
+        await _library.NamePageAsync(await PageAsync(path, list: false, cancellationToken), synced, cancellationToken, takes);
 
     /// <summary>Moves a note, with its pictures, to a notebook or to none.</summary>
     public async Task<PlacedPage> MoveAsync(
@@ -741,6 +743,27 @@ public sealed partial class NotesService : IDisposable
                     ("$path", asked)) is [{ } kind] ? kind
             : Notebooks(connection, seen).Any(one => one.Path == asked) ? NoteShareKind.Notebook
             : throw new LibraryException("That’s no longer here.", "not_found"), cancellationToken);
+    }
+
+    /// <summary>Where each note in one of the person's notebooks is.</summary>
+    internal Task<string[]> PathsInAsync(string notebook, CancellationToken cancellationToken) => _index.AskAsync((connection, _) =>
+        Sql.Rows(connection, null, "SELECT path FROM note_pages WHERE notebook = $notebook AND attached = 0", row => row.GetString(0),
+            ("$notebook", notebook)).ToArray(), cancellationToken);
+
+    /// <summary>
+    /// Whether what's at a path in My files is a note, a notebook or a to-do list, and so shared as that. The folder of all of
+    /// an app's notes is one to look in like any other, though notes straight in it have it for a notebook.
+    /// </summary>
+    internal async Task<bool> HasAsync(string path, CancellationToken cancellationToken)
+    {
+        if (path.IndexOf('/') is not (> 0 and var slash)
+            || !Areas.Any(area => area.Folder.Equals(path[..slash], StringComparison.OrdinalIgnoreCase))) return false;
+        try
+        {
+            await KindAsync(path, cancellationToken);
+            return true;
+        }
+        catch (LibraryException error) when (error.Code == "not_found") { return false; }
     }
 
     /// <summary>

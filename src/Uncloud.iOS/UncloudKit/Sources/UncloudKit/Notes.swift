@@ -152,18 +152,22 @@ public struct PersonShare: Decodable, Sendable, Hashable, Identifiable {
     public let name: String
     /// As `SharedLink.Access` says it, or nil when it isn't shared with them.
     public let access: String?
-    /// What they can do with it because its notebook is shared with them.
+    /// What they can do with it because its notebook is shared with them, or, of a file, because a folder it's in is.
     public let notebook: String?
+    public let folder: String?
 }
 
 /// How much other people share that's yet to be looked at.
 public struct NewlyShared: Codable, Sendable, Equatable {
     public var notes: Int
     public var lists: Int
+    /// Nil from a host from before files could be shared with people here.
+    public var files: Int?
 
-    public init(notes: Int = 0, lists: Int = 0) {
+    public init(notes: Int = 0, lists: Int = 0, files: Int? = nil) {
         self.notes = notes
         self.lists = lists
+        self.files = files
     }
 }
 
@@ -725,7 +729,7 @@ extension UncloudClient {
 
     // MARK: Asking
 
-    private func done(_ request: URLRequest) async throws {
+    func done(_ request: URLRequest) async throws {
         let (data, response) = try await send(request)
         guard (200..<300).contains(response.statusCode) else { throw UncloudError.from(status: response.statusCode, body: data) }
     }

@@ -193,7 +193,7 @@ five, and puts any more under **More**.
 ## The number on the icon
 
 The app's icon has a number on it: unread mail in the inboxes, messages and bookings that have come since the person last
-looked at Mail, Chat and Calendar, and notes, notebooks and lists newly shared with them. Looking at Mail, Chat or Calendar
+looked at Mail, Chat and Calendar, and notes, notebooks, lists, files and folders newly shared with them. Looking at Mail, Chat or Calendar
 takes its share away, read or not, so mail left unread for years is never in it. The user chose this over everything unread,
 and over clearing it all whenever the app is opened, in December 2026.
 
@@ -211,7 +211,9 @@ and over clearing it all whenever the app is opened, in December 2026.
   each notification before showing it, and it asks the host, with the app's sign-in from the Keychain. So the number never
   goes through uncloud.life or Apple. It waits six seconds at most, and shows the notification without a new number if the host
   can't be reached.
-- **The Notes, Mail, Calendar and Chat tabs each show their share of it**, from the same answer, so what's on the icon can be
+- **Files that are shared are in it only for an app that shows them** (`GET /api/badge?files=true`), or an older one would have
+  a number that nothing in it could take away.
+- **The Files, Notes, Mail, Calendar and Chat tabs each show their share of it**, from the same answer, so what's on the icon can be
   found. Chat's shows what's unread instead on a phone that isn't told of messages, as none are in the icon's number there.
 - **It goes down by itself only with the app open**, where it's asked for again each minute, or with the next notification: mail
   read on a computer is still in it until then.
@@ -225,6 +227,7 @@ Somebody who allowed notifications before there was a number isn't asked again: 
 | --- | --- | --- |
 | `GET /api/files?path=` | `{ path, entries: [{ name, path, isDirectory, size, modifiedAt }], skippedCount, indexedAt }` | A folder |
 | `GET /api/files/favorites` | `{ entries }` | The favorites, from every folder |
+| `GET /api/files/shared` | `{ entries }` | What other people here share |
 | `POST /api/files/favorite?path=` | `{ favorite }` | Making something one, or no longer one |
 | `GET /api/storage` | `{ freeBytes, totalBytes, usedBytes, capped }` | Room left, in Settings |
 | `GET /api/session` | `{ setupNeeded, hostConfigured, user }` | Who is signed in, at launch |
@@ -248,6 +251,12 @@ Somebody who allowed notifications before there was a number isn't asked again: 
   it is. It shows at once and is put back, with an alert, if the host can't be told. `FileStars` in UncloudKit keeps what's
   been said here right until a list that knows of it arrives. A host from before favorites says nothing of them in its
   listings, and the app then shows none of this.
+- **Shared with Me is a row under that**, with how many are new, and is there even for somebody with no files of their own. Each
+  thing in it says whose it is, and a folder says so over what's in it. Holding one, or swiping it to the left, takes it off
+  the list. Holding one of the person's own has **Share…**, with everybody here and the link, as in Notes. A host from before
+  files could be shared with people has no `isNew` in its listings, and the app then shows none of this.
+- **What's only to look at** is fetched as the host shows it (`/api/files/file`) and opens in Quick Look under a bar of the
+  app's own (`LookOnlyView`), since Quick Look's has a button that would save it. What the host can't show can't be opened.
 - **Icons come from the file's type** (`UTType(filenameExtension:)`) until there are thumbnails.
 
 ## Opening a file

@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Accounts;
+using Homebase.Core.Pages;
 using Homebase.Core.Sharing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -319,6 +320,150 @@ public sealed class NoteSharesTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _priya.GetAsync(files + Query("Private/secret.jpg"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _priya.GetAsync(files + Query("Private/Secret.html") + "&download=true")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await _priya.GetAsync(files + Query(Text(picture, "src")))).StatusCode);
+    }
+
+    /// <summary>Puts something in Sam's files as though it came from a computer that syncs them.</summary>
+    private async Task<string> Put(string path, string text)
+    {
+        var at = Path.Combine(await TestHost.UserRootAsync(_sam), path);
+        Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+        await File.WriteAllTextAsync(at, text);
+        return path;
+    }
+
+    private async Task<bool> Has(string path) => File.Exists(Path.Combine(await TestHost.UserRootAsync(_sam), path));
+
+    private static Task<HttpResponseMessage> Beside(HttpClient client, string address, string file, bool download = true) =>
+        client.GetAsync($"/api/notes/shared/page-file?page={Query(address)}&src={Query(file)}{(download ? "&download=true" : "")}");
+
+    private static async Task Gives(string text, Task<HttpResponseMessage> asking)
+    {
+        var response = await asking;
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {body}");
+        Assert.Equal(text, body);
+    }
+
+    private static async Task Refuses(HttpStatusCode status, Task<HttpResponseMessage> asking)
+    {
+        var response = await asking;
+        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+    }
+
+    /// <summary>A page as Notion's export has it, which nobody has changed here.</summary>
+    private static string FromNotion(string title, string rest) =>
+        $"<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"{PageSource.Policy}\"><title>{title}</title></head><body><h1>{title}</h1>{rest}</body></html>";
+
+    [Fact]
+    public async Task An_editor_of_one_note_downloads_only_its_files_from_a_notebook_to_look_at()
+    {
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Home" }));
+        var plan = await Note(_sam, "Plan", "Notes/Home");
+        await Put("Notes/Home/Plan files/map.txt", "map");
+        await Put("Notes/Home/Other files/bill.txt", "bill");
+        await Read(await Share(_sam, "Notes/Home", "priya", "view"));
+        await Read(await Share(_sam, plan, "priya", "edit"));
+        var address = Text(Assert.Single(await Notes(_priya)), "path");
+
+        await Gives("map", Beside(_priya, address, "Plan files/map.txt"));
+        Assert.True((await Beside(_priya, address, "Other files/bill.txt", download: false)).IsSuccessStatusCode);
+        await Refuses(HttpStatusCode.Forbidden, Beside(_priya, address, "Other files/bill.txt"));
+        await Read(await Share(_sam, "Notes/Home", "priya", "edit"));
+        await Gives("bill", Beside(_priya, address, "Other files/bill.txt"));
+    }
+
+    [Fact]
+    public async Task A_link_somebody_else_types_gives_nobody_the_folder_it_leads_to_nor_moves_it()
+    {
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Home" }));
+        var plan = await Note(_sam, "Plan", "Notes/Home");
+        await Put("Notes/Home/Plan/pay.txt", "pay");
+        await Put("Notes/Home/Taxes/owed.txt", "owed");
+        await Read(await Share(_sam, plan, "priya", "edit"));
+        var address = Text(Assert.Single(await Notes(_priya)), "path");
+        var at = $"/api/notes/shared/page?path={Query(address)}";
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, address, "Plan/pay.txt"));
+
+        var (_, tag, _) = await Open(_priya, address);
+        await Read(await Save(_priya, at, "<h1>Plan</h1><p><a href=\"Plan/x\">x</a></p>", tag));
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, address, "Plan/pay.txt"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, address, "Plan/pay.txt", download: false));
+        // Shared again, with her or with somebody else, it's still her link and not his.
+        await Read(await Share(_sam, plan, "priya", "view"));
+        await Read(await Share(_sam, plan, "priya", "edit"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, address, "Plan/pay.txt"));
+        await Read(await Share(_sam, plan, "priya", "comment"));
+        await Read(await Share(_sam, plan, "theo", "edit"));
+        await Read(await Share(_sam, "Notes/Home", "theo", "view"));
+        await Read(await Share(_sam, "Notes/Home", "theo", null));
+        await Read(await Share(_sam, plan, "priya", "edit"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, address, "Plan/pay.txt"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_theo, Text(Assert.Single(await Notes(_theo)), "path"), "Plan/pay.txt"));
+
+        // Called something else, the note is, and the folder stays where he has it; and the one of that name isn't the note's.
+        (_, tag, _) = await Open(_priya, address);
+        await Read(await Save(_priya, at, "<h1>Taxes</h1><p><a href=\"Plan/x\">x</a> <a href=\"Taxes/x\">y</a></p>", tag, number: 2));
+        await Read(await _priya.PostAsync($"/api/notes/name?path={Query(address)}", null));
+        Assert.True(await Has("Notes/Home/Taxes.html") && await Has("Notes/Home/Plan/pay.txt") && await Has("Notes/Home/Taxes/owed.txt"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, address, "Taxes/owed.txt"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_page_from_Notion_keeps_what_is_its_own_whoever_changes_it(bool changedFirst)
+    {
+        var plan = await Put("Notion/Home/Plan.html", FromNotion("Plan", "<p><a href=\"Plan/map.txt\">map</a></p>"));
+        await Put("Notion/Home/Plan/map.txt", "map");
+        Assert.Single(await Notes(_sam));
+        if (changedFirst)
+        {
+            // By its owner, before anybody else could.
+            var own = await _sam.GetAsync($"/api/files/page?path={Query(plan)}");
+            await Read(await Save(_sam, $"/api/files/page?path={Query(plan)}", "<h1>Plan</h1><p>His <a href=\"Plan/map.txt\">map</a></p>", own.Headers.ETag!.ToString()));
+        }
+        // As one was shared before this was kept, when it hasn't been changed.
+        if (changedFirst) await Read(await Share(_sam, plan, "priya", "edit"));
+        else _host.Services.GetRequiredService<NoteShares>().Share(Id("sam"), Id("priya"), plan, NoteShareKind.Note, ShareAccess.Edit);
+        var address = Text(Assert.Single(await Notes(_priya)), "path");
+        var (_, tag, _) = await Open(_priya, address);
+        await Gives("map", Beside(_priya, address, "Plan/map.txt"));
+
+        var at = $"/api/notes/shared/page?path={Query(address)}";
+        tag = Text(await Read(await Save(_priya, at, "<h1>Plan</h1><p>Nothing</p>", tag, number: 3)), "etag");
+        await Read(await Save(_priya, at, "<h1>Plan</h1><p>Hers <a href=\"Plan/map.txt\">map</a></p>", tag, number: 4));
+        await Gives("map", Beside(_priya, address, "Plan/map.txt"));
+        // It goes along when its owner moves the note, and is the note's there too.
+        await Read(await _sam.PostAsJsonAsync("/api/files/rename", new { path = "Notion/Home", name = "House" }));
+        await Gives("map", Beside(_priya, address, "Plan/map.txt"));
+        // Only to look at, it's only looked at.
+        await Read(await Share(_sam, "Notion/House/Plan.html", "priya", "view"));
+        Assert.True((await Beside(_priya, address, "Plan/map.txt", download: false)).IsSuccessStatusCode);
+        await Refuses(HttpStatusCode.Forbidden, Beside(_priya, address, "Plan/map.txt"));
+    }
+
+    [Fact]
+    public async Task Sharing_the_notes_straight_in_Notions_folder_gives_none_of_its_notebooks_to_whoever_links_to_them()
+    {
+        await Put("Notion/Plan.html", FromNotion("Plan", "<p><a href=\"Plan/map.txt\">map</a></p>"));
+        await Put("Notion/Plan/map.txt", "map");
+        await Put("Notion/Diary/Secret.html", FromNotion("Secret", ""));
+        await Put("Notion/Diary/secret.txt", "secret");
+        Assert.Equal(2, (await Notes(_sam)).Length);
+        await Read(await Share(_sam, "Notion", "priya", "edit"));
+        var plan = Assert.Single(await Notes(_priya));
+        await Gives("map", Beside(_priya, Text(plan, "path"), "Plan/map.txt"));
+
+        var made = await Read(await _priya.PostAsJsonAsync("/api/notes", new
+        {
+            notebook = Text(plan, "notebook"), content = "<h1>Diary</h1><p><a href=\"Diary/x\">x</a></p>", sitting = "hers"
+        }));
+        Assert.True(await Has("Notion/Diary.html"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, Text(made, "path"), "Diary/secret.txt"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_priya, Text(made, "path"), "Diary/Secret.html"));
+        await Read(await Share(_sam, "Notion", "theo", "view"));
+        await Refuses(HttpStatusCode.NotFound, Beside(_theo,
+            Text((await Notes(_theo)).Single(one => Text(one, "title") == "Diary"), "path"), "Diary/secret.txt", download: false));
     }
 
     [Theory]
@@ -867,5 +1012,12 @@ public sealed class NoteSharesTests : IAsyncLifetime
         shares.Forget(sam, ["Notes/House"]);
         Assert.Equal("Notes/Home 2/a.html", Assert.Single(shares.With(priya)).Path);
         Assert.Empty(shares.Marks(priya));
+
+        // A note's own folder goes with it, and isn't that of another note called the same once it's gone.
+        shares.Own(sam, ["Notion/Home/Plan", "Notion/Home/Trip"]);
+        shares.Follow(sam, [new EditedEntry("Notion/Home", "Notion/House")]);
+        Assert.True(shares.Owns(sam, "Notion/House/Plan") && !shares.Owns(sam, "Notion/Home/Plan") && !shares.Owns(priya, "Notion/House/Plan"));
+        shares.Forget(sam, ["Notion/House/Plan.html"]);
+        Assert.True(!shares.Owns(sam, "Notion/House/Plan") && shares.Owns(sam, "Notion/House/Trip"));
     }
 }

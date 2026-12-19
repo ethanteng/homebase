@@ -29,27 +29,28 @@ public struct FileCache: Sendable {
         let folder = folder(for: entry)
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(Self.stampName)),
               let stamp = try? JSONDecoder().decode(Stamp.self, from: data),
-              stamp == Stamp(entry)
+              stamp == Stamp(entry, name: stamp.name)
         else { return nil }
-        let file = folder.appendingPathComponent(Self.fileName(entry.name))
+        let file = folder.appendingPathComponent(Self.fileName(stamp.name))
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
     /// Keeps a downloaded file for this entry, moving it from where the download left it, in place of
     /// any earlier copy. Returns where it is now.
     @discardableResult
-    public func keep(_ downloaded: URL, for entry: LibraryEntry) throws -> URL {
+    public func keep(_ downloaded: URL, for entry: LibraryEntry, name: String? = nil) throws -> URL {
         let folder = folder(for: entry)
         let manager = FileManager.default
         if manager.fileExists(atPath: folder.path) { try manager.removeItem(at: folder) }
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent(Self.fileName(entry.name))
+        let name = Self.fileName(name ?? entry.name)
+        let file = folder.appendingPathComponent(name)
         try manager.moveItem(at: downloaded, to: file)
         #if os(iOS)
         // Unreadable while the phone is locked, but still finishable by a download that is under way.
         try? manager.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: file.path)
         #endif
-        try JSONEncoder().encode(Stamp(entry)).write(to: folder.appendingPathComponent(Self.stampName))
+        try JSONEncoder().encode(Stamp(entry, name: name)).write(to: folder.appendingPathComponent(Self.stampName))
         return file
     }
 
@@ -67,11 +68,15 @@ public struct FileCache: Sendable {
         let path: String
         let size: Int64?
         let modified: Double
+        let original: Bool
+        let name: String
 
-        init(_ entry: LibraryEntry) {
+        init(_ entry: LibraryEntry, name: String) {
             path = entry.path
             size = entry.size
             modified = entry.modifiedAt.timeIntervalSince1970
+            original = entry.canDownload
+            self.name = name
         }
     }
 
@@ -85,7 +90,8 @@ public struct FileCache: Sendable {
             hash = hash &* 0x0000_0100_0000_01b3
         }
         let name = String(hash, radix: 16)
-        return root.appendingPathComponent(String(repeating: "0", count: 16 - name.count) + name, isDirectory: true)
+        let key = String(repeating: "0", count: 16 - name.count) + name
+        return root.appendingPathComponent(entry.canDownload ? key : key + "-preview", isDirectory: true)
     }
 
     /// The file's own name, as long as it is one: never a path, and never hidden.
