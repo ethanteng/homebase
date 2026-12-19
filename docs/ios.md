@@ -206,8 +206,11 @@ in it. The user chose this over everything unread, and over clearing it all when
   each notification before showing it, and it asks the host, with the app's sign-in from the Keychain. So the number never
   goes through uncloud.life or Apple. It waits six seconds at most, and shows the notification without a new number if the host
   can't be reached.
-- **It goes down by itself only with the app open** or with the next notification: mail read on a computer is still in it until
-  then.
+- **The Mail, Calendar and Chat tabs each show their share of it**, from the same answer, so what's on the icon can be found.
+  Chat's shows what's unread instead on a phone that isn't told of messages, as none are in the icon's number there. A number
+  on Notes is what others have newly shared, which isn't in the icon's.
+- **It goes down by itself only with the app open**, where it's asked for again each minute, or with the next notification: mail
+  read on a computer is still in it until then.
 - **Reminders aren't in it.** iOS shows them without running anything that could count them.
 
 Somebody who allowed notifications before there was a number isn't asked again: iOS adds it when the app asks for it.
@@ -301,7 +304,7 @@ src/Uncloud.iOS/
     ComposeView.swift        the sheet it's written in
     PhoneNotifications.swift notifications of new mail, messages and bookings: asking, the push address, what a tap opens
     PhoneReminders.swift     reminders of the person's own events and to-dos, made on the phone from what the host says is coming
-    PhoneBadge.swift         the number on the icon while the app is open, and saying what's been looked at
+    PhoneBadge.swift         the number on the icon and the tabs while the app is open, and saying what's been looked at
     CalendarModel.swift      the Calendar tab's state: what's on, calendars and accounts, booking links, staying current
     CalendarScreen.swift     the tab, and the schedule by day, week, list and month
     CalendarEventSheet.swift an event opened: answering it, changing or deleting one of Uncloud's own, and cancelling a booking

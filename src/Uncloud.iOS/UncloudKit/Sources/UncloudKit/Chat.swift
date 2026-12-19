@@ -161,7 +161,8 @@ public struct ChatOverview: Codable, Sendable, Equatable {
         conversations.filter { !$0.closed }.sorted { ($0.lastMessage, $0.id) > ($1.lastMessage, $1.id) }
     }
 
-    /// For the badge on the Chat tab: new direct messages, mentions, and threads with something new.
+    /// For the Chat tab on a phone whose icon doesn't count Chat: new direct messages, mentions, and threads with
+    /// something new.
     public var attention: Int { conversations.reduce(threads ?? 0) { $0 + $1.attention } }
 }
 

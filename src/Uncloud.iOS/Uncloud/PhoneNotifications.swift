@@ -268,8 +268,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
         // A reminder is said wherever the app is: nothing in it shows one.
         if notification.request.content.threadIdentifier == PhoneReminders.thread { return [.banner, .list, .sound] }
         let kind = await PhoneNotifications.of(thread: notification.request.content.threadIdentifier)
-        // What's come to the tab they're looking at has been looked at.
-        if await kind.shown { await PhoneBadge.shared.looked(at: kind.kind) }
+        // What's come to the tab they're looking at has been looked at. Anything else is one more on its own tab.
+        if await kind.shown { await PhoneBadge.shared.looked(at: kind.kind) } else { await PhoneBadge.shared.refresh() }
         return await kind.presentation
     }
 

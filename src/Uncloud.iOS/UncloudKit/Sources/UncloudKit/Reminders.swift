@@ -43,7 +43,12 @@ public struct TodoRemindersDue: Decodable, Sendable {
 
 /// What has come since the person last looked, of what this phone's told of (docs/ios.md, The number on the icon).
 public struct BadgeCount: Decodable, Sendable, Equatable {
+    /// All of it together: the number on the icon.
     public let count: Int
+    /// Each one's share of it, for their tabs.
+    public let mail: Int
+    public let chat: Int
+    public let calendar: Int
 
     /// What somebody can have looked at.
     public enum Section: String, Encodable, Sendable {
