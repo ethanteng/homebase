@@ -305,6 +305,9 @@ paperclip adds pictures and files from your computer or My files, and you can pa
   **Move to…** under **⋯** above the note.
 - **Attached files** show in the note where you add them, and together at its foot. Click one to open it. A file
   can be up to 100 MB, and a web page has to be compressed first.
+- **Tables** that are wider than the note scroll sideways. Drag the edge of a column to change its width, or
+  double-click it to go back to automatic widths. To give the note more room, hide the list with the button at
+  the left of the bar above the note.
 - **Favorites**: click the star above a note. They're together under **Favorites** in the same menu.
 - **Search notes** looks through everything they say.
 - **Give a checklist line a day** with the calendar button at its end, and a time or a repeat if you like, and

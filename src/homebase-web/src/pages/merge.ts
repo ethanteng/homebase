@@ -47,6 +47,9 @@ function pairs(a: PageNode[], b: PageNode[]): [number, number][] {
   return found;
 }
 
+/** Whether two values of an attribute are the same: some are lists, as how wide a cell's columns are is. */
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 const childrenOf = (node: PageNode) => Array.from({ length: node.childCount }, (_, index) => node.child(index));
 
 /** Everything that's different between a node and what it became, in order, from where the node's content starts. */
@@ -141,7 +144,7 @@ export function bring(state: EditorState, before: PageNode, after: PageNode, sin
       const attrs: Record<string, unknown> = { ...now.attrs };
       // Whatever was changed here too is left as it is here.
       for (const name of Object.keys(attrs))
-        if (change.before.attrs[name] !== change.after.attrs[name] && now.attrs[name] === change.before.attrs[name])
+        if (!same(change.before.attrs[name], change.after.attrs[name]) && same(now.attrs[name], change.before.attrs[name]))
           attrs[name] = change.after.attrs[name];
       if (now.type === pageSchema.nodes.list_item && attrs.checked !== true) attrs.done = null;
       tr.setNodeMarkup(at.pos, undefined, attrs, now.marks);

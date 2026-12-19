@@ -237,6 +237,7 @@ afterEach(async () => {
   await act(async () => abandonAll());
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  window.localStorage.removeItem("uncloud.notes.list");
   window.location.hash = "";
 });
 
@@ -447,6 +448,62 @@ describe("Notes", () => {
     expect(await screen.findByText("Nothing found")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
     await waitFor(() => expect(rows()).toHaveLength(3));
+  });
+
+  it("puts the list away for the note to have its room, and has it there for a search", async () => {
+    some();
+    const layout = () => document.querySelector(".notes-layout")!;
+    await openNotes();
+    await editor();
+    fireEvent.click(screen.getByRole("button", { name: "Hide the list" }));
+    expect(layout()).toHaveClass("alone");
+    expect(screen.getByRole("button", { name: "Show the list" })).toHaveAttribute("aria-expanded", "false");
+    const search = screen.getByRole("searchbox", { name: "Search notes" });
+    fireEvent.change(search, { target: { value: "noodles" } });
+    expect(layout()).not.toHaveClass("alone");
+    await waitFor(() => expect(rows()).toEqual(["Pad thai"]));
+    // Put away again, with what was being looked for.
+    fireEvent.click(screen.getByRole("button", { name: "Hide the list" }));
+    expect(layout()).toHaveClass("alone");
+    expect(search).toHaveValue("");
+    // As this browser was left.
+    cleanup();
+    await openNotes();
+    fireEvent.click(await screen.findByRole("button", { name: "Show the list" }));
+    expect(layout()).not.toHaveClass("alone");
+    expect(window.localStorage.getItem("uncloud.notes.list")).toBe("beside");
+  });
+
+  it("leaves the line at the top of the note where it is when the list is put away and back", async () => {
+    server.put("Notes/Long.html", "<h1>Long</h1><p>One</p><p>Two</p><p>Three</p>");
+    // Each line is 100 down from the last beside the list, and 60 without it.
+    const layout = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const index = Array.from(document.querySelectorAll(".page-content > *")).indexOf(this);
+      const each = document.querySelector(".notes-layout.alone") ? 60 : 100;
+      return index < 0 ? new DOMRect() : new DOMRect(0, index * each - document.querySelector(".page-scroll")!.scrollTop, 500, each);
+    };
+    try {
+      await openNotes();
+      await editor();
+      const area = document.querySelector(".page-scroll")!;
+      area.scrollTop = 210;
+      fireEvent.click(screen.getByRole("button", { name: "Hide the list" }));
+      // “Two” is still 10 above the top.
+      expect(area.scrollTop).toBe(130);
+      fireEvent.click(screen.getByRole("button", { name: "Show the list" }));
+      expect(area.scrollTop).toBe(210);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = layout;
+    }
+  });
+
+  it("has the list there when there's no note to have its room", async () => {
+    window.localStorage.setItem("uncloud.notes.list", "away");
+    books = [{ path: "Notes/Travel", name: "Travel", from: "notes", notes: 0 }];
+    await openNotes();
+    expect(await screen.findByText("No notes yet")).toBeInTheDocument();
+    expect(document.querySelector(".notes-layout")).not.toHaveClass("alone");
   });
 
   it("waits for the first page of a new search and ignores a pending page of the old list", async () => {

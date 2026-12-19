@@ -23,6 +23,9 @@ public static partial class PageMarkup
         "p", "h1", "h2", "h3", "blockquote", "pre", "code", "ul", "strong", "em", "u", "s", "table", "tbody", "tr"
     };
 
+    /// <summary>As wide as the editor lets a table's column be made, in pixels.</summary>
+    private const int WidestColumn = 2000;
+
     private static readonly XmlReaderSettings Settings = new()
     {
         DtdProcessing = DtdProcessing.Prohibit,
@@ -115,6 +118,10 @@ public static partial class PageMarkup
                 foreach (var span in new[] { "colspan", "rowspan" })
                     if (Number(reader.GetAttribute(span), 1, 1000) is { } count && count != 1)
                         html.Append(' ').Append(span).Append("=\"").Append(count.ToString(CultureInfo.InvariantCulture)).Append('"');
+                // How wide the columns it's over have been made, and all of them together for any browser to go by.
+                if (Widths(reader) is { } widths)
+                    html.Append(" data-colwidth=\"").Append(string.Join(',', widths.Select(width => width.ToString(CultureInfo.InvariantCulture))))
+                        .Append("\" width=\"").Append(widths.Sum().ToString(CultureInfo.InvariantCulture)).Append('"');
                 html.Append('>');
                 return name;
             case "a":
@@ -152,6 +159,16 @@ public static partial class PageMarkup
             reader.GetAttribute(name) is { } said ? read(said) ?? throw Refused() : null;
         string? Word(string name, Func<string?, string?> read) =>
             reader.GetAttribute(name) is { } said ? read(said) ?? throw Refused() : null;
+    }
+
+    /// <summary>How wide a cell's columns are in pixels, one for each it's over, or null when it doesn't say or says anything else.</summary>
+    private static int[]? Widths(XmlReader reader)
+    {
+        if (reader.GetAttribute("data-colwidth") is not { } said) return null;
+        var widths = said.Split(',').Select(width => Number(width, 1, WidestColumn)).ToArray();
+        return widths.Length == (Number(reader.GetAttribute("colspan"), 1, 1000) ?? 1) && widths.All(width => width is not null)
+            ? [.. widths.Select(width => width!.Value)]
+            : null;
     }
 
     /// <summary>A whole number in range, or null for anything else.</summary>

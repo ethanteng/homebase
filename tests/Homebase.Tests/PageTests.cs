@@ -289,6 +289,22 @@ public sealed class PageTests : IDisposable
             Assert.Throws<LibraryException>(() => PageMarkup.Render(made));
     }
 
+    [Theory]
+    [InlineData("<th data-colwidth=\"120\">", "<th data-colwidth=\"120\" width=\"120\">")]
+    [InlineData("<th colspan=\"2\" data-colwidth=\"120,80\">", "<th colspan=\"2\" data-colwidth=\"120,80\" width=\"200\">")]
+    // One for each column it's over, each a width a column can have. Anything else isn't said at all.
+    [InlineData("<th data-colwidth=\"120,80\">", "<th>")]
+    [InlineData("<th colspan=\"2\" data-colwidth=\"120\">", "<th colspan=\"2\">")]
+    [InlineData("<th data-colwidth=\"0\">", "<th>")]
+    [InlineData("<th data-colwidth=\"2001\">", "<th>")]
+    [InlineData("<th data-colwidth=\"-5\">", "<th>")]
+    [InlineData("<th data-colwidth=\"\">", "<th>")]
+    [InlineData("<th data-colwidth=\"1&quot; onclick=&quot;steal()\">", "<th>")]
+    [InlineData("<th width=\"50\">", "<th>")]
+    public void How_wide_a_tables_columns_have_been_made_is_kept(string sent, string saved) =>
+        Assert.Equal($"<table><tbody><tr>{saved}Cost</th></tr></tbody></table>",
+            PageMarkup.Render($"<table><tbody><tr>{sent}Cost</th></tr></tbody></table>"));
+
     [Fact]
     public async Task A_page_too_long_or_not_in_UTF_8_is_only_downloaded()
     {

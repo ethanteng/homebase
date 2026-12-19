@@ -47,6 +47,7 @@ import { isPicture } from "./pictures";
 import type { MyFile } from "./pictures";
 import { pageParser, pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
+import { CellView, TableView } from "./tables";
 import { allowedLink, isPage, linkTarget } from "./urls";
 import type { LinkTarget } from "./urls";
 import { FileView, ItemView, PictureView, whenOf } from "./views";
@@ -295,6 +296,9 @@ export function PageEditor({
     const views = (): NodeViews => ({
       image: (node) => new PictureView(node, host, sitting.path ?? ""),
       file: (node) => new FileView(node),
+      table: (node, editorView, getPos) => new TableView(node, editorView, getPos),
+      table_cell: (node) => new CellView(node),
+      table_header: (node) => new CellView(node),
       list_item: (node, editorView, getPos) =>
         new ItemView(node, editorView, getPos, sitting.path === null || host.days?.(sitting.path) ? pick : null),
     });

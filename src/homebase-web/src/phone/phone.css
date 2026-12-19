@@ -55,7 +55,6 @@ body {
   overflow: visible;
 }
 .page-sheet {
-  max-width: 42rem;
   /* Anywhere under the last line can be tapped to go on from it. */
   padding: 8px 20px 45vh;
 }
