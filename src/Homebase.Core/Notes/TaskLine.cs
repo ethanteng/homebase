@@ -28,7 +28,8 @@ internal sealed record TaskLine(int Number, string Words, int Nth, int Same, Lin
         Range Item, Range Box, Range Words, bool InParagraph, Range Whole, int End, IReadOnlyList<Range> Lists, IReadOnlyList<Range> Under);
 
     /// <param name="all">Every line of its page.</param>
-    public LineKey Key(IReadOnlyList<TaskLine> all) => new(Words, Nth, Same, Day, Number, TaskLines.Others(all, Number));
+    public LineKey Key(IReadOnlyList<TaskLine> all) => new(Words, Nth, Same, Day, Number, TaskLines.Others(all, Number),
+        all.Count(line => line.Words == Words && line.Day == Day), Marks.Repeat, Marks.Turn);
 }
 
 /// <summary>
@@ -101,7 +102,8 @@ internal sealed record LineMarks(
 /// What every other line of the page said, in order, as a fingerprint. Only where they all still say that can the one
 /// line left be this one reworded; as many lines as before could be one deleted and another typed.
 /// </param>
-internal sealed record LineKey(string Words, int Nth, int Same, DateOnly? Day, int Number, string Others);
+internal sealed record LineKey(string Words, int Nth, int Same, DateOnly? Day, int Number, string Others,
+    int SameDay, string? Repeat, DateOnly? Turn);
 
 /// <summary>
 /// One thing done to one line of a page from outside its editor, kept so it can be done again to what an open
@@ -307,6 +309,9 @@ internal static partial class TaskLines
         return saying.Length == key.Same && saying.Length > 0 && saying[key.Nth].Day == key.Day ? saying[key.Nth] : null;
     }
 
+    private static TaskLine? Reworded(IReadOnlyList<TaskLine> lines, LineKey key) =>
+        key.Same == 1 && key.Number < lines.Count && Others(lines, key.Number) == key.Others ? lines[key.Number] : null;
+
     /// <summary>A fingerprint of what every line but one says, in order.</summary>
     public static string Others(IReadOnlyList<TaskLine> lines, int but)
     {
@@ -346,10 +351,7 @@ internal static partial class TaskLines
                 ? Add(html, lines, Opening(new LineMarks(change.Done == true, change.DoneAt, change.Day, change.Time, change.Repeat, change.Order, change.Turn)) + holding + "</li>")
                 : html;
         var line = Find(lines, key)
-            ?? (loosely && key.Same == 1 && !change.Removes && change.Words is null && change.Beside is null
-                && key.Number < lines.Count && Others(lines, key.Number) == key.Others
-                ? lines[key.Number]
-                : null);
+            ?? (loosely && !change.Removes && change.Words is null && change.Beside is null ? Reworded(lines, key) : null);
         if (line is null) return html;
         if (change.Removes) return Remove(html, line);
         if (change.Beside is { } beside) return Find(lines, beside) is { } other ? Move(html, line, other, change.Below) : html;
@@ -402,17 +404,29 @@ internal static partial class TaskLines
     /// What an editor that doesn't know of turns sent, with those there were on the lines that are as they were. It leaves
     /// them all out, and one that was moved would come back on the very day it was moved from.
     /// </summary>
-    public static string KeepTurns(string html, string before)
+    public static string KeepTurns(string html, string before, IReadOnlyList<LineChange> changes)
     {
-        if (!before.Contains(" data-turn=", StringComparison.Ordinal)) return html;
+        if (!before.Contains(" data-turn=", StringComparison.Ordinal) && !changes.Any(change => change.Line?.Turn is not null)) return html;
         var lines = Read(html);
+        var were = Read(before);
+        var turns = new Dictionary<int, DateOnly?>();
+        // An editor may still have a line as it was before a change from To-dos. Its turn then is what matters
+        // for a tick in that editor, before making the changes again to what it sent.
+        var keys = changes.Select(change => change.Line).OfType<LineKey>()
+            .Concat(were.Where(line => line.Marks.Turn is not null).Select(line => line.Key(were)));
+        foreach (var key in keys)
+        {
+            if (key.Repeat is null) continue;
+            var line = Find(lines, key) ?? Reworded(lines, key);
+            if (line is null || line.Day != key.Day || line.Marks.Repeat != key.Repeat) continue;
+            // A change in the number of identical lines is safe only if the day told this one from the others.
+            if (line.Words == key.Words && line.Same != key.Same && key.SameDay != 1) continue;
+            turns.TryAdd(line.Number, key.Turn);
+        }
         var page = html;
         // From the last of them to the first, so each is still where it was found.
-        foreach (var (line, turn) in Read(before).Where(line => line.Marks.Turn is not null)
-            .Select(was => (Line: lines.FirstOrDefault(line => line.Words == was.Words && line.Nth == was.Nth
-                && line.Day == was.Day && line.Marks.Repeat == was.Marks.Repeat), was.Marks.Turn))
-            .Where(kept => kept.Line is not null).OrderByDescending(kept => kept.Line!.Number))
-            page = Replace(page, line!.At.Item, Tag(line.Marks with { Turn = turn }));
+        foreach (var (number, turn) in turns.OrderByDescending(kept => kept.Key))
+            if (turn is not null) page = Replace(page, lines[number].At.Item, Tag(lines[number].Marks with { Turn = turn }));
         return page;
     }
 

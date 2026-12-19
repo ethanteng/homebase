@@ -455,6 +455,45 @@ public sealed class TodoPlansTests : IDisposable
         Assert.DoesNotContain("data-turn", Text(made.Path));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_older_editor_can_reword_a_moved_line_or_delete_an_earlier_occurrence(bool reword)
+    {
+        const string known = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\"";
+        var previous = Line("Rent", " data-day=\"2026-11-23\"", done: true);
+        var made = await _notes.CreateAsync(null,
+            $"<h1>House</h1><ul>{(reword ? "" : previous)}{Line("Rent", $"{known} data-turn=\"2026-12-23\"")}{Line("Bins")}</ul>", null, 0, None);
+        var words = reword ? "Pay rent" : "Rent";
+        var content = $"<h1>House</h1><ul>{Line(words, known, done: true)}{Line("Bins")}</ul>";
+        await _library.SavePageAsync(made.Path, content, made.Tag, "phone", 1, None, today: Today, supportsTaskTurns: false);
+        Assert.Equal(new DateOnly(2027, 1, 23), (await One(words)).Day);
+    }
+
+    [Fact]
+    public async Task An_older_editor_keeps_the_turn_of_a_line_moved_again_while_it_was_open()
+    {
+        const string known = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\"";
+        var made = await _notes.CreateAsync(null,
+            $"<h1>House</h1><ul>{Line("Rent", $"{known} data-turn=\"2026-12-23\"")}</ul>", "phone", 1, None);
+        await Move(await One("Rent"), Day(22));
+        await _library.SavePageAsync(made.Path, $"<h1>House</h1><ul>{Line("Rent", known, done: true)}</ul>",
+            made.Tag, "phone", 2, None, today: Today, supportsTaskTurns: false);
+        Assert.Equal(new DateOnly(2027, 1, 23), (await One("Rent")).Day);
+        Assert.Equal(Day(22), Assert.Single(TaskLines.Read(Text(made.Path)), line => line.Done).Day);
+    }
+
+    [Fact]
+    public async Task An_older_editor_is_not_given_the_turn_of_an_indistinguishable_deleted_line()
+    {
+        const string known = $" data-day=\"2026-12-21\" data-repeat=\"{Monthly}\"";
+        var made = await _notes.CreateAsync(null,
+            $"<h1>House</h1><ul>{Line("Rent", $"{known} data-turn=\"2026-12-23\"")}{Line("Rent", known)}</ul>", null, 0, None);
+        await _library.SavePageAsync(made.Path, $"<h1>House</h1><ul>{Line("Rent", known)}</ul>",
+            made.Tag, "phone", 1, None, today: Today, supportsTaskTurns: false);
+        Assert.Null((await One("Rent")).Turn);
+    }
+
     // ───────────────────────────── In order ─────────────────────────────
 
     [Fact]

@@ -97,7 +97,7 @@ public sealed partial class LibraryService
             if (!supportsTaskPlans && TaskLines.Read(before.Html).Any(line =>
                 line.Marks is { Time: not null } or { Repeat: not null } or { Order: not null }))
                 throw new LibraryException("This version can’t save the to-dos in this note. Reload the page, or update the app.", "conflict");
-            if (!supportsTaskTurns) body = TaskLines.KeepTurns(body, before.Html);
+            if (!supportsTaskTurns) body = TaskLines.KeepTurns(body, before.Html, changes);
             // Whatever repeats and was ticked in the editor has come back, which the editor hears of as it does of a tick elsewhere.
             var settled = TaskLines.Settle(body, today);
             var merged = changes.Aggregate(settled, (page, change) => TaskLines.Apply(page, change, loosely: true));
