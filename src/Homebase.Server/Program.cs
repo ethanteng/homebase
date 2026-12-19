@@ -944,16 +944,18 @@ app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, User
 
 // Your favorites, wherever in My files each is. One with nothing there any more, taken away from a computer that syncs it,
 // say, is left out, and is one again if it comes back.
-app.MapGet("/api/files/favorites", (CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites) =>
+app.MapGet("/api/files/favorites", async (CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
+    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
     var starred = favorites.Paths(user.Id);
     // In the same order each time, which the apps then sort by name: two in different folders can share one.
     var paths = starred.Order(StringComparer.OrdinalIgnoreCase);
     return Results.Ok(new { entries = workspaces.For(user.Account).Library.FindAll(paths).Select(entry => Listed(entry, starred)) });
 });
 
-app.MapPost("/api/files/favorite", (string? path, FavoriteFile request, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites) =>
+app.MapPost("/api/files/favorite", async (string? path, FavoriteFile request, CurrentUser user, UserWorkspaces workspaces, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
+    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
     // Only something there can be made one; anything can stop being one.
     if (request.Favorite) favorites.Add(user.Id, workspaces.For(user.Account).Library.PathOf(path));
     else favorites.Remove(user.Id, path ?? "");
@@ -1028,6 +1030,7 @@ app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, UserW
 // Each item is followed as it moves, so a move that fails partway still takes along what did go.
 app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
+    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
     var moved = new List<EditedEntry>();
     try
     {
@@ -1048,6 +1051,7 @@ app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserW
 
 app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
+    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
     var renamed = await workspaces.For(user.Account).Library.RenameAsync(
         request.Path, request.Name, Synced(ownership, user), cancellationToken);
     links.Follow(user.Id, [renamed]);
@@ -1066,6 +1070,7 @@ app.MapPost("/api/files/folder", async (NewFolder request, CurrentUser user, Use
 // with it, so they aren't read as being about whatever is given its name next.
 app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, NoteShares noteShares, ShareComments comments, FileFavorites favorites, CancellationToken cancellationToken) =>
 {
+    using var turn = await favorites.TurnAsync(user.Id, cancellationToken);
     // Only what the library says went into the bin, as it goes: a delete that stops partway lets go
     // of what did go, and one that never starts — the drive unplugged, say — leaves every link alone.
     var deleted = new List<string>();

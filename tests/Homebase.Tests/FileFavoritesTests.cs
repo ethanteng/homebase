@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
+using Homebase.Core.Accounts;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests;
 
@@ -221,6 +223,65 @@ public sealed class FileFavoritesTests : IDisposable
         (await StarAsync(owner, "c.txt")).EnsureSuccessStatusCode();
         await PostAsync(owner, "/api/files/rename", new { path = "c.txt", name = "a.txt" });
         Assert.Equal(["a.txt"], await FavoritesAsync(owner));
+    }
+
+    [Fact]
+    public async Task A_star_of_a_renamed_destination_waits_for_the_move_to_finish_following()
+    {
+        var (owner, root) = await StartAsync("old.txt");
+        var userId = _app.Services.GetRequiredService<UserStore>().List().Single().Id;
+        var favorites = _app.Services.GetRequiredService<FileFavorites>();
+        Task<HttpResponseMessage> star;
+        // Pause the rename between placing the file and updating the metadata.
+        using (await favorites.TurnAsync(userId, CancellationToken.None))
+        {
+            File.Move(Path.Combine(root, "old.txt"), Path.Combine(root, "new.txt"));
+            star = StarAsync(owner, "new.txt");
+            Assert.NotSame(star, await Task.WhenAny(star, Task.Delay(100)));
+            favorites.Follow(userId, [new EditedEntry("old.txt", "new.txt")]);
+        }
+        (await star).EnsureSuccessStatusCode();
+        Assert.Equal(["new.txt"], await FavoritesAsync(owner));
+    }
+
+    [Fact]
+    public async Task Renames_wait_for_a_star_to_finish()
+    {
+        var (owner, root) = await StartAsync("old.txt");
+        var userId = _app.Services.GetRequiredService<UserStore>().List().Single().Id;
+        var favorites = _app.Services.GetRequiredService<FileFavorites>();
+        Task<HttpResponseMessage> rename;
+        using (await favorites.TurnAsync(userId, CancellationToken.None))
+        {
+            rename = owner.PostAsJsonAsync("/api/files/rename", new { path = "old.txt", name = "new.txt" });
+            Assert.NotSame(rename, await Task.WhenAny(rename, Task.Delay(100)));
+            Assert.True(File.Exists(Path.Combine(root, "old.txt")));
+            favorites.Add(userId, "old.txt");
+        }
+        (await rename).EnsureSuccessStatusCode();
+        Assert.Equal(["new.txt"], await FavoritesAsync(owner));
+    }
+
+    [Fact]
+    public void A_drive_disconnected_during_favorite_lookup_does_not_return_a_partial_list()
+    {
+        Write(_host, "a.txt");
+        Write(_host, "b.txt");
+        using var library = new LibraryService(_host, new MetadataIndex());
+        IEnumerable<string> Paths()
+        {
+            yield return "a.txt";
+            Directory.Move(_host, _host + " away");
+            yield return "b.txt";
+        }
+        try
+        {
+            Assert.Equal("unavailable", Assert.Throws<LibraryException>(() => library.FindAll(Paths())).Code);
+        }
+        finally
+        {
+            if (Directory.Exists(_host + " away")) Directory.Move(_host + " away", _host);
+        }
     }
 
     [Fact]

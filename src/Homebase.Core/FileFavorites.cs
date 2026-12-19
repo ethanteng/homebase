@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Homebase.Core.Accounts;
 using Microsoft.Data.Sqlite;
 
@@ -12,6 +13,24 @@ namespace Homebase.Core;
 /// </summary>
 public sealed class FileFavorites(ControlDatabase database, HostService host)
 {
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Take a turn before changing a favorite or moving/deleting its file, and hold it through updating favorites.
+    /// Otherwise a star of the new path could be mistaken for a stale favorite of the destination.
+    /// </summary>
+    public async Task<IDisposable> TurnAsync(string userId, CancellationToken cancellationToken)
+    {
+        var turns = _turns.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        await turns.WaitAsync(cancellationToken);
+        return new Turn(turns);
+    }
+
+    private sealed class Turn(SemaphoreSlim turns) : IDisposable
+    {
+        public void Dispose() => turns.Release();
+    }
+
     /// <summary>Where each of this account's favorites is, whether or not anything is there just now.</summary>
     public IReadOnlySet<string> Paths(string userId)
     {

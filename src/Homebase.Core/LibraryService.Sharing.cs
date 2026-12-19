@@ -76,7 +76,34 @@ public sealed partial class LibraryService
     public IReadOnlyList<LibraryEntry> FindAll(IEnumerable<string> paths)
     {
         PathPolicy.Resolve(root, "");
-        return paths.Select(Find).OfType<LibraryEntry>().ToArray();
+        var entries = new List<LibraryEntry>();
+        foreach (var path in paths)
+        {
+            try
+            {
+                var fullPath = PathPolicy.Resolve(root, path);
+                var relative = Relative(fullPath);
+                if (relative.Length == 0) continue;
+                // Exists returns false for I/O and access failures as well as for missing files.
+                // Reading attributes lets us distinguish those cases rather than show an empty list.
+                var attributes = File.GetAttributes(fullPath);
+                if (attributes.HasFlag(FileAttributes.Directory))
+                    entries.Add(new LibraryEntry(Path.GetFileName(fullPath), relative, true, null, Directory.GetLastWriteTimeUtc(fullPath)));
+                else
+                {
+                    var file = new FileInfo(fullPath);
+                    entries.Add(new LibraryEntry(file.Name, relative, false, file.Length, file.LastWriteTimeUtc));
+                }
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
+                || error is LibraryException { Code: "invalid_path" })
+            {
+                // A missing file, or one replaced by a path we cannot expose, is left out.
+            }
+        }
+        // The volume may have disappeared during the last lookup (or while paths were enumerated).
+        PathPolicy.Resolve(root, "");
+        return entries;
     }
 
     // What's already squeezed gains nothing from being squeezed again, and a slow host has better things to do.
