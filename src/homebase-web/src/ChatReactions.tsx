@@ -16,7 +16,14 @@ let loading: Promise<EmojiData> | null = null;
 
 /** The list is loaded the first time a picker opens, not with Chat. */
 function loadEmoji(): Promise<EmojiData> {
-  loading ??= import("./emoji.json").then((module) => module.default as unknown as EmojiData);
+  loading ??= import("./emoji.json").then(
+    (module) => module.default as unknown as EmojiData,
+    (failure: unknown) => {
+      // The next picker asks again.
+      loading = null;
+      throw failure;
+    },
+  );
   return loading;
 }
 

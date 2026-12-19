@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Check, MessageSquare, RefreshCw, Reply, RotateCcw, Trash2, X } from "lucide-react";
 import { rememberedName, rememberName, threadsOf } from "./comments";
 import type { CommentHost, CommentList, FileComment, Passage, Thread } from "./comments";
 import type { Annotations } from "./pages/PageView";
+import { keepHere } from "./unsaved";
 
 const timeFormat = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -399,6 +400,10 @@ function CommentView({ comment, canRemove, onRemove }: { comment: FileComment; c
   );
 }
 
+/** The forms with something typed in them that hasn't been sent. */
+const writing = new Set<string>();
+keepHere(() => writing.size > 0);
+
 /** Somewhere to write a comment or a reply, sent with the button or ⌘/Ctrl-Enter. */
 function Composer({
   label,
@@ -414,6 +419,13 @@ function Composer({
 }) {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const id = useId();
+  const written = body.trim() !== "";
+  useLayoutEffect(() => {
+    if (!written) return;
+    writing.add(id);
+    return () => void writing.delete(id);
+  }, [id, written]);
   const field = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     if (autoFocus) field.current?.focus();
