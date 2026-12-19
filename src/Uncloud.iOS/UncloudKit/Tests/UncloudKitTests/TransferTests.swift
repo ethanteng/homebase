@@ -38,6 +38,19 @@ struct TransferTests {
     }
 
     @Test(.enabled(if: finishedDownloadsCanBeStubbed))
+    func aConvertedPreviewKeepsTheHostsFilename() async throws {
+        let contents = Data("jpeg".utf8)
+        let host = StubHost { _ in
+            StubHost.Reply(headers: ["Content-Type": "image/jpeg", "Content-Disposition": "inline; filename*=UTF-8''Beach.jpg"],
+                           body: contents)
+        }
+        let download = try await host.transfers().downloadWithName(host.client(token: "t").viewRequest(for: "Photos/Beach.HEIC"))
+        defer { try? FileManager.default.removeItem(at: download.file) }
+        #expect(download.name == "Beach.jpg")
+        #expect(try Data(contentsOf: download.file) == contents)
+    }
+
+    @Test(.enabled(if: finishedDownloadsCanBeStubbed))
     func aRefusedDownloadIsSaidInTheHostsWords() async {
         let host = StubHost { _ in .json(#"{"status":404,"detail":"This file is no longer available."}"#, status: 404) }
         await #expect(throws: UncloudError.refused(status: 404, message: "This file is no longer available.")) {

@@ -27,6 +27,15 @@ public final class Transfers: Sendable {
         expectedBytes: Int64? = nil,
         progress: @escaping @Sendable (_ received: Int64, _ expected: Int64?) -> Void = { _, _ in }
     ) async throws -> URL {
+        try await downloadWithName(request, expectedBytes: expectedBytes, progress: progress).file
+    }
+
+    /// Downloads with the filename supplied by the host, which may differ for a converted preview.
+    public func downloadWithName(
+        _ request: URLRequest,
+        expectedBytes: Int64? = nil,
+        progress: @escaping @Sendable (_ received: Int64, _ expected: Int64?) -> Void = { _, _ in }
+    ) async throws -> DownloadedFile {
         let host = request.url?.host ?? "Uncloud"
         let task = session.downloadTask(with: request)
         return try await withTaskCancellationHandler {
@@ -42,11 +51,16 @@ public final class Transfers: Sendable {
     }
 }
 
+public struct DownloadedFile: Sendable {
+    public let file: URL
+    public let name: String?
+}
+
 private struct Pending: Sendable {
     let host: String
     let expected: Int64?
     let progress: @Sendable (Int64, Int64?) -> Void
-    let continuation: CheckedContinuation<URL, any Error>
+    let continuation: CheckedContinuation<DownloadedFile, any Error>
     var file: URL?
     var failure: (any Error)?
     var reportedAt: Date?
@@ -109,7 +123,9 @@ private final class TransferDelegate: NSObject, URLSessionDownloadDelegate, Send
             transfer.continuation.resume(throwing: failure)
         } else if let file = transfer.file {
             if let expected = transfer.expected { transfer.progress(expected, expected) }
-            transfer.continuation.resume(returning: file)
+            let response = task.response as? HTTPURLResponse
+            let name = response?.value(forHTTPHeaderField: "Content-Disposition") == nil ? nil : response?.suggestedFilename
+            transfer.continuation.resume(returning: DownloadedFile(file: file, name: name))
         } else {
             transfer.continuation.resume(throwing: UncloudError.notUncloud)
         }

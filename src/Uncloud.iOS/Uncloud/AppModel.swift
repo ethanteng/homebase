@@ -543,10 +543,10 @@ final class AppModel {
         let transfers = self.transfers
         openTask = Task {
             do {
-                let downloaded = try await transfers.download(request, expectedBytes: entry.size) { received, expected in
+                let downloaded = try await transfers.downloadWithName(request, expectedBytes: entry.size) { received, expected in
                     Task { @MainActor in self.progress(of: entry, received: received, expected: expected) }
                 }
-                let file = try cache.keep(downloaded, for: entry)
+                let file = try cache.keep(downloaded.file, for: entry, name: entry.canDownload ? nil : downloaded.name)
                 guard !Task.isCancelled, opening?.entry == entry else { return }
                 opening = nil
                 show(file, of: entry)
