@@ -301,9 +301,19 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// <summary>How many things are newly shared with the person in Notes, and how many lists.</summary>
     public (int Notes, int Lists) News()
     {
-        var unseen = Sharers.SelectMany(sharer => sharer.Shares.Where(share => !share.Seen && Shows(sharer, share, requireAvailable: true))).ToArray();
+        var unseen = Sharers.SelectMany(sharer => sharer.Shares.Where(share => !share.Seen && MayShow(sharer, share))).ToArray();
         var lists = unseen.Count(share => share.Kind == NoteShareKind.List);
         return (unseen.Length - lists, lists);
+    }
+
+    /// <summary>
+    /// Whether something that's shared is there, or can't be looked for just now: a drive that's away or a folder that can't
+    /// be read doesn't say it's gone, nor keep the rest from being counted.
+    /// </summary>
+    private static bool MayShow(Sharer sharer, NoteShare share)
+    {
+        try { return Shows(sharer, share, requireAvailable: true); }
+        catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static (string Id, string? Inside) Split(string? address)

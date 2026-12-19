@@ -388,7 +388,7 @@ public sealed class ReminderWatchTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_shared_note_that_cannot_be_checked_does_not_become_a_zero_badge()
+    public async Task A_shared_note_that_cannot_be_checked_stays_in_the_number_and_holds_nothing_else_up()
     {
         await using var host = Host();
         // No Calendar account or background calendar work that could recreate folders on the drive.
@@ -407,9 +407,8 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         Directory.Move(drive, offline);
         try
         {
-            await ProblemAsync(await member.GetAsync("/api/badge"), HttpStatusCode.Conflict);
-            await ProblemAsync(await member.PostAsJsonAsync("/api/badge/looked", new { section = "chat" }), HttpStatusCode.Conflict);
-            await ProblemAsync(await member.GetAsync("/api/notes/shared/new"), HttpStatusCode.Conflict);
+            Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+            Assert.Equal(1, (await Ok(await member.GetAsync("/api/notes/shared/new"))).GetProperty("notes").GetInt32());
         }
         finally { Directory.Move(offline, drive); }
 
@@ -417,15 +416,25 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         var file = Path.Combine(root, note);
         if (!OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess)
         {
-            // The drive is present, but its directory cannot be looked in just now.
+            // The drive is there, but somebody's folder can't be looked in, which can go on for good. Messages are still
+            // counted, and still go as Chat is looked at.
+            await Ok(await member.PutAsJsonAsync("/api/chat/device", new { token = Phone }));
+            Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+            var direct = (await Ok(await owner.PostAsJsonAsync("/api/chat/conversations", new { kind = "direct", people = new[] { other } }))).GetProperty("id").GetString()!;
             var folder = Path.GetDirectoryName(file)!;
             var mode = File.GetUnixFileMode(folder);
             File.SetUnixFileMode(folder, UnixFileMode.None);
-            try { await ProblemAsync(await member.GetAsync("/api/badge"), HttpStatusCode.Forbidden); }
+            try
+            {
+                await SayAsync(owner, direct, "Have you seen the note?");
+                Assert.Equal("2: 0 1 0", await BadgeAsync(member));
+                await Ok(await member.PostAsJsonAsync("/api/badge/looked", new { section = "chat" }));
+                Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+            }
             finally { File.SetUnixFileMode(folder, mode); }
             Assert.Equal("1: 0 0 0", await BadgeAsync(member));
         }
-        // A genuinely absent file on an available drive can still be omitted from the count.
+        // One that's really gone isn't there to open.
         File.Delete(file);
         Assert.Equal("0: 0 0 0", await BadgeAsync(member));
     }

@@ -41,7 +41,7 @@ public sealed class Badge(ControlDatabase database, MailDevices mailDevices, Cha
         if (ofChat) said = chat.NewSince(userId, LookedAt(userId, Chat));
         if (ofBookings) booked = calendars.ReaderFor(userId).BookedSince(LookedAt(userId, Calendar));
         var told = ofMail || ofChat || ofBookings || reminderDevices.Has(session);
-        // An incomplete Notes count must not replace the phone's last complete badge.
+        // What's shared and can't be looked for just now is still counted, so the number neither drops nor fails for it.
         var (pages, lists) = notes.For(person).News();
         var shared = pages + lists;
         return new BadgeCount(mailed + said + booked + (told ? shared : 0), mailed, said, booked, shared, ofChat);
