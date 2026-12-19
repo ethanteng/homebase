@@ -310,6 +310,12 @@ public sealed class ControlDatabase(string directory)
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_keys_app ON connected_app_keys(app_id);
                 CREATE INDEX IF NOT EXISTS ix_connected_app_keys_before ON connected_app_keys(before_hash);
+                -- Every spent renewing key stays recognizable until its connection is gone, including superseded answers.
+                CREATE TABLE IF NOT EXISTS connected_app_spent (
+                    token_hash TEXT PRIMARY KEY,
+                    key_id TEXT NOT NULL REFERENCES connected_app_keys(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS ix_connected_app_spent_key ON connected_app_spent(key_id);
                 -- What an app reads with, for an hour at a time.
                 CREATE TABLE IF NOT EXISTS connected_app_access (
                     token_hash TEXT PRIMARY KEY,

@@ -58,10 +58,9 @@ public sealed class AppKeysTests : AppTestBase
         Assert.Contains("invalid_token", late.Headers.WwwAuthenticate.ToString());
 
         await RefusedAsync("invalid_grant", await RenewAsync(app, renew, client: Code));
-        var (_, lost) = await KeysAsync(await RenewAsync(app, renew));
+        await KeysAsync(await RenewAsync(app, renew));
         // Its answer was lost on the way, so it asks again with what it has.
         var (second, next) = await KeysAsync(await RenewAsync(app, renew));
-        await RefusedAsync("invalid_grant", await RenewAsync(app, lost));
         await using (var claude = await OpenAsync(app, second)) Assert.NotEmpty(Subjects(await CallAsync(claude, "search_mail")));
 
         var (third, last) = await KeysAsync(await RenewAsync(app, next));
@@ -72,6 +71,23 @@ public sealed class AppKeysTests : AppTestBase
         await RefusedAsync("invalid_grant", await RenewAsync(app, last));
         // It's still on the list, to be connected again with the same accounts.
         Assert.Single((await ada.GetFromJsonAsync<JsonElement>("/api/apps")).GetProperty("apps").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_superseded_or_older_renewal_stops_the_entire_connection(bool retryWithinGrace)
+    {
+        await using var app = CreateApp();
+        var (ada, home, _) = await SetUpAsync(app);
+        var (_, original) = await ConnectAsync(app, ada, home);
+        var (firstAccess, first) = await KeysAsync(await RenewAsync(app, original));
+        var (secondAccess, second) = await KeysAsync(await RenewAsync(app, retryWithinGrace ? original : first));
+        // The first successor was superseded by a retry, or the original was replaced two rotations ago.
+        await RefusedAsync("invalid_grant", await RenewAsync(app, retryWithinGrace ? first : original));
+        foreach (var access in new[] { firstAccess, secondAccess })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await With(app, access).PostAsJsonAsync("/mcp", new { })).StatusCode);
+        await RefusedAsync("invalid_grant", await RenewAsync(app, second));
     }
 
     [Fact]

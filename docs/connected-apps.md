@@ -71,9 +71,10 @@ deprecated, and would be something for a stranger to fill up), so an app that on
 ## Keys
 
 - **To read with**: random, for an hour. **To renew with**: random, used once, and good for 90 days from when it was last
-  used. Only hashes are kept (`connected_app_access`, `connected_app_keys`).
+  used. Only hashes are kept (`connected_app_access`, `connected_app_keys`, `connected_app_spent`).
 - The renewing key before the current one still works for two minutes, for an app whose answer was lost on its way. Used
-  after that, somebody else has it, so everything that came of that connection stops. So does a code traded twice.
+  after that, or if an older or superseded key is used again, somebody else has it, so everything that came of that
+  connection stops. So does a code traded twice. After 100,000 spent keys, an app must connect again.
 - A key opens `/mcp` and nothing else. It's never a session: an app is an `AppCaller`, never a `CurrentUser`, so no other
   route knows it from somebody not signed in. A session doesn't open `/mcp` either.
 - Each place an app is connected from has keys of its own, so Claude Code on two computers is one app in the list, and

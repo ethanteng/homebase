@@ -62,6 +62,8 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
     public const int RequestsAMinute = 120;
     /// <summary>The most places one app stays connected from for one person, the ones used last.</summary>
     private const int MostKeys = 20;
+    /// <summary>A connection can keep this many spent token hashes before it must connect again.</summary>
+    private const int MostRenewals = 100_000;
 
     private const string OnKey = "connected_apps";
 
@@ -210,13 +212,16 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var key = Sql.Rows(connection, transaction, """
-            SELECT k.id, k.renew_hash = $hash, k.renewed_at, k.expires_at FROM connected_app_keys k
+            SELECT k.id, k.renew_hash = $hash, coalesce(k.before_hash = $hash, 0), k.renewed_at, k.expires_at FROM connected_app_keys k
             JOIN connected_apps a ON a.id = k.app_id JOIN users u ON u.id = a.user_id
-            WHERE (k.renew_hash = $hash OR k.before_hash = $hash) AND a.client_id = $client AND u.disabled_at IS NULL
-            """, reader => (Id: reader.GetString(0), Latest: reader.GetInt64(1) != 0, Renewed: DateTimeOffset.Parse(reader.GetString(2)),
-                Expires: DateTimeOffset.Parse(reader.GetString(3))), ("$hash", hash), ("$client", client)).FirstOrDefault();
+            WHERE (k.renew_hash = $hash OR k.before_hash = $hash OR k.id = (
+                SELECT key_id FROM connected_app_spent WHERE token_hash = $hash))
+                AND a.client_id = $client AND u.disabled_at IS NULL
+            """, reader => (Id: reader.GetString(0), Latest: reader.GetInt64(1) != 0, Previous: reader.GetInt64(2) != 0,
+                Renewed: DateTimeOffset.Parse(reader.GetString(3)), Expires: DateTimeOffset.Parse(reader.GetString(4))), ("$hash", hash), ("$client", client)).FirstOrDefault();
         if (key.Id is null || Now >= key.Expires) return null;
-        if (!key.Latest && Now - key.Renewed > Grace)
+        if ((!key.Latest && (!key.Previous || Now - key.Renewed > Grace)) ||
+            Sql.Number(connection, transaction, "SELECT COUNT(*) FROM connected_app_spent WHERE key_id = $id", ("$id", key.Id)) >= MostRenewals)
         {
             Sql.Run(connection, transaction, "DELETE FROM connected_app_keys WHERE id = $id", ("$id", key.Id));
             transaction.Commit();
@@ -224,6 +229,13 @@ public sealed class ConnectedApps(ControlDatabase database, AppOptions options)
         }
         Tidy(connection, transaction);
         var next = NewToken();
+        // A retry within grace may supersede a successor that was received. Retain that hash as well as
+        // every previous hash (including the previous one from an older database).
+        Sql.Run(connection, transaction, """
+            INSERT OR IGNORE INTO connected_app_spent(token_hash, key_id)
+            SELECT renew_hash, id FROM connected_app_keys WHERE id = $id
+            UNION ALL SELECT before_hash, id FROM connected_app_keys WHERE id = $id AND before_hash IS NOT NULL
+            """, ("$id", key.Id));
         Sql.Run(connection, transaction, """
             UPDATE connected_app_keys SET renew_hash = $next, before_hash = $hash, renewed_at = $renewed, expires_at = $expires WHERE id = $id
             """, ("$next", Fingerprint(next)), ("$hash", hash), ("$id", key.Id), ("$expires", Sql.Time(Now + UnusedLasts)),
