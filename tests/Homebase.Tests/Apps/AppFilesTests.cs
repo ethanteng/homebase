@@ -164,6 +164,43 @@ public sealed class AppFilesTests : AppTestBase
     }
 
     [Fact]
+    public async Task An_exclusion_follows_a_rename_using_another_spelling_on_an_insensitive_drive()
+    {
+        await using var host = CreateApp();
+        var (ada, root) = await FilesAsync(this, host);
+        if (!Directory.Exists(Path.Combine(root, "medical"))) return;
+        await using var app = await UsingAsync(host, ada, files: "names", leftOut: "Medical");
+        await SendAsync(ada, HttpMethod.Post, "/api/files/rename", new { path = "medical", name = "Health" });
+        var detail = await ReadAsync(ada, $"/api/apps/{await AppAsync(ada)}");
+        Assert.Equal("Health", detail.GetProperty("leftOut")[0].GetString());
+        Assert.DoesNotContain("Results.txt", Names(await CallAsync(app, "search_files", ("query", "results"))));
+    }
+
+    [Fact]
+    public async Task New_paths_and_redacted_files_never_inherit_cached_words()
+    {
+        await using var host = CreateApp();
+        var (ada, root) = await FilesAsync(this, host);
+        var excluded = Path.Combine(root, "Medical", "Results.txt");
+        var allowed = Path.Combine(root, "House", "Results.txt");
+        await using var app = await UsingAsync(host, ada, files: "contents", leftOut: "Medical");
+        Assert.Empty(Names(await UntilReadAsync(app, "clinic")));
+        var changed = File.GetLastWriteTimeUtc(excluded);
+        var size = new FileInfo(excluded).Length;
+        File.Delete(excluded);
+        await File.WriteAllTextAsync(allowed, new string('x', (int)size));
+        File.SetLastWriteTimeUtc(allowed, changed);
+        await LookAgainAsync(host);
+        Assert.Empty(Names(await UntilReadAsync(app, "clinic")));
+
+        var quote = Path.Combine(root, "House", "Quote.txt");
+        Assert.Contains("Quote.txt", Names(await UntilReadAsync(app, "roof")));
+        await File.WriteAllTextAsync(quote, "redacted");
+        await LookAgainAsync(host);
+        Assert.DoesNotContain("Quote.txt", Names(await CallAsync(app, "search_files", ("query", "roof"))));
+    }
+
+    [Fact]
     public async Task Pages_of_files_go_on_from_one_another()
     {
         await using var host = CreateApp();

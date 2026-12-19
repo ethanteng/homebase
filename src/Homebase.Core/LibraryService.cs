@@ -318,6 +318,8 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             var isDirectory = Directory.Exists(fullPath);
             if (!isDirectory && !File.Exists(fullPath))
                 throw new LibraryException($"“{Path.GetFileName(fullPath)}” is no longer here. Refresh and try again.", "not_found");
+            fullPath = SpelledPath(fullPath);
+            relative = Relative(fullPath);
             if (items.All(item => item.FullPath != fullPath)) items.Add(new Item(relative, fullPath, isDirectory));
         }
         return items.Where(item => !items.Any(other => other.IsDirectory
@@ -345,7 +347,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     {
         var fullPath = PathPolicy.Resolve(root, destination);
         return Directory.Exists(fullPath)
-            ? fullPath
+            ? SpelledPath(fullPath)
             : throw new LibraryException("That folder is no longer here. Refresh and try again.", "not_found");
     }
 

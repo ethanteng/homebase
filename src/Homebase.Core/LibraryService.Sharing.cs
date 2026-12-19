@@ -21,29 +21,26 @@ public sealed partial class LibraryService
     /// Where one file or folder a request names is: there, inside My files, and not the whole of it. Spelled as the drive
     /// has it and so as browsing lists it, since a drive that ignores capitals finds it however they were sent.
     /// </summary>
-    public string PathOf(string? path)
+    public string PathOf(string? path) => Items(path is null ? null : [path]).Single().Relative;
+
+    private string SpelledPath(string fullPath)
     {
-        var relative = Items(path is null ? null : [path]).Single().Relative;
-        if (PathPolicy.NamesAt(root) == StringComparison.Ordinal) return relative;
+        if (PathPolicy.NamesAt(root) == StringComparison.Ordinal) return fullPath;
         var at = root;
-        foreach (var part in relative.Split('/')) at = Path.Combine(at, Spelled(at, part));
-        return Relative(at);
+        foreach (var part in Relative(fullPath).Split('/', StringSplitOptions.RemoveEmptyEntries))
+            at = Path.Combine(at, Spelled(at, part));
+        return at;
     }
 
     private static string Spelled(string folder, string name)
     {
         string? found = null;
-        try
+        foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", Children))
         {
-            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", Children))
-            {
-                if (entry.Name == name) return name;
-                if (found is null && Normalized(entry.Name).Equals(Normalized(name), StringComparison.OrdinalIgnoreCase)) found = entry.Name;
-            }
+            if (entry.Name == name) return name;
+            if (found is null && Normalized(entry.Name).Equals(Normalized(name), StringComparison.OrdinalIgnoreCase)) found = entry.Name;
         }
-        // It's there, whatever its folder will say of it.
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
-        return found ?? name;
+        return found ?? throw new LibraryException("That file or folder is no longer here. Refresh and try again.", "not_found");
     }
 
     /// <summary>What is at this path in My files now, or null when nothing is, or nothing may be.</summary>
