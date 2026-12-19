@@ -283,6 +283,31 @@ public sealed class NoteSharesTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await _priya.GetAsync(files + Query(Text(picture, "src")))).StatusCode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_shared_notes_list_reports_only_the_shared_pages_still_being_read(bool inNotebook)
+    {
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Shared" }));
+        await Read(await Share(_sam, "Notes/Shared", "priya", "view"));
+        var books = await Read(await _priya.GetAsync("/api/notes/notebooks"));
+        var address = Text(books.GetProperty("sharedNotebooks")[0], "path");
+
+        var root = await TestHost.UserRootAsync(_sam);
+        _host.Services.GetRequiredService<UserWorkspaces>().For(Id("sam")).Notes.ReadFor = TimeSpan.Zero;
+        const int shared = 40;
+        for (var number = 0; number < 120; number++)
+        {
+            var folder = number < shared ? "Notes/Shared" : "Notes";
+            File.WriteAllText(Path.Combine(root, folder, $"Note {number}.html"), $"<h1>Title {number}</h1>");
+        }
+
+        var query = inNotebook ? $"notebook={Query(address)}" : "shared=true";
+        var page = await Read(await _priya.GetAsync($"/api/notes?people=true&{query}"));
+        Assert.Equal(shared, page.GetProperty("notes").GetArrayLength());
+        Assert.InRange(page.GetProperty("reading").GetInt32(), 1, shared);
+    }
+
     [Fact]
     public async Task A_notebook_is_shared_with_all_thats_in_it_and_nothing_thats_not()
     {
