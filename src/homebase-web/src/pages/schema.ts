@@ -3,6 +3,7 @@ import type { DOMOutputSpec, Mark, Node as PageNode } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 import { readRepeat, writeRepeat } from "../repeats";
 import { attachedName } from "./files";
+import { WIDEST } from "./tables";
 import { allowedLink, allowedPicture } from "./urls";
 
 // What a page can hold, and so all that's ever shown of one: everything else in its markup is left
@@ -75,6 +76,22 @@ export function taskAttributes(item: PageNode): Record<string, string> {
 export const momentNow = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
 const headingLevel = (level: number) => ({ tag: `h${level}`, attrs: { level: Math.min(level, 3) } });
+
+const tables = tableNodes({ tableGroup: "block", cellContent: "block+", cellAttributes: {} });
+// The table parser accepts any decimal width. Apply the host's limits before these can become
+// part of the document, whether it came from the host or the clipboard.
+for (const cell of [tables.table_cell, tables.table_header]) {
+  cell.parseDOM = cell.parseDOM!.map((rule) => ({
+    ...rule,
+    getAttrs: (dom) => {
+      const attrs = rule.getAttrs!(dom);
+      const widths = attrs ? (attrs.colwidth as number[] | null) : null;
+      return widths?.some((width) => !Number.isInteger(width) || width < 1 || width > WIDEST)
+        ? { ...attrs, colwidth: null }
+        : attrs;
+    },
+  }));
+}
 
 export const pageSchema = new Schema({
   nodes: {
@@ -174,7 +191,7 @@ export const pageSchema = new Schema({
       ],
       toDOM: (node): DOMOutputSpec => ["li", taskAttributes(node), 0],
     },
-    ...tableNodes({ tableGroup: "block", cellContent: "block+", cellAttributes: {} }),
+    ...tables,
     image: {
       inline: true,
       group: "inline",

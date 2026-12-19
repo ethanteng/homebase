@@ -8,6 +8,7 @@ import { bring } from "./pages/merge";
 import { PageEditor } from "./pages/PageEditor";
 import { readPage } from "./pages/read";
 import { toXhtml } from "./pages/serialize";
+import { pageParser } from "./pages/schema";
 import { abandonAll, openPage } from "./pages/sitting";
 import type { Sitting } from "./pages/sitting";
 import { columnWidths, roomFor, setColumnWidths } from "./pages/tables";
@@ -60,9 +61,19 @@ describe("how wide a table's columns are", () => {
     expect(toXhtml(back.apply(setColumnWidths(back.tr, 0, sized.child(0), null)).doc)).toBe(html);
   });
 
-  it.each(["0", "-5", "9999", "12,40", "wide", "1e2", "40;x"])("is nothing that a column can't be: %s", (said) => {
-    const html = toXhtml(readPage(TABLE.replace("<th><p>Campaign", `<th data-colwidth="${said}"><p>Campaign`)).doc);
-    expect(html).toBe(TABLE);
+  it.each(["0", "-5", "2001", "1000000", "12,40", "wide", "1e2", "40;x"])("is nothing that a column can't be: %s", (said) => {
+    const html = TABLE.replace("<th><p>Campaign", `<th data-colwidth="${said}"><p>Campaign`);
+    const { doc } = readPage(html);
+    expect(columnWidths(tableIn(doc))).toBeNull();
+    expect(toXhtml(doc)).toBe(TABLE);
+    const pasted = new DOMParser().parseFromString(html.replaceAll("<th", "<td").replaceAll("</th>", "</td>"), "text/html");
+    const slice = pageParser(() => null).parseSlice(pasted.body);
+    const table = slice.content.firstChild!;
+    expect(table.child(0).child(0).attrs.colwidth).toBeNull();
+  });
+
+  it("keeps widths at the limits", () => {
+    expect(widthsIn(SIZED.replace('"300"', '"1"').replace('"100"', '"2000"'))).toEqual([1, 2000, 80]);
   });
 
   it("comes from elsewhere without undoing what's typed here, and the other way about", () => {
