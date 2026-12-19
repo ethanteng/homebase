@@ -235,7 +235,9 @@ public sealed partial class BackupService
                 throw new LibraryException("This backup has no admin account, so it can’t rebuild this Uncloud.", "not_found");
             // Paired computers are paired with Syncthing on the lost host, which a backup doesn't hold:
             // each is paired again with this one. Codes made there for pairing go with them.
-            command.CommandText = "DELETE FROM sync_folders; DELETE FROM sync_devices; DELETE FROM pairing_codes;";
+            // Apps that read mail are connected again too: each has had a new key since the backup, and one somebody took
+            // off after it must not come back (docs/connected-apps.md, Keys).
+            command.CommandText = "DELETE FROM sync_folders; DELETE FROM sync_devices; DELETE FROM pairing_codes; DELETE FROM connected_apps;";
             command.ExecuteNonQuery();
         }
         rebuilt.SetSetting(HostService.RootKey, root);

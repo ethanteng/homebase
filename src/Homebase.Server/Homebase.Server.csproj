@@ -5,6 +5,10 @@
   <ItemGroup>
     <ProjectReference Include="../Homebase.Core/Homebase.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Connected apps (docs/connected-apps.md): the Model Context Protocol, which Claude and others speak. Apache 2.0. -->
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+  </ItemGroup>
   <!-- GIPHY's keys for Uncloud's apps (docs/chat.md, GIFs): from CI's secrets when the Mac app is built, and none
        otherwise, so they're never in the code. Program.cs reads them back with BuiltIn. -->
   <ItemGroup Condition="'$(GIPHY_WEB_KEY)' != ''">
