@@ -134,6 +134,13 @@ internal sealed record MailboxKey(string? Account, string Kind, string? Name)
     }
 }
 
+/// <summary>Some of a person's mail: that of these accounts and no others, and of these days, from the first up to the second.</summary>
+internal sealed record MailWithin(IReadOnlyCollection<string> Accounts, DateTimeOffset? Since = null, DateTimeOffset? Until = null);
+
+/// <summary>A message as an app may be told of it (docs/connected-apps.md): its row, and the start of its words.</summary>
+internal sealed record ReadableMessage(
+    long Id, long Conversation, string Account, string? Subject, string? Sender, MessageFlags Flags, long Received, string Words, bool Attachments);
+
 /// <summary>A message's row in the index, as a conversation shows it.</summary>
 internal sealed record StoredMessage(
     long Id,
@@ -216,12 +223,16 @@ internal sealed partial class MailIndex
     /// A page of the conversations with a message in the mailbox (or, with no mailbox, anywhere but Trash) and, with
     /// <paramref name="match"/>, matching it: newest first by their newest such message, starting after
     /// <paramref name="before"/>. Trash holds the messages in Uncloud's Trash; every other mailbox, those that aren't.
-    /// With <paramref name="only"/>, of those conversations alone.
+    /// With <paramref name="only"/>, of those conversations alone; with <paramref name="within"/>, going by the messages
+    /// in it alone.
     /// </summary>
     public IReadOnlyList<(long Conversation, long Latest)> Page(MailboxKey? mailbox, string? match, (long Latest, long Conversation)? before,
-        int limit, IReadOnlyCollection<long>? only = null)
+        int limit, IReadOnlyCollection<long>? only = null, MailWithin? within = null)
     {
-        if (mailbox?.Kind == MailRoles.All && match is null && only is null) return AllMailPage(mailbox.Account, before, limit);
+        // Mail up to a day goes by each conversation's newest message before then, which reading All Mail newest first
+        // and passing over all but each one's newest doesn't find.
+        if (mailbox?.Kind == MailRoles.All && match is null && only is null && within?.Until is null)
+            return AllMailPage(mailbox.Account, before, limit, within);
         var parameters = new List<(string, object?)> { ("$limit", limit) };
         var where = new List<string>
         {
@@ -250,6 +261,7 @@ internal sealed partial class MailIndex
             where.Add($"m.id IN ({source})");
             parameters.AddRange(sourceParameters);
         }
+        if (within is not null) Keep(within, where, parameters);
         if (match is not null)
         {
             where.Add("m.id IN (SELECT rowid FROM search WHERE search MATCH $match)");
@@ -312,9 +324,10 @@ internal sealed partial class MailIndex
     /// doesn't group them all to find each conversation's newest: it reads messages newest first by when they arrived,
     /// and keeps each one that's the newest of its conversation in All Mail, until the page is full.
     /// </summary>
-    private IReadOnlyList<(long Conversation, long Latest)> AllMailPage(string? account, (long Latest, long Conversation)? before, int limit)
+    private IReadOnlyList<(long Conversation, long Latest)> AllMailPage(string? account, (long Latest, long Conversation)? before, int limit,
+        MailWithin? within)
     {
-        var (sql, parameters) = AllMailQuery(account, before, limit);
+        var (sql, parameters) = AllMailQuery(account, before, limit, within);
         using var command = Command(sql, parameters);
         using var reader = command.ExecuteReader();
         var page = new List<(long, long)>();
@@ -322,8 +335,35 @@ internal sealed partial class MailIndex
         return page;
     }
 
+    /// <summary>Keeps a query to the messages of some accounts, and of some days.</summary>
+    /// <param name="inOrder">
+    /// Whether the messages are read newest first along the index of when they arrived, until there are enough. Several
+    /// accounts are then only checked for (the <c>+</c>): looked for, SQLite would gather everything in them, and sort it.
+    /// </param>
+    private static void Keep(MailWithin within, List<string> where, List<(string, object?)> parameters, bool inOrder = false)
+    {
+        var names = within.Accounts.Select((_, number) => $"$within{number}").ToList();
+        where.Add(names.Count switch
+        {
+            0 => "0",
+            1 => $"m.account = {names[0]}",
+            _ => $"{(inOrder ? "+" : "")}m.account IN ({string.Join(", ", names)})",
+        });
+        parameters.AddRange(within.Accounts.Select((account, number) => ($"$within{number}", (object?)account)));
+        if (within.Since is { } since)
+        {
+            where.Add("m.received >= $since");
+            parameters.Add(("$since", since.ToUnixTimeMilliseconds()));
+        }
+        if (within.Until is { } until)
+        {
+            where.Add("m.received < $until");
+            parameters.Add(("$until", until.ToUnixTimeMilliseconds()));
+        }
+    }
+
     private static (string Sql, (string, object?)[] Parameters) AllMailQuery(string? account, (long Latest, long Conversation)? before,
-        int limit)
+        int limit, MailWithin? within = null)
     {
         var parameters = new List<(string, object?)> { ("$limit", limit) };
         var where = new List<string> { "+m.conversation IS NOT NULL", InAllMail("m") };
@@ -332,6 +372,7 @@ internal sealed partial class MailIndex
             where.Add("m.account = $account");
             parameters.Add(("$account", account));
         }
+        if (within is not null) Keep(within, where, parameters, inOrder: true);
         if (before is { } after)
         {
             where.Add("(m.received < $latest OR (m.received = $latest AND m.conversation < $conversation))");
@@ -354,9 +395,9 @@ internal sealed partial class MailIndex
     }
 
     /// <summary>The plan SQLite makes for a page of All Mail, the first or a later one, for the tests to check it walks an index.</summary>
-    internal IReadOnlyList<string> AllMailPlan(string? account, bool later)
+    internal IReadOnlyList<string> AllMailPlan(string? account, bool later, MailWithin? within = null)
     {
-        var (sql, parameters) = AllMailQuery(account, later ? (1, 1) : null, 51);
+        var (sql, parameters) = AllMailQuery(account, later ? (1, 1) : null, 51, within);
         using var command = Command("EXPLAIN QUERY PLAN " + sql, parameters);
         using var reader = command.ExecuteReader();
         var plan = new List<string>();
@@ -413,6 +454,29 @@ internal sealed partial class MailIndex
                     .Where(label => !label.StartsWith('\\')).Distinct().Order(StringComparer.Ordinal).ToList()));
         }
         return summaries;
+    }
+
+    /// <summary>
+    /// The messages of these conversations that are in some accounts' All Mail, oldest first: none in Trash or Junk, and
+    /// none of any other account's. What an app may be told of.
+    /// </summary>
+    public IReadOnlyList<ReadableMessage> Readable(IReadOnlyCollection<long> conversations, IReadOnlyCollection<string> accounts)
+    {
+        using var command = Command($"""
+            SELECT m.id, m.conversation, m.account, m.subject, m.sender, m.flags, m.received, substr(s.body, 1, 4000), s.attachments != ''
+            FROM messages m LEFT JOIN search s ON s.rowid = m.id
+            WHERE m.conversation IN (SELECT value FROM json_each($ids)) AND m.account IN (SELECT value FROM json_each($accounts))
+              AND {InAllMail("m")}
+            ORDER BY m.received, m.id
+            """, ("$ids", JsonSerializer.Serialize(conversations)), ("$accounts", JsonSerializer.Serialize(accounts)));
+        using var reader = command.ExecuteReader();
+        var messages = new List<ReadableMessage>();
+        while (reader.Read())
+            messages.Add(new ReadableMessage(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4),
+                (MessageFlags)reader.GetInt64(5), reader.GetInt64(6), reader.IsDBNull(7) ? "" : reader.GetString(7),
+                !reader.IsDBNull(8) && reader.GetInt64(8) != 0));
+        return messages;
     }
 
     /// <summary>The start of each of these messages' words, for a list to show, in one look through the search index.</summary>
@@ -825,14 +889,30 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
     /// <summary>Each word looked for as typed, and as the start of a longer one, so nothing in it is read as FTS5's syntax.</summary>
     internal static string? Match(string query)
     {
-        // A word with no letters or digits in it would be no word at all to the index, and a mistake to FTS5.
-        var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Where(word => word.Any(char.IsLetterOrDigit))
-            .Select(word => "\"" + word.Replace("\"", "\"\"") + "\"*").ToList();
+        var words = Words(query);
         return words.Count == 0 ? null : string.Join(" ", words);
     }
 
-    private static (long Latest, long Conversation)? After(string? before)
+    /// <summary>The same, with words of their own for who it's from and who it's to, each looked for only there.</summary>
+    internal static string? Match(string? words, string? from, string? to)
+    {
+        var all = new List<string>();
+        foreach (var (column, said) in new[] { ("", words), ("sender : ", from), ("recipients : ", to) })
+        {
+            if (string.IsNullOrWhiteSpace(said)) continue;
+            var found = Words(said);
+            if (found.Count > 0) all.Add($"({column}({string.Join(" AND ", found)}))");
+        }
+        return all.Count == 0 ? null : string.Join(" AND ", all);
+    }
+
+    private static List<string> Words(string said) =>
+        // A word with no letters or digits in it would be no word at all to the index, and a mistake to FTS5.
+        said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Where(word => word.Any(char.IsLetterOrDigit))
+            .Select(word => "\"" + word.Replace("\"", "\"\"") + "\"*").ToList();
+
+    internal static (long Latest, long Conversation)? After(string? before)
     {
         if (string.IsNullOrEmpty(before)) return null;
         var parts = before.Split('.');

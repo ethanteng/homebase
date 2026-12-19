@@ -360,6 +360,23 @@ public sealed class MailAllMailTests(ITestOutputHelper output) : IAsyncDisposabl
                 Assert.Contains(plan, step => step.StartsWith("SEARCH n USING INDEX ix_messages_conversation"));
             }
 
+        // An app's page, of the accounts it may read (docs/connected-apps.md): the same, of both, and of one.
+        using (var index = store.OpenIndex())
+            foreach (var accounts in new[] { new[] { Account, Gmail }, [Gmail] })
+            {
+                var within = new MailWithin(accounts);
+                var plan = index.AllMailPlan(null, false, within);
+                output.WriteLine(string.Join(Environment.NewLine, plan));
+                Assert.DoesNotContain(plan, step => step.Contains("USE TEMP B-TREE FOR ORDER BY"));
+                var clock = Stopwatch.StartNew();
+                var page = index.Page(new MailboxKey(null, MailRoles.All, null), null, null, 50, within: within);
+                output.WriteLine($"An app's page of {accounts.Length}: {clock.Elapsed.TotalMilliseconds:0} ms");
+                Assert.Equal(Expected(store, accounts.Length == 1 ? $"{Gmail}:all" : "all").Take(50).Select(one => one.Item1), page.Select(one => one.Conversation));
+                clock.Restart();
+                index.Page(new MailboxKey(null, MailRoles.All, null), null, null, 50, within: within with { Until = Monday.AddDays(60) });
+                output.WriteLine($"The same, before a day: {clock.Elapsed.TotalMilliseconds:0} ms");
+            }
+
         var reader = new MailReader(store);
         foreach (var mailbox in new[] { "all", $"{Account}:all", $"{Gmail}:all" })
         {
