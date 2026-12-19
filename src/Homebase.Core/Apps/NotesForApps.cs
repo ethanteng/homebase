@@ -168,11 +168,14 @@ public sealed class NotesForApps(
         // Kept from before this app was at it, if this is it still at it.
         AppChange? goesOn = null;
         var before = "";
+        string? original = null;
         var now = workspace.Library.Clock.GetUtcNow();
-        var written = await workspace.Notes.WriteAsync(path, body => Changed(body, edits, add, now), html =>
+        var written = await workspace.Notes.WriteAsync(path, body => Changed(body, edits, add, now), (html, keptPage) =>
         {
             before = html;
             goesOn = apps.GoingOn(caller.App.Id, path, LibraryService.Says(html));
+            original = goesOn is { Back.Kept: [var kept] } ? keptPage(kept) : null;
+            if (goesOn?.Kind == AppChange.Changed && original is null) goesOn = null;
             return goesOn is null;
         }, cancellationToken);
         if (before.Length == 0 || written.Html == before) return new AppNoteDone(path, TitleOf(written.Html, path), BookOf(path), caller.NoteLink(path));
@@ -184,7 +187,7 @@ public sealed class NotesForApps(
         var back = goesOn?.Back ?? new AppBack([written.Kept!]);
         var made = goesOn?.Kind == AppChange.Made;
         // All that this app has done to it, and not only this time.
-        var was = goesOn is { Back.Kept: [var kept] } ? await workspace.Library.KeptPageAsync(kept, CancellationToken.None) ?? before : before;
+        var was = original ?? before;
         var title = TitleOf(html, path);
         apps.Changed(caller.App.Id, made ? AppChange.Made : AppChange.Changed, path, back, LibraryService.Says(html),
             made ? null : NoteDiff.Of(was, html), title, Called(BookOf(path)), goesOn?.Id);

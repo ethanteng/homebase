@@ -318,7 +318,7 @@ public sealed partial class NotesService : IDisposable
 
     /// <summary>Gives a note another body (<see cref="LibraryService.WriteBodyAsync"/>).</summary>
     internal async Task<WrittenPage> WriteAsync(
-        string path, Func<string, string> write, Func<string, bool> keep, CancellationToken cancellationToken) =>
+        string path, Func<string, string> write, Func<string, Func<string, string?>, bool> keep, CancellationToken cancellationToken) =>
         await _library.WriteBodyAsync(await PageAsync(path, list: false, cancellationToken), write, keep, cancellationToken);
 
     /// <summary>One of the person's notebooks, by its folder.</summary>

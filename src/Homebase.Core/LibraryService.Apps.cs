@@ -27,12 +27,12 @@ public sealed partial class LibraryService
     /// </summary>
     /// <param name="keep">Whether the version before is kept, given what the page is. It isn't when that's already been done.</param>
     internal async Task<WrittenPage> WriteBodyAsync(
-        string path, Func<string, string> write, Func<string, bool> keep, CancellationToken cancellationToken) =>
-        await WriteVersionAsync(path, (page, _) =>
+        string path, Func<string, string> write, Func<string, Func<string, string?>, bool> keep, CancellationToken cancellationToken) =>
+        await WriteVersionAsync(path, (page, bin) =>
         {
             if (NoteMarkdown.Body(page.Html) is not { } body)
                 throw new LibraryException("Only notes made or changed in Uncloud can be changed.", "forbidden");
-            return (TaskLines.Settle(write(body), today: null), null, keep(page.Html));
+            return (TaskLines.Settle(write(body), today: null), null, keep(page.Html, kept => KeptPage(bin, kept)));
         }, cancellationToken);
 
     /// <summary>
@@ -89,13 +89,11 @@ public sealed partial class LibraryService
     /// <summary>Whether there's room for something of Uncloud's own that can do without.</summary>
     internal bool HasRoomFor(long bytes) => Space(root) is not { } report || report.FreeBytes > bytes + (1L << 30);
 
-    /// <summary>A page that's in the bin, or null when it isn't any more.</summary>
-    internal async Task<string?> KeptPageAsync(string kept, CancellationToken cancellationToken)
+    /// <summary>A page that's in the bin, while the edits lock is held, or null when it isn't available.</summary>
+    private static string? KeptPage(string bin, string kept)
     {
-        await _edits.WaitAsync(cancellationToken);
-        try { return PageSource.Read(await File.ReadAllBytesAsync(Chosen(BinFolder(), [kept])[0].Item, cancellationToken)).Html; }
+        try { return PageSource.Read(File.ReadAllBytes(Chosen(bin, [kept])[0].Item)).Html; }
         catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException) { return null; }
-        finally { _edits.Release(); }
     }
 
     /// <summary>Whether there's nothing at all in a folder, seen or unseen but for what macOS leaves in any.</summary>

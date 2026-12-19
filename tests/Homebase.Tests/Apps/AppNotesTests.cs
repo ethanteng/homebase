@@ -342,6 +342,22 @@ public sealed class AppNotesTests : AppTestBase
     }
 
     [Fact]
+    public async Task Editing_again_after_Trash_is_emptied_keeps_a_fresh_undo_version()
+    {
+        await using var host = CreateApp();
+        var ada = await SignUpAsync(host);
+        var path = await WriteAsync(ada, "<h1>A</h1><p>b</p>");
+        await using var app = await UsingAsync(host, ada, notes: "change");
+        await CallAsync(app, "edit_note", ("id", path), ("add", "c"));
+        await SendAsync(ada, HttpMethod.Post, "/api/bin/empty");
+        var previous = await PageAsync(ada, path);
+        await CallAsync(app, "edit_note", ("id", path), ("add", "d"));
+        var change = Of((await ActivityAsync(ada))[0].GetProperty("change"), "id");
+        await SendAsync(ada, HttpMethod.Post, $"/api/apps/changes/{change}/undo", new { });
+        Assert.Equal(previous, await PageAsync(ada, path));
+    }
+
+    [Fact]
     public async Task Undoing_when_Trash_has_been_emptied_says_so_and_changes_nothing()
     {
         await using var host = CreateApp();
