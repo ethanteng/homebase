@@ -3,7 +3,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { POST, handle, DOWNLOADS, verifiedEvent, downloadEmail } = require("./stripe-webhook.js");
+const fs = require("node:fs");
+const path = require("node:path");
+const { POST, handle, DOWNLOADS, APP_STORE_URL, APP_STORE_QR, verifiedEvent, downloadEmail } = require("./stripe-webhook.js");
 const { isValid, purchaseCode, ledgerToken } = require("./install-code.js");
 
 const SECRET = "whsec_test_secret";
@@ -312,6 +314,16 @@ test("the email names both Macs and how to tell them apart, and gives the code",
     assert.match(body, /About This Mac/);
     assert.match(body, /K7QM-3XPD-9TWA-HF2R/);
   }
+});
+
+test("the email links the iPhone app, with a QR code the site serves", () => {
+  const { text, html } = downloadEmail(DOWNLOADS, "K7QM-3XPD-9TWA-HF2R");
+  assert.ok(text.includes(APP_STORE_URL));
+  assert.ok(html.includes(`href="${APP_STORE_URL}"`));
+  assert.ok(html.includes(`<img src="${APP_STORE_QR}"`));
+  const { origin, pathname } = new URL(APP_STORE_QR);
+  assert.equal(origin, "https://www.uncloud.life");
+  assert.ok(fs.existsSync(path.join(__dirname, "../landing/public", pathname)), `landing/public lacks ${pathname}`);
 });
 
 test("on Vercel, POST reads process.env, not the event the runtime passes as its second argument", quiet(async () => {

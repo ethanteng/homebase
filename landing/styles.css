@@ -714,3 +714,8 @@ h1 span {
   :is(.homepage, .acquisition) .pricing-card { border-radius: 22px; }
   :is(.homepage, .acquisition) .pricing-offer .primary-link { width: 100%; }
 }
+
+/* The iPhone app on the help and thank-you pages: its QR code beside the App Store link. */
+:is(.help, .legal) .app-store { display: flex; align-items: center; gap: 18px; margin-top: 16px; }
+:is(.help, .legal) .app-store img { flex: none; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+:is(.help, .legal) .app-store p { margin: 0; text-wrap: balance; }

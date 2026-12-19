@@ -52,3 +52,12 @@ test('no page header links to GitHub, and the help page keeps its Mac downloads'
   const { DOWNLOADS } = require('../api/stripe-webhook.js');
   for (const link of Object.values(DOWNLOADS)) assert.ok(help.includes(`href="${link}"`), `help page and purchase email disagree on ${link}`);
 });
+
+test('the help and thank-you pages link the iPhone app and show the same QR code as the purchase email', () => {
+  const { APP_STORE_URL, APP_STORE_QR } = require('../api/stripe-webhook.js');
+  for (const name of ['help', 'thanks']) {
+    const html = read(`${name}.html`);
+    assert.ok(html.includes(`href="${APP_STORE_URL}"`), `${name} lacks the App Store link`);
+    assert.ok(html.includes(`<img src="${new URL(APP_STORE_QR).pathname}"`), `${name} lacks the QR code`);
+  }
+});

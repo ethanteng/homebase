@@ -5,9 +5,9 @@
 // api/checkout.js starts each Checkout Session marked `metadata.product = PRODUCT`. When one is
 // paid, Stripe posts `checkout.session.completed` here (or, for a payment method that settles
 // later, `checkout.session.async_payment_succeeded` once it has). This checks Stripe signed it,
-// then emails the address the buyer gave Stripe the links to the Mac app and the install code the
-// app asks for when it sets up a host (api/install-code.js), through Mailtrap, as
-// api/partner-interest.js does.
+// then emails the address the buyer gave Stripe the links to the Mac app, the install code the app
+// asks for when it sets up a host (api/install-code.js) and where to get the iPhone app, through
+// Mailtrap, as api/partner-interest.js does.
 //
 // Anything else is acknowledged and left alone: other events, sessions without the mark (anything
 // else sold on the same Stripe account), and sessions not paid yet. When the email can't be sent,
@@ -40,6 +40,12 @@ const DOWNLOADS = {
   arm64: "https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg",
   x64: "https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-x64.dmg"
 };
+
+// The iPhone and iPad app, and a QR code of that address (landing/public), so a buyer reading this on
+// a computer can open it on their phone. The help and thank-you pages show the same two. Emails already
+// sent load the picture from here, so it has to stay at this address.
+const APP_STORE_URL = "https://apps.apple.com/us/app/uncloud-mobile/id6822618981";
+const APP_STORE_QR = "https://www.uncloud.life/app-store-qr.png";
 
 const FULFILLING_EVENTS = new Set(["checkout.session.completed", "checkout.session.async_payment_succeeded"]);
 // `no_payment_required` is a session a 100% promotion code paid for.
@@ -154,6 +160,9 @@ function downloadEmail(downloads, code) {
     "",
     "Uncloud asks for it when you set up the Mac that stores everyone’s files. Your other computers don’t need it.",
     "",
+    "Once your Mac is set up, get Uncloud for iPhone and iPad on the App Store:",
+    APP_STORE_URL,
+    "",
     "Keep this email. The links always download the latest version, and the code works again if you set Uncloud up again.",
     "",
     "Questions? Just reply to this email.",
@@ -179,6 +188,10 @@ ${button(downloads.x64, "Download for Intel Macs")}
 <p style="margin:0 0 8px;font:600 22px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:1px">${escapeHtml(code)}</p>
 <p style="margin:0;font-size:14px">Uncloud asks for it when you set up the Mac that stores everyone’s files. Your other computers don’t need it.</p>
 </div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr>
+<td style="padding:0 16px 0 0;vertical-align:middle"><a href="${escapeHtml(APP_STORE_URL)}"><img src="${escapeHtml(APP_STORE_QR)}" width="123" height="123" alt="QR code for Uncloud on the App Store" style="display:block;border:1px solid #dce5ef;border-radius:12px" /></a></td>
+<td style="vertical-align:middle"><strong>Uncloud for iPhone and iPad</strong><br />Once your Mac is set up, scan the code or <a href="${escapeHtml(APP_STORE_URL)}" style="color:#1a66d8">get it on the App Store</a>.</td>
+</tr></table>
 <p style="margin:0 0 16px">Keep this email. The links always download the latest version, and the code works again if you set Uncloud up again.</p>
 <p style="margin:0">Questions? Just reply to this email.</p>
 </div>
@@ -265,4 +278,4 @@ async function handle(request, env, fetchImpl, now) {
 // event, never settings: the handler reads process.env itself and passes it on.
 const POST = (request) => handle(request, process.env, fetch, Date.now);
 
-module.exports = { POST, handle, DOWNLOADS, readConfig, verifiedEvent, purchaseIn, downloadEmail };
+module.exports = { POST, handle, DOWNLOADS, APP_STORE_URL, APP_STORE_QR, readConfig, verifiedEvent, purchaseIn, downloadEmail };

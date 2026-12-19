@@ -83,7 +83,7 @@ How a purchase goes:
 
 1. **`/buy`** is rewritten by `vercel.json` to [`api/checkout.js`](../api/checkout.js), which creates a Stripe Checkout Session for `STRIPE_PRICE_ID` and redirects (303) to Stripe's hosted page. Stripe collects the email address and payment. Promotion codes are allowed. The session is marked `metadata.product = uncloud-home`. If checkout can't start (settings missing, Stripe down), the buyer gets a short page saying nothing was charged and to email hello@uncloud.life. `/buy` is a plain link, so it can be pasted into an email or a post; `robots.txt` keeps crawlers off it. Link previews, browser prefetches, crawlers and scripts (judged by `Sec-Purpose`, `Purpose`, `X-Purpose` and the user agent) get a “Continue to checkout” page instead of a session; its button POSTs to `/buy`, which always starts checkout, so a person misread as a program loses one click. The `utm_*` fields and a `ref` code on `/buy`, which `main.js` adds from the address the visitor arrived at, are copied onto the session's and PaymentIntent's metadata.
 2. **After paying**, Stripe returns the buyer to **`/thanks`** (`thanks.html`, noindex, not in the sitemap), which tells them to check their email. Cancelling returns them to `/#pricing`.
-3. **Stripe calls [`api/stripe-webhook.js`](../api/stripe-webhook.js)** with `checkout.session.completed` (or `checkout.session.async_payment_succeeded` for a payment method that settles later). It checks Stripe's signature, ignores anything not marked `uncloud-home` or not paid yet, and emails the buyer the two Mac downloads (Apple silicon and Intel), the way to tell which Mac they have, a link to `/help#set-up`, and their install code, through Mailtrap. If the email can't be sent it answers 500, and Stripe retries for up to three days. Each send is logged with the Checkout Session id, which finds the buyer in the Stripe dashboard.
+3. **Stripe calls [`api/stripe-webhook.js`](../api/stripe-webhook.js)** with `checkout.session.completed` (or `checkout.session.async_payment_succeeded` for a payment method that settles later). It checks Stripe's signature, ignores anything not marked `uncloud-home` or not paid yet, and emails the buyer the two Mac downloads (Apple silicon and Intel), the way to tell which Mac they have, a link to `/help#set-up`, their install code, and the iPhone app's App Store link and QR code, through Mailtrap. If the email can't be sent it answers 500, and Stripe retries for up to three days. Each send is logged with the Checkout Session id, which finds the buyer in the Stripe dashboard.
 4. **The Mac app asks for the install code** when it sets up a new Uncloud computer (“Store everyone’s files here” on a Mac with no Uncloud on it yet), and checks it with [`api/install-code.js`](../api/install-code.js) at `POST /api/install-code`. Macs that only sync with the Uncloud computer never ask, nor does a host that was already set up, nor a build run from source.
 
 ### Install codes
@@ -170,6 +170,7 @@ The landing Vite config explicitly uses `landing/public/` as its public director
 | `public/robots.txt` | `https://www.uncloud.life/robots.txt` |
 | `public/sitemap.xml` | `https://www.uncloud.life/sitemap.xml` |
 | `public/social-card.png` | `https://www.uncloud.life/social-card.png` |
+| `public/app-store-qr.png` | `https://www.uncloud.life/app-store-qr.png` |
 
 The sitemap lists every public page. Add URLs when additional public pages actually exist. The social card is a 1200 × 630 PNG, with editable artwork in `social-card.svg`; regenerate the PNG after changing that artwork. Headless Chrome renders it exactly, from `landing/`. Do it on a Mac, where the SVG’s font is the site’s:
 
@@ -179,7 +180,9 @@ The sitemap lists every public page. Add URLs when additional public pages actua
 
 Its image alt text, in every page’s `og:image:alt` and `twitter:image:alt` (and in `acquisition-pages.mjs`), says what the card says; change them together. Both social metadata and JSON-LD use the absolute PNG URL so sharing crawlers can fetch it without JavaScript.
 
-After `build:landing`, check that `index.html` and all three public files exist in `artifacts/landing/`. Run `npm --prefix src/homebase-web run preview:landing` and verify `/`, `/robots.txt`, `/sitemap.xml`, and `/social-card.png` from the preview server. Verify those URLs on the deployment as well; a successful app build alone does not verify the separate landing build.
+`app-store-qr.png` is a QR code of `APP_STORE_URL` in `api/stripe-webhook.js`. Purchase emails already sent load it from that URL, so keep the file name; if the link changes, replace the picture too and scan it to check.
+
+After `build:landing`, check that `index.html` and all four public files exist in `artifacts/landing/`. Run `npm --prefix src/homebase-web run preview:landing` and verify `/`, `/robots.txt`, `/sitemap.xml`, `/social-card.png`, and `/app-store-qr.png` from the preview server. Verify those URLs on the deployment as well; a successful app build alone does not verify the separate landing build.
 
 ## Acquisition pages
 
