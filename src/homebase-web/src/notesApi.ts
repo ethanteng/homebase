@@ -166,12 +166,12 @@ export const sharedNoteDownloadUrl = (path: string) => shared("download", { path
 export const saveSharedNote = (path: string, content: string, etag: string, save: PageSave) =>
   putPage(sharedNoteUrl(path), content, etag, save);
 
-/** Kept beside it, where whoever's it is has it too. Says where that is. */
-export async function saveSharedNoteCopy(path: string, content: string, sitting: string): Promise<string> {
-  const saved = await ownApi<{ path: string }>(`/notes/shared/page/copy?${at(path)}`, {
+/** Kept beside it, where whoever's it is has it too. Says where that is, or only its name when it's not shared any more. */
+export async function saveSharedNoteCopy(path: string, content: string, sitting: string): Promise<string | { name: string; inLink: boolean }> {
+  const saved = await ownApi<{ path: string | null; name: string }>(`/notes/shared/page/copy?${at(path)}`, {
     method: "POST", body: JSON.stringify({ content, sitting }),
   });
-  return saved.path;
+  return saved.path ?? { name: saved.name, inLink: false };
 }
 
 /** It's been looked at, so it's not new any more. */

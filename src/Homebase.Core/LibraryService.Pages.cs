@@ -162,7 +162,12 @@ public sealed partial class LibraryService
     /// </param>
     /// <param name="shareId">The edit link that authorized the request, or null for the owner.</param>
     public async Task<string> SavePageCopyAsync(
-        string path, string content, CancellationToken cancellationToken, string? sitting = null, string? shareId = null)
+        string path, string content, CancellationToken cancellationToken, string? sitting = null, string? shareId = null) =>
+        (await KeepPageCopyAsync(path, content, cancellationToken, sitting, shareId)).Path;
+
+    /// <summary>The same, saying too whether it's kept now or was before.</summary>
+    public async Task<KeptCopy> KeepPageCopyAsync(
+        string path, string content, CancellationToken cancellationToken, string? sitting, string? shareId)
     {
         if (Encoding.UTF8.GetByteCount(content) > PageSource.Largest)
             throw new LibraryException("This page is too long to save here.", "too_large");
@@ -178,7 +183,7 @@ public sealed partial class LibraryService
             // The page it was beside can have gone since, but a retry still belongs to that source and edit link.
             var asked = (Relative(fullPath), shareId, sitting, contentTag);
             if (sitting is not null && _copies.TryGetValue(asked, out var kept) && File.Exists(PathPolicy.Resolve(root, kept)))
-                return kept;
+                return new KeptCopy(kept, Made: false);
             temporary = Temporary();
             if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
             var folder = Path.GetDirectoryName(fullPath)!;
@@ -200,7 +205,7 @@ public sealed partial class LibraryService
                 if (_copies.Count >= TrailsKept) _copies.Clear();
                 _copies[asked] = placed;
             }
-            return placed;
+            return new KeptCopy(placed, Made: true);
         }
         finally
         {

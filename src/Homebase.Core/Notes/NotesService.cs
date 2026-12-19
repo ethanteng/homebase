@@ -252,16 +252,21 @@ public sealed class NotesService : IDisposable
     /// typed now, rather than a second. It's saved as any save from the version it was made as is: after a later try it's
     /// refused, and a line ticked meanwhile stays ticked.
     /// </param>
+    /// <param name="onlyThere">
+    /// Whether whoever asks may only write in that notebook. A note they made somewhere else, when they could, isn't theirs to
+    /// save by asking again.
+    /// </param>
     public async Task<PlacedPage> CreateAsync(
         string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken,
-        bool supportsTaskPlans = true)
+        bool supportsTaskPlans = true, bool onlyThere = false)
     {
         // Keep the sitting lookup, retry and first creation together. The notebook lookup can use the index
         // without holding the library's edit lock.
         await _creating.WaitAsync(cancellationToken);
         try
         {
-            if (await _library.MadeByAsync(sitting, number, cancellationToken) is { } made)
+            if (await _library.MadeByAsync(sitting, number, cancellationToken) is { } made
+                && (!onlyThere || PageSource.Inside(made.Path, notebook!)))
                 try
                 {
                     var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken,
@@ -849,7 +854,7 @@ public sealed class NotesService : IDisposable
             throw new LibraryException(time is not null ? "Choose a day for that time." : "Choose the first day it’s for.");
     }
 
-    private async Task<Todo> TodoAsync(string id, CancellationToken cancellationToken) =>
+    internal async Task<Todo> TodoAsync(string id, CancellationToken cancellationToken) =>
         await _index.AskAsync((connection, _) => Read(connection, "t.id = $id", "t.line", 1, ("$id", id))
             .Select(row => row.Todo).FirstOrDefault(), cancellationToken) ?? throw NoSuchTodo();
 
@@ -916,6 +921,6 @@ public sealed class NotesService : IDisposable
 
     private static LibraryException NoSuchNotebook() => new("That notebook is no longer here.", "not_found");
 
-    private static LibraryException NoSuchTodo() =>
+    internal static LibraryException NoSuchTodo() =>
         new("That to-do isn’t there any more. It may have been changed or deleted somewhere else.", "not_found");
 }

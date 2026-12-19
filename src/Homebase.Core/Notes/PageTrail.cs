@@ -8,6 +8,10 @@ namespace Homebase.Core.Notes;
 /// </param>
 public sealed record SavedPage(string Tag, bool Merged);
 
+/// <summary>A copy of a page that's kept beside it.</summary>
+/// <param name="Made">Whether it was made just now, and not found to have been when the same was asked for before.</param>
+public sealed record KeptCopy(string Path, bool Made);
+
 /// <summary>
 /// The versions of one page Uncloud has written lately and why, so that a save from an earlier one can tell a real
 /// conflict from the same editor's own saves, and from a line ticked elsewhere (docs/notes.md, Saving as it's typed).

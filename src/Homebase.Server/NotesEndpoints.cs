@@ -63,7 +63,7 @@ internal static class NotesEndpoints
             var person = everybody.For(user.Account);
             var (workspace, notebook) = theirs ? person.NotebookToWriteIn(request.Notebook!) : (workspaces.For(user.Account), request.Notebook);
             var made = await workspace.Notes.CreateAsync(notebook, request.Content, request.Sitting, request.Number,
-                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans);
+                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans, onlyThere: theirs);
             usage.Invalidate(workspace.Root);
             var tag = theirs ? PageAnswers.SharedTag(made.Tag, editable: true) : made.Tag;
             context.Response.Headers.ETag = tag;
@@ -339,9 +339,9 @@ internal static class NotesEndpoints
         {
             var person = everybody.For(user.Account);
             var page = person.Reach(path, ShareAccess.Edit);
-            var saved = await page.Workspace.Library.SavePageCopyAsync(page.Path, request.Content ?? "", cancellationToken, request.Sitting, user.Id);
+            var kept = await page.Workspace.Library.KeepPageCopyAsync(page.Path, request.Content ?? "", cancellationToken, request.Sitting, user.Id);
             usage.Invalidate(page.Workspace.Root);
-            return Results.Ok(new { path = person.KeepCopy(page, saved), name = saved[(saved.LastIndexOf('/') + 1)..] });
+            return Results.Ok(new { path = person.KeepCopy(page, kept), name = kept.Path[(kept.Path.LastIndexOf('/') + 1)..] });
         });
 
         // A picture a shared note shows, or a file it links to, as the note names it: what's beside the note and its own, or

@@ -418,6 +418,86 @@ public sealed class NoteSharesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_id_from_one_list_isnt_taken_for_one_in_another()
+    {
+        var groceries = await List(_sam, "Groceries", "Milk");
+        var chores = await List(_sam, "Chores", "Sweep");
+        var secret = await List(_sam, "Gifts", "A kite");
+        await Read(await Share(_sam, groceries, "priya", "edit"));
+        await Read(await Share(_sam, chores, "priya", "view"));
+        await List(_priya, "House", "Paint");
+        var page = await Todos(_priya);
+        var (milk, paint) = (Text(One(page, "Milk"), "id"), Text(One(page, "Paint"), "id"));
+        var lists = page.GetProperty("lists").EnumerateArray().ToDictionary(list => Text(list, "name"), list => Text(list, "path"));
+        async Task<string[]> Files() => await Task.WhenAll(new[] { groceries, chores, secret }.Select(path => _sam.GetStringAsync($"/api/files/page?path={Query(path)}")));
+        var before = await Files();
+
+        // One only to look at, and one in a list that isn't shared at all, each said to be in the one that can be changed.
+        var mine = milk[..(milk.IndexOf('.') + 1)];
+        var kite = Text(One(await Todos(_sam), "A kite"), "id");
+        foreach (var forged in new[] { mine + Text(One(page, "Sweep"), "id").Split('.')[1], mine + kite })
+        {
+            foreach (var refused in new[]
+                     {
+                         await _priya.PatchAsJsonAsync($"/api/notes/todos/{forged}", new { done = true }),
+                         await _priya.PatchAsJsonAsync($"/api/notes/todos/{forged}", new { text = "Priya’s now" }),
+                         await _priya.PatchAsJsonAsync($"/api/notes/todos/{forged}", new { list = "To-dos/House.html" }),
+                         await _priya.PatchAsJsonAsync($"/api/notes/todos/{forged}", new { list = lists["Groceries"] }),
+                         await _priya.PostAsJsonAsync($"/api/notes/todos/{forged}/place", new { day = "2026-12-20" }),
+                         await _priya.PostAsJsonAsync($"/api/notes/todos/{forged}/place", new { list = lists["Groceries"] }),
+                         await _priya.DeleteAsync($"/api/notes/todos/{forged}"),
+                         // Nor does what's put beside one say whether there is such a one.
+                         await _priya.PostAsJsonAsync($"/api/notes/todos/{milk}/place", new { after = forged })
+                     })
+                Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await _priya.PostAsJsonAsync($"/api/notes/todos/{milk}/place", new { after = forged.Split('.')[1] })).StatusCode);
+        }
+        Assert.Equal(before, await Files());
+        Assert.Equal(["Paint"], Words(await Read(await _priya.GetAsync("/api/notes/todos"))));
+
+        // Moved beside what's gone from there meanwhile, it's in the list all the same.
+        Assert.Equal(lists["Groceries"], Text(await Read(await _priya.PostAsJsonAsync($"/api/notes/todos/{paint}/place",
+            new { list = lists["Groceries"], after = mine + kite })), "path"));
+        Assert.Equal(["Milk", "Paint"], Words(await Read(await _sam.GetAsync($"/api/notes/lists?path={Query(groceries)}"))));
+        // The one it can be, still can.
+        Assert.True((await Read(await _priya.PatchAsJsonAsync($"/api/notes/todos/{milk}", new { done = true }))).GetProperty("done").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Asking_again_doesnt_bring_back_what_stopped_being_shared()
+    {
+        // A copy kept beside a note, which Sam then keeps to himself.
+        var path = await Note(_sam, "Trip");
+        await Read(await Share(_sam, path, "priya", "edit"));
+        var address = Text((await Notes(_priya))[0], "path");
+        Task<HttpResponseMessage> Copy() => _priya.PostAsJsonAsync($"/api/notes/shared/page/copy?path={Query(address)}", new { content = "<h1>Trip</h1><p>Mine</p>", sitting = "laptop" });
+        var copy = await Read(await Copy());
+        Assert.Equal(Text(copy, "path"), Text(await Read(await Copy()), "path"));
+        var kept = $"Notes/{Text(copy, "name")}";
+        await Read(await Share(_sam, kept, "priya", null));
+        var again = await Read(await Copy());
+        Assert.Equal((JsonValueKind.Null, Text(copy, "name")), (again.GetProperty("path").ValueKind, Text(again, "name")));
+        Assert.Equal(["Trip"], Titles(await Notes(_priya)));
+        Assert.Equal(HttpStatusCode.NotFound, (await _priya.GetAsync($"/api/notes/shared/page?path={Query(Text(copy, "path"))}")).StatusCode);
+
+        // A note made in one notebook, asked for again in another once the first isn't shared any more.
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Home" }));
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Work" }));
+        await Read(await Share(_sam, "Notes/Home", "priya", "edit"));
+        await Read(await Share(_sam, "Notes/Work", "priya", "edit"));
+        var books = (await Read(await _priya.GetAsync("/api/notes/notebooks?people=true"))).GetProperty("sharedNotebooks").EnumerateArray()
+            .ToDictionary(book => Text(book, "name"), book => Text(book, "path"));
+        Task<HttpResponseMessage> Make(string notebook, string words, long number) =>
+            _priya.PostAsJsonAsync("/api/notes", new { notebook, content = $"<h1>Plan</h1><p>{words}</p>", sitting = "phone", number });
+        var plan = Text(await Read(await Make(books["Home"], "One", 1)), "path");
+        Assert.Equal(plan, Text(await Read(await Make(books["Home"], "Two", 2)), "path"));
+        await Read(await Share(_sam, "Notes/Home", "priya", null));
+        Assert.StartsWith(books["Work"], Text(await Read(await Make(books["Work"], "Three", 3)), "path"));
+        Assert.Contains("Two", await _sam.GetStringAsync("/api/files/page?path=Notes%2FHome%2FPlan.html"));
+        Assert.Contains("Three", await _sam.GetStringAsync("/api/files/page?path=Notes%2FWork%2FPlan.html"));
+    }
+
+    [Fact]
     public async Task A_day_is_in_whatever_order_its_put_in_across_peoples_lists()
     {
         var groceries = await List(_sam, "Groceries");

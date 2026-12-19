@@ -271,11 +271,12 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// A copy kept beside a page that changed while the person was typing in it. Beside one that's in a shared notebook it's
     /// there for them already; beside one shared by itself, it has to be shared with them too, or they'd never see it.
     /// </summary>
-    public string KeepCopy(ReachedPage beside, string copy)
-    {
-        if (AddressOf(beside.Owner.Id, copy) is { } there) return there;
-        return Address(shares.Share(beside.Owner.Id, me.Id, copy, beside.Share.Kind, beside.Access, seen: true));
-    }
+    /// <returns>
+    /// What it's known by, or null when it was kept before and isn't shared with them now: asking again for what they were
+    /// given once doesn't give it to them again.
+    /// </returns>
+    public string? KeepCopy(ReachedPage beside, KeptCopy copy) => AddressOf(beside.Owner.Id, copy.Path) is { } there ? there
+        : copy.Made ? Address(shares.Share(beside.Owner.Id, me.Id, copy.Path, beside.Share.Kind, beside.Access, seen: true)) : null;
 
     /// <summary>The person has looked at something that was shared with them.</summary>
     public void See(string? address) => shares.See(me.Id, Split(address).Id);
@@ -440,13 +441,17 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     }
 
     /// <summary>The same of a to-do, by the id the person has for it.</summary>
-    private (UserWorkspace Workspace, string Id, NoteShare? Share, Func<Todo, Todo> Say) One(string id)
+    private async Task<(UserWorkspace Workspace, string Id, NoteShare? Share, Func<Todo, Todo> Say)> OneAsync(string id, CancellationToken cancellationToken)
     {
         var dot = id.IndexOf('.');
         if (dot < 0) return (workspaces.For(me), id, null, todo => todo);
         var share = Sharers.SelectMany(sharer => sharer.Of(NoteShareKind.List)).FirstOrDefault(share => share.Id == id[..dot]) ?? throw NotShared();
-        var (workspace, _, say) = List(Address(share));
-        return (workspace, id[(dot + 1)..], share, say);
+        var (workspace, path, say) = List(Address(share));
+        var its = id[(dot + 1)..];
+        // Its owner's own id for it finds it in any of their lists and notes, and whoever asks is who says which list it's
+        // in. One that's anywhere else is as though there were none.
+        if ((await workspace.Notes.TodoAsync(its, cancellationToken)).Path != path) throw NotesService.NoSuchTodo();
+        return (workspace, its, share, say);
     }
 
     /// <summary>Adds a to-do at the end of a list. Says whose it's in too, whose room it takes.</summary>
@@ -460,7 +465,7 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// <summary>Changes a to-do, which can be to move it to another list, the person's own or somebody else's.</summary>
     public async Task<(Todo Todo, IReadOnlyList<UserWorkspace> In)> ChangeAsync(string id, TodoChange change, CancellationToken cancellationToken)
     {
-        var (workspace, its, _, say) = One(id);
+        var (workspace, its, _, say) = await OneAsync(id, cancellationToken);
         if (change.List is null) return (say(await workspace.Notes.ChangeAsync(its, change, cancellationToken)), [workspace]);
         var to = List(change.List);
         var there = change with { List = to.Path ?? "", EvenArchived = IsShared(change.List) };
@@ -472,7 +477,7 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
     /// <summary>Puts a to-do among others: on a day, with what's in everybody's lists, or in a list.</summary>
     public async Task<(Todo Todo, IReadOnlyList<UserWorkspace> In)> PlaceAsync(string id, TodoPlace place, CancellationToken cancellationToken)
     {
-        var (workspace, its, share, say) = One(id);
+        var (workspace, its, share, say) = await OneAsync(id, cancellationToken);
         if (place.Day is { } day)
         {
             var from = new List<TodosFrom> { new(Own, null, todo => todo.Id, _ => true) };
@@ -494,7 +499,7 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
         var there = place with
         {
             List = to.Path, EvenArchived = IsShared(place.List) || (place.List is null && share is not null),
-            After = place.After is null ? null : One(place.After).Id, Before = place.Before is null ? null : One(place.Before).Id
+            After = await BesideAsync(place.After), Before = await BesideAsync(place.Before)
         };
         if (to.Workspace == workspace) return (to.Say(await workspace.Notes.PlaceAsync(its, there, cancellationToken)), [workspace]);
         var moved = await workspace.Notes.MoveAsync(its, to.Workspace.Notes, to.Path,
@@ -504,12 +509,24 @@ public sealed class PersonNotes(UserAccount me, UserWorkspaces workspaces, UserS
         // It's in the list, and what it was to go beside has gone since: it stays at the end.
         catch (LibraryException error) when (error.Code == "not_found") { }
         return (to.Say(moved), [workspace, to.Workspace]);
+
+        async Task<string?> BesideAsync(string? other)
+        {
+            if (other is null) return null;
+            try
+            {
+                var (where, known, _, _) = await OneAsync(other, cancellationToken);
+                return where == to.Workspace ? known : throw NotesService.NoSuchTodo();
+            }
+            // Gone already from the list it's being moved to, it goes to the end there too.
+            catch (LibraryException error) when (error.Code == "not_found" && to.Workspace != workspace) { return null; }
+        }
     }
 
     /// <summary>Takes a to-do out of its list, and says what others that say the same are known by now.</summary>
     public async Task<(IReadOnlyDictionary<string, string>? Updated, UserWorkspace In)> RemoveAsync(string id, CancellationToken cancellationToken)
     {
-        var (workspace, its, share, _) = One(id);
+        var (workspace, its, share, _) = await OneAsync(id, cancellationToken);
         var updated = await workspace.Notes.RemoveAsync(its, cancellationToken);
         return (share is null || updated is null ? updated
             : updated.ToDictionary(pair => Known(share, pair.Key), pair => Known(share, pair.Value)), workspace);

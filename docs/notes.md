@@ -590,7 +590,9 @@ and only for what they were given of it; everything past that is the owner's own
 as when they do it themselves. Notes and to-dos from several people are put in one order there, a page at a time, and
 someone's that can't be read just then, such as on a drive that's been unplugged, are left out rather than taking
 everybody else's with them. Where a note says pictures and files are, an app is given only those that are the note's
-own or in the shared notebook (`ReachedPage.Holds`). A to-do moved from one person's list to another's is put there as
+own or in the shared notebook (`ReachedPage.Holds`). Whoever asks says which list a to-do is in, and its owner's id for
+it would find it in any of theirs, so it's looked up and has to be in that one. Nor does asking again for something given
+once, such as a copy or a new note whose answer was lost, give it back when it's not shared any more. A to-do moved from one person's list to another's is put there as
 though it had been typed there.
 
 Who shares what with whom is in `homebase.db`, with the accounts:
