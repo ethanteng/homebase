@@ -71,18 +71,54 @@ const awayBefore = () => {
   }
 };
 
+/** A character in the line at the top of the note, which stays on that line even as its paragraph reflows. */
+function readingLine(area: HTMLElement): Range | null {
+  const frame = area.getBoundingClientRect();
+  const range = document.createRange();
+  for (const block of area.querySelectorAll(".page-content :is(p, h1, h2, h3, pre)")) {
+    const box = block.getBoundingClientRect();
+    if (box.top > frame.top || box.bottom <= frame.top || box.right <= frame.left || box.left >= frame.right) continue;
+    const words = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let text = words.nextNode() as Text | null; text; text = words.nextNode() as Text | null) {
+      const at = (offset: number) => {
+        range.setStart(text, offset);
+        range.setEnd(text, offset + 1);
+        return range.getBoundingClientRect();
+      };
+      // Find the first character whose line reaches the viewport, without measuring every letter.
+      let first = 0;
+      let last = text.length;
+      while (first < last) {
+        const middle = Math.floor((first + last) / 2);
+        if (at(middle).bottom <= frame.top) first = middle + 1;
+        else last = middle;
+      }
+      if (first < text.length && at(first).height > 0) return range;
+    }
+  }
+  return null;
+}
+
 /** Does what gives the open note another width, with the line at the top of it left where it is for whoever's reading. */
 function inPlace(change: () => void) {
   const area = document.querySelector<HTMLElement>(".notes-open .page-scroll");
-  const top = area?.getBoundingClientRect().top ?? 0;
-  let line: { element: Element; from: number } | null = null;
-  for (const element of area?.querySelectorAll(".page-content > :not(.page-table), .page-content li, .page-content tr") ?? []) {
-    const from = element.getBoundingClientRect().top - top;
-    if (!line || Math.abs(from) < Math.abs(line.from)) line = { element, from };
+  if (!area || area.scrollTop === 0) {
+    flushSync(change);
+    return;
+  }
+  const top = area.getBoundingClientRect().top;
+  // Fall back to the nearest block when there is a picture, empty line or other non-text content at the top.
+  let line: { element: Element | Range; from: number } | null = null;
+  const text = readingLine(area);
+  if (text) line = { element: text, from: text.getBoundingClientRect().top - top };
+  else {
+    for (const element of area.querySelectorAll(".page-content > :not(.page-table), .page-content li, .page-content tr")) {
+      const from = element.getBoundingClientRect().top - top;
+      if (!line || Math.abs(from) < Math.abs(line.from)) line = { element, from };
+    }
   }
   flushSync(change);
-  // At the very top, it's the top that stays.
-  if (area && line && area.scrollTop > 0) area.scrollTop += line.element.getBoundingClientRect().top - area.getBoundingClientRect().top - line.from;
+  if (line) area.scrollTop += line.element.getBoundingClientRect().top - area.getBoundingClientRect().top - line.from;
 }
 
 /** Whether there's room for a note beside the list. Without it, one opens in its place. */

@@ -498,6 +498,36 @@ describe("Notes", () => {
     }
   });
 
+  it("keeps the text at the top within a paragraph that reflows", async () => {
+    server.put("Notes/Long.html", `<h1>Long</h1><p>${"abcde fghi".repeat(30)}</p>`);
+    const layout = HTMLElement.prototype.getBoundingClientRect;
+    const rangeLayout = Range.prototype.getBoundingClientRect;
+    const letters = () => document.querySelector(".notes-layout.alone") ? 20 : 10;
+    const scroll = () => document.querySelector(".page-scroll")!.scrollTop;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.matches(".page-content > h1")) return new DOMRect(0, -scroll(), 500, 40);
+      if (this.matches(".page-content > p")) return new DOMRect(0, 40 - scroll(), 500, 300 / letters() * 20);
+      return new DOMRect(0, 0, 500, 400);
+    };
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      return new DOMRect(0, 40 + Math.floor(this.startOffset / letters()) * 20 - scroll(), 10, 20);
+    };
+    try {
+      await openNotes();
+      await editor();
+      const area = document.querySelector(".page-scroll")!;
+      area.scrollTop = 250;
+      fireEvent.click(screen.getByRole("button", { name: "Hide the list" }));
+      // The 101st character is still on a line 10 pixels above the top.
+      expect(area.scrollTop).toBe(150);
+      fireEvent.click(screen.getByRole("button", { name: "Show the list" }));
+      expect(area.scrollTop).toBe(250);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = layout;
+      Range.prototype.getBoundingClientRect = rangeLayout;
+    }
+  });
+
   it("has the list there when there's no note to have its room", async () => {
     window.localStorage.setItem("uncloud.notes.list", "away");
     books = [{ path: "Notes/Travel", name: "Travel", from: "notes", notes: 0 }];
