@@ -53,6 +53,7 @@ export class TableView implements NodeView {
     private node: PageNode,
     private view: EditorView,
     private getPos: () => number | undefined,
+    private canSize: () => boolean,
   ) {
     this.dom = document.createElement("div");
     this.dom.className = "page-table";
@@ -112,7 +113,7 @@ export class TableView implements NodeView {
 
   private look = (event: PointerEvent) => {
     if (this.drop || event.buttons !== 0 || event.pointerType === "touch") return;
-    if (!this.view.editable) return this.point(-1);
+    if (!this.view.editable || !this.canSize()) return this.point(-1);
     const ends = this.ends();
     const last = ends.length - 1;
     this.point(
@@ -136,7 +137,7 @@ export class TableView implements NodeView {
 
   private grab = (event: PointerEvent) => {
     const { column } = this;
-    if (event.button !== 0 || column < 0 || !this.view.editable) return;
+    if (event.button !== 0 || column < 0 || !this.view.editable || !this.canSize()) return;
     event.preventDefault();
     this.drop?.(false);
     // Every column stays as wide as it is now, but for the one that's dragged.
@@ -183,7 +184,7 @@ export class TableView implements NodeView {
 
   private keep(widths: number[] | null) {
     const at = this.getPos();
-    if (at === undefined || !this.view.editable || (widths === null && columnWidths(this.node) === null)) return;
+    if (at === undefined || !this.view.editable || !this.canSize() || (widths === null && columnWidths(this.node) === null)) return;
     this.view.dispatch(setColumnWidths(this.view.state.tr, at, this.node, widths));
   }
 

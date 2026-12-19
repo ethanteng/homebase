@@ -841,6 +841,8 @@ export interface PageData {
   files?: { href: string; size: number }[];
   /// The actual companion folder when the page names it, including for shared aliases.
   attachmentFolder?: string | null;
+  /// Whether the host preserves table column widths when pages are saved.
+  supportsColumnWidths?: boolean;
 }
 
 /** A page saved from a version that has changed since. */
@@ -911,6 +913,16 @@ export interface PageSave {
 export interface SavedPage {
   etag: string;
   merged: boolean;
+  supportsColumnWidths?: boolean;
+}
+
+/** Whether the editor's XHTML contains any saved column widths. */
+export const hasColumnWidths = (content: string) => content.includes(' data-colwidth="');
+
+/** Don't report a save to a host that doesn't keep the widths as having saved them. */
+export function requireColumnWidths(content: string, supported?: boolean) {
+  if (hasColumnWidths(content) && supported !== true)
+    throw new ProblemError("This host can’t save table widths yet. Update the host to save your changes.", 409);
 }
 
 /**
@@ -939,7 +951,7 @@ export async function sendFile(url: string, file: File, signal?: AbortSignal): P
 /** A request with a page in it, which a closed tab doesn't take with it when it's short enough. */
 export async function sendPage(url: string, method: "PUT" | "POST", body: object, save: PageSave, etag?: string): Promise<Response> {
   // With the day it is here, for a to-do that repeats and was ticked in the page to come back after.
-  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today(), supportsTaskPlans: true, supportsTaskTurns: true });
+  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today(), supportsTaskPlans: true, supportsTaskTurns: true, supportsColumnWidths: true });
   const response = await sending(
     fetch(url, {
       method,
@@ -978,16 +990,17 @@ export interface SharedPageCopy {
 }
 
 export async function saveSharedPageCopy(token: string, path: string, content: string, sitting: string): Promise<SharedPageCopy> {
-  const saved = await api<{ path: string | null; name: string }>(
+  const saved = await api<{ path: string | null; name: string; supportsColumnWidths?: boolean }>(
     `/shared/${encodeURIComponent(token)}/page/copy?${new URLSearchParams({ path })}`,
     { method: "POST", body: JSON.stringify({ content, sitting }) },
   );
+  requireColumnWidths(content, saved.supportsColumnWidths);
   return { name: saved.name, inLink: saved.path != null };
 }
 
 export async function putPage(url: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
   const answer = (await (await sendPage(url, "PUT", { content }, save, etag)).json()) as SavedPage;
-  return { etag: answer.etag, merged: answer.merged === true };
+  return { etag: answer.etag, merged: answer.merged === true, supportsColumnWidths: answer.supportsColumnWidths === true };
 }
 
 /**
@@ -995,9 +1008,10 @@ export async function putPage(url: string, content: string, etag: string, save: 
  * same open editor to keep the same thing, it's the same one.
  */
 export async function savePageCopy(path: string, content: string, sitting: string): Promise<string> {
-  const saved = await ownApi<{ path: string }>(`/files/page/copy?${new URLSearchParams({ path })}`, {
+  const saved = await ownApi<{ path: string; supportsColumnWidths?: boolean }>(`/files/page/copy?${new URLSearchParams({ path })}`, {
     method: "POST",
     body: JSON.stringify({ content, sitting }),
   });
+  requireColumnWidths(content, saved.supportsColumnWidths);
   return saved.path;
 }

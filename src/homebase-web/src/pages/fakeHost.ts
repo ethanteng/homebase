@@ -46,6 +46,8 @@ const comeBack = (html: string) =>
 
 export class FakeHost {
   pages = new Map<string, Page>();
+  /** Whether this host understands table widths. */
+  supportsColumnWidths = true;
   /** Everything asked of it, in order. */
   asked: string[] = [];
   saves: { path: string | null; content: string; etag: string | null; sitting: string; number: number }[] = [];
@@ -99,11 +101,15 @@ export class FakeHost {
     const from = page.etag === expected ? page.steps.length : page.steps.map((step) => step.from).lastIndexOf(expected);
     const since = from < 0 ? null : page.steps.slice(from);
     if (!since || since.some((step) => !step.change && step.sitting !== sitting) || late) throw new StalePageError("This page changed since you opened it.");
-    const sent = written(content);
+    const sent = written(this.widthsItKeeps(content));
     const html = since.reduce((now, step) => step.change?.(now) ?? now, comeBack(sent));
     page.steps.push({ from: page.etag, sitting, change: null });
     Object.assign(page, { html, etag: this.tag(), kind: "uncloud", last: { sitting, number, content } });
-    return { etag: page.etag, merged: html !== sent };
+    return { etag: page.etag, merged: html !== sent, supportsColumnWidths: this.supportsColumnWidths };
+  }
+
+  private widthsItKeeps(content: string) {
+    return this.supportsColumnWidths ? content : content.replace(/ data-colwidth="[0-9,]+"/g, "");
   }
 
   /** What a note calls something kept beside it. */
@@ -125,7 +131,7 @@ export class FakeHost {
       load: (path, known) =>
         this.through(`get ${path}`, () => {
           const page = this.page(path);
-          return page.etag === known ? null : { html: page.html, kind: page.kind, editable: page.kind !== "other", etag: page.etag };
+          return page.etag === known ? null : { html: page.html, kind: page.kind, editable: page.kind !== "other", etag: page.etag, supportsColumnWidths: this.supportsColumnWidths };
         }),
       picture: (_page, _src, resolved) => `/files/${resolved}`,
       file: () => null,
@@ -160,10 +166,10 @@ export class FakeHost {
             }
             const title = /<h1>(.*?)<\/h1>/.exec(content)?.[1] || "Untitled note";
             const path = `${notebook ?? "Notes"}/${title}.html`;
-            const page = this.put(path, content);
+            const page = this.put(path, this.widthsItKeeps(content));
             page.last = { sitting: save.sitting, number: save.number, content };
             this.made.set(save.sitting, `${path}\n${page.etag}`);
-            return { path, etag: page.etag, merged: false };
+            return { path, etag: page.etag, merged: false, supportsColumnWidths: this.supportsColumnWidths };
           }),
         addPicture: (path, picture) =>
           this.through(`picture ${path}`, () => {

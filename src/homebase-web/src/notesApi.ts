@@ -1,4 +1,4 @@
-import { ownApi, putPage, sendFile, sendPage } from "./api";
+import { ownApi, putPage, requireColumnWidths, sendFile, sendPage } from "./api";
 import type { PageKind, PageSave, SavedPage, ShareAccess } from "./api";
 import type { CommentHost, CommentList, FileComment } from "./comments";
 import type { MyFile } from "./pages/pictures";
@@ -137,7 +137,7 @@ export const renameNotebook = (path: string, name: string, account: string) =>
 export async function makeNote(notebook: string | null, content: string, save: PageSave): Promise<SavedPage & { path: string }> {
   const response = await sendPage("/api/notes", "POST", { notebook, content }, save);
   const made = (await response.json()) as SavedPage & { path: string };
-  return { path: made.path, etag: made.etag, merged: made.merged === true };
+  return { path: made.path, etag: made.etag, merged: made.merged === true, supportsColumnWidths: made.supportsColumnWidths === true };
 }
 
 /** The note's file named for its title, which can move it and its pictures. Says where it is now, moved or not. */
@@ -192,9 +192,10 @@ export const saveSharedNote = (path: string, content: string, etag: string, save
 
 /** Kept beside it, where whoever's it is has it too. Says where that is, or only its name when it's not shared any more. */
 export async function saveSharedNoteCopy(path: string, content: string, sitting: string): Promise<string | { name: string; inLink: boolean }> {
-  const saved = await ownApi<{ path: string | null; name: string }>(`/notes/shared/page/copy?${at(path)}`, {
+  const saved = await ownApi<{ path: string | null; name: string; supportsColumnWidths?: boolean }>(`/notes/shared/page/copy?${at(path)}`, {
     method: "POST", body: JSON.stringify({ content, sitting }),
   });
+  requireColumnWidths(content, saved.supportsColumnWidths);
   return saved.path ?? { name: saved.name, inLink: false };
 }
 

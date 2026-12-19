@@ -820,6 +820,10 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   are there too, to copy.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
+A page with saved table column widths likewise needs an editor that keeps them (`supportsColumnWidths` on a save).
+The host refuses a full-page save from older editors when the page has those widths. An editor only offers resizing
+once the host says it keeps them (on opening or saving the page), so an older host still accepts ordinary tables.
+
 The editor keeps all that a line says of itself (`taskAttributes` in `schema.ts`). Any other that's made has to as
 well, and says so with each save (`supportsTaskPlans`). One that doesn't, such as a page left open since before there were
 times, can't save a page whose lines have a time, a repeat or an order, as that would drop them. The iPhone app's is this one.

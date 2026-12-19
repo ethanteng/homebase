@@ -674,6 +674,21 @@ public sealed class NoteSharesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_older_editor_of_a_shared_note_cannot_strip_table_widths()
+    {
+        const string sized = "<table><tbody><tr><td data-colwidth=\"120\"><p>Cost</p></td></tr></tbody></table>";
+        var path = await Note(_sam, "Table", rest: sized);
+        await Read(await Share(_sam, path, "priya", "edit"));
+        var address = Text((await Notes(_priya))[0], "path");
+        var (html, tag, page) = await Open(_priya, address);
+        Assert.True(page.GetProperty("supportsColumnWidths").GetBoolean());
+        var content = "<h1>Table</h1>" + sized.Replace(" data-colwidth=\"120\"", "") + "<p>More</p>";
+        var refused = await Save(_priya, $"/api/notes/shared/page?path={Query(address)}", content, tag);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(html, (await Open(_priya, address)).Html);
+    }
+
+    [Fact]
     public async Task Lists_are_put_away_and_in_order_by_each_for_themselves()
     {
         var food = await List(_sam, "Food", "Milk");

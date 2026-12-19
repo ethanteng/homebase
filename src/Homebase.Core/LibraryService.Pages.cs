@@ -60,10 +60,11 @@ public sealed partial class LibraryService
     /// <param name="today">The day it is where the editor is, for what repeats and was ticked in it to come back after.</param>
     /// <param name="supportsTaskPlans">Whether the editor preserves task times, repeats and ordering on a full-page save.</param>
     /// <param name="supportsTaskTurns">Whether it knows which day's turn one is that was moved. If it doesn't, they're kept for it.</param>
+    /// <param name="supportsColumnWidths">Whether the editor preserves saved table column widths.</param>
     public async Task<SavedPage> SavePageAsync(
         string path, string content, string? expected, string? sitting, long number, CancellationToken cancellationToken,
         bool making = false, DateOnly? today = null, bool supportsTaskPlans = true,
-        bool supportsTaskTurns = true)
+        bool supportsTaskTurns = true, bool supportsColumnWidths = true)
     {
         if (string.IsNullOrEmpty(expected))
             throw new LibraryException("Open the page again, then make your change.", "stale");
@@ -97,6 +98,8 @@ public sealed partial class LibraryService
             if (!supportsTaskPlans && TaskLines.Read(before.Html).Any(line =>
                 line.Marks is { Time: not null } or { Repeat: not null } or { Order: not null }))
                 throw new LibraryException("This version can’t save the to-dos in this note. Reload the page, or update the app.", "conflict");
+            if (!supportsColumnWidths && PageMarkup.HasColumnWidths(before.Html))
+                throw new LibraryException("This version can’t save the table widths in this note. Reload the page, or update the app.", "conflict");
             if (!supportsTaskTurns) body = TaskLines.KeepTurns(body, before.Html, changes);
             // Whatever repeats and was ticked in the editor has come back, which the editor hears of as it does of a tick elsewhere.
             var settled = TaskLines.Settle(body, today);

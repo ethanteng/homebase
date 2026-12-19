@@ -296,7 +296,7 @@ export function PageEditor({
     const views = (): NodeViews => ({
       image: (node) => new PictureView(node, host, sitting.path ?? ""),
       file: (node) => new FileView(node),
-      table: (node, editorView, getPos) => new TableView(node, editorView, getPos),
+      table: (node, editorView, getPos) => new TableView(node, editorView, getPos, () => sitting.supportsColumnWidths),
       table_cell: (node) => new CellView(node),
       table_header: (node) => new CellView(node),
       list_item: (node, editorView, getPos) =>
@@ -346,6 +346,9 @@ export function PageEditor({
         // Only its name goes into another page.
         for (const file of pasted.querySelectorAll("a[data-file]"))
           if (file.getAttribute("data-page") === sitting.path) file.setAttribute("href", file.getAttribute("data-file")!);
+        // An older host only keeps the table itself. Show pasted tables at their automatic widths there.
+        if (!sitting.supportsColumnWidths)
+          for (const cell of pasted.querySelectorAll("td[data-colwidth], th[data-colwidth]")) cell.removeAttribute("data-colwidth");
         return cleanPage(pasted).body.innerHTML;
       },
       clipboardTextParser: (text, $context, plain) => {

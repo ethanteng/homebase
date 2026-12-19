@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EditorState } from "prosemirror-state";
 import type { Node as PageNode } from "prosemirror-model";
 import { undo } from "prosemirror-history";
@@ -9,7 +9,7 @@ import { PageEditor } from "./pages/PageEditor";
 import { readPage } from "./pages/read";
 import { toXhtml } from "./pages/serialize";
 import { pageParser } from "./pages/schema";
-import { abandonAll, openPage } from "./pages/sitting";
+import { abandonAll, newNote, openPage } from "./pages/sitting";
 import type { Sitting } from "./pages/sitting";
 import { columnWidths, roomFor, setColumnWidths } from "./pages/tables";
 
@@ -232,6 +232,68 @@ describe("the edges of a table's columns", () => {
     fireEvent.doubleClick(edge());
     expect(said(sitting)).toBeNull();
     expect(toXhtml(sitting.state!.doc)).toBe(TABLE);
+  });
+
+  it("does not offer resizing against a host that cannot keep it", async () => {
+    server.supportsColumnWidths = false;
+    const sitting = await open();
+    fireEvent.pointerMove(box(), at(208));
+    expect(edge().hidden).toBe(true);
+    expect(said(sitting)).toBeNull();
+    act(() => sitting.dispatch(sitting.state!.tr.insertText("!", 12)));
+    await act(async () => void (await sitting.end()));
+    expect(server.saves.at(-1)!.content).toContain("Campaign!");
+  });
+
+  it("pastes ordinary tables against an older host", async () => {
+    server.supportsColumnWidths = false;
+    const sitting = await open("<p>Start</p>");
+    fireEvent.paste(screen.getByRole("textbox", { name: "Page" }), {
+      clipboardData: { files: [], getData: (type: string) => (type === "text/html" ? SIZED : "Campaign") },
+    });
+    expect(columnWidths(tableIn(sitting.state!.doc))).toBeNull();
+    expect(toXhtml(sitting.state!.doc)).toContain(TABLE);
+    await act(async () => void (await sitting.end()));
+    expect(server.saves.at(-1)!.content).toContain(TABLE);
+  });
+
+  it("learns whether a new note can have widths once it is created", async () => {
+    const sitting = newNote(server.host(), null);
+    leave = sitting.attach();
+    expect(sitting.supportsColumnWidths).toBe(false);
+    act(() => sitting.dispatch(sitting.state!.tr.insertText("New table", 1)));
+    await waitFor(() => expect(sitting.path).not.toBeNull());
+    expect(sitting.supportsColumnWidths).toBe(true);
+  });
+
+  it("keeps a changed, sized table unsaved until an older host is updated", async () => {
+    server.supportsColumnWidths = false;
+    const sitting = await open(SIZED);
+    act(() => {
+      sitting.dispatch(sitting.state!.tr.insertText("!", 12));
+      sitting.hurry();
+    });
+    await waitFor(() => expect(sitting.trouble).toMatchObject({ kind: "failing", message: expect.stringContaining("table widths") }));
+    expect(server.saves).toHaveLength(0);
+    expect(sitting.unsaved).toBe(true);
+    server.supportsColumnWidths = true;
+    act(() => sitting.hurry());
+    await waitFor(() => expect(sitting.unsaved).toBe(false));
+    expect(server.saves.at(-1)!.content).toBe(SIZED.replace("Campaign", "Campaign!"));
+    expect(sitting.supportsColumnWidths).toBe(true);
+  });
+
+  it("does not acknowledge a width-bearing save when the host's answer lacks support", async () => {
+    const sitting = await open(SIZED);
+    server.supportsColumnWidths = false;
+    act(() => {
+      sitting.dispatch(sitting.state!.tr.insertText("!", 12));
+      sitting.hurry();
+    });
+    await waitFor(() => expect(sitting.trouble).toMatchObject({ kind: "failing", message: expect.stringContaining("table widths") }));
+    expect(sitting.unsaved).toBe(true);
+    expect(sitting.savedAt).toBeNull();
+    expect(server.says("Notes/Ads.html")).not.toContain("data-colwidth");
   });
 
   it("aren't there to drag in a page that's only being read", async () => {
