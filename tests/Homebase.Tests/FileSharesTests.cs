@@ -713,6 +713,10 @@ public sealed class FileSharesTests : IAsyncLifetime
         await Read(await Do(_priya, "rename", new { path = "Home", name = "House" }));
         Assert.Equal("approved", await (await Download("Reports files/Approved.zip")).Content.ReadAsStringAsync());
         await Refused(HttpStatusCode.NotFound, Download("Reports/Private.zip"));
+
+        // A page removed outside Uncloud no longer provides access to the folder it referred to.
+        File.Delete(On("priya", "House/Reports.html"));
+        await Refused(HttpStatusCode.NotFound, Download("Reports files/Approved.zip"));
     }
 
     [Fact]

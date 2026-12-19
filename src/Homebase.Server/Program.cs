@@ -1045,6 +1045,7 @@ app.MapGet("/api/files/page-file", async (string? page, string? src, bool? downl
     var place = person.At(page);
     var library = place.Library;
     var target = PageSource.IsPage(place.Path) && PageSource.Resolve(place.Path, src) is { } resolved
+        && library.Find(place.Path) is { IsDirectory: false } source && source.Path == place.Path
             ? resolved
             : throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
     var access = person.PageFileAccess(place, target)
