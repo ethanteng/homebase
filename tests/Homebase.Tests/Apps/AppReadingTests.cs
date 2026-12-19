@@ -192,6 +192,34 @@ public sealed class AppReadingTests : AppTestBase
     }
 
     [Fact]
+    public async Task Looking_for_a_code_a_little_at_a_time_says_nothing_about_it()
+    {
+        await using var app = CreateApp();
+        // One in a conversation with other mail, and enough on their own to fill a page.
+        _home.Deliver("INBOX", TestMailServer.Message("Your new card", Monday, "Bank <no-reply@bank.test>", _home.Address, "It's in the post.", "card@bank.test"));
+        var code = TestMailServer.Message("Your sign-in code", Monday.AddHours(1), "Bank <no-reply@bank.test>", _home.Address, "519204 is your sign-in code.", "card-code@bank.test");
+        code.InReplyTo = "card@bank.test";
+        _home.Deliver("INBOX", code);
+        for (var number = 0; number < 3; number++)
+            _home.Deliver("INBOX", TestMailServer.Message("Your sign-in code", Monday.AddHours(2 + number), "Shop <no-reply@shop.test>", _home.Address,
+                $"51920{number} is your sign-in code.", $"shop-{number}@shop.test"));
+        var (ada, home, _) = await SetUpAsync(app);
+        var (access, _) = await ConnectAsync(app, ada, home);
+        await using var claude = await OpenAsync(app, access);
+
+        foreach (var limit in new[] { 1, 2, 20 })
+        {
+            var wrong = (await CallAsync(claude, "search_mail", ("query", "777777"), ("limit", limit))).GetRawText();
+            foreach (var guess in new[] { "5", "51", "519204", "51920" })
+                Assert.Equal(wrong, (await CallAsync(claude, "search_mail", ("query", guess), ("limit", limit))).GetRawText());
+        }
+        var found = await CallAsync(claude, "search_mail", ("from", "bank"));
+        Assert.Equal(["Your new card"], Subjects(found));
+        Assert.Equal(1, found.GetProperty("conversations")[0].GetProperty("messages").GetInt32());
+        Assert.DoesNotContain("519204", found.GetRawText());
+    }
+
+    [Fact]
     public async Task Search_goes_by_who_its_from_and_to_where_it_is_and_when()
     {
         await using var app = CreateApp();

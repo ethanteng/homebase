@@ -360,21 +360,29 @@ public sealed class MailAllMailTests(ITestOutputHelper output) : IAsyncDisposabl
                 Assert.Contains(plan, step => step.StartsWith("SEARCH n USING INDEX ix_messages_conversation"));
             }
 
-        // An app's page, of the accounts it may read (docs/connected-apps.md): the same, of both, and of one.
+        // An app's page, of the accounts it may read (docs/connected-apps.md): the same, of both and of one, with a few held back.
         using (var index = store.OpenIndex())
             foreach (var accounts in new[] { new[] { Account, Gmail }, [Gmail] })
             {
                 var within = new MailWithin(accounts);
-                var plan = index.AllMailPlan(null, false, within);
+                var plan = index.AppPlan(MailRoles.All, within, null);
                 output.WriteLine(string.Join(Environment.NewLine, plan));
+                Assert.Contains(plan, step => step.Contains("ix_messages_received"));
                 Assert.DoesNotContain(plan, step => step.Contains("USE TEMP B-TREE FOR ORDER BY"));
                 var clock = Stopwatch.StartNew();
-                var page = index.Page(new MailboxKey(null, MailRoles.All, null), null, null, 50, within: within);
+                var page = index.AppPage(MailRoles.All, within, null, null, 50, (_, _) => false);
                 output.WriteLine($"An app's page of {accounts.Length}: {clock.Elapsed.TotalMilliseconds:0} ms");
                 Assert.Equal(Expected(store, accounts.Length == 1 ? $"{Gmail}:all" : "all").Take(50).Select(one => one.Item1), page.Select(one => one.Conversation));
-                clock.Restart();
-                index.Page(new MailboxKey(null, MailRoles.All, null), null, null, 50, within: within with { Until = Monday.AddDays(60) });
-                output.WriteLine($"The same, before a day: {clock.Elapsed.TotalMilliseconds:0} ms");
+                foreach (var (what, place, some) in new[]
+                {
+                    ("before a day, far back", MailRoles.All, within with { Until = Monday.AddDays(10) }),
+                    ("of the inbox", MailRoles.Inbox, within),
+                })
+                {
+                    clock.Restart();
+                    index.AppPage(place, some, null, null, 50, (_, _) => false);
+                    output.WriteLine($"The same, {what}: {clock.Elapsed.TotalMilliseconds:0} ms");
+                }
             }
 
         var reader = new MailReader(store);

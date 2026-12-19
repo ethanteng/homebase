@@ -57,6 +57,8 @@ public sealed record AppMailAttachment(string? Name, string Type, long? Size);
 public sealed class AppMail(MailEngine engine, MailAccountStore accounts, MailPeople people, ConnectedApps apps)
 {
     public const int MostFound = 50;
+    /// <summary>How many of the newest messages a search is of are looked through for what was held back from it.</summary>
+    private const int HeldLookedFor = 200;
     private const int UsuallyFound = 20;
     /// <summary>The most characters of one message, and of all the messages in one answer: what an AI can take in at once.</summary>
     public const int LongestMessage = 20_000;
@@ -99,24 +101,25 @@ public sealed class AppMail(MailEngine engine, MailAccountStore accounts, MailPe
 
         var limit = Math.Clamp(search.Limit ?? UsuallyFound, 1, MostFound);
         var ids = within.Select(account => account.Id).ToList();
+        var days = new MailWithin(ids, Midnight(search.After), Midnight(search.Before));
         var found = new List<AppMailSummary>();
         var held = new List<(string Subject, string Why)>();
         string? next = null;
         using (var index = engine.StoreFor(caller.Person.Id).OpenIndex())
         {
-            var page = index.Page(new MailboxKey(null, place, null), match, MailReader.After(search.Next), limit + 1,
-                within: new MailWithin(ids, Midnight(search.After), Midnight(search.Before)));
+            // What's held back is as if it weren't there, for what matches and for what's on which page: told that something
+            // matched, an app could find a code out by looking for it a digit at a time.
+            var page = index.AppPage(place, days, match, MailReader.After(search.Next), limit + 1,
+                (subject, words) => SignInCodes.LooksLike(subject, words) is not null);
             if (page.Count > limit) next = $"{page[limit - 1].Latest}.{page[limit - 1].Conversation}";
             var shown = page.Take(limit).Select(entry => entry.Conversation).ToList();
-            var messages = index.Readable(shown, ids).ToLookup(message => message.Conversation);
+            var messages = index.Readable(shown, ids).Where(message => SignInCodes.LooksLike(message.Subject, message.Words) is null)
+                .ToLookup(message => message.Conversation);
             var addresses = within.ToDictionary(account => account.Id, account => account.Address, StringComparer.Ordinal);
             foreach (var id in shown)
             {
-                var told = new List<ReadableMessage>();
-                foreach (var message in messages[id])
-                    if (SignInCodes.LooksLike(message.Subject, message.Words) is { } why) held.Add((Called(message.Subject), why));
-                    else told.Add(message);
-                // Not said: told that something matched, an app could find a code out by looking for it a digit at a time.
+                var told = messages[id].ToList();
+                // Gone since the page was read.
                 if (told.Count == 0) continue;
                 var newest = told[^1];
                 found.Add(new AppMailSummary(
@@ -130,6 +133,12 @@ public sealed class AppMail(MailEngine engine, MailAccountStore accounts, MailPe
                     told.Any(message => message.Attachments),
                     addresses[newest.Account]));
             }
+            // The person is told what was, as far back as the first page goes.
+            if (string.IsNullOrEmpty(search.Next))
+                held.AddRange(index.Searched(place, next is null ? days : days with { Since = DateTimeOffset.FromUnixTimeMilliseconds(page[limit - 1].Latest) },
+                        match, HeldLookedFor)
+                    .Select(message => (Called(message.Subject), Why: SignInCodes.LooksLike(message.Subject, message.Words)))
+                    .Where(message => message.Why is not null).Select(message => (message.Item1, message.Why!)));
         }
         foreach (var (subject, why) in held) apps.Note(caller.App.Id, AppActivity.HeldBack, subject, why, once: true);
         apps.Note(caller.App.Id, AppActivity.Searched, Said(search, place), Counted(found.Count));

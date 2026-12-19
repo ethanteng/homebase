@@ -94,11 +94,12 @@ doesn't come back. Changing a password doesn't disconnect apps: they're on the s
 
 Both are marked read-only, so an app needn't ask before each one. Attachments can't be opened. Days are the host's own.
 
-Searching is [Mail's search](mail.md#search), which finds every word as the start of one, with words of their own for who
-it's from and who it's to, kept to the accounts and days asked for (`MailWithin`). The web app's search doesn't have those
-yet.
+Words are looked for as in [Mail's search](mail.md#search), each as the start of one, with words of their own for who it's
+from and who it's to. The question put to the index is the apps' own (`MailForApps.cs`), kept to the accounts and days asked
+for; the web app's search doesn't have those yet.
 
-**Only what it was let read.** The accounts are checked on every request. Nothing in Trash or Junk, ever. A mail account
+**Only what it was let read.** The accounts are checked on every request. Nothing in Trash or Junk, ever: Uncloud's own
+Trash, and the provider's as soon as a message is seen there, which on Proton and Zoho is while it's still in All Mail too. A mail account
 that's disconnected goes from every app too, with its kept copy. Anything else answers *not here, or this app can't read
 it*, without saying which.
 
@@ -107,8 +108,9 @@ it*, without saying which.
 Mail that lets somebody into an account: sign-in codes, password resets and sign-in links (`SignInCodes`). An AI reading
 mail reads what strangers write, and a message can be written to talk it into something; one that could also read a bank's
 code could be talked into signing in. Those messages are left out of both tools, and shown in the app's activity. Reading a
-conversation says how many of its messages were. A search doesn't: told that something matched, an app could find a code out
-by looking for it a digit at a time.
+conversation says how many of its messages were. A search goes as if they weren't there: one never brings up the
+conversation it's in, dates it, or takes up room on a page. Told that something matched, even by what else was listed or
+whether there was more, an app could find a code out by looking for it a digit at a time.
 
 It goes by what such messages say, in their subject and first 1,500 characters, in English and a few other languages. **It
 misses some**, and now and then holds back one that isn't. A booking's "confirmation code" isn't one of them, since that's

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Homebase.Core.Mail;
 
 namespace Homebase.Core.Apps;
 
@@ -50,7 +51,10 @@ internal static partial class SignInCodes
     public static string? LooksLike(string? subject, string? text)
     {
         subject ??= "";
-        var said = text is null ? "" : text.Length > Read ? text[..Read] : text;
+        // On one line, as the index has it: the same message has to look the same whichever way it's read.
+        var said = string.Join(' ', (text is { Length: > MailIndex.WordsRead } ? text[..MailIndex.WordsRead] : text ?? "")
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (said.Length > Read) said = said[..Read];
         if (Reset.IsMatch(subject)) return "Looks like a password reset";
         if (Link.IsMatch(subject)) return "Looks like a sign-in link";
         if (Words.IsMatch(subject) && (said.Length == 0 || Code.IsMatch(subject) || Code.IsMatch(said))) return "Looks like a sign-in code";
