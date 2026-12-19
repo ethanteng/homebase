@@ -182,10 +182,6 @@ final class AppModel {
             } else if !calendarOn {
                 calendar = nil
             }
-            // The list, for the badge on the Chat tab, read again each time the app comes to the front: the tab may not
-            // be staying current while another is showing.
-            if let chat { await chat.load() }
-            guard self.client?.token == client.token else { return }
             // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
             // the address it gives.
             if mailOn {
@@ -209,12 +205,15 @@ final class AppModel {
             }
             guard self.client?.token == client.token else { return }
             // And reminders of their own events and to-dos, made here, from what the host says is coming; and the number on
-            // the icon, of whatever this phone is told of.
+            // the icon and the tabs, of whatever this phone is told of.
             await PhoneNotifications.reminders.begin(client)
             guard self.client?.address == client.address, self.client?.token == client.token else { return }
             PhoneReminders.shared.begin(client)
             PhoneReminders.scheduleBackground()
             PhoneBadge.shared.begin(client)
+            // Chat's list, read again each time the app comes to the front, for what's unread: the tab may not be staying
+            // current while another is showing. After the number, which its tab shows where the icon counts Chat.
+            if let chat { await chat.load() }
         } catch {
             // Not reachable just now: what was shown stays, and the next time says.
         }

@@ -51,21 +51,41 @@ public sealed partial class LibraryService
     {
         try
         {
-            var fullPath = PathPolicy.Resolve(root, path);
-            var relative = Relative(fullPath);
-            if (relative.Length == 0) return null;
-            if (Directory.Exists(fullPath))
-                return new LibraryEntry(Path.GetFileName(fullPath), relative, true, null, Directory.GetLastWriteTimeUtc(fullPath));
-            if (File.Exists(fullPath))
-            {
-                var file = new FileInfo(fullPath);
-                return new LibraryEntry(file.Name, relative, false, file.Length, file.LastWriteTimeUtc);
-            }
-            return null;
+            return FindAvailable(path);
         }
         catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException)
         {
             return null;
+        }
+    }
+
+    /// <summary>What is at a path, distinguishing an absent item from a drive or file that cannot be checked.</summary>
+    internal LibraryEntry? FindAvailable(string path)
+    {
+        PathPolicy.Resolve(root, "");
+        try
+        {
+            var fullPath = PathPolicy.Resolve(root, path);
+            var relative = Relative(fullPath);
+            if (relative.Length == 0) return null;
+            // The Exists methods hide access and I/O failures as well as missing files.
+            var attributes = File.GetAttributes(fullPath);
+            if (attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            if (attributes.HasFlag(FileAttributes.Directory))
+                return new LibraryEntry(Path.GetFileName(fullPath), relative, true, null, Directory.GetLastWriteTimeUtc(fullPath));
+            var file = new FileInfo(fullPath);
+            return new LibraryEntry(file.Name, relative, false, file.Length, file.LastWriteTimeUtc);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
+            || error is LibraryException { Code: "invalid_path" })
+        {
+            // Missing items and paths that cannot be shared (including symbolic links) are not present.
+            return null;
+        }
+        finally
+        {
+            // If the drive went away during the lookup, its contents are unknown.
+            PathPolicy.Resolve(root, "");
         }
     }
 

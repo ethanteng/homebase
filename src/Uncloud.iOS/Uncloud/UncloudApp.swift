@@ -66,25 +66,27 @@ struct SignedInView: View {
                 Tab("Notes", systemImage: "note.text", value: Shown.notes) {
                     NotesScreen(notes: notes)
                 }
-                // What other people here have shared that's yet to be looked at.
-                .badge(notes.newlyShared.notes + notes.newlyShared.lists)
+                // What other people here have shared that's yet to be looked at: its share of the number on the icon, as
+                // Mail's, Calendar's and Chat's are. An Uncloud from before it was in that number says it by itself.
+                .badge(PhoneBadge.shared.counts?.notes ?? notes.newlyShared.notes + notes.newlyShared.lists)
             }
             if let mail = model.mail {
                 Tab("Mail", systemImage: "envelope", value: Shown.mail) {
                     MailView(account: account, mail: mail)
                 }
+                .badge(PhoneBadge.shared.counts?.mail ?? 0)
             }
             if let calendar = model.calendar {
                 Tab("Calendar", systemImage: "calendar", value: Shown.calendar) {
                     CalendarScreen(calendar: calendar)
                 }
+                .badge(PhoneBadge.shared.counts?.calendar ?? 0)
             }
             if let chat = model.chat {
                 Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: Shown.chat) {
                     ChatView(chat: chat)
                 }
-                // New direct messages, and mentions in channels.
-                .badge(chat.overview?.attention ?? 0)
+                .badge(new(in: chat))
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -107,6 +109,10 @@ struct SignedInView: View {
             while scenePhase == .active, !Task.isCancelled {
                 await model.notes?.readNew()
                 try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { return }
+                // What's been read or looked at somewhere else meanwhile comes off the tabs, and what's come to the one on
+                // screen has been looked at.
+                if let looking { PhoneBadge.shared.looked(at: looking) } else { PhoneBadge.shared.refresh() }
             }
         }
         // A new-mail notification tapped: Mail, which shows the Inbox.
@@ -157,6 +163,16 @@ struct SignedInView: View {
         case .calendar where model.calendar != nil: .calendar
         default: nil
         }
+    }
+
+    /// The number on the Chat tab: its share of the icon's. On a phone that isn't told of messages the icon has none of
+    /// them, and an Uncloud from before that number has none to share, so there it's what's unread.
+    private func new(in chat: ChatModel) -> Int {
+        guard PhoneNotifications.chat.wanted, PhoneNotifications.chat.allowed,
+              let counts = PhoneBadge.shared.counts, counts.chatNotifications == true else {
+            return chat.overview?.attention ?? 0
+        }
+        return counts.chat
     }
 
     /// Opens Chat for a tapped "New message", once Chat is on for this sign-in. Until then the tap stays,

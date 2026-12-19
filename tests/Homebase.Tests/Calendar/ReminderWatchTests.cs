@@ -325,6 +325,120 @@ public sealed class ReminderWatchTests : IAsyncDisposable
         Assert.Equal("0: 0 0 0", await BadgeAsync(owner));
     }
 
+    [Fact]
+    public async Task A_note_and_a_list_newly_shared_are_in_the_number_until_each_is_opened()
+    {
+        await using var host = Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member");
+        var other = await IdAsync(member);
+        async Task<string> NumberAsync(HttpClient client)
+        {
+            var badge = await Ok(await client.GetAsync("/api/badge"));
+            return $"{badge.GetProperty("count")}: {badge.GetProperty("notes")}";
+        }
+        async Task ShareAsync(string path) =>
+            await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(path)}", new { person = other, access = "view" }));
+
+        var note = (await Ok(await owner.PostAsJsonAsync("/api/notes", new { content = "<h1>Boiler</h1>" }))).GetProperty("path").GetString()!;
+        var list = (await Ok(await owner.PostAsJsonAsync("/api/notes/lists", new { name = "Groceries" }))).GetProperty("path").GetString()!;
+        await ShareAsync(note);
+        await ShareAsync(list);
+        // On the tab of any phone, and in the number of one that's told of something, whatever that is.
+        Assert.Equal("0: 2", await NumberAsync(member));
+        Assert.False((await Ok(await member.GetAsync("/api/badge"))).GetProperty("chatNotifications").GetBoolean());
+        await Ok(await member.PutAsJsonAsync("/api/chat/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        Assert.True((await Ok(await member.GetAsync("/api/badge"))).GetProperty("chatNotifications").GetBoolean());
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/chat", new { on = false }));
+        Assert.Equal("0: 2", await NumberAsync(member));
+        Assert.False((await Ok(await member.GetAsync("/api/badge"))).GetProperty("chatNotifications").GetBoolean());
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/chat", new { on = true }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        await Ok(await member.DeleteAsync("/api/chat/device"));
+
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/calendar", new { on = true }));
+        await Ok(await member.PutAsJsonAsync("/api/calendar/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/calendar", new { on = false }));
+        Assert.Equal("0: 2", await NumberAsync(member));
+
+        await Ok(await owner.PutAsJsonAsync($"/api/users/{other}/mail", new { on = true }));
+        await Ok(await member.PutAsJsonAsync("/api/mail/device", new { token = Phone }));
+        // No account to receive mail from.
+        Assert.Equal("0: 2", await NumberAsync(member));
+
+        await Ok(await member.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        await Ok(await member.DeleteAsync("/api/reminders/device"));
+        Assert.Equal("0: 2", await NumberAsync(member));
+        await Ok(await member.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        Assert.Equal("0: 0", await NumberAsync(owner));
+
+        // Looking at anything else leaves them, and opening one leaves the other.
+        await Ok(await member.PostAsJsonAsync("/api/badge/looked", new { section = "chat" }));
+        Assert.Equal("2: 2", await NumberAsync(member));
+        var theirs = (await Ok(await member.GetAsync("/api/notes?people=true&shared=true"))).GetProperty("notes")[0].GetProperty("path").GetString()!;
+        await Ok(await member.PostAsync($"/api/notes/shared/seen?path={Uri.EscapeDataString(theirs)}", null));
+        Assert.Equal("1: 1", await NumberAsync(member));
+        // One that's no longer shared isn't there to open.
+        await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(list)}", new { person = other, access = (string?)null }));
+        Assert.Equal("0: 0", await NumberAsync(member));
+    }
+
+    [Fact]
+    public async Task A_shared_note_that_cannot_be_checked_stays_in_the_number_and_holds_nothing_else_up()
+    {
+        await using var host = Host();
+        // No Calendar account or background calendar work that could recreate folders on the drive.
+        var owner = await host.SignUpAsync();
+        var drive = _home.Files;
+        await TestHost.SetHostRootAsync(owner, drive);
+        var member = await host.AddUserAsync(owner, "member");
+        var other = await IdAsync(member);
+        var note = (await Ok(await owner.PostAsJsonAsync("/api/notes", new { content = "<h1>Boiler</h1>" }))).GetProperty("path").GetString()!;
+        await Ok(await owner.PutAsJsonAsync($"/api/notes/people?path={Uri.EscapeDataString(note)}", new { person = other, access = "view" }));
+        await Ok(await member.PutAsJsonAsync("/api/reminders/device", new { token = Phone }));
+        Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+
+        var root = await TestHost.UserRootAsync(owner);
+        var offline = drive + ".offline";
+        Directory.Move(drive, offline);
+        try
+        {
+            Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+            Assert.Equal(1, (await Ok(await member.GetAsync("/api/notes/shared/new"))).GetProperty("notes").GetInt32());
+        }
+        finally { Directory.Move(offline, drive); }
+
+        Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+        var file = Path.Combine(root, note);
+        if (!OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess)
+        {
+            // The drive is there, but somebody's folder can't be looked in, which can go on for good. Messages are still
+            // counted, and still go as Chat is looked at.
+            await Ok(await member.PutAsJsonAsync("/api/chat/device", new { token = Phone }));
+            Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+            var direct = (await Ok(await owner.PostAsJsonAsync("/api/chat/conversations", new { kind = "direct", people = new[] { other } }))).GetProperty("id").GetString()!;
+            var folder = Path.GetDirectoryName(file)!;
+            var mode = File.GetUnixFileMode(folder);
+            File.SetUnixFileMode(folder, UnixFileMode.None);
+            try
+            {
+                await SayAsync(owner, direct, "Have you seen the note?");
+                Assert.Equal("2: 0 1 0", await BadgeAsync(member));
+                await Ok(await member.PostAsJsonAsync("/api/badge/looked", new { section = "chat" }));
+                Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+            }
+            finally { File.SetUnixFileMode(folder, mode); }
+            Assert.Equal("1: 0 0 0", await BadgeAsync(member));
+        }
+        // One that's really gone isn't there to open.
+        File.Delete(file);
+        Assert.Equal("0: 0 0 0", await BadgeAsync(member));
+    }
+
     private static async Task<string> IdAsync(HttpClient client) => (await Ok(await client.GetAsync("/api/chat"))).GetProperty("me").GetProperty("id").GetString()!;
 
     private static async Task SayAsync(HttpClient client, string conversation, string body) =>
