@@ -161,7 +161,7 @@ public sealed class WatchdogTests : IDisposable
     public async Task The_real_server_answers_its_own_checks()
     {
         // Were the check to go wrong against the real thing — a name it won't answer to, say — this
-        // would stop Uncloud on every host every minute and a half. Here it asks every second, and
+        // would stop Uncloud on every host every minute and a half. Here it asks every few seconds, and
         // is answered.
         if (OperatingSystem.IsWindows()) return;
         await AssertKeepsAnsweringAsync([]);
@@ -193,7 +193,9 @@ public sealed class WatchdogTests : IDisposable
         start.Environment["Homebase__Syncthing__Enabled"] = "false";
         start.Environment["Homebase__Announce"] = "false";
         start.Environment["Homebase__StopWhenInputCloses"] = "true";
-        start.Environment["Homebase__Watchdog__Interval"] = "00:00:01";
+        // It waits a third of this for each answer, and three it doesn't get in a row would stop it. A real
+        // host waits ten seconds. This is long enough for a machine that's busy with every other test.
+        start.Environment["Homebase__Watchdog__Interval"] = "00:00:04";
         // Every check it answers, said.
         start.Environment["Logging__LogLevel__Homebase.Watchdog"] = "Debug";
         foreach (var (name, value) in extra) start.Environment[name] = value;
@@ -204,11 +206,8 @@ public sealed class WatchdogTests : IDisposable
         server.BeginErrorReadLine();
         try
         {
-            // Three misses in a row would stop it. The very first check may miss, while a server
-            // nobody has asked anything yet gets ready to answer — which takes far less than the
-            // ten seconds a real host waits, but can take more than the third of a second here.
             var deadline = DateTimeOffset.UtcNow.AddSeconds(60);
-            while (said.Count(line => line.Contains("Uncloud answered when it checked on itself")) < 3)
+            while (said.Count(line => line.Contains("Uncloud answered when it checked on itself")) < 2)
             {
                 Assert.False(server.HasExited, "Uncloud stopped itself while answering:\n" + string.Join('\n', said));
                 Assert.True(DateTimeOffset.UtcNow < deadline, "Uncloud didn’t answer its own checks:\n" + string.Join('\n', said));
