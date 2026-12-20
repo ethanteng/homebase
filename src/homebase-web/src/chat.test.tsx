@@ -529,6 +529,30 @@ describe("Threads, reactions and GIFs", () => {
     expect(list.closest(".chat-layout")).not.toHaveClass("reading");
   });
 
+  it("closes a guest's automatically opened channel and its overlays when it is deleted", async () => {
+    overview.me = person(ME, "Sam", { guest: true });
+    overview.conversations = [conversation(GARDEN, { name: "garden" }), conversation(BOOKS, { name: "books" })];
+    overview.channels = [];
+    pages[GARDEN] = [message(21, ALEX, "Tomatoes?", { conversation: GARDEN, replies: { count: 1, lastAt: null, people: [JO], following: true, unread: 0 } })];
+    threads = { 21: [message(22, JO, "Yes please", { conversation: GARDEN, thread: 21 })] };
+    await act(async () => {
+      render(<Chat guest onSignedOut={() => {}} onAttention={() => {}} />);
+    });
+    const list = await screen.findByRole("navigation", { name: "Conversations" });
+    expect(within(list).getByRole("button", { name: /garden/ })).toHaveAttribute("aria-current", "page");
+    // No channel was explicitly selected in this browser.
+    fireEvent.click(await screen.findByRole("button", { name: /1 reply/ }));
+    expect(await screen.findByText("Yes please")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    await act(async () => answerChanges!({ cursor: 11, conversations: [], list: true, many: false, reset: false }));
+    expect(within(list).getByRole("button", { name: /books/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Thread in/ })).not.toBeInTheDocument();
+  });
+
   it("lists the threads the person follows, and counts the ones with something new for the sidebar", async () => {
     overview.threads = 2;
     pages[GENERAL][0].replies = { count: 1, lastAt: "2026-12-06T10:05:00Z", people: [JO], following: true, unread: 1 };

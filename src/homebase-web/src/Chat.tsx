@@ -170,15 +170,16 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
     }
   }, [open]);
 
-  // The one open has gone, deleted or one they were taken out of, and another is shown in its place: what
-  // was open of it, its thread and its details, goes too. On a narrow window it's back to the list.
+  // Remember the automatically opened conversation too. If the one open has gone, close its thread and
+  // details. On a narrow window it's back to the list.
   useEffect(() => {
-    if (!open || openId === null || open.id === openId) return;
-    setOpenId(open.id);
+    if (!overview || (open?.id ?? null) === openId) return;
+    setOpenId(open?.id ?? null);
+    if (openId === null) return;
     setThread(null);
     setReading(false);
     setDialog((current) => (current === "details" ? null : current));
-  }, [open, openId]);
+  }, [overview, open, openId]);
 
   function show(id: string, withThread: number | null = null) {
     if (id !== open?.id || withThread !== null) setThread(withThread);
