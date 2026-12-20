@@ -1,6 +1,7 @@
 // How every household's bucket is protected (docs/backup.md, "Protecting history"): every version
 // kept, each locked in compliance mode from when it's written, and a rule that clears old versions
-// once their lock allows. Setting a bucket up applies it; the nightly check will read it back.
+// once their lock allows. Setting a bucket up applies it; the nightly check (household-check.mjs)
+// reads it back.
 
 import {
   GetBucketLifecycleConfigurationCommand,
@@ -14,7 +15,8 @@ import {
 /**
  * How long each version is locked, and how long a replaced or deleted one is kept (docs/backup.md,
  * "The lock period"). iDrive bills old versions until the expiry rule removes them, which it does.
- * Changing these changes what new versions get, never the lock on one already written.
+ * Changing these changes what new versions get, never the lock on one already written. The next
+ * nightly check then finds every bucket different, puts it right, and tells the operator of each.
  */
 export const LOCK_DAYS = 30;
 export const EXPIRE_DAYS = 30;

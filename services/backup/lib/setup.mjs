@@ -26,7 +26,7 @@ export const QUOTA_GB = 1000;
 export const BUDGET = 50_000;
 
 /** Longer than any function runs, so a lease outlives whoever took it only if they died holding it. */
-const LEASE_SECONDS = 75;
+export const LEASE_SECONDS = 75;
 
 /** A host key: made, then waited on until e2's storage servers know it. */
 const KEY_NEEDS = 20_000;
@@ -59,12 +59,8 @@ export async function advanceSetup(db, idrive, householdId, { now = new Date(), 
 
   let household = claimed;
   try {
-    for (const step of STEPS) {
-      if (step.done(household)) continue;
-      if (Date.now() + step.needs > until) break;
-      household = await remember(db, household.id, await step.run(household, idrive));
-    }
-    if (STEPS.every((step) => step.done(household))) {
+    household = await makeStorage(household, idrive, { until, remember: (made) => remember(db, householdId, made) });
+    if (hasStorage(household)) {
       household = await remember(db, household.id, { ready_at: now });
     }
   } catch (error) {
@@ -79,6 +75,21 @@ export async function advanceSetup(db, idrive, householdId, { now = new Date(), 
   household.setup_lease_until = null;
   return { household, state: describe(household, now) };
 }
+
+/**
+ * Makes the account, storage and bucket of a household, or of the service itself (deletion-check.mjs),
+ * as far as time allows. `remember` writes down what a step made and answers with the row as it is then.
+ */
+export async function makeStorage(owner, idrive, { until, remember }) {
+  for (const step of STEPS) {
+    if (step.done(owner)) continue;
+    if (Date.now() + step.needs > until) break;
+    owner = await remember(await step.run(owner, idrive));
+  }
+  return owner;
+}
+
+export const hasStorage = (owner) => STEPS.every((step) => step.done(owner));
 
 /** A household's setup in words: ready, or the step it's at and, if the last go failed, why. */
 export function describe(household, now = new Date()) {
@@ -284,7 +295,7 @@ async function remember(db, householdId, made) {
 }
 
 /** What went wrong, for the operator: what iDrive or the store said, never more than a line or two. */
-function problemIn(error) {
+export function problemIn(error) {
   const said = error?.$metadata ? errorLabel(error) : error?.message ?? String(error);
   return said.slice(0, 500);
 }

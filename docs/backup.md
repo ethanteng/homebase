@@ -65,7 +65,8 @@ Setting one up, in the order the service does it:
 
 iDrive says a paid reseller account can have up to 100 users, so 100 households. Its reseller FAQ
 says 100 are free and more cost $5 each a year, so it may be an allowance rather than a limit; which
-is a question for them. There's no limit on buckets.
+is a question for them. One of the 100 is the service's own, for the nightly check ("What the service
+watches"). There's no limit on buckets.
 
 The accounts are what iDrive calls self-managed (`is_managed: false`), with the usual password
 reset. So whoever reads mail sent to a household's address could sign in to its account: those
@@ -154,8 +155,8 @@ through the service's own code.
 
 Two things to keep in mind:
 
-- **It's one option on one key**, which didn't hold two months earlier. The nightly check is to try
-  it (below). Should it ever stop holding, the fallback is to keep locks rolling: the service pushes
+- **It's one option on one key**, which didn't hold two months earlier. The nightly check tries it
+  (below). Should it ever stop holding, the fallback is to keep locks rolling: the service pushes
   out the lock on every version a snapshot still uses before it runs out, one request per object
   every few weeks, tens of thousands for a large backup.
 - **Keys made before the change** haven't been tried. A host that has had its key since before
@@ -184,10 +185,48 @@ backups. So every night the service reads back each bucket's object lock (compli
 period), versioning and expiry rule, puts right anything that has changed, and raises an alert,
 since a change means a host's key has been used against its own bucket.
 
-iDrive has no way to deny a key this, so noticing is all there is. Two more things are to be watched
-the same way: that a host's key still can't destroy a version whose lock has run out (above), tried
-on a bucket of the service's own, and that restic's `config` and its snapshots haven't been hidden
-behind delete markers, which is what wiping a backup comes to.
+iDrive has no way to deny a key this, so noticing is all there is. Two more things are watched the same
+way: that a host's key still can't destroy a version whose lock has run out, and that a backup hasn't
+been hidden.
+
+**Whether a key can destroy old versions** is tried on a bucket of the service's own, never a
+household's, in one account that's kept for it. A few versions are locked for ten seconds, and once
+the locks have run out, a key made as a host's is tries to destroy them. A key without
+`disable_delete_version` has to manage it first, or the night has shown nothing, and the versions only
+count as having held if the store refused, not just because they're still there.
+
+**Whether a backup has been hidden.** The service can't open a backup, but restic keeps its `config` and
+one object for each snapshot under names of their own. The `config` is written once, so any delete
+marker on it, or a second version over it, is somebody's doing. Snapshots are hidden by the host
+itself, every night, when it tidies. How many says little: one or two as a rule, and weeks of them at
+once when tidying has been failing. So there's no number to stay under. What's checked is what's left,
+since tidying only hides a snapshot that is:
+
+- not the last of its day, so a later one from that day still shows, or older than the seven days kept;
+- and the same for its week, and the four weeks kept;
+- and the same for its month, and the twelve months kept.
+
+A hidden snapshot that any of those doesn't account for was hidden by something else. Two things are
+allowed for, because the service can't see them: the host's time zone, and how long before it was
+finished a backup was begun. Tried on 90,000 simulated nights, of hosts that were switched off for
+weeks, backed up by hand at odd hours or failed to tidy for a month, it was never wrong about one.
+Hiding the newest snapshots, all of them, or all but the newest was always noticed, and hiding all
+but the last week was missed 3 times in 11,000. What it can't see is one night hidden with the next
+still there, or packs hidden and snapshots left. What the host keeps is set in `BackupPolicy`, and a
+test holds the two together.
+
+**What the operator is told** is an email for each of: a changed bucket, locks that are too long or too
+short, a hidden backup, a key that can destroy old versions, a household's setup that has failed
+three times and is still failing, and a check that has gone two nights without being finished, whatever
+the reason, since a watch that has stopped looks just like one with nothing to report. It names the household by its id. Something
+new is told at once, and so is something that has got worse, like more snapshots hidden than before, or
+that has happened again the next night. Something that only goes on is told again once a week. Either way, a repeat says so, and when it was first sent.
+Something hidden is told with the day it's cleared for good, which is how long there is to roll back.
+
+**A night is an hour of calls**, one a minute from 10:00 UTC, because a function has a minute. Each
+takes whatever is left to check, three households at a time, and a check that isn't finished is
+picked up where it stopped. One that fails is tried twice more that night, minutes apart, and holds up
+no other. Each household is looked at with a full-access key made for it and removed after.
 
 ### Locks pushed further out
 
@@ -199,8 +238,10 @@ doesn't undo either, and whatever is locked stays billed until its date.
 - **It's bounded by the quota.** A host can't lock more than the account can hold, and an account
   that fills up turns read-only.
 - **It's watched for.** The nightly check also reads the lock date of every version written since
-  the night before, and samples older ones. A date beyond its write time plus the chosen period
-  means somebody pushed it out, and raises the same alert as a changed default.
+  the night before, and of one older one in a hundred (up to ten in a small bucket). A date more than
+  a day beyond its write time plus the chosen period means somebody pushed it out, and is told like a
+  changed default. So is a new version locked for less, which means the default was changed and
+  perhaps put back.
 - **The way out is a new account.** Since nothing shortens a compliance lock, a poisoned account
   is replaced rather than repaired: the service makes a fresh one, the host backs up into it, and
   once the household has a good backup there, `remove_user` takes the old account with everything
@@ -392,8 +433,9 @@ token is in no other project's environment and no deployment of the landing page
 - **Functions** for: redeeming an invite and registering a host; handing a host its endpoint,
   bucket and key; replacing a host's key; and the rollback. Each setup step finishes within a
   function's time, the longest seen being 44 seconds, and a job resumes where it stopped.
-- **Vercel Cron** for the nightly work: checking every bucket's protection, reading usage, and
-  carrying out delayed removals.
+- **Vercel Cron** for the nightly work: checking every bucket's protection ("What the service
+  watches"), and, to come, reading usage and carrying out delayed removals.
+- **Email** to the operator, through Mailtrap, as the landing project sends its own.
 - **The reseller client** is `tools/idrive-spike/reseller.mjs`, written to become this.
 
 In the beta, households join with an invite code. The operator makes one, which is kept only as a
@@ -446,14 +488,12 @@ this is what's not yet *done*.
   whose lock had run out, which is most of a backup. `disable_delete_version` now stops it.
 - [ ] **New keys for hosts that joined before 20 December 2026**, in case it doesn't for theirs.
 - [x] **Never start a new backup over one that's gone missing** ("The host").
-- [ ] **The nightly protection check** ("What the service watches"). Vercel Cron already calls
-  `/api/cron/nightly`, which so far only tidies up after recoveries. For each ready household: read
-  back versioning, the lock and the expiry rule (`inspectBucket` in
-  `services/backup/lib/protection.mjs` already does this), put right what's changed, sample version
-  lock dates for ones pushed out, look for a hidden `config` or snapshots, and alert. Once a night,
-  on a bucket of the service's own, that a host's key still can't destroy a version.
-- [ ] **Somewhere for alerts to go.** Nothing in the service can tell the operator anything yet:
-  an email, say, for a changed bucket, a failing setup or a removal.
+- [x] **The nightly protection check** ("What the service watches"). Run against iDrive itself on
+  20 December 2026 (`services/backup/scripts/try-nightly.mjs`): a quiet night raised nothing, and after
+  a host's key had changed its bucket, pushed out a lock and hidden its backup, each was noticed and
+  the bucket put right.
+- [x] **Somewhere for alerts to go.** An email to the operator, once `MAILTRAP_TOKEN` and
+  `ALERT_EMAIL_TO` are set on the uncloud-backup project.
 - [x] **Send iDrive our questions**, and write their answers in.
 
 ### Small fixes found along the way
@@ -514,7 +554,8 @@ this is what's not yet *done*.
    delayed removal. Tested with a few households before anything is sold. Built so far: restic carried
    and the engine; the service with its invites, and setting up accounts and handing out hosts'
    keys; a host joining with an invite and backing up where it's sent, and checking its backup by
-   restoring it. Phase 2's restoring from My files, recovery kit and rebuilding a host are built.
+   restoring it; the nightly check. Phase 2's restoring from My files, recovery kit and rebuilding a
+   host are built.
 3. **Phase 2, getting it back.** Restoring files from My files under the Bin's rules, and
    rebuilding a host from its recovery kit.
 4. **Phase 3, selling it.** Uncloud accounts, billing, read-only on failed payments, and the

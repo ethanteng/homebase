@@ -8,9 +8,17 @@ import { ResellerError } from "../lib/reseller.mjs";
  *
  * `failOnce(call, { after })` makes the next `call` fail: before doing anything, or after doing it,
  * as when iDrive did the work and the answer was lost. `keyDelay` is how many requests a new key is
- * refused before it works. `storesLock` is what a bucket keeps of the lock it's given.
+ * refused before it works. `storesLock` is what a bucket keeps of the lock it's given, and
+ * `keepsVersions` whether disable_delete_version is honoured, as it was in December 2026 and wasn't in
+ * October. `pageSize` is how much of a bucket a listing gives at once. `onCall` hears of each call as
+ * it starts.
+ *
+ * A bucket's `objects` are every version and delete marker in it, each `{ key, version, at, marker,
+ * lock }`, and `write` and `hide` put one there as of any time, as a host would have.
  */
-export function fakeIdrive({ keyDelay = 0, storesLock = (config) => config } = {}) {
+export function fakeIdrive({
+  keyDelay = 0, storesLock = (config) => config, keepsVersions = true, pageSize = 1000, onCall = () => {},
+} = {}) {
   const regions = [
     { region_key: "OR2", region_name: "Oregon-2", active: true, region_code: "us-west-4" },
     { region_key: "VA", region_name: "Virginia", active: true, region_code: "us-east-1" },
@@ -23,6 +31,7 @@ export function fakeIdrive({ keyDelay = 0, storesLock = (config) => config } = {
 
   async function doing(name, work) {
     calls.push(name);
+    onCall(name);
     const fault = faults.get(name);
     faults.delete(name);
     if (fault && !fault.after) throw Object.assign(new Error(`${name}: the connection dropped`), { code: "ECONNRESET" });
@@ -121,7 +130,7 @@ export function fakeIdrive({ keyDelay = 0, storesLock = (config) => config } = {
         if (limited) throw s3Error("AccessDenied", 403);
         if (bucket) throw s3Error(bucket.owner === owner.email ? "BucketAlreadyOwnedByYou" : "BucketAlreadyExists", 409);
         const locked = input.ObjectLockEnabledForBucket === true;
-        buckets.set(input.Bucket, { owner: owner.email, objectLock: locked, versioning: locked ? "Enabled" : undefined, rules: [] });
+        buckets.set(input.Bucket, { owner: owner.email, objectLock: locked, versioning: locked ? "Enabled" : undefined, rules: [], objects: [] });
         return {};
       }
       if (!bucket) throw s3Error("NoSuchBucket", 404);
@@ -150,10 +159,78 @@ export function fakeIdrive({ keyDelay = 0, storesLock = (config) => config } = {
           return { Rules: bucket.rules };
         case "ListObjectsV2":
           return { Contents: [], KeyCount: 0 };
+        case "PutObject": {
+          const explicit = input.ObjectLockMode && { Mode: input.ObjectLockMode, RetainUntilDate: input.ObjectLockRetainUntilDate };
+          return { VersionId: write(bucket, input.Key, explicit ? { lock: explicit } : {}).version };
+        }
+        case "ListObjectVersions":
+          return listed(bucket, input);
+        case "GetObjectRetention": {
+          const found = bucket.objects.find((object) => object.key === input.Key && object.version === input.VersionId);
+          if (!found) throw s3Error("NoSuchVersion", 404);
+          if (!found.lock) throw s3Error("NoSuchObjectLockConfiguration", 404);
+          return { Retention: found.lock };
+        }
+        case "DeleteObject":
+          destroyOrHide(key, bucket, input);
+          return {};
+        case "DeleteObjects": {
+          const Errors = [];
+          for (const object of input.Delete.Objects) {
+            try { destroyOrHide(key, bucket, object); } catch (error) { Errors.push({ ...object, Code: error.name }); }
+          }
+          return { Errors };
+        }
         default:
           throw new Error(`The pretend iDrive doesn't do ${kind}.`);
       }
     }
+  }
+
+  function add(bucket, object) {
+    made += 1;
+    bucket.objects.push({ version: `v${made}`, marker: false, lock: null, ...object });
+    return bucket.objects.at(-1);
+  }
+
+  /** A version written at a time, locked as the bucket's default says unless `lock` says otherwise. */
+  function write(bucket, key, { at = new Date(), lock } = {}) {
+    const { Mode, Days } = bucket.lock?.Rule?.DefaultRetention ?? {};
+    const byDefault = Mode ? { Mode, RetainUntilDate: new Date(at.getTime() + Days * 86_400_000) } : null;
+    return add(bucket, { key, at, lock: lock === undefined ? byDefault : lock });
+  }
+
+  const hide = (bucket, key, { at = new Date() } = {}) => add(bucket, { key, at, marker: true });
+
+  function destroyOrHide(key, bucket, { Key, VersionId }) {
+    if (!VersionId) return void hide(bucket, Key);
+    const index = bucket.objects.findIndex((object) => object.key === Key && object.version === VersionId);
+    if (index < 0) return;
+    if (bucket.objects[index].lock?.RetainUntilDate > new Date()) throw s3Error("InvalidRequest", 400);
+    if (key.options.disable_delete_version && keepsVersions) throw s3Error("AccessDenied", 403);
+    bucket.objects.splice(index, 1);
+  }
+
+  /** By key, and newest first within one, versions and delete markers both counting towards a page. */
+  function listed(bucket, { Prefix = "", KeyMarker, VersionIdMarker, MaxKeys = pageSize }) {
+    const all = bucket.objects
+      .map((object, order) => ({ ...object, order }))
+      .filter((object) => object.key.startsWith(Prefix))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : b.at - a.at || b.order - a.order));
+    const start = KeyMarker ? all.findIndex((object) => object.key === KeyMarker && object.version === VersionIdMarker) + 1 : 0;
+    const size = Math.min(pageSize, MaxKeys);
+    const page = all.slice(start, start + size);
+    const entry = (object) => ({
+      Key: object.key, VersionId: object.version, LastModified: object.at,
+      IsLatest: all.find((other) => other.key === object.key).version === object.version,
+    });
+    const more = start + size < all.length;
+    return {
+      Versions: page.filter((object) => !object.marker).map(entry),
+      DeleteMarkers: page.filter((object) => object.marker).map(entry),
+      IsTruncated: more,
+      ...(more ? { NextKeyMarker: page.at(-1).key, NextVersionIdMarker: page.at(-1).version } : {}),
+    };
   }
 
   return {
@@ -162,6 +239,10 @@ export function fakeIdrive({ keyDelay = 0, storesLock = (config) => config } = {
     s3,
     accountEmail: (householdId) => `household-${householdId}@uncloud.life`,
     patience: { timeout: 1_000, every: 1 },
+    briefly: { lock: 20, margin: 5 },
+    write,
+    hide,
+    keepVersions: (keeps) => { keepsVersions = keeps; },
     users,
     buckets,
     calls,
