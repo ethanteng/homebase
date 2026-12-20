@@ -102,9 +102,10 @@ public sealed partial class BackupService
     internal const string HostName = "uncloud";
     internal const string Tag = "uncloud";
     private const string StatusKey = "backup_status";
-    // The storage this host has a backup in, as a fingerprint of its address: what tells a backup that has gone
-    // missing from one not made yet. Kept apart from the status, so a run that's stopped doesn't lose it.
-    private const string RepositoryKey = "backup_repository";
+    // Every storage this host has had a backup in, as fingerprints of their addresses: what tells a backup that has
+    // gone missing from one not made yet. All of them, since backups can be sent somewhere else and back again. Kept
+    // apart from the status, so a run that's stopped doesn't lose it.
+    private const string RepositoriesKey = "backup_repositories";
     private const string Missing =
         "The backups already made are missing from the storage. Uncloud hasn't started over, because they may still "
         + "be recoverable. Email hello@uncloud.life for help.";
@@ -125,6 +126,7 @@ public sealed partial class BackupService
     // reading. On this host, this does: forgetting and pruning wait for a restore, and a restore for
     // them. A backup adding to the repository needs neither, and goes on beside a restore.
     private readonly SemaphoreSlim _maintenance = new(1, 1);
+    private readonly Lock _repositories = new();
     private volatile bool _running;
 
     public BackupService(
@@ -177,13 +179,26 @@ public sealed partial class BackupService
     /// Whether this host has had a backup in this storage. One that backed up before that was kept says so in its
     /// status, if any of its backups read every file.
     /// </summary>
-    private bool HasBackedUpTo(string repository)
+    private bool HasBackedUpTo(string repository) => Repositories().Contains(Fingerprint(repository)!);
+
+    private void RememberRepository(string repository)
     {
-        var here = Fingerprint(repository);
-        return _database.Setting(RepositoryKey) == here || Load().CompleteIn == here;
+        // A kit can be tried while a backup is starting, and neither may lose what the other adds.
+        lock (_repositories)
+        {
+            var known = Repositories();
+            known.Add(Fingerprint(repository)!);
+            // Saved even when it's not new: it may have been known only from the status, which moves on.
+            _database.SetSetting(RepositoriesKey, string.Join(' ', known));
+        }
     }
 
-    private void RememberRepository(string repository) => _database.SetSetting(RepositoryKey, Fingerprint(repository)!);
+    private HashSet<string> Repositories()
+    {
+        HashSet<string> known = [.. (_database.Setting(RepositoriesKey) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+        if (Load().CompleteIn is { } complete) known.Add(complete);
+        return known;
+    }
 
     /// <summary>Starts a backup in the background unless one is running. Says whether it started one.</summary>
     public bool TryStart(CancellationToken stopping)

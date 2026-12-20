@@ -316,8 +316,8 @@ pinned binary comes from `scripts/fetch-restic.sh`.
 - **Never starting over.** The host makes a repository in storage that has none, which is right the
   first time and never again. A backup whose `config` has been hidden looks the same once the store
   answers 404 for it, as iDrive already does to a GET, and a new one made over it would say it had
-  succeeded every night while the old versions behind it expired. So the host keeps which storage it
-  has had a backup in, and if there's none there any more it backs nothing up and says the backup is
+  succeeded every night while the old versions behind it expired. So the host keeps every storage it has
+  had a backup in, and if there's none there any more it backs nothing up and says the backup is
   missing. Until it's back, mail isn't taken off anybody's provider either, since that counts on
   there being a backup. A household given a new account has new storage, where it starts afresh.
 - **Verifying the backup** (`POST /api/host/backup/check`, the Backup panel's "Verify the

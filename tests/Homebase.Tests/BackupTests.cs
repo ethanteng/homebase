@@ -692,7 +692,7 @@ public sealed class BackupTests : IDisposable
         var backups = Backups();
         await backups.RunAsync(CancellationToken.None);
         // As an earlier version left it: where the last whole backup went, and nothing else.
-        new ControlDatabase(Config).SetSetting("backup_repository", "");
+        new ControlDatabase(Config).SetSetting("backup_repositories", "");
         Directory.Delete(Repository, recursive: true);
 
         foreach (var again in new[] { backups, backups })
@@ -711,6 +711,24 @@ public sealed class BackupTests : IDisposable
 
         Assert.Equal(BackupOutcome.Succeeded, status.LastOutcome);
         Assert.True(File.Exists(Path.Combine(elsewhere, "config")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Backups_sent_somewhere_else_and_back_still_know_the_first_one_is_missing(bool fromAnEarlierVersion)
+    {
+        await Backups().RunAsync(CancellationToken.None);
+        // An earlier version kept only where the last whole backup went, which the next one replaces.
+        if (fromAnEarlierVersion) new ControlDatabase(Config).SetSetting("backup_repositories", "");
+        var elsewhere = new BackupTarget(Path.Combine(_temporary, "elsewhere"), Password);
+        Assert.Equal(BackupOutcome.Succeeded, (await Backups(target: elsewhere).RunAsync(CancellationToken.None)).LastOutcome);
+        Directory.Delete(Repository, recursive: true);
+
+        Assert.Contains("missing from the storage", (await Backups().RunAsync(CancellationToken.None)).Message);
+        Assert.False(Directory.Exists(Repository));
+        // The one that's still there goes on as it was.
+        Assert.Equal(BackupOutcome.Succeeded, (await Backups(target: elsewhere).RunAsync(CancellationToken.None)).LastOutcome);
     }
 
     [Fact]
