@@ -31,6 +31,7 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// The newest message that's still there, for a list that shows what each conversation last said, as the iPhone app's
 /// does (docs/chat.md, The iPhone app). Null when nothing has been said, or everything said has been deleted.
 /// </param>
+/// <param name="CanDelete">Whether they may delete it, with everything in it: an administrator, for any channel but #general.</param>
 public sealed record ChatConversation(
     string Id,
     string Kind,
@@ -49,7 +50,8 @@ public sealed record ChatConversation(
     bool Closed,
     bool CanArchive,
     ChatPreview? Last = null,
-    string? Notify = null);
+    string? Notify = null,
+    bool CanDelete = false);
 
 /// <summary>
 /// What a conversation last said: who, the start of it, with mentions kept as &lt;@id&gt; for the app to name, and how

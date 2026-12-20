@@ -173,8 +173,11 @@ final class ChatModel {
     @discardableResult
     func load() async -> Bool {
         do {
-            overview = try await ask { try await $0.chat() }
+            let now = try await ask { try await $0.chat() }
+            let before = overview
+            overview = now
             overviewFailure = nil
+            if let before { leave(now.gone(since: before)) }
             return true
         } catch is CancellationError {
             return false
@@ -182,6 +185,23 @@ final class ChatModel {
             if overview == nil { overviewFailure = Self.words(error) }
             return false
         }
+    }
+
+    /// Conversations that have gone, deleted or ones the person was taken out of: what's open of them is closed, and
+    /// what was kept of them let go.
+    private func leave(_ gone: Set<String>) {
+        guard !gone.isEmpty else { return }
+        if let first = path.firstIndex(where: { $0.conversation.map(gone.contains) ?? false }) {
+            path.removeSubrange(first...)
+        }
+        if let held, gone.contains(held.message.conversation) { hold(nil) }
+        for id in gone {
+            threads[id] = nil
+            drafts[id] = nil
+            pending.remove(id)
+            pendingAfresh.remove(id)
+        }
+        replies = replies.filter { !gone.contains($0.value.message?.conversation ?? "") }
     }
 
     // MARK: Staying current
@@ -775,6 +795,14 @@ enum ChatRoute: Hashable {
     case conversation(String)
     case thread(conversation: String, parent: Int64)
     case threads
+
+    /// The conversation it's in, unless it's the list of threads.
+    var conversation: String? {
+        switch self {
+        case .conversation(let id), .thread(let id, _): id
+        case .threads: nil
+        }
+    }
 }
 
 extension ChatConversation {
@@ -783,6 +811,6 @@ extension ChatConversation {
         ChatConversation(id: id, kind: kind, name: name, topic: topic, isPrivate: isPrivate, everyone: everyone, archived: archived,
                          joined: joined, people: people, readTo: message, unread: 0, mentions: 0,
                          lastMessage: max(lastMessage, message), lastMessageAt: lastMessageAt, closed: closed,
-                         canArchive: canArchive, last: last, notify: notify)
+                         canArchive: canArchive, canDelete: canDelete, last: last, notify: notify)
     }
 }

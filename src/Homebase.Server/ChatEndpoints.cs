@@ -35,6 +35,12 @@ internal static class ChatEndpoints
             Results.Ok(chat.Conversation(asker.Caller, id)));
         app.MapPatch("/api/chat/conversations/{id}", (string id, ChangeChatConversation request, CurrentUser user, ChatService chat) =>
             Results.Ok(chat.Change(Caller(user), id, request.Name, request.Topic, request.Archived)));
+        // A channel, with its messages and attachments, for good: an administrator's to do.
+        app.MapDelete("/api/chat/conversations/{id}", (string id, CurrentUser user, ChatService chat) =>
+        {
+            chat.DeleteChannel(Caller(user), id);
+            return Results.Ok(new { deleted = true });
+        });
         app.MapPost("/api/chat/conversations/{id}/join", (string id, CurrentUser user, ChatService chat) =>
             Results.Ok(chat.Join(Caller(user), id)));
         app.MapPost("/api/chat/conversations/{id}/leave", (string id, ChatAsker asker, ChatService chat) =>

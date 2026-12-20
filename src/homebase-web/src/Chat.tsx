@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, UserPlus, X } from "lucide-react";
+import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Trash2, UserPlus, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import { conversationTitle, needsAttention } from "./chatApi";
 import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
@@ -169,6 +169,16 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
       // A browser that keeps nothing opens #general next time instead.
     }
   }, [open]);
+
+  // The one open has gone, deleted or one they were taken out of, and another is shown in its place: what
+  // was open of it, its thread and its details, goes too. On a narrow window it's back to the list.
+  useEffect(() => {
+    if (!open || openId === null || open.id === openId) return;
+    setOpenId(open.id);
+    setThread(null);
+    setReading(false);
+    setDialog((current) => (current === "details" ? null : current));
+  }, [open, openId]);
 
   function show(id: string, withThread: number | null = null) {
     if (id !== open?.id || withThread !== null) setThread(withThread);
@@ -684,7 +694,8 @@ function FindChannels({
 
 /**
  * What a conversation is and who's in it: a channel's name and topic, which anybody in it can
- * change; adding people; leaving; and archiving, for whoever made it or an administrator.
+ * change; adding people; leaving; archiving, for whoever made it or an administrator; and deleting,
+ * for an administrator.
  */
 function Details({
   conversation,
@@ -917,6 +928,27 @@ function Details({
             >
               <X size={16} />
               Close
+            </button>
+          )}
+          {conversation.canDelete && (
+            <button
+              type="button"
+              className="button danger-outline"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  !window.confirm(`Delete #${title} for everyone, with all its messages and files? This can’t be undone.`) ||
+                  !window.confirm(`Are you sure? Nobody will be able to get back what was in #${title}.`)
+                )
+                  return;
+                void act(async () => {
+                  await api(`/chat/conversations/${conversation.id}`, { method: "DELETE" });
+                  await onLeft(`#${title} is deleted.`);
+                });
+              }}
+            >
+              <Trash2 size={16} />
+              Delete
             </button>
           )}
         </div>

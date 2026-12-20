@@ -49,6 +49,31 @@ struct ChatTests {
         #expect(host.requests.first?.url?.path == "/api/chat")
     }
 
+    @Test func deletesAChannelWhereTheHostSaysItMay() async throws {
+        let host = StubHost { request in
+            request.httpMethod == "DELETE" ? .json(#"{"deleted":true}"#)
+                : .json(Self.overview.replacingOccurrences(of: #""closed":true,"#, with: #""closed":true,"canDelete":true,"#))
+        }
+        let client = host.client(token: "t")
+        let overview = try await client.chat()
+        // Nil from a host from before it said, which is offered no more than a no.
+        #expect(overview.conversations.map(\.canDelete) == [nil, nil, true])
+        try await client.deleteChannel("x")
+        #expect(host.requests[1].httpMethod == "DELETE")
+        #expect(host.requests[1].url?.path == "/api/chat/conversations/x")
+    }
+
+    @Test func saysWhichConversationsHaveGone() {
+        let me = ChatPerson(id: Self.me, name: "Sam")
+        func list(_ ids: [String], channels: [String] = []) -> ChatOverview {
+            ChatOverview(cursor: 1, me: me, conversations: ids.map { ChatConversation(id: $0) },
+                         channels: channels.map { ChatConversation(id: $0, joined: false) }, people: [me])
+        }
+        // One deleted and one left, which can still be looked in on; and one made since.
+        #expect(list(["g", "new"], channels: ["left"]).gone(since: list(["g", "trip", "left"], channels: ["books"])) == ["trip", "books"])
+        #expect(list(["g"]).gone(since: list(["g"])).isEmpty)
+    }
+
     @Test func sendsWhatsWrittenAndAsksForPagesByWhereTheyStart() async throws {
         let message = #"{"id":5,"conversation":"g","author":"\#(Self.me)","body":"Hi","createdAt":"2026-12-06T10:00:00.5+00:00","editedAt":null,"deleted":false,"attachments":[{"id":"f","name":"a.png","size":3,"kind":"image"}]}"#
         let host = StubHost { request in

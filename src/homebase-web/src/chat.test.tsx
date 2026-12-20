@@ -44,6 +44,7 @@ function conversation(id: string, fields: Partial<ChatConversation> = {}): ChatC
     lastMessageAt: null,
     closed: false,
     canArchive: false,
+    canDelete: false,
     ...fields,
   };
 }
@@ -210,6 +211,7 @@ beforeEach(() => {
       return Promise.resolve(json({ id: "f".repeat(32), name: "beach.png", size: 5, kind: "image" }));
     if (path === "/chat/conversations" && method === "POST")
       return Promise.resolve(json(conversation("5".repeat(32), { name: "trip" })));
+    if (/^\/chat\/conversations\/[0-9a-f]{32}$/.test(path) && method === "DELETE") return Promise.resolve(json({ deleted: true }));
     if (path.endsWith("/join")) return Promise.resolve(json(conversation(BOOKS, { name: "books" })));
     return Promise.resolve(json({ detail: "Not here." }, 404));
   });
@@ -481,6 +483,50 @@ describe("Threads, reactions and GIFs", () => {
     });
     // Read as far as the newest reply, for somebody who follows it.
     await waitFor(() => expect(sent.some((one) => one.path === "/chat/messages/1/read")).toBe(true));
+  });
+
+  it("deletes a channel for an administrator, asking twice, and shows another in its place", async () => {
+    overview.conversations[1] = conversation(GARDEN, { name: "garden", canArchive: true, canDelete: true });
+    const list = await show();
+    // Only where the host says so: not #general.
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+
+    fireEvent.click(within(list).getByRole("button", { name: /garden/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(sent.filter((one) => one.method === "DELETE")).toEqual([]);
+
+    asked.mockReturnValue(true);
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("#garden is deleted.")).toBeInTheDocument();
+    expect(sent.filter((one) => one.method === "DELETE").map((one) => one.path)).toEqual([`/chat/conversations/${GARDEN}`]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: /garden/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /general/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("closes a channel somebody else deleted, with its thread and its details", async () => {
+    pages[GARDEN] = [message(21, ALEX, "Tomatoes?", { conversation: GARDEN, replies: { count: 1, lastAt: null, people: [JO], following: true, unread: 0 } })];
+    threads = { 21: [message(22, JO, "Yes please", { conversation: GARDEN, thread: 21 })] };
+    const list = await show();
+    fireEvent.click(within(list).getByRole("button", { name: /garden/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /1 reply/ }));
+    expect(await screen.findByText("Yes please")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    await act(async () => answerChanges!({ cursor: 11, conversations: [], list: true, many: false, reset: false, threads: false }));
+    expect(await screen.findByText("Dinner at seven")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Thread in/ })).not.toBeInTheDocument();
+    // On a narrow window, which shows one or the other, that's the list and not another conversation.
+    expect(list.closest(".chat-layout")).not.toHaveClass("reading");
   });
 
   it("lists the threads the person follows, and counts the ones with something new for the sidebar", async () => {

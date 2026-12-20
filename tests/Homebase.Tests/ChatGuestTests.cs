@@ -442,6 +442,26 @@ public sealed class ChatGuestTests : IDisposable
     }
 
     [Fact]
+    public async Task Deleting_a_channel_turns_its_invitations_off_and_lets_its_guests_go()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var token = await InviteAsync(owner, trip);
+        var guest = app.Anonymous();
+        await JoinAsync(guest, token, "Pat");
+
+        // Not a guest's to do, whatever channel it is.
+        Assert.False((await OkAsync(guest.GetAsync($"/api/chat/conversations/{trip}"))).GetProperty("canDelete").GetBoolean());
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(guest.DeleteAsync($"/api/chat/conversations/{trip}")));
+
+        await OkAsync(owner.DeleteAsync($"/api/chat/conversations/{trip}"));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().GetAsync($"/api/chat/join/{token}")));
+        // It was their only channel, so there's nothing left here for them.
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(guest.GetAsync("/api/chat")));
+    }
+
+    [Fact]
     public async Task A_guest_s_uploads_at_once_share_one_day_s_allowance()
     {
         const long megabyte = 1024 * 1024;
