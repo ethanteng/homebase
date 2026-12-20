@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DragEvent as Dragging, ReactNode } from "react";
 import {
   Bold,
@@ -241,8 +241,13 @@ export function PageEditor({
   opens.current = onOpen;
   const outside = useRef(around);
   outside.current = around;
+  const following = useRef(0);
+  useLayoutEffect(() => () => {
+    following.current++;
+  }, [sitting, host]);
   const follow = useCallback(
     (href: string) => {
+      const number = ++following.current;
       const path = sitting.path ?? "";
       const target = linkTarget(path, href);
       const asSaid = () => {
@@ -261,20 +266,26 @@ export function PageEditor({
         if (url) window.open(url, "_blank", "noopener");
         else setMessage(attachedName(href, sitting.attachmentFolder) !== null ? NOT_SHOWN : "That link leads to something that can’t be opened here.");
       };
-      // What's attached to the page comes along with it. Where anything else is depends on who's reading.
-      const asked = target && attachedName(href, sitting.attachmentFolder) === null ? host.lead?.(path, href, target) : null;
+      // Resolve a shared page's relative links on the host, even if they go above its reader's shortened address.
+      // What's attached to the page comes along with it.
+      const asked = allowedLink(href) !== null && attachedName(href, sitting.attachmentFolder) === null ? host.lead?.(path, href, target) : null;
       if (!asked) return asSaid();
       setMessage(null);
       asked.then(
         (lead) => {
+          if (following.current !== number || (sitting.path ?? "") !== path) return;
           if (lead.place === "beside") asSaid();
           else if (outside.current) outside.current.onLead(lead);
           else if (lead.place === "here") opens.current(lead.path);
           else if (lead.url) window.open(lead.url, "_blank", "noopener,noreferrer");
           else setMessage(NOT_SHOWN);
         },
-        // Nobody to say, as with a host from before it could, it's followed as it's written.
-        (failure: unknown) => (failure instanceof ProblemError ? setMessage(failure.message) : asSaid()),
+        (failure: unknown) => {
+          if (following.current !== number || (sitting.path ?? "") !== path) return;
+          // Older hosts answered with the app itself, or with the generic missing-endpoint problem.
+          if (failure instanceof SyntaxError || (failure instanceof ProblemError && failure.status === 404 && failure.message === "This endpoint doesn’t exist.")) asSaid();
+          else setMessage(failure instanceof Error ? failure.message : "That link couldn’t be opened. Try again.");
+        },
       );
     },
     [sitting, host],

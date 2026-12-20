@@ -43,7 +43,7 @@ describe("a link in a shared note", () => {
   const page = (body: string) => `<html><head><meta name="generator" content="Uncloud"></head><body>\n<article class="page">\n${body}\n</article>\n</body></html>`;
   const link = (href: string, words: string) => `<p><a href="${href}">${words}</a></p>`;
   let asked: URL[];
-  let leads: Record<string, { place: string; path: string } | Response | Error>;
+  let leads: Record<string, { place: string; path: string } | Response | Error | Promise<Response>>;
 
   /** The host, with one page that links everywhere, and what it says each link leads to. */
   function host(links: string) {
@@ -52,7 +52,7 @@ describe("a link in a shared note", () => {
       const url = new URL(String(input), "http://localhost");
       if (url.pathname.endsWith("/link")) {
         asked.push(url);
-        const lead = leads[url.searchParams.get("href")!];
+        const lead = await leads[url.searchParams.get("href")!];
         if (lead instanceof Error) throw lead;
         return lead instanceof Response ? lead : lead ? json(lead) : json({ detail: "What this links to isn’t shared with you. Ask Sam to share it." }, 404);
       }
@@ -133,6 +133,62 @@ describe("a link in a shared note", () => {
     expect(asked.map((url) => `${url.pathname} ${url.searchParams.get("page")}`)).toContain("/api/shared/T/link Plan.html");
     await click(screen.getByRole("link", { name: "So far" }));
     expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();
+  });
+
+  it("asks the host about relative links above a shared note’s shortened address", async () => {
+    leads = { "../House/Quote.pdf": { place: "file", path: "Quote.pdf" }, "../../Other/Note.html": { place: "page", path: "Note.html" } };
+    host(link("../House/Quote.pdf", "Quote") + link("../../Other/Note.html", "Other") + link("#section", "Section"));
+    render(<SharedPage token="T" />);
+    await click(await screen.findByRole("link", { name: "Quote" }));
+    expect(opened).toEqual(["/api/shared/T/file?path=Quote.pdf"]);
+    await click(screen.getByRole("link", { name: "Section" }));
+    expect(asked).toHaveLength(1);
+    await click(screen.getByRole("link", { name: "Other" }));
+    expect(asked.map((url) => url.searchParams.get("href"))).toEqual(["../House/Quote.pdf", "../../Other/Note.html"]);
+    expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();
+  });
+
+  it("falls back for the older host’s missing-endpoint problem, but not for denied or failed requests", async () => {
+    const old = json({ detail: "This endpoint doesn’t exist." }, 404);
+    leads = {
+      [`${HERE}a`]: old,
+      "Other.html": json({ detail: "This endpoint doesn’t exist." }, 404),
+      [`${HERE}b`]: json({ detail: "What this links to isn’t shared with you." }, 404),
+      [`${HERE}c`]: new TypeError("Failed to fetch"),
+    };
+    host(link(`${HERE}a`, "Older") + link("Other.html", "Relative") + link(`${HERE}b`, "Denied") + link(`${HERE}c`, "Offline"));
+    render(<PageView path=".shared/a.html" host={ownNotes} download={null} />);
+    await click(await screen.findByRole("link", { name: "Older" }));
+    expect(opened).toEqual([`${HERE}a`]);
+    await click(screen.getByRole("link", { name: "Denied" }));
+    expect(await screen.findByText("What this links to isn’t shared with you.")).toBeInTheDocument();
+    await click(screen.getByRole("link", { name: "Offline" }));
+    expect(await screen.findByText("Failed to fetch")).toBeInTheDocument();
+    expect(opened).toHaveLength(1);
+    await click(screen.getByRole("link", { name: "Relative" }));
+    expect(await screen.findByRole("heading", { name: "It’s .shared/Other.html" })).toBeInTheDocument();
+  });
+
+  it("ignores link responses superseded by another click or by leaving the page", async () => {
+    let slow!: (response: Response) => void;
+    let afterLeaving!: (response: Response) => void;
+    leads = {
+      [`${HERE}a`]: new Promise<Response>((resolve) => { slow = resolve; }),
+      [`${HERE}b`]: { place: "page", path: "Second.html" },
+      [`${HERE}c`]: new Promise<Response>((resolve) => { afterLeaving = resolve; }),
+    };
+    host(link(`${HERE}a`, "First") + link(`${HERE}b`, "Second") + link(`${HERE}c`, "External"));
+    const { unmount } = render(<SharedPage token="T" />);
+    await click(await screen.findByRole("link", { name: "First" }));
+    await click(screen.getByRole("link", { name: "Second" }));
+    expect(await screen.findByRole("heading", { name: "It’s Second.html" })).toBeInTheDocument();
+    await act(async () => slow(json({ place: "page", path: "First.html" })));
+    expect(screen.getByRole("heading", { name: "It’s Second.html" })).toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Back" }));
+    await click(await screen.findByRole("link", { name: "External" }));
+    unmount();
+    await act(async () => afterLeaving(json({ place: "web", path: "" })));
+    expect(opened).toEqual([]);
   });
 
   it("opens a folder that goes with a note that's shared by link, and the note without one", async () => {

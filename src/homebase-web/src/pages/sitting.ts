@@ -40,7 +40,7 @@ export interface PageHost {
    * Asks where a link leads for whoever's reading, or null when there's no need to: it says where something is in the files of
    * whoever wrote it, which means nothing in anybody else's. Refused, with why, when that isn't shared with them.
    */
-  lead?: (page: string, href: string, target: LinkTarget) => Promise<Lead> | null;
+  lead?: (page: string, href: string, target: LinkTarget | null) => Promise<Lead> | null;
   /** Saving: your own pages, and a link's that lets people edit. */
   save?: (path: string, content: string, etag: string, save: PageSave) => Promise<SavedPage>;
   /**

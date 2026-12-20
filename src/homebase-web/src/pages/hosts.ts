@@ -34,7 +34,8 @@ interface Led {
  * Whether the host has to say where a link leads. In one's own page a path leads where it says, and only an address that
  * opens something here is worth asking about, for it to open in place of the page rather than in another window.
  */
-const asks = (theirs: boolean, target: LinkTarget) => (target.kind === "web" ? looksLikeOurs(target.href) : theirs && target.kind === "path");
+const asks = (theirs: boolean, target: LinkTarget | null) =>
+  target?.kind === "web" ? looksLikeOurs(target.href) : theirs && target?.kind !== "place";
 
 /** Asks that of a page in Notes, or among files, where what it leads to opens too if it's there. */
 export const leadIn = (notes: boolean): NonNullable<PageHost["lead"]> => (page, href, target) =>
