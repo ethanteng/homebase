@@ -160,6 +160,8 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
       null
     );
   }, [overview, openId]);
+  const displayedId = useRef(open?.id);
+  displayedId.current = open?.id;
 
   useEffect(() => {
     if (!open) return;
@@ -441,10 +443,13 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
             if (said) setNotice(said);
           }}
           onLeft={async (said) => {
-            setDialog(null);
-            setOpenId(null);
-            setThread(null);
-            setReading(false);
+            // The request may have finished after they moved to a different conversation.
+            if (displayedId.current === open.id) {
+              setDialog((current) => (current === "details" ? null : current));
+              setOpenId(null);
+              setThread(null);
+              setReading(false);
+            }
             await load().catch(failed);
             setNotice(said);
           }}

@@ -88,6 +88,9 @@ let letSendingThrough: (() => void) | null;
 // Set, the first page of a conversation waits, so a test can send or hear a change before it lands.
 let holdMessages: boolean;
 let letMessagesThrough: (() => void) | null;
+// A deletion whose acknowledgement is delayed while the person moves elsewhere.
+let holdDeletion: boolean;
+let letDeletionThrough: (() => void) | null;
 
 beforeEach(() => {
   // What a test before left open, even from work that finished after it.
@@ -120,6 +123,8 @@ beforeEach(() => {
   letSendingThrough = null;
   holdMessages = false;
   letMessagesThrough = null;
+  holdDeletion = false;
+  letDeletionThrough = null;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     // GIPHY, asked for GIFs by id: those it still has.
     if (String(input).startsWith("https://api.giphy.com/v1/gifs?")) {
@@ -211,7 +216,13 @@ beforeEach(() => {
       return Promise.resolve(json({ id: "f".repeat(32), name: "beach.png", size: 5, kind: "image" }));
     if (path === "/chat/conversations" && method === "POST")
       return Promise.resolve(json(conversation("5".repeat(32), { name: "trip" })));
-    if (/^\/chat\/conversations\/[0-9a-f]{32}$/.test(path) && method === "DELETE") return Promise.resolve(json({ deleted: true }));
+    if (/^\/chat\/conversations\/[0-9a-f]{32}$/.test(path) && method === "DELETE") {
+      if (holdDeletion)
+        return new Promise<Response>((resolve) => {
+          letDeletionThrough = () => resolve(json({ deleted: true }));
+        });
+      return Promise.resolve(json({ deleted: true }));
+    }
     if (path.endsWith("/join")) return Promise.resolve(json(conversation(BOOKS, { name: "books" })));
     return Promise.resolve(json({ detail: "Not here." }, 404));
   });
@@ -508,6 +519,36 @@ describe("Threads, reactions and GIFs", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(within(list).queryByRole("button", { name: /garden/ })).not.toBeInTheDocument();
     expect(within(list).getByRole("button", { name: /general/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps another channel and its overlays open when a deletion finishes in the background", async () => {
+    overview.conversations[1] = conversation(GARDEN, { name: "garden", canDelete: true });
+    overview.conversations.push(conversation(BOOKS, { name: "books" }));
+    overview.channels = [];
+    pages[BOOKS] = [message(31, ALEX, "Finished it?", { conversation: BOOKS, replies: { count: 1, lastAt: null, people: [JO], following: true, unread: 0 } })];
+    threads[31] = [message(32, JO, "Nearly", { conversation: BOOKS, thread: 31 })];
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    holdDeletion = true;
+    const list = await show();
+    fireEvent.click(within(list).getByRole("button", { name: /garden/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(letDeletionThrough).not.toBeNull());
+
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(list).getByRole("button", { name: /books/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /1 reply/ }));
+    expect(await screen.findByText("Nearly")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("dialog", { name: "#books" })).toBeInTheDocument();
+
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    await act(async () => letDeletionThrough!());
+    expect(await screen.findByText("#garden is deleted.")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: /garden/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /books/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("dialog", { name: "#books" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Thread in #books" })).toBeInTheDocument();
   });
 
   it("closes a channel somebody else deleted, with its thread and its details", async () => {
