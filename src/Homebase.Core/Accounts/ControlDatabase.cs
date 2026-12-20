@@ -13,6 +13,9 @@ namespace Homebase.Core.Accounts;
 /// </summary>
 public sealed class ControlDatabase(string directory)
 {
+    /// <summary>Turns at changing who has what of each account's, which files and notes take together.</summary>
+    internal Sharing.OwnerTurns Sharing { get; } = new();
+
     private readonly string _path = Path.Combine(directory, "homebase.db");
 
     /// <summary>
@@ -158,7 +161,7 @@ public sealed class ControlDatabase(string directory)
                     owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     person_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     path TEXT NOT NULL, kind TEXT NOT NULL, access TEXT NOT NULL,
-                    created_at TEXT NOT NULL, seen_at TEXT,
+                    created_at TEXT NOT NULL, seen_at TEXT, in_files INTEGER NOT NULL DEFAULT 0,
                     UNIQUE (owner_id, person_id, path)
                 );
                 CREATE INDEX IF NOT EXISTS ix_note_shares_person ON note_shares(person_id);
@@ -428,7 +431,7 @@ public sealed class ControlDatabase(string directory)
                     left_as TEXT, diff TEXT, undone INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_changes_app ON connected_app_changes(app_id, at);
-                PRAGMA user_version = 21;
+                PRAGMA user_version = 22;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
@@ -437,6 +440,7 @@ public sealed class ControlDatabase(string directory)
             RemoveMail(connection);
             ColorMail(connection);
             MoreForApps(connection);
+            NotesInFiles(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
             if (!OperatingSystem.IsWindows() && File.Exists(_path))
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -546,6 +550,30 @@ public sealed class ControlDatabase(string directory)
             ALTER TABLE connected_apps ADD COLUMN files TEXT NOT NULL DEFAULT 'none';
             ALTER TABLE connected_app_activity ADD COLUMN area TEXT NOT NULL DEFAULT 'mail';
             ALTER TABLE connected_app_activity ADD COLUMN change_id TEXT;
+            """;
+        migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// A notebook shared before it was kept whether that was from My files may have been, and is a folder, so it's in My files
+    /// for whoever has it from now on, except a root notebook which only shares notes straight in the folder. A note or a
+    /// list by itself is most likely from Notes, and stays there.
+    /// </summary>
+    private static void NotesInFiles(SqliteConnection connection)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('note_shares') WHERE name = 'in_files'";
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        columns.Transaction = transaction;
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = """
+            ALTER TABLE note_shares ADD COLUMN in_files INTEGER NOT NULL DEFAULT 0;
+            UPDATE note_shares SET in_files = 1 WHERE kind = 'notebook' AND instr(path, '/') > 0;
             """;
         migrate.ExecuteNonQuery();
         transaction.Commit();

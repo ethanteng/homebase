@@ -1048,7 +1048,7 @@ app.MapGet("/api/files/page-file", async (string? page, string? src, bool? downl
         && library.Find(place.Path) is { IsDirectory: false } source && source.Path == place.Path
             ? resolved
             : throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
-    var access = person.PageFileAccess(place, target)
+    var access = (await person.PageFileAccessAsync(place, cancellationToken))(target)
         ?? throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
     if (library.Find(target) is not { IsDirectory: false } found || found.Path != target)
         throw new LibraryException("That isn’t in what’s shared with you.", "not_found");
@@ -1068,8 +1068,10 @@ app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUs
     var page = await place.Library.ReadPageAsync(place.Path, cancellationToken);
     var files = place.Library.AttachedTo(place.Path, page.Html, out var attachmentFolder);
     if (!place.IsOwn)
-        files = files.Where(file => PageSource.Resolve(place.Path, file.Href) is { } target &&
-            person.PageFileAccess(place, target) is not null).ToArray();
+    {
+        var given = await person.PageFileAccessAsync(place, cancellationToken);
+        files = files.Where(file => PageSource.Resolve(place.Path, file.Href) is { } target && given(target) is not null).ToArray();
+    }
     var editable = page.Editable && place.CanEdit;
     // What they can do with it is part of somebody else's, since that can change without the page changing.
     var tag = PageAnswers.WithFiles(place.IsOwn ? page.Tag : PageAnswers.SharedTag(page.Tag, editable), attachmentFolder, files);

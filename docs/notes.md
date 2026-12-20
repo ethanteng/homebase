@@ -654,7 +654,10 @@ owner's room.
 - **A favorite**, a list that's put away and where a list is among the others are whoever's they are and nobody
   else's. Of one's own they're said in the page. Of somebody else's they can't be, so they're kept with the accounts
   (`note_marks`).
-- **What's new** is marked until it's looked at: a note once it's opened, a notebook once it's listed, and a list
+- **Shared from My files**, any of these is in their **Shared with me** there too, and an Editor of a notebook can do in it what
+  one of any folder can ([technical.md](technical.md#whats-built)).
+- **What's new** is marked until it's looked at: a note once it's opened, a notebook once it's listed or any note in it is
+  opened, with every note in it marked until then, so that what the number is of can be found among them all; and a list
   once it's open. Being given more or less of something doesn't make it new again.
 - **Remove from Shared with me** stops it being shared with whoever says so. Its owner still has it, and can share
   it with them again.

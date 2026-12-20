@@ -10,7 +10,21 @@ public enum NoteShareKind { Note, Notebook, List }
 /// <summary>A note, a notebook or a to-do list that somebody shares with another person here.</summary>
 /// <param name="Path">What it is, inside its owner's folder. Never shown to whoever it's shared with.</param>
 /// <param name="Seen">Whether they've looked at it since.</param>
-public sealed record NoteShare(string Id, string OwnerId, string PersonId, string Path, NoteShareKind Kind, ShareAccess Access, bool Seen);
+/// <param name="Files">Whether it was shared from My files, and so is in theirs as well as in Notes or To-dos.</param>
+public sealed record NoteShare(
+    string Id, string OwnerId, string PersonId, string Path, NoteShareKind Kind, ShareAccess Access, bool Seen, bool Files = false)
+{
+    /// <summary>
+    /// It as something in the files of whoever has it, or null when it's only in Notes. The folder of all of an app's notes is
+    /// shared as a notebook for the notes straight in it, and not for everything it holds.
+    /// </summary>
+    internal SharedFile? InFiles => Files && !IsPartOfFolder(Kind, Path)
+        ? new SharedFile(Id, OwnerId, PersonId, Path, Access, Seen, Kind) : null;
+
+    /// <summary>Whether it's only the notes straight in a folder that are shared, and not the folder with everything in it.</summary>
+    internal static bool IsPartOfFolder(NoteShareKind kind, string path) => kind == NoteShareKind.Notebook
+        && Notes.NotesService.Areas.Any(area => area.Folder.Equals(path, StringComparison.OrdinalIgnoreCase));
+}
 
 /// <summary>What somebody has made of a note or a list that's another person's, which is theirs alone.</summary>
 /// <param name="Place">Where it is among their lists, or null when they haven't put it anywhere.</param>
@@ -39,26 +53,42 @@ public sealed class NoteShares(ControlDatabase database)
 
     /// <summary>
     /// Shares something with somebody, or changes what they can do with it. It's new to them only the first time: being
-    /// able to do more or less with it doesn't make it another.
+    /// able to do more or less with it doesn't make it another. Nor does being notes: a folder that was shared as files before
+    /// there was a note in it is the same share, by the address they have for it, and in their files still. The folder of all
+    /// of an app's notes isn't the same thing as the notes straight in it, and can be shared as both.
     /// </summary>
     /// <param name="seen">Whether they know of it already, having made it themselves.</param>
-    public NoteShare Share(string ownerId, string personId, string path, NoteShareKind kind, ShareAccess access, bool seen = false)
+    /// <param name="files">Whether it's shared from My files. Once it has been it stays in theirs, wherever it's changed from.</param>
+    public NoteShare Share(
+        string ownerId, string personId, string path, NoteShareKind kind, ShareAccess access, bool seen = false, bool files = false)
     {
+        using var turn = database.Sharing.Take(ownerId);
         using var connection = database.Open();
-        Sql.Run(connection, null, """
-            INSERT INTO note_shares(id, owner_id, person_id, path, kind, access, created_at, seen_at)
-            VALUES ($id, $owner, $person, $path, $kind, $access, $now, $seen)
-            ON CONFLICT(owner_id, person_id, path) DO UPDATE SET access = excluded.access, kind = excluded.kind
-            """, ("$id", Guid.NewGuid().ToString("N")), ("$owner", ownerId), ("$person", personId), ("$path", path),
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var now = Sql.Time(DateTimeOffset.UtcNow);
+        var (was, since, looked) = NoteShare.IsPartOfFolder(kind, path) ? default : Sql.Rows(connection, transaction,
+            "SELECT id, created_at, seen_at FROM file_shares WHERE owner_id = $owner AND person_id = $person AND path = $path",
+            row => ((string?)row.GetString(0), row.GetString(1), row.IsDBNull(2) ? null : row.GetString(2)),
+            ("$owner", ownerId), ("$person", personId), ("$path", path)).FirstOrDefault();
+        Sql.Run(connection, transaction, """
+            INSERT INTO note_shares(id, owner_id, person_id, path, kind, access, created_at, seen_at, in_files)
+            VALUES ($id, $owner, $person, $path, $kind, $access, $now, $seen, $files)
+            ON CONFLICT(owner_id, person_id, path) DO UPDATE SET access = excluded.access, kind = excluded.kind,
+                seen_at = IFNULL(seen_at, excluded.seen_at), in_files = MAX(in_files, excluded.in_files)
+            """, ("$id", was ?? Guid.NewGuid().ToString("N")), ("$owner", ownerId), ("$person", personId), ("$path", path),
             ("$kind", kind.ToString().ToLowerInvariant()), ("$access", ShareAccessNames.Name(access)),
-            ("$now", Sql.Time(DateTimeOffset.UtcNow)), ("$seen", seen ? Sql.Time(DateTimeOffset.UtcNow) : null));
-        return Sql.Rows(connection, null, $"{Columns} WHERE owner_id = $owner AND person_id = $person AND path = $path", Row,
+            ("$now", since ?? now), ("$seen", looked ?? (seen ? now : null)), ("$files", files || was is not null ? 1 : 0));
+        if (was is not null) Sql.Run(connection, transaction, "DELETE FROM file_shares WHERE id = $id", ("$id", was));
+        var share = Sql.Rows(connection, transaction, $"{Columns} WHERE owner_id = $owner AND person_id = $person AND path = $path", Row,
             ("$owner", ownerId), ("$person", personId), ("$path", path)).Single();
+        transaction.Commit();
+        return share;
     }
 
     /// <summary>Stops sharing something with somebody, if it was.</summary>
     public void Stop(string ownerId, string personId, string path)
     {
+        using var turn = database.Sharing.Take(ownerId);
         using var connection = database.Open();
         Sql.Run(connection, null, "DELETE FROM note_shares WHERE owner_id = $owner AND person_id = $person AND path = $path",
             ("$owner", ownerId), ("$person", personId), ("$path", path));
@@ -67,6 +97,8 @@ public sealed class NoteShares(ControlDatabase database)
     /// <summary>Whoever it's shared with doesn't want it. It's as though it had never been shared with them.</summary>
     public void Leave(string personId, string id)
     {
+        if (Find(personId, id) is not { } share) return;
+        using var turn = database.Sharing.Take(share.OwnerId);
         using var connection = database.Open();
         Sql.Run(connection, null, "DELETE FROM note_shares WHERE id = $id AND person_id = $person", ("$id", id), ("$person", personId));
     }
@@ -107,6 +139,7 @@ public sealed class NoteShares(ControlDatabase database)
     /// </summary>
     public void Follow(string ownerId, IEnumerable<EditedEntry> moved)
     {
+        using var turn = database.Sharing.Take(ownerId);
         var moves = OwnersPaths.Follow(database, Tables, ownerId, moved);
         if (moves.Length == 0) return;
         lock (_moves)
@@ -123,6 +156,7 @@ public sealed class NoteShares(ControlDatabase database)
     /// </summary>
     public void Forget(string ownerId, IReadOnlyCollection<string> deleted)
     {
+        using var turn = database.Sharing.Take(ownerId);
         OwnersPaths.Forget(database, Tables, ownerId, deleted);
         using var connection = database.Open();
         foreach (var folder in deleted.Where(PageSource.IsPage).SelectMany(PageSource.Companions))
@@ -164,7 +198,7 @@ public sealed class NoteShares(ControlDatabase database)
 
     private static readonly string[] Tables = ["note_shares", "note_marks", "note_folders"];
 
-    private const string Columns = "SELECT id, owner_id, person_id, path, kind, access, seen_at IS NOT NULL FROM note_shares";
+    private const string Columns = "SELECT id, owner_id, person_id, path, kind, access, seen_at IS NOT NULL, in_files FROM note_shares";
 
     private IReadOnlyList<NoteShare> Read(string where, string id)
     {
@@ -174,5 +208,5 @@ public sealed class NoteShares(ControlDatabase database)
 
     private static NoteShare Row(SqliteDataReader row) => new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
         row.GetString(4) switch { "notebook" => NoteShareKind.Notebook, "list" => NoteShareKind.List, _ => NoteShareKind.Note },
-        ShareAccessNames.Kept(row.GetString(5)), row.GetInt64(6) != 0);
+        ShareAccessNames.Kept(row.GetString(5)), row.GetInt64(6) != 0, row.GetInt64(7) != 0);
 }

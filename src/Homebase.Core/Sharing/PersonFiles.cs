@@ -86,9 +86,16 @@ public sealed class PersonFiles(
     /// Everybody sharing files with the person. Somebody whose account is turned off shares nothing until it's on again, as
     /// their links lead nowhere.
     /// </summary>
-    private IReadOnlyList<Sharer> Sharers => _sharers ??= shares.With(me.Id).GroupBy(share => share.OwnerId)
+    private IReadOnlyList<Sharer> Sharers => _sharers ??= InFiles(shares.With(me.Id), noteShares.With(me.Id)).GroupBy(share => share.OwnerId)
         .Select(group => users.Find(group.Key) is { IsActive: true } owner ? new Sharer(owner, workspaces.For(owner), group.ToArray()) : null)
         .OfType<Sharer>().ToArray();
+
+    /// <summary>What's shared as files, and what's shared from My files that's kept as it is in Notes: one thing, in both places.</summary>
+    private static IEnumerable<SharedFile> InFiles(IReadOnlyList<SharedFile> files, IReadOnlyList<NoteShare> notes) =>
+        files.Concat(notes.Select(share => share.InFiles).OfType<SharedFile>());
+
+    /// <summary>What the person shares from My files.</summary>
+    private SharedFile[] ByMe() => InFiles(shares.By(me.Id), noteShares.By(me.Id)).ToArray();
 
     public static bool IsShared(string? path) => path?.StartsWith(Prefix, StringComparison.Ordinal) == true;
 
@@ -120,18 +127,26 @@ public sealed class PersonFiles(
         : Sharers.FirstOrDefault(sharer => sharer.Account.Id == ownerId)?.Shares.Where(share => Within(path, share.Path))
             .MaxBy(share => share.Path.Length) is { } nearest ? Address(nearest, path) : null;
 
-    /// <summary>The access to a file a page names, including companions its owner approved when sharing the page.</summary>
-    public ShareAccess? PageFileAccess(FilePlace page, string file)
+    /// <summary>
+    /// The access to each file a page names, including companions its owner approved when sharing the page: of a note, those
+    /// that Notes knows to be its own.
+    /// </summary>
+    public async Task<Func<string, ShareAccess?>> PageFileAccessAsync(FilePlace page, CancellationToken cancellationToken)
     {
-        if (page.IsOwn) return ShareAccess.Edit;
+        if (page.IsOwn) return _ => ShareAccess.Edit;
         var sharer = Sharers.Single(one => one.Account.Id == page.Owner.Id);
-        var direct = sharer.AccessTo(file);
-        if (direct == ShareAccess.Edit || !PageSource.Companions(page.Path).Any(folder => PageSource.Inside(file, folder)))
-            return direct;
-        var companion = sharer.Shares.Where(share => share.Path == page.Path &&
-                Companions(share.Id).Any(folder => PageSource.Inside(file, folder)))
-            .Max(share => (ShareAccess?)share.Access);
-        return new[] { direct, companion }.Max();
+        var alone = sharer.Shares.Where(share => share.Path == page.Path).ToArray();
+        IReadOnlyList<string> ofNote = alone.Any(share => share.InNotes is not null)
+            ? await notes.For(me).FoldersOfAsync(page.Owner.Id, page.Library, page.Path, cancellationToken) : [];
+        return file =>
+        {
+            var direct = sharer.AccessTo(file);
+            if (direct == ShareAccess.Edit || !PageSource.Companions(page.Path).Any(folder => PageSource.Inside(file, folder)))
+                return direct;
+            var companion = alone.Where(share => (share.InNotes is null ? Companions(share.Id) : ofNote).Any(folder => PageSource.Inside(file, folder)))
+                .Max(share => (ShareAccess?)share.Access);
+            return new[] { direct, companion }.Max();
+        };
     }
 
     private readonly Dictionary<string, IReadOnlyList<string>> _companions = new(StringComparer.Ordinal);
@@ -252,8 +267,13 @@ public sealed class PersonFiles(
         entry with { Path = Address(share, entry.Path) }, Starred[sharer.Account.Id].Contains(entry.Path), sharer.Owner,
         sharer.AccessTo(entry.Path), entry.Path == share.Path && !share.Seen, entry.Path == share.Path, sharer.Keeps(entry.Path, share), []);
 
-    /// <summary>The person has looked at something that was shared with them.</summary>
-    public void See(string? address) => shares.See(me.Id, One(address).Id);
+    /// <summary>The person has looked at something that was shared with them, which then isn't new in Notes either.</summary>
+    public void See(string? address)
+    {
+        var id = One(address).Id;
+        shares.See(me.Id, id);
+        noteShares.See(me.Id, id);
+    }
 
     /// <summary>The person doesn't want something that's shared with them. Its owner's is as it was, and can be shared with them again.</summary>
     public void Leave(string? address)
@@ -261,8 +281,9 @@ public sealed class PersonFiles(
         var (id, inside) = One(address);
         if (inside.Length > 0)
             throw new LibraryException("This is in a folder that’s shared with you. Remove the folder instead.", "conflict");
-        if (shares.With(me.Id).All(share => share.Id != id)) throw NotShared();
+        if (Sharers.All(sharer => sharer.Shares.All(share => share.Id != id))) throw NotShared();
         shares.Leave(me.Id, id);
+        noteShares.Leave(me.Id, id);
     }
 
     private static (string Id, string Inside) One(string? address) => IsShared(address) ? Split(address!) : throw NotShared();
@@ -271,12 +292,14 @@ public sealed class PersonFiles(
     /// How many things are newly shared with the person. One on a drive that's away, or that can't be looked for just now,
     /// is still counted: that doesn't say it's gone.
     /// </summary>
-    public int News() => Sharers.Sum(sharer => sharer.Shares.Count(share =>
+    public int News() => Unseen().Count;
+
+    internal IReadOnlyList<SharedFile> Unseen() => Sharers.SelectMany(sharer => sharer.Shares.Where(share =>
     {
         if (share.Seen) return false;
         try { return sharer.Workspace.Library.FindAvailable(share.Path) is not null; }
         catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException) { return true; }
-    }));
+    })).ToArray();
 
     // ───────────────────────────── Sharing one's own ─────────────────────────────
 
@@ -293,7 +316,17 @@ public sealed class PersonFiles(
         if (access is not null && (personId is null || personId == me.Id || users.Find(personId) is not { IsActive: true }))
             throw new LibraryException("That person isn’t here any more.", "not_found");
         foreach (var (path, inNotes) in what)
-            if (inNotes) await notes.For(me).ShareAsync(path, personId, access, cancellationToken);
+        {
+            if (inNotes)
+            {
+                await notes.For(me).ShareAsync(path, personId, access, cancellationToken, files: true);
+                // It can be shared as any folder is, from before there were notes in it, which sharing it makes the same share.
+                if (access is null) shares.Stop(me.Id, personId ?? "", path);
+                continue;
+            }
+            // Moved out of Notes since it was shared, it's still what it was for whoever has it, and is again if it's put back.
+            var note = noteShares.By(me.Id).FirstOrDefault(share => share.PersonId == personId && share.Path == path && share.InFiles is not null);
+            if (note is not null && access is { } now) noteShares.Share(me.Id, personId!, path, note.Kind, now);
             else if (access is { } level)
             {
                 IReadOnlyList<string>? companions = null;
@@ -309,13 +342,18 @@ public sealed class PersonFiles(
                 }
                 shares.Share(me.Id, personId!, path, level, companions: companions);
             }
-            else shares.Stop(me.Id, personId ?? "", path);
+            else
+            {
+                shares.Stop(me.Id, personId ?? "", path);
+                if (note is not null) noteShares.Stop(me.Id, personId ?? "", path);
+            }
+        }
         return await PeopleAsync(what, cancellationToken);
     }
 
     /// <summary>
     /// What's being shared, each where the drive has it. A note, a notebook or a to-do list is shared as it is from Notes, and
-    /// is there for whoever it's shared with, so that it isn't in two places; everything else in those folders is files.
+    /// is there for whoever it's shared with as well as in their files; everything else in those folders is files only.
     /// </summary>
     private async Task<IReadOnlyList<(string Path, bool InNotes)>> WhatAsync(IReadOnlyList<string>? paths, CancellationToken cancellationToken)
     {
@@ -326,15 +364,15 @@ public sealed class PersonFiles(
 
     private async Task<IReadOnlyList<FilePerson>> PeopleAsync(IReadOnlyList<(string Path, bool InNotes)> what, CancellationToken cancellationToken)
     {
-        var mine = shares.By(me.Id);
+        var mine = ByMe();
         var each = new List<(string Path, IReadOnlyDictionary<string, PersonShare>? Notes)>();
         foreach (var (path, inNotes) in what)
             each.Add((path, inNotes ? (await notes.For(me).PeopleAsync(path, cancellationToken)).ToDictionary(one => one.Id) : null));
         return PersonNotes.Others(users, me).Select(person =>
         {
             var theirs = mine.Where(share => share.PersonId == person.Id).ToArray();
-            var given = each.Select(one => one.Notes is { } those ? those.GetValueOrDefault(person.Id)?.Access
-                : theirs.FirstOrDefault(share => share.Path == one.Path)?.Access).Distinct().ToArray();
+            var given = each.Select(one => new[] { one.Notes?.GetValueOrDefault(person.Id)?.Access,
+                theirs.FirstOrDefault(share => share.Path == one.Path)?.Access }.Max()).Distinct().ToArray();
             var above = each.Count > 1 ? [] : theirs.Where(share => share.Path != each[0].Path && Within(each[0].Path, share.Path))
                 .Select(share => (ShareAccess?)share.Access).Append(each[0].Notes?.GetValueOrDefault(person.Id)?.Notebook);
             return new FilePerson(person.Id, person.Name, given.Length == 1 ? given[0] : null, given.Length > 1, above.Max());
@@ -342,7 +380,7 @@ public sealed class PersonFiles(
     }
 
     /// <summary>Whether anybody here can comment on a file of the person's that isn't a note.</summary>
-    public bool AnybodyComments(string path) => shares.By(me.Id).Any(share => share.Access >= ShareAccess.Comment && Within(path, share.Path));
+    public bool AnybodyComments(string path) => ByMe().Any(share => share.Access >= ShareAccess.Comment && Within(path, share.Path));
 
     /// <summary>
     /// A copy kept beside a page that changed while the person was typing in it. In a folder that's shared it's there for them
@@ -353,7 +391,11 @@ public sealed class PersonFiles(
     /// given once doesn't give it to them again.
     /// </returns>
     public string? KeepCopy(FilePlace beside, KeptCopy copy) => AddressOf(beside.Owner.Id, copy.Path) is { } there ? there
-        : copy.Made && shares.Share(beside.Owner.Id, me.Id, copy.Path, beside.Access, seen: true) is var kept ? Address(kept, kept.Path) : null;
+        : copy.Made && KeptAs(beside, copy.Path) is { } kept ? Address(kept, kept.Path) : null;
+
+    private SharedFile? KeptAs(FilePlace beside, string path) => beside.Share?.InNotes is { } kind
+        ? noteShares.Share(beside.Owner.Id, me.Id, path, kind, beside.Access, seen: true, files: true).InFiles
+        : shares.Share(beside.Owner.Id, me.Id, path, beside.Access, seen: true);
 
     // ───────────────────────────── Changing ─────────────────────────────
 

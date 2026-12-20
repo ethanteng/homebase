@@ -97,6 +97,9 @@ public enum SharedAddress {
     /// The very thing that's shared, of something in it.
     public static func top(of path: String) -> String { path.split(separator: "/").prefix(3).joined(separator: "/") }
 
+    /// What says which share something is of, the same for everything in a shared notebook.
+    public static func share(of path: String) -> String { path.split(separator: "/").prefix(2).joined(separator: "/") }
+
     /// The folders that lead to a path, by name: none of what says whose share it is.
     public static func names(in path: String) -> [String] {
         Array(path.split(separator: "/").map(String.init).dropFirst(isOne(path) ? 2 : 0))

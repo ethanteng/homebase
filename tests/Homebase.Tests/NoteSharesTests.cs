@@ -322,6 +322,30 @@ public sealed class NoteSharesTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await _priya.GetAsync(files + Query(Text(picture, "src")))).StatusCode);
     }
 
+    [Fact]
+    public async Task A_notebook_is_looked_at_once_any_note_in_it_is()
+    {
+        await Read(await _sam.PostAsJsonAsync("/api/notes/notebooks", new { name = "Home" }));
+        var boiler = await Note(_sam, "Boiler", "Notes/Home");
+        await Note(_sam, "Paint", "Notes/Home");
+        await Read(await Share(_sam, "Notes/Home", "priya", "view"));
+        async Task<int> New() => (await Read(await _priya.GetAsync("/api/notes/shared/new"))).GetProperty("notes").GetInt32();
+        Assert.Equal(1, await New());
+        // Among all of hers, each says that it's new, or nothing there would say what the number is of.
+        var notes = await Notes(_priya);
+        Assert.All(notes, one => Assert.True(one.GetProperty("isNew").GetBoolean()));
+        await Read(await _priya.PostAsync($"/api/notes/shared/seen?path={Query(Text(notes[1], "path"))}", null));
+        Assert.Equal(0, await New());
+        Assert.All(await Notes(_priya), one => Assert.False(one.GetProperty("isNew").GetBoolean()));
+
+        // Shared by itself too, opening it is looking at both.
+        await Read(await Share(_sam, "Notes/Home", "theo", "view"));
+        await Read(await Share(_sam, boiler, "theo", "edit"));
+        var note = (await Notes(_theo)).Single(one => Text(one, "title") == "Boiler");
+        await Read(await _theo.PostAsync($"/api/notes/shared/seen?path={Query(Text(note, "path"))}", null));
+        Assert.Equal(0, (await Read(await _theo.GetAsync("/api/notes/shared/new"))).GetProperty("notes").GetInt32());
+    }
+
     /// <summary>Puts something in Sam's files as though it came from a computer that syncs them.</summary>
     private async Task<string> Put(string path, string text)
     {
@@ -507,8 +531,8 @@ public sealed class NoteSharesTests : IAsyncLifetime
         Assert.Equal((true, true, 0), (books.GetProperty("anyShared").GetBoolean(), books.GetProperty("others").GetBoolean(), books.GetProperty("notes").GetInt32()));
         var notebook = Text(home, "path");
         var note = Assert.Single(await Notes(_priya, $"&notebook={Query(notebook)}"));
-        // One in a notebook isn't new by itself, and goes with the notebook.
-        Assert.Equal(("Boiler", $"{notebook}/Boiler.html", notebook, false, false), (Text(note, "title"), Text(note, "path"), Text(note, "notebook"),
+        // One in a notebook is new as that is, and goes with the notebook.
+        Assert.Equal(("Boiler", $"{notebook}/Boiler.html", notebook, true, false), (Text(note, "title"), Text(note, "path"), Text(note, "notebook"),
             note.GetProperty("isNew").GetBoolean(), note.GetProperty("leaves").GetBoolean()));
         Assert.Equal(["Boiler"], Titles(await Notes(_priya)));
         Assert.Equal(HttpStatusCode.Conflict, (await _priya.DeleteAsync($"/api/notes/shared?path={Query(Text(note, "path"))}")).StatusCode);
@@ -991,6 +1015,38 @@ public sealed class NoteSharesTests : IAsyncLifetime
         var back = await Has();
         Assert.Equal((2, 1, true), (back.New, back.Books, back.Any));
         Assert.Equal(before.Notes, back.Notes);
+    }
+
+    [Fact]
+    public void A_notebook_shared_before_it_was_kept_where_from_is_in_files_too()
+    {
+        var config = Directory.CreateDirectory(Path.Combine(_temporary, "Before")).FullName;
+        using (var connection = new ControlDatabase(config).Open())
+        using (var command = connection.CreateCommand())
+        {
+            // As version 21 had it.
+            command.CommandText = """
+                ALTER TABLE note_shares DROP COLUMN in_files;
+                INSERT INTO users(id, username, display_name, password_hash, is_admin, created_at) VALUES
+                    ('ada', 'ada', 'Ada', 'x', 1, '2026-12-01T00:00:00+00:00'), ('bo', 'bo', 'Bo', 'x', 0, '2026-12-01T00:00:00+00:00');
+                INSERT INTO note_shares(id, owner_id, person_id, path, kind, access, created_at) VALUES
+                    ('a', 'ada', 'bo', 'Notion/Uncloud', 'notebook', 'edit', '2026-12-19T00:00:00+00:00'),
+                    ('b', 'ada', 'bo', 'Notion', 'notebook', 'view', '2026-12-19T00:00:01+00:00'),
+                    ('c', 'ada', 'bo', 'Notes/Gifts.html', 'note', 'view', '2026-12-19T00:00:02+00:00');
+                PRAGMA user_version = 21;
+                """;
+            command.ExecuteNonQuery();
+        }
+        var shares = new NoteShares(new ControlDatabase(config));
+        Assert.Equal([("Notion/Uncloud", true), ("Notion", false), ("Notes/Gifts.html", false)],
+            shares.With("bo").Select(share => (share.Path, share.InFiles is not null)).ToArray());
+        // Changed from Notes it stays there, and from My files it comes to be.
+        Assert.NotNull(shares.Share("ada", "bo", "Notion/Uncloud", NoteShareKind.Notebook, ShareAccess.View).InFiles);
+        Assert.NotNull(shares.Share("ada", "bo", "Notes/Gifts.html", NoteShareKind.Note, ShareAccess.View, files: true).InFiles);
+        // Moving the legacy import root must not turn its notes-only permission into access to all the files in it.
+        shares.Follow("ada", [new EditedEntry("Notion", "Old import"), new EditedEntry("Old import/Uncloud", "Uncloud")]);
+        Assert.Null(Assert.Single(shares.With("bo"), share => share.Path == "Old import").InFiles);
+        Assert.NotNull(Assert.Single(shares.With("bo"), share => share.Path == "Uncloud").InFiles);
     }
 
     [Fact]

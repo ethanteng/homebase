@@ -48,10 +48,11 @@ public sealed class Badge(ControlDatabase database, MailDevices mailDevices, Cha
         if (ofBookings) booked = calendars.ReaderFor(userId).BookedSince(LookedAt(userId, Calendar));
         var told = ofMail || ofChat || ofBookings || reminderDevices.Has(session);
         // What's shared and can't be looked for just now is still counted, so the number neither drops nor fails for it.
-        var (pages, lists) = notes.For(person).News();
-        var shared = pages + lists;
-        var kept = showsFiles ? files.For(person).News() : 0;
-        return new BadgeCount(mailed + said + booked + (told ? shared + kept : 0), mailed, said, booked, shared, kept, ofChat);
+        var shared = notes.For(person).Unseen().Select(share => share.Id).ToArray();
+        var kept = showsFiles ? files.For(person).Unseen().Select(share => share.Id).ToArray() : [];
+        // A notebook shared from somebody's files is in both, and is one thing that's new.
+        var together = shared.Union(kept).Count();
+        return new BadgeCount(mailed + said + booked + (told ? together : 0), mailed, said, booked, shared.Length, kept.Length, ofChat);
     }
 
     /// <summary>The person has looked at Mail, Chat or Calendar, so nothing that has come to it by now is new to them.</summary>

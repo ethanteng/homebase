@@ -425,7 +425,8 @@ Good to know:
   keeps the original in their **Trash**.
 - Tick something and choose **Remove from Shared with me** to take it off your list. Its owner still has it.
 - A share goes with a file that's moved or renamed in Uncloud, and ends when it's deleted.
-- Notes, notebooks and to-do lists are in **Notes** and **To-dos** for whoever has them, wherever you share them from.
+- Notes, notebooks and to-do lists you share from **My files** are in **Shared with me** and in **Notes** or **To-dos** too.
+  Shared from **Notes** or **To-dos**, they're only there.
 
 ### Share files by link
 
