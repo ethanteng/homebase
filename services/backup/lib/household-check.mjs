@@ -21,11 +21,16 @@ const DAY = 24 * HOUR;
 const AT_ONCE = 3;
 /** What a go needs left of a call to be worth starting: a key made and waited for, and a page. */
 const GO_NEEDS = 30_000;
-/** At most four waves of retention requests per page, so even slow requests can make progress. */
-const PAGE_SIZE = 100;
 const PAGE_NEEDS = 15_000;
+/**
+ * New versions looked at before writing down how far it has got: four rounds of requests at most, so
+ * even slow ones get somewhere. A page is a thousand versions, and only one with more new ones than
+ * this, after a first backup or a big one, is taken in parts.
+ */
+const STEP = 100;
 const LOCKS_AT_ONCE = 30;
-/** One older version per page in a big bucket, or up to ten if the whole bucket fits on a page. */
+/** Older versions are picked afresh every night: one in a hundred, or up to ten from a bucket of one page. */
+const SAMPLE_ONE_IN = 100;
 const SMALL_BUCKET_SAMPLE = 10;
 /**
  * How far a lock may be from where it should end. A version's time and its lock's are set moments
@@ -144,13 +149,22 @@ async function lookForHidden(db, s3, household, now) {
 }
 
 /**
- * The locks on the next page of the bucket: of everything written since the last check, and of a few
- * older versions. Answers with the progress so far, what's been found and where to go on from.
+ * The locks on the next page of the bucket, or as much of it as makes a step: of everything written
+ * since the last check, and of a few older versions. Answers with the progress so far, what's been
+ * found and where to go on from.
  */
 async function readLocks(s3, bucket, progress, { since, now }) {
-  const { versions, next } = await versionsPage(s3, bucket, { from: progress.from, maxKeys: PAGE_SIZE });
-  const fresh = new Set(versions.filter((version) => !since || version.LastModified >= since));
-  const older = sample(versions.filter((version) => !fresh.has(version)), progress.from || next ? 1 : SMALL_BUCKET_SAMPLE);
+  let { versions, next } = await versionsPage(s3, bucket, { from: progress.from });
+  const isNew = (version) => !since || version.LastModified >= since;
+  const last = versions.filter(isNew)[STEP - 1];
+  if (last && last !== versions.at(-1)) {
+    versions = versions.slice(0, versions.indexOf(last) + 1);
+    next = { key: last.Key, version: last.VersionId };
+  }
+  const fresh = new Set(versions.filter(isNew));
+  const rest = versions.filter((version) => !fresh.has(version));
+  const whole = !progress.from && !next;
+  const older = sample(rest, whole ? SMALL_BUCKET_SAMPLE : Math.ceil(rest.length / SAMPLE_ONE_IN));
   const found = { long: 0, longFresh: 0, short: 0, ...progress.found };
   await eachOf([...fresh, ...older], LOCKS_AT_ONCE, async (version) => {
     const lock = await lockOn(s3, bucket, version);

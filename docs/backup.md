@@ -219,8 +219,8 @@ test holds the two together.
 short, a hidden backup, a key that can destroy old versions, a household's setup that has failed
 three times and is still failing, and a check that has gone two nights without being finished, whatever
 the reason, since a watch that has stopped looks just like one with nothing to report. It names the household by its id. Something
-new is told at once, and so is something that has got worse or happened again the next night. Something
-that only goes on is told again once a week. Either way, a repeat says so, and when it was first sent.
+new is told at once, and so is something that has got worse, like more snapshots hidden than before, or
+that has happened again the next night. Something that only goes on is told again once a week. Either way, a repeat says so, and when it was first sent.
 Something hidden is told with the day it's cleared for good, which is how long there is to roll back.
 
 **A night is an hour of calls**, one a minute from 10:00 UTC, because a function has a minute. Each
@@ -238,10 +238,10 @@ doesn't undo either, and whatever is locked stays billed until its date.
 - **It's bounded by the quota.** A host can't lock more than the account can hold, and an account
   that fills up turns read-only.
 - **It's watched for.** The nightly check also reads the lock date of every version written since
-  the night before, and of one older version in each page of a hundred (up to ten in a small bucket).
-  A date more than a day beyond its write time plus the chosen period means somebody pushed it out,
-  and is told like a changed default. So is
-  a new version locked for less, which means the default was changed and perhaps put back.
+  the night before, and of one older one in a hundred (up to ten in a small bucket). A date more than
+  a day beyond its write time plus the chosen period means somebody pushed it out, and is told like a
+  changed default. So is a new version locked for less, which means the default was changed and
+  perhaps put back.
 - **The way out is a new account.** Since nothing shortens a compliance lock, a poisoned account
   is replaced rather than repaired: the service makes a fresh one, the host backs up into it, and
   once the household has a good backup there, `remove_user` takes the old account with everything

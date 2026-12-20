@@ -313,6 +313,23 @@ test("slow retention reads still advance the first check through a large bucket"
   }, { onCall });
 });
 
+test("an ordinary night in a big bucket lists it a thousand at a time, and reads few of its old locks", async () => {
+  await withHouseholds(1, async ({ db, idrive, households: [{ bucket }] }) => {
+    for (let index = 0; index < 2_500; index += 1) idrive.write(bucket, `data/version-${index}`, { at: at(-1) });
+    const go = (now) => checkHouseholds(db, idrive, { now, until: Date.now() + 50_000 });
+    await go(at(0));
+    for (let index = 0; index < 150; index += 1) idrive.write(bucket, `data/a-new-one-${index}`, { at: at(0, 600) });
+    idrive.calls.length = 0;
+
+    assert.equal((await go(at(1))).finished, 1);
+
+    // The config and the snapshots are a listing each. The new ones come first, so one step ends among them.
+    assert.equal(idrive.count("ListObjectVersions"), 2 + 4);
+    const reads = idrive.count("GetObjectRetention");
+    assert.ok(reads >= 150 + 25 && reads <= 150 + 30, `${reads} locks read`);
+  });
+});
+
 test("one household failing stops no other, and after a second night of it the operator is told", async () => {
   await withHouseholds(3, async ({ db, idrive, households: [broken, ...others], call, inbox }) => {
     await call(at(0));
