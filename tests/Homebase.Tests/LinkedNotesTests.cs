@@ -267,6 +267,54 @@ public sealed class LinkedNotesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_new_companion_link_is_offered_when_it_was_not_approved_for_the_shared_note()
+    {
+        const string note = "Notion/Home/Plan.html";
+        const string quote = "Notion/Home/Plan/quote.pdf";
+        await Put(_sam, note, FromNotion("Plan"));
+        await Put(_sam, quote, "%PDF");
+        await Share(_sam, note, "priya", "view");
+        await Share(_sam, note, "theo", "view");
+        await Read(await ShareFiles(_sam, "theo", "view", true, quote));
+
+        var opened = await _sam.GetAsync($"/api/files/page?path={Query(note)}");
+        var save = new HttpRequestMessage(HttpMethod.Put, $"/api/files/page?path={Query(note)}")
+        {
+            Content = JsonContent.Create(new { content = "<h1>Plan</h1>" + Link("Plan/quote.pdf"), sitting = "his", number = 1 })
+        };
+        save.Headers.TryAddWithoutValidation("If-Match", opened.Headers.ETag!.ToString());
+        await Read(await _sam.SendAsync(save));
+        var page = (await Shared(_priya))["Plan"];
+        Assert.Equal(HttpStatusCode.NotFound, (await Follow(_priya, page, "Plan/quote.pdf")).StatusCode);
+
+        var suggestion = Assert.Single(await Linked(_sam, note));
+        Assert.Equal(quote, Text(suggestion, "path"));
+        Assert.Equal([Id("theo")], suggestion.GetProperty("people").EnumerateArray().Select(one => one.GetString()!).ToArray());
+        Assert.True(suggestion.GetProperty("withLink").GetBoolean());
+        await Read(await ShareFiles(_sam, "priya", "view", true, quote));
+        Assert.Equal("file", (await Leads(_priya, page, "Plan/quote.pdf")).Place);
+    }
+
+    [Fact]
+    public async Task The_linked_limit_counts_real_targets_and_reports_when_there_are_more()
+    {
+        var root = await TestHost.UserRootAsync(_sam);
+        Directory.CreateDirectory(Path.Combine(root, "House"));
+        for (var i = 0; i <= 500; i++)
+            await File.WriteAllTextAsync(Path.Combine(root, "House", $"Quote{i}.pdf"), "%PDF");
+        var missing = string.Concat(Enumerable.Range(0, 500).Select(i => Link($"../House/Missing{i}.pdf")));
+        var note = await Note(_sam, "Plan", missing + Link("../House/Quote0.pdf"));
+        var listing = await Read(await _sam.GetAsync($"/api/files/linked?path={Query(note)}"));
+        Assert.Equal("House/Quote0.pdf", Text(Assert.Single(listing.GetProperty("linked").EnumerateArray()), "path"));
+        Assert.False(listing.GetProperty("truncated").GetBoolean());
+
+        var many = await Note(_sam, "Many", missing + string.Concat(Enumerable.Range(0, 501).Select(i => Link($"../House/Quote{i}.pdf"))));
+        listing = await Read(await _sam.GetAsync($"/api/files/linked?path={Query(many)}"));
+        Assert.Equal(500, listing.GetProperty("linked").GetArrayLength());
+        Assert.True(listing.GetProperty("truncated").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_link_to_a_note_can_lead_to_what_it_links_to()
     {
         var anybody = _host.Anonymous();

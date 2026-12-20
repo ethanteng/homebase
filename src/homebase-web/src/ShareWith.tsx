@@ -8,7 +8,7 @@ import type { PersonShare } from "./notesApi";
 import { ACCESS_NAMES, LinkField, quoted, ReachNote } from "./LinkParts";
 import { isPage } from "./pages/urls";
 import { listFilePeople, listLinked, shareFilesWith } from "./sharedFiles";
-import type { LinkedThing } from "./sharedFiles";
+import type { LinkedListing } from "./sharedFiles";
 import Sheet from "./Sheet";
 import { Face } from "./Whose";
 
@@ -55,9 +55,9 @@ function sharesExactly(link: ShareLink, paths: string[]) {
 const pageOf = (what: Shareable) =>
   what.kind === "note" ? what.path : what.kind === "files" && what.entries.length === 1 && isPage(what.entries[0].path) ? what.entries[0].path : null;
 /** A host that's too old to say what a page links to, or can't just now, is no reason not to share it. */
-const linksOf = async (what: Shareable, signal?: AbortSignal): Promise<LinkedThing[]> => {
+const linksOf = async (what: Shareable, signal?: AbortSignal): Promise<LinkedListing> => {
   const page = pageOf(what);
-  return page === null ? [] : listLinked(page, signal).catch(() => []);
+  return page === null ? { linked: [] } : listLinked(page, signal).catch(() => ({ linked: [] }));
 };
 const within = (path: string, items: ShareItem[]) => items.some((item) => path === item.path || path.startsWith(`${item.path}/`));
 
@@ -146,7 +146,8 @@ export default function ShareWith({
   const [people, setPeople] = useState<Person[] | null>(null);
   const [links, setLinks] = useState<ShareList | null>(null);
   // What the page links to of the person's own, to be shared along with it.
-  const [linked, setLinked] = useState<LinkedThing[]>([]);
+  const [listing, setLinked] = useState<LinkedListing>({ linked: [] });
+  const linked = listing.linked;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const failed = useCallback((failure: unknown) => setError(failure instanceof Error ? failure.message : "Uncloud couldn’t make that change."), []);
@@ -179,7 +180,7 @@ export default function ShareWith({
   const unshared = linked.filter((one) => without.some((person) => !one.people.includes(person.id)));
   // By its title, as what's offered is, if the page still links to it.
   const goesWith = (link?.linked ?? []).map((item) => ({ ...item, name: linked.find((one) => one.path === item.path)?.name ?? item.name }));
-  const leftOut = link ? linked.filter((one) => !within(one.path, [...link.items, ...goesWith])) : [];
+  const leftOut = link ? linked.filter((one) => !one.withLink && !within(one.path, [...link.items, ...goesWith])) : [];
 
   async function change(whose: string, work: () => Promise<void>) {
     setBusy(whose);
@@ -311,6 +312,7 @@ export default function ShareWith({
             )}
           </>
         )}
+        {listing.truncated && <p className="field-help">Only the first 500 linked items are shown. The page also links to other files that aren’t listed here.</p>}
       </div>
       {error && (
         <p className="error-message" role="alert">

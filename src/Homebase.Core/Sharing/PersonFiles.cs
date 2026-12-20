@@ -43,7 +43,11 @@ public enum LinkPlace
 /// <summary>Something of the person's that a page of theirs links to.</summary>
 /// <param name="Name">What it's called: a note's title, or the name of a file or a folder.</param>
 /// <param name="People">Who here has it already, by itself or in something that's shared with them.</param>
-public sealed record LinkedThing(string Path, string Name, bool IsDirectory, IReadOnlyList<string> People);
+/// <param name="WithLink">Whether a public link to the page can already open it as a companion.</param>
+public sealed record LinkedThing(string Path, string Name, bool IsDirectory, IReadOnlyList<string> People, bool WithLink);
+
+/// <summary>The shareable linked targets, and whether more were found than could be returned.</summary>
+public sealed record LinkedListing(IReadOnlyList<LinkedThing> Linked, bool Truncated = false);
 
 /// <summary>Where a path that somebody sent leads, once it's known they may go there.</summary>
 /// <param name="Path">Where it is in its owner's folder, which nobody else is ever told.</param>
@@ -347,7 +351,7 @@ public sealed class PersonFiles(
     public async Task<IReadOnlyList<FilePerson>> PeopleAsync(IReadOnlyList<string>? paths, CancellationToken cancellationToken) =>
         await PeopleAsync(await WhatAsync(paths, cancellationToken), cancellationToken);
 
-    /// <summary>The most of a page's links that are looked at for what to share with it.</summary>
+    /// <summary>The most linked targets returned at once.</summary>
     private const int MostLinked = 500;
 
     /// <summary>
@@ -355,37 +359,54 @@ public sealed class PersonFiles(
     /// anyway, its own pictures and files, isn't there, and nor is all of an app's notes at once.
     /// </summary>
     /// <param name="isHere">Whether a name is one this Uncloud is reached by.</param>
-    public async Task<IReadOnlyList<LinkedThing>> LinkedAsync(string? path, Func<string, bool> isHere, CancellationToken cancellationToken)
+    public async Task<LinkedListing> LinkedAsync(string? path, Func<string, bool> isHere, CancellationToken cancellationToken)
     {
         var library = Mine.Library;
         var page = library.PathOf(path);
-        if (!PageSource.IsPage(page)) return [];
+        if (!PageSource.IsPage(page)) return new([]);
         string html;
         try { html = (await library.ReadPageAsync(page, cancellationToken)).Html; }
         // One that can't be opened here shows nobody a link.
-        catch (LibraryException error) when (error.Code is "too_large" or "unreadable") { return []; }
-        var links = PageLinks.In(html).Select(href => PageLinks.Leads(page, href, isHere)).OfType<string>().Distinct(StringComparer.Ordinal)
-            .Take(MostLinked).ToArray();
-        if (links.Length == 0) return [];
+        catch (LibraryException error) when (error.Code is "too_large" or "unreadable") { return new([]); }
+        var links = PageLinks.In(html).Select(href => (Href: href, Path: PageLinks.Leads(page, href, isHere)))
+            .Where(link => link.Path is not null).ToArray();
+        if (links.Length == 0) return new([]);
+        // Only relative links can use a page's companion access, including when the page is shared by link.
+        var relative = links.GroupBy(link => link.Path!, StringComparer.Ordinal)
+            .Where(group => group.All(link => PageSource.Resolve(page, link.Href) == link.Path))
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
 
-        var (kept, linked, _) = await library.FoldersOfAsync(page, cancellationToken);
-        var found = library.FindSpelled(links).DistinctBy(entry => entry.Path)
-            .Where(entry => entry.Path != page && !Along(entry) && !(entry.IsDirectory && IsArea(entry.Path))).ToArray();
-        var titles = await Mine.Notes.TitlesAsync(found.Select(entry => entry.Path).ToArray(), cancellationToken);
-
-        var files = ByMe();
+        var (kept, linked, untouched) = await library.FoldersOfAsync(page, cancellationToken);
+        var fileShares = shares.By(me.Id);
         var inNotes = noteShares.By(me.Id);
+        var files = InFiles(fileShares, inNotes).ToArray();
+        var pageFiles = fileShares.Where(share => share.Path == page).ToArray();
+        var notebook = NotesService.Whereabouts(page)?.Notebook;
+        var pageNotes = inNotes.Where(share => share.Path == page || share.Kind == NoteShareKind.Notebook && share.Path == notebook).ToArray();
+        var noteFolders = kept.Concat(linked.Where(folder => pageNotes.Length == 0 || untouched || noteShares.Owns(me.Id, folder))).ToArray();
+        var publicFolders = kept.Concat(linked).ToArray();
+        var found = library.FindSpelled(links.Select(link => link.Path!).Distinct(StringComparer.Ordinal), cancellationToken).DistinctBy(entry => entry.Path)
+            .Where(entry => entry.Path != page && !Along(entry) && !(entry.IsDirectory && IsArea(entry.Path))).Take(MostLinked + 1).ToArray();
+        var shown = found.Take(MostLinked).ToArray();
+        var titles = await Mine.Notes.TitlesAsync(shown.Select(entry => entry.Path).ToArray(), cancellationToken);
         var people = PersonNotes.Others(users, me).Select(person => person.Id).ToArray();
-        return found.Select(entry => new LinkedThing(entry.Path, titles.GetValueOrDefault(entry.Path) ?? entry.Name, entry.IsDirectory,
-            people.Where(person => Has(person, entry)).ToArray())).ToArray();
+        return new(shown.Select(entry => new LinkedThing(entry.Path, titles.GetValueOrDefault(entry.Path) ?? entry.Name, entry.IsDirectory,
+            people.Where(person => Has(person, entry)).ToArray(), Companion(entry, publicFolders))).ToArray(), found.Length > MostLinked);
 
         // A page in the folder of a page from Notion is one that was under it there, and is shared by itself.
-        bool Along(LibraryEntry entry) => kept.Concat(linked).Any(folder => PageSource.Inside(entry.Path, folder))
+        bool Companion(LibraryEntry entry, IEnumerable<string> folders) => !entry.IsDirectory && relative.Contains(entry.Path)
+            && folders.Any(folder => PageSource.Inside(entry.Path, folder))
             && (!PageSource.IsPage(entry.Path) || PageSource.Inside(entry.Path, PageSource.Companions(page)[1]));
+
+        // A newly written link doesn't expand an existing page share's companion grants. Offer those files explicitly.
+        bool Along(LibraryEntry entry) => Companion(entry, publicFolders) && Companion(entry, noteFolders)
+            && pageFiles.All(share => Companion(entry, Companions(share.Id)));
 
         bool Has(string person, LibraryEntry entry) => files.Any(share => share.PersonId == person && Within(entry.Path, share.Path))
             || inNotes.Any(share => share.PersonId == person && (share.Path == entry.Path
-                || (share.Kind == NoteShareKind.Notebook && NotesService.Whereabouts(entry.Path)?.Notebook == share.Path)));
+                || (share.Kind == NoteShareKind.Notebook && NotesService.Whereabouts(entry.Path)?.Notebook == share.Path)))
+            || pageNotes.Any(share => share.PersonId == person && Companion(entry, noteFolders))
+            || pageFiles.Any(share => share.PersonId == person && Companion(entry, Companions(share.Id)));
     }
 
     private static bool IsArea(string path) => NotesService.Areas.Any(area => area.Folder.Equals(path, StringComparison.OrdinalIgnoreCase));

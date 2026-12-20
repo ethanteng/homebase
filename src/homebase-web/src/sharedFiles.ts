@@ -69,10 +69,17 @@ export interface LinkedThing {
   name: string;
   isDirectory: boolean;
   people: string[];
+  /** The page's link can open it without an additional grant. */
+  withLink?: boolean;
+}
+
+export interface LinkedListing {
+  linked: LinkedThing[];
+  truncated?: boolean;
 }
 
 export const listLinked = (path: string, signal?: AbortSignal) =>
-  ownApi<{ linked: LinkedThing[] }>(`/files/linked?${at(path)}`, { signal }).then((answer) => answer.linked);
+  ownApi<LinkedListing>(`/files/linked?${at(path)}`, { signal });
 
 const pageFile = (page: string, src: string, download = false) =>
   `/api/files/page-file?${new URLSearchParams({ page, src, ...(download && { download: "true" }) })}`;

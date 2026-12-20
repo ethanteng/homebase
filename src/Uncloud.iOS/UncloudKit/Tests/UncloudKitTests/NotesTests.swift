@@ -131,6 +131,12 @@ struct NotesTests {
         #expect(try await host.client().sharedLinks().links == [made])
     }
 
+    @Test func linkedListingReportsPartialResultsAndCompanions() async throws {
+        let host = StubHost { _ in .json(#"{"linked":[{"path":"Notes/Tea/quote.pdf","name":"quote.pdf","isDirectory":false,"people":[],"withLink":true}],"truncated":true}"#) }
+        let listing = try await host.client().linkedListing(from: "Notes/Tea.html")
+        #expect(listing.truncated == true && listing.linked.first?.withLink == true)
+    }
+
     @Test func saysWhatANoteLinksToAndSharesThatToo() async throws {
         let link = #"{"id":"1","url":"https://u.test/s/abc","access":"view","createdAt":"2026-12-19T00:00:00Z","items":[{"path":"Notes/Plan.html","name":"Plan.html","isDirectory":false,"here":true}],"linked":[{"path":"House","name":"House","isDirectory":true,"here":true}]}"#
         let host = StubHost { request in

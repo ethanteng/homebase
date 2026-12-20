@@ -152,9 +152,11 @@ public struct UncloudClient: Sendable {
 
     /// What a page of the person's links to among their own, for sharing it along with the page.
     public func linked(from path: String) async throws -> [LinkedThing] {
-        struct Answer: Decodable { let linked: [LinkedThing] }
-        let answer: Answer = try await get(request("GET", "/api/files/linked", items: [("path", path)]))
-        return answer.linked
+        try await linkedListing(from: path).linked
+    }
+
+    public func linkedListing(from path: String) async throws -> LinkedListing {
+        try await get(request("GET", "/api/files/linked", items: [("path", path)]))
     }
 
     /// Makes a file or folder a favorite, or no longer one. It's no change to the file.

@@ -240,9 +240,11 @@ describe("sharing a note that links to others", () => {
   let links: ShareLink[];
   let sent: { method: string; path: string; body: unknown }[];
   let refuses: string | null;
+  let truncated: boolean;
+  let withLink: string[];
 
   const item = (path: string) => ({ path, name: path.split("/").at(-1)!, isDirectory: false, here: true });
-  const linked = () => [{ path: SO_FAR, name: "Marketing So Far" }, { path: TRACKER, name: "Tracker" }].map((one) => ({ ...one, isDirectory: false, people: has[one.path] }));
+  const linked = () => [{ path: SO_FAR, name: "Marketing So Far" }, { path: TRACKER, name: "Tracker" }].map((one) => ({ ...one, isDirectory: false, people: has[one.path], withLink: withLink.includes(one.path) }));
 
   beforeEach(() => {
     access = { p: "comment", t: null, a: "view" };
@@ -250,6 +252,8 @@ describe("sharing a note that links to others", () => {
     links = [];
     sent = [];
     refuses = null;
+    truncated = false;
+    withLink = [];
     const everybody = () => ({ people: [["p", "Priya"], ["t", "Theo"], ["a", "Ana"]].map(([id, name]) => ({ id, name, access: access[id], notebook: null, folder: null, mixed: false })) });
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
@@ -257,7 +261,7 @@ describe("sharing a note that links to others", () => {
       const method = init?.method ?? "GET";
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, never>) : null;
       if (method === "PUT" || method === "PATCH") sent.push({ method, path, body });
-      if (path === "/files/linked") return json({ linked: linked() });
+      if (path === "/files/linked") return json({ linked: linked(), truncated });
       if (path === "/shares") return json({ reachable: true, links });
       if (method === "PATCH") {
         links = links.map((one) => ({ ...one, linked: (body!.linked as string[]).map(item) }));
@@ -273,6 +277,16 @@ describe("sharing a note that links to others", () => {
   });
 
   const show = (what: Shareable = plan) => act(async () => void render(<ShareWith what={what} isAdmin onClose={() => {}} onChanged={() => {}} onShowLinks={() => {}} />));
+
+  it("reports a partial linked list and offers an unapproved companion only to people", async () => {
+    truncated = true;
+    withLink = [SO_FAR];
+    links = [{ id: "1", url: "https://uncloud.test/s/T", access: "view", createdAt: "2026-12-19T00:00:00Z", items: [item("Notes/Plan.html")], linked: [] }];
+    await show();
+    expect(await screen.findByText(/Only the first 500 linked items are shown/)).toBeInTheDocument();
+    expect(screen.getByText("Links to “Marketing So Far” and “Tracker”, which Priya can’t open.")).toBeInTheDocument();
+    expect(screen.getByText("This link doesn’t open “Tracker”, which the note links to.")).toBeInTheDocument();
+  });
 
   it("offers to share those with whoever has it and can't open them, to do as much with", async () => {
     await show();

@@ -482,7 +482,19 @@ public struct LinkedThing: Decodable, Sendable, Hashable, Identifiable {
     public let name: String
     public let isDirectory: Bool
     public let people: [String]
+    /// Whether the page's link can open it without an additional grant (nil on older hosts).
+    public let withLink: Bool?
     public var id: String { path }
+}
+
+public struct LinkedListing: Decodable, Sendable {
+    public let linked: [LinkedThing]
+    public let truncated: Bool?
+
+    public init(linked: [LinkedThing], truncated: Bool? = nil) {
+        self.linked = linked
+        self.truncated = truncated
+    }
 }
 
 public struct SharedLinks: Decodable, Sendable, Equatable {

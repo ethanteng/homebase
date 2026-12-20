@@ -714,6 +714,8 @@ person, and none of the links opened for them.
 - **A link gives nobody anything.** Whoever can change a note can type any link in it, so if linking to something shared it, an
   Editor could have any of its owner's files by guessing what one is called.
 - **Sharing a note offers what it links to.** `GET /api/files/linked?path=` lists that, among its owner's own, and who has each.
+  It returns up to 500 shareable targets in `linked`, with `truncated: true` when more were found. Each target has `withLink: true`
+  when the note's public link can already open it as a companion. The sharing sheet says when the list is partial.
   **Share…** says what of it somebody with the note can't open, and one press shares that with them, to do as much with as they
   can with the note. From then on each is shared as anything is, and stopping sharing the note doesn't stop it. Only what the
   note itself links to is offered, and not what that goes on to link to. All of Notes, or of what came from Evernote or Notion,

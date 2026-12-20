@@ -66,7 +66,8 @@ struct ShareSheet: View {
     @State private var people: [PersonShare]?
     @State private var links: SharedLinks?
     /// What the page links to of the person's own, to be shared along with it.
-    @State private var linked: [LinkedThing] = []
+    @State private var listing = LinkedListing(linked: [])
+    private var linked: [LinkedThing] { listing.linked }
     @State private var failure: String?
     @State private var busy = false
 
@@ -77,7 +78,7 @@ struct ShareSheet: View {
         (people ?? []).filter { person in most(person) != nil && linked.contains { !$0.people.contains(person.id) } }
     }
     private var unshared: [LinkedThing] { linked.filter { thing in without.contains { !thing.people.contains($0.id) } } }
-    private var leftOut: [LinkedThing] { link.map { link in linked.filter { !link.reaches($0.path) } } ?? [] }
+    private var leftOut: [LinkedThing] { link.map { link in linked.filter { $0.withLink != true && !link.reaches($0.path) } } ?? [] }
     private var goesWith: [SharedLink.Item] { link?.linked ?? [] }
 
     /// The most somebody can do with it, whichever way they have it.
@@ -126,6 +127,9 @@ struct ShareSheet: View {
                         }
                     }
                 }
+                if listing.truncated == true {
+                    Section { Text("Only the first 500 linked items are shown. The page also links to other files that aren’t listed here.") }
+                }
                 if let failure { Section { Text(failure).foregroundStyle(.red) } }
             }
             .disabled(busy)
@@ -160,12 +164,12 @@ struct ShareSheet: View {
                 : notes.sharesWithPeople ? notes.client.people(with: what.path) : []
             async let shared = notes.client.sharedLinks()
             async let leads = leading()
-            (people, links, linked) = try await (everybody, shared, leads)
+            (people, links, listing) = try await (everybody, shared, leads)
         } catch { failure = error.localizedDescription }
     }
 
     /// What it links to. A host that's too old to say, or can't just now, is no reason not to share it.
-    private func leading() async -> [LinkedThing] { what.isPage ? (try? await notes.client.linked(from: what.path)) ?? [] : [] }
+    private func leading() async -> LinkedListing { what.isPage ? (try? await notes.client.linkedListing(from: what.path)) ?? LinkedListing(linked: []) : LinkedListing(linked: []) }
 
     /// Several things by name: “Boiler”, “Quote.pdf” and 3 more.
     private static func quoted(_ names: [String]) -> String {
@@ -203,10 +207,10 @@ struct ShareSheet: View {
                     try await notes.client.share(files: paths, with: person.id, access: most(person), fromNotes: what.kind == .note)
                 }
             } catch {
-                linked = await leading()
+                listing = await leading()
                 throw error
             }
-            linked = await leading()
+            listing = await leading()
         }
     }
 

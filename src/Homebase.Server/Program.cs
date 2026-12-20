@@ -1007,11 +1007,7 @@ app.MapPut("/api/files/people", async (ShareWithPerson request, CurrentUser user
 
 // What a page of the person's links to among their own, and who has each already, for sharing it along with the page.
 app.MapGet("/api/files/linked", async (string? path, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
-    Results.Ok(new
-    {
-        linked = (await people.For(user.Account).LinkedAsync(path, IsHere, cancellationToken))
-            .Select(one => new { one.Path, one.Name, one.IsDirectory, one.People })
-    }));
+    Results.Ok(await people.For(user.Account).LinkedAsync(path, IsHere, cancellationToken)));
 
 static object Sharing(FilePerson one) => new
 {
