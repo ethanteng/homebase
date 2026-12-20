@@ -212,18 +212,19 @@ export function fakeIdrive({
   }
 
   /** By key, and newest first within one, versions and delete markers both counting towards a page. */
-  function listed(bucket, { Prefix = "", KeyMarker, VersionIdMarker }) {
+  function listed(bucket, { Prefix = "", KeyMarker, VersionIdMarker, MaxKeys = pageSize }) {
     const all = bucket.objects
       .map((object, order) => ({ ...object, order }))
       .filter((object) => object.key.startsWith(Prefix))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : b.at - a.at || b.order - a.order));
     const start = KeyMarker ? all.findIndex((object) => object.key === KeyMarker && object.version === VersionIdMarker) + 1 : 0;
-    const page = all.slice(start, start + pageSize);
+    const size = Math.min(pageSize, MaxKeys);
+    const page = all.slice(start, start + size);
     const entry = (object) => ({
       Key: object.key, VersionId: object.version, LastModified: object.at,
       IsLatest: all.find((other) => other.key === object.key).version === object.version,
     });
-    const more = start + pageSize < all.length;
+    const more = start + size < all.length;
     return {
       Versions: page.filter((object) => !object.marker).map(entry),
       DeleteMarkers: page.filter((object) => object.marker).map(entry),

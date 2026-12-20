@@ -238,8 +238,9 @@ doesn't undo either, and whatever is locked stays billed until its date.
 - **It's bounded by the quota.** A host can't lock more than the account can hold, and an account
   that fills up turns read-only.
 - **It's watched for.** The nightly check also reads the lock date of every version written since
-  the night before, and of ten older ones in each thousand. A date more than a day beyond its write
-  time plus the chosen period means somebody pushed it out, and is told like a changed default. So is
+  the night before, and of one older version in each page of a hundred (up to ten in a small bucket).
+  A date more than a day beyond its write time plus the chosen period means somebody pushed it out,
+  and is told like a changed default. So is
   a new version locked for less, which means the default was changed and perhaps put back.
 - **The way out is a new account.** Since nothing shortens a compliance lock, a poisoned account
   is replaced rather than repaired: the service makes a fresh one, the host backs up into it, and

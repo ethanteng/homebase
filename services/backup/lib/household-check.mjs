@@ -21,11 +21,12 @@ const DAY = 24 * HOUR;
 const AT_ONCE = 3;
 /** What a go needs left of a call to be worth starting: a key made and waited for, and a page. */
 const GO_NEEDS = 30_000;
-/** A page is a thousand versions, and at worst a request for each. */
+/** At most four waves of retention requests per page, so even slow requests can make progress. */
+const PAGE_SIZE = 100;
 const PAGE_NEEDS = 15_000;
 const LOCKS_AT_ONCE = 30;
-/** Older versions looked at from each page, picked afresh every night: one in a hundred of a big bucket. */
-const SAMPLE = 10;
+/** One older version per page in a big bucket, or up to ten if the whole bucket fits on a page. */
+const SMALL_BUCKET_SAMPLE = 10;
 /**
  * How far a lock may be from where it should end. A version's time and its lock's are set moments
  * apart, or as long as a slow upload takes. Nobody gains anything by moving a lock less than a day.
@@ -145,9 +146,9 @@ async function lookForHidden(db, s3, household, now) {
  * older versions. Answers with the progress so far, what's been found and where to go on from.
  */
 async function readLocks(s3, bucket, progress, { since, now }) {
-  const { versions, next } = await versionsPage(s3, bucket, { from: progress.from });
+  const { versions, next } = await versionsPage(s3, bucket, { from: progress.from, maxKeys: PAGE_SIZE });
   const fresh = new Set(versions.filter((version) => !since || version.LastModified >= since));
-  const older = sample(versions.filter((version) => !fresh.has(version)), SAMPLE);
+  const older = sample(versions.filter((version) => !fresh.has(version)), progress.from || next ? 1 : SMALL_BUCKET_SAMPLE);
   const found = { long: 0, longFresh: 0, short: 0, ...progress.found };
   await eachOf([...fresh, ...older], LOCKS_AT_ONCE, async (version) => {
     const lock = await lockOn(s3, bucket, version);

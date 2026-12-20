@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { at, backUp, quietly, result, withHouseholds } from "./nights.mjs";
 import { ListBucketsCommand } from "@aws-sdk/client-s3";
 import { before, withKeys } from "../lib/checks.mjs";
+import { checkHouseholds } from "../lib/household-check.mjs";
 import { LOCK_DAYS } from "../lib/protection.mjs";
 
 const checks = async (db) => (await db.query("select * from checks where household_id is not null order by id")).rows;
@@ -240,6 +241,37 @@ test("a call that runs out of time leaves the rest to the next, until every hous
     assert.ok(calls > 1, "it took more than one call");
     assert.deepEqual(inbox, [], "and not finishing in one isn't trouble");
   }, { pageSize: 20, onCall });
+});
+
+test("slow retention reads still advance the first check through a large bucket", async (t) => {
+  let retentionReads = 0;
+  const onCall = (name) => {
+    if (name === "GetObjectRetention" && retentionReads++ % 30 === 0) {
+      t.mock.timers.setTime(Date.now() + 2_000);
+    }
+  };
+  await withHouseholds(1, async ({ db, idrive, households: [{ bucket }] }) => {
+    for (let index = 0; index < 1_000; index += 1) {
+      idrive.write(bucket, `data/version-${index}`, { at: at(-1) });
+    }
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const go = async (minute) => {
+      const deadline = Date.now() + 50_000;
+      await checkHouseholds(db, idrive, { now: at(0, minute), until: deadline });
+      assert.ok(Date.now() <= deadline, "each call stays within its budget");
+      return (await checks(db))[0];
+    };
+
+    let check = await go(0);
+    assert.equal(check.finished_night, null);
+    assert.ok(check.progress.from, "a complete page was saved");
+    assert.ok(retentionReads < 1_000, "the first call didn't have to check a thousand versions at once");
+    for (let minute = 1; !check.finished_night && minute < 10; minute += 1) {
+      check = await go(minute);
+    }
+    assert.equal(check.finished_night, "2026-12-20");
+    assert.equal(retentionReads, bucket.objects.length, "every version was checked once");
+  }, { onCall });
 });
 
 test("one household failing stops no other, and after a second night of it the operator is told", async () => {

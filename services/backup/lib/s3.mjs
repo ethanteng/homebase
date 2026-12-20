@@ -77,9 +77,9 @@ export async function untilWorks(probe, { timeout = 15_000, every = 1_000 } = {}
  * A page of everything a bucket holds, old versions and delete markers included, from where the last
  * page stopped. `next` is where this one did, or null at the end.
  */
-export async function versionsPage(s3, bucket, { prefix, from } = {}) {
+export async function versionsPage(s3, bucket, { prefix, from, maxKeys } = {}) {
   const page = await s3.send(new ListObjectVersionsCommand({
-    Bucket: bucket, Prefix: prefix, KeyMarker: from?.key, VersionIdMarker: from?.version,
+    Bucket: bucket, Prefix: prefix, KeyMarker: from?.key, VersionIdMarker: from?.version, MaxKeys: maxKeys,
   }));
   const next = page.IsTruncated ? { key: page.NextKeyMarker, version: page.NextVersionIdMarker } : null;
   // A store that says there's more but not where would be asked for the same page for ever.
