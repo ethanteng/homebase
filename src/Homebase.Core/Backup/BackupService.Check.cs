@@ -137,7 +137,11 @@ public sealed partial class BackupService
                 var nothing = new BackupCheck { Started = started, Message = "There's no backup to check yet." };
                 var opened = await restic.RunAsync(["--no-lock", "cat", "config"], _policy.OpenLimit, cancellationToken);
                 if (opened.NoRepository)
-                    return HasBackedUpTo(restic.Repository) ? new BackupCheck { Started = started, Passed = false, Message = Missing } : nothing;
+                {
+                    if (!HasBackedUpTo(restic.Repository)) return nothing;
+                    InvalidateMissingRepository(restic.Repository);
+                    return new BackupCheck { Started = started, Passed = false, Message = Missing };
+                }
                 if (!opened.Succeeded) return Failed(started, opened, "open the backup", _policy.OpenLimit);
                 var snapshots = await SnapshotsAsync(restic, cancellationToken);
                 if (snapshots.Count == 0) return nothing;

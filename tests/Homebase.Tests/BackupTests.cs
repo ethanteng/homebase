@@ -641,6 +641,12 @@ public sealed class BackupTests : IDisposable
 
         // As storage answers once everything in it has been hidden: there's no repository there.
         Directory.Move(Repository, Repository + "-hidden");
+        var check = await backups.CheckAsync(CancellationToken.None);
+        Assert.False(check.Passed);
+        Assert.Contains("missing from the storage", check.Message);
+        // The check alone must stop mail removal, including after a restart.
+        Assert.Null(backups.ForMail().LastComplete);
+        Assert.Null(Backups().ForMail().LastComplete);
         // Every night, and after a restart, not only the first time it's noticed.
         foreach (var again in new[] { backups, Backups(), Backups() })
         {
@@ -652,15 +658,68 @@ public sealed class BackupTests : IDisposable
             // No mail may be taken off a provider's server because of a backup that's gone.
             Assert.Null(again.ForMail().LastComplete);
         }
-        var check = await backups.CheckAsync(CancellationToken.None);
-        Assert.False(check.Passed);
-        Assert.Contains("missing from the storage", check.Message);
-
         // Brought back, it goes on from where it was.
         Directory.Move(Repository + "-hidden", Repository);
         Assert.Equal(BackupOutcome.Succeeded, (await backups.RunAsync(CancellationToken.None)).LastOutcome);
         Assert.NotNull(backups.ForMail().LastComplete);
         Assert.Equal(2, (await backups.SnapshotsAsync(CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task A_backup_finishing_during_a_check_that_found_it_missing_cant_make_mail_safe_again()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var marks = Directory.CreateDirectory(Path.Combine(_temporary, "marks")).FullName;
+        var restic = FakeRestic($$"""
+            case "$command" in
+              cat) [ -f '{{marks}}/missing' ] && exit 10 ;;
+              backup)
+                if [ -f '{{marks}}/pause' ]; then
+                  touch '{{marks}}/running'
+                  while [ ! -f '{{marks}}/finish' ]; do sleep 0.1; done
+                fi ;;
+            esac
+            exit 0
+            """);
+        var backups = Backups(restic: restic);
+        await backups.RunAsync(CancellationToken.None);
+        Assert.NotNull(backups.ForMail().LastComplete);
+
+        File.WriteAllText(Path.Combine(marks, "pause"), "");
+        using var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var running = backups.RunAsync(stopping.Token);
+        try
+        {
+            await Until(() => File.Exists(Path.Combine(marks, "running")));
+            File.WriteAllText(Path.Combine(marks, "missing"), "");
+            Assert.False((await backups.CheckAsync(stopping.Token)).Passed);
+            Assert.Null(backups.ForMail().LastComplete);
+        }
+        finally
+        {
+            File.WriteAllText(Path.Combine(marks, "finish"), "");
+        }
+        await running;
+        Assert.Null(backups.ForMail().LastComplete);
+
+        File.Delete(Path.Combine(marks, "missing"));
+        Assert.Equal(BackupOutcome.Succeeded, (await backups.RunAsync(CancellationToken.None)).LastOutcome);
+        Assert.NotNull(backups.ForMail().LastComplete);
+    }
+
+    [Fact]
+    public async Task Checking_a_missing_repository_doesnt_invalidate_a_complete_backup_somewhere_else()
+    {
+        var backups = Backups();
+        await backups.RunAsync(CancellationToken.None);
+        var elsewhere = Backups(target: new BackupTarget(Path.Combine(_temporary, "elsewhere"), Password));
+        await elsewhere.RunAsync(CancellationToken.None);
+        var complete = elsewhere.ForMail().LastComplete;
+        Assert.NotNull(complete);
+
+        Directory.Move(Repository, Repository + "-hidden");
+        Assert.False((await backups.CheckAsync(CancellationToken.None)).Passed);
+        Assert.Equal(complete, elsewhere.ForMail().LastComplete);
     }
 
     [Fact]

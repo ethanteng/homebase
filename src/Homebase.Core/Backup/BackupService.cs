@@ -127,6 +127,10 @@ public sealed partial class BackupService
     // them. A backup adding to the repository needs neither, and goes on beside a restore.
     private readonly SemaphoreSlim _maintenance = new(1, 1);
     private readonly Lock _repositories = new();
+    // A check may find the repository missing while a backup is still running. Keep that
+    // observation through the backup's final status write, even if restic reported success.
+    private readonly Lock _status = new();
+    private readonly HashSet<string> _missingDuringBackup = [];
     private volatile bool _running;
 
     public BackupService(
@@ -198,6 +202,21 @@ public sealed partial class BackupService
         HashSet<string> known = [.. (_database.Setting(RepositoriesKey) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)];
         if (Load().CompleteIn is { } complete) known.Add(complete);
         return known;
+    }
+
+    private static BackupStatus WithoutCompleteIn(BackupStatus status, string fingerprint) =>
+        status.CompleteIn == fingerprint ? status with { LastComplete = null, CompleteIn = null } : status;
+
+    private void InvalidateMissingRepository(string repository)
+    {
+        RememberRepository(repository);
+        var fingerprint = Fingerprint(repository)!;
+        lock (_status)
+        {
+            _missingDuringBackup.Add(fingerprint);
+            var status = Load();
+            Save(WithoutCompleteIn(status, fingerprint));
+        }
     }
 
     /// <summary>Starts a backup in the background unless one is running. Says whether it started one.</summary>
@@ -282,9 +301,14 @@ public sealed partial class BackupService
         _running = true;
         try
         {
-            var previous = Load();
             var started = _time.GetUtcNow();
-            Save(previous with { LastStarted = started });
+            BackupStatus previous;
+            lock (_status)
+            {
+                _missingDuringBackup.Clear();
+                previous = Load();
+                Save(previous with { LastStarted = started });
+            }
             _logger.LogInformation("Backing up to {Repository}", _target()?.Repository);
             BackupStatus finished;
             try { finished = await BackUpAsync(previous with { LastStarted = started }, cancellationToken); }
@@ -313,7 +337,12 @@ public sealed partial class BackupService
                 finished = previous with { LastStarted = started, LastOutcome = BackupOutcome.Failed, Message = error.Message };
             }
             finished = finished with { LastFinished = _time.GetUtcNow() };
-            Save(finished);
+            lock (_status)
+            {
+                if (finished.CompleteIn is { } complete && _missingDuringBackup.Contains(complete))
+                    finished = WithoutCompleteIn(finished, complete);
+                Save(finished);
+            }
             _logger.LogInformation("Backup finished: {Outcome}. {Message}", finished.LastOutcome, finished.Message);
             return Status;
         }
@@ -346,7 +375,7 @@ public sealed partial class BackupService
                 // Nothing counts as backed up there any more, so no mail is taken off a provider's server on the
                 // strength of a backup that's gone. That forgets where it was, so it's noted here first.
                 RememberRepository(restic.Repository);
-                return status with { LastOutcome = BackupOutcome.Failed, Message = Missing, LastComplete = null, CompleteIn = null };
+                return WithoutCompleteIn(status, Fingerprint(restic.Repository)!) with { LastOutcome = BackupOutcome.Failed, Message = Missing };
             }
             var made = await restic.RunAsync(["init"], _policy.OpenLimit, cancellationToken);
             if (!made.Succeeded) return Failure(status, made, "make the backup", _policy.OpenLimit);
