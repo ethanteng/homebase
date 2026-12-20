@@ -37,18 +37,23 @@ export const expiresOn = (hiddenAt) => day(new Date(hiddenAt).getTime() + EXPIRE
  * Writes down something for the operator. `said` is what makes it news: said differently, it's told
  * again. `detail` is told with it but changes from night to night, like a count. `again` says it has
  * happened afresh, which is told again too, once a night. `lastsUntil` is for what goes on until
- * then whether or not it's found again, and is told again when it's later than before.
+ * then whether or not it's found again, and is told again when it's later than before. A rising
+ * `severity` count or becoming `critical` also makes it news.
  */
-export async function raise(db, { household = null, kind, said, detail = null, again = false, lastsUntil = null }, now) {
+export async function raise(db, { household = null, kind, said, detail = null, again = false, lastsUntil = null, severity = null, critical = false }, now) {
   await db.query(
-    `insert into alerts (household_id, kind, said, detail, first_at, last_at, lasts_until) values ($1, $2, $3, $4, $5, $5, $6)
+    `insert into alerts (household_id, kind, said, detail, first_at, last_at, lasts_until, severity, critical)
+     values ($1, $2, $3, $4, $5, $5, $6, $9, $10)
      on conflict (coalesce(household_id::text, ''), kind) where cleared_at is null do update set
        untold = alerts.untold or alerts.said <> excluded.said
          or coalesce(excluded.lasts_until > alerts.lasts_until, false)
+         or coalesce(excluded.severity > alerts.severity, excluded.severity is not null)
+         or (excluded.critical and not alerts.critical)
          or ($7 and alerts.told_at < $8),
        said = excluded.said, detail = excluded.detail, last_at = excluded.last_at,
+       severity = excluded.severity, critical = excluded.critical,
        lasts_until = greatest(alerts.lasts_until, excluded.lasts_until)`,
-    [household, kind, said, detail, now, lastsUntil, again, new Date(now.toISOString().slice(0, 10))]);
+    [household, kind, said, detail, now, lastsUntil, again, new Date(now.toISOString().slice(0, 10)), severity, critical]);
 }
 
 /** Ends whichever of these kinds haven't been found since `since`, so finding one again is news. */

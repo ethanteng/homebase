@@ -137,6 +137,8 @@ async function lookForHidden(db, s3, household, now) {
       kind: "snapshots",
       said: "Snapshots its host would have kept are hidden.",
       detail: `${missing.length} of them, with ${shown} still there. ${expires(Math.min(...missing.map((one) => one.hiddenAt)))}`,
+      severity: missing.length,
+      critical: shown === 0,
     }, now);
   }
 }

@@ -188,6 +188,13 @@ export const migrations = [
       create unique index alerts_open on alerts (coalesce(household_id::text, ''), kind) where cleared_at is null;
     `,
   },
+  {
+    name: "009_alert_severity",
+    sql: `
+      -- How much of a problem was found on the last night, so it can be told again if it worsens.
+      alter table alerts add column severity integer, add column critical boolean not null default false;
+    `,
+  },
 ];
 
 // Any number will do, as long as nothing else in the database takes the same advisory lock.

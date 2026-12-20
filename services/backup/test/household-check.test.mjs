@@ -192,6 +192,45 @@ test("snapshots hidden beyond what tidying leaves are told, and an untouched or 
   });
 });
 
+test("snapshot loss is told again when it grows, but not on unchanged or improving nights", async () => {
+  await withHouseholds(1, async ({ idrive, households: [{ bucket }], call, inbox }) => {
+    idrive.hide(bucket, "snapshots/1000", { at: at(0) });
+    await call(at(0));
+    assert.equal(inbox.length, 1);
+    assert.match(inbox[0].text, /1 of them, with 30 still there/);
+
+    await call(at(1));
+    assert.equal(inbox.length, 1);
+
+    idrive.hide(bucket, "snapshots/999", { at: at(2) });
+    await call(at(2));
+    assert.equal(inbox.length, 2);
+    assert.match(inbox[1].text, /A repeat[^]*2 of them, with 29 still there/);
+
+    // Restore one snapshot, leaving an alert open.
+    bucket.objects = bucket.objects.filter((object) => !(object.key === "snapshots/999" && object.marker));
+    await call(at(3));
+    assert.equal(inbox.length, 2);
+
+    for (const { key } of bucket.objects.filter((object) => object.key.startsWith("snapshots/") && !object.marker && !["snapshots/1000", "snapshots/970"].includes(object.key))) {
+      idrive.hide(bucket, key, { at: at(4) });
+    }
+    await call(at(4));
+    assert.equal(inbox.length, 3);
+    assert.match(inbox[2].text, /30 of them, with 1 still there/);
+
+    // Older hidden snapshots can expire at the same time as the last visible snapshot is hidden.
+    bucket.objects = bucket.objects.filter((object) => !["snapshots/999", "snapshots/998"].includes(object.key));
+    idrive.hide(bucket, "snapshots/970", { at: at(5) });
+    await call(at(5));
+    assert.equal(inbox.length, 4);
+    assert.match(inbox[3].text, /29 of them, with 0 still there/);
+
+    await call(at(6));
+    assert.equal(inbox.length, 4);
+  });
+});
+
 test("a check cut short goes on from the page it had got to, and forgets nothing it had found", async () => {
   await withHouseholds(1, async ({ db, idrive, households: [{ bucket }], call, inbox }) => {
     idrive.write(bucket, "a-first", { at: at(-1), ...until("2030-01-01T00:00:00Z") });
