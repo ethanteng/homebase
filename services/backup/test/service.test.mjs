@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkHealth } from "../lib/health.mjs";
+import { alertEmail } from "../lib/alerts.mjs";
 import { freshDatabase } from "./database.mjs";
 import { fromVercelCron } from "../lib/cron.mjs";
 import { GET as health } from "../api/health.js";
@@ -36,6 +37,25 @@ test("set up, answering and with its tables up to date, health is ready, and nev
     assert.equal(said.tables, "current");
     const text = JSON.stringify(said);
     for (const secret of Object.values(everything)) assert.ok(!text.includes(secret));
+  } finally {
+    await db.close();
+  }
+});
+
+test("health and alert delivery agree about whitespace-only email settings", async () => {
+  const db = await freshDatabase();
+  try {
+    for (const [missing, flag] of [["MAILTRAP_TOKEN", "mailtrapToken"], ["ALERT_EMAIL_TO", "alertAddress"]]) {
+      const env = { ...everything, [missing]: " \t " };
+      const said = await checkHealth(env, db);
+      assert.equal(said.configured[flag], false);
+      assert.equal(said.ready, false);
+      assert.equal(alertEmail(env), null);
+    }
+    const env = { ...everything, MAILTRAP_TOKEN: " mailtrap-value ", ALERT_EMAIL_TO: " operator@example.com " };
+    assert.equal((await checkHealth(env, db)).ready, true);
+    assert.equal(alertEmail(env).token, "mailtrap-value");
+    assert.equal(alertEmail(env).to, "operator@example.com");
   } finally {
     await db.close();
   }

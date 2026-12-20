@@ -1,4 +1,5 @@
 import { ready } from "./db.mjs";
+import { alertEmailCredentials } from "./alerts.mjs";
 
 // Whether the service is set up, for whoever is setting it up: which of what it needs is in place,
 // whether its database answers, and whether its tables are up to date. It's open to anybody, so it
@@ -10,14 +11,15 @@ import { ready } from "./db.mjs";
  * @param {{ deadline?: number }} [options] how long each look at the database may take, in milliseconds.
  */
 export async function checkHealth(env, db, { deadline = 8_000 } = {}) {
+  const { token, to } = alertEmailCredentials(env);
   const configured = {
     resellerToken: Boolean(env.IDRIVE_RESELLER_TOKEN),
     operatorToken: Boolean(env.OPERATOR_TOKEN),
     cronSecret: Boolean(env.CRON_SECRET),
     database: Boolean(db),
     // Without both, the nightly checks have nobody to tell (alerts.mjs).
-    mailtrapToken: Boolean(env.MAILTRAP_TOKEN),
-    alertAddress: Boolean(env.ALERT_EMAIL_TO),
+    mailtrapToken: Boolean(token),
+    alertAddress: Boolean(to),
   };
   let database = "not set up";
   let tables = null;

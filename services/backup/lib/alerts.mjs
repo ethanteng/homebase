@@ -65,11 +65,16 @@ export async function clear(db, { household = null, kinds, since }, now) {
     [household, kinds, since, now]);
 }
 
+const text = (value) => (typeof value === "string" ? value.trim() : "");
+
+/** The required alert email settings, normalized for both delivery and health checks. */
+export function alertEmailCredentials(env) {
+  return { token: text(env.MAILTRAP_TOKEN), to: text(env.ALERT_EMAIL_TO) };
+}
+
 /** Where alerts go, from the environment, or null until both the address and the token are there. */
 export function alertEmail(env) {
-  const text = (value) => (typeof value === "string" ? value.trim() : "");
-  const token = text(env.MAILTRAP_TOKEN);
-  const to = text(env.ALERT_EMAIL_TO);
+  const { token, to } = alertEmailCredentials(env);
   if (!token || !to) return null;
   const inbox = text(env.MAILTRAP_INBOX_ID);
   return {
