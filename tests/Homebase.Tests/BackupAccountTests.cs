@@ -335,6 +335,25 @@ public sealed class BackupAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task A_recovery_with_no_backup_to_try_the_password_on_leaves_the_host_as_it_was()
+    {
+        // Wiped, or never made: either way nothing has shown the password is right, and confirming
+        // would shut out the household's other computers.
+        var service = new FakeBackupService { Recovery = "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF" };
+        var account = Account(service);
+
+        var missing = await Assert.ThrowsAsync<LibraryException>(() =>
+            account.RecoverAsync(service.Recovery, "password", null, _ => Task.FromResult<bool?>(null), CancellationToken.None));
+
+        Assert.Equal("unavailable", missing.Code);
+        Assert.Contains("no backup in this household’s storage", missing.Message);
+        Assert.False(account.Joined);
+        Assert.Equal((0, 1), (service.Confirmed, service.Abandoned));
+        // The same kit works once the backup has been brought back.
+        Assert.True((await account.RecoverAsync(service.Recovery, "password", null, _ => Task.FromResult<bool?>(true), CancellationToken.None)).Joined);
+    }
+
+    [Fact]
     public async Task A_recovery_that_cant_confirm_withdraws_and_leaves_the_host_as_it_was()
     {
         var service = new FakeBackupService { Recovery = "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF", ConfirmFails = true };
