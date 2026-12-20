@@ -18,9 +18,12 @@ public sealed record NoteShare(
     /// It as something in the files of whoever has it, or null when it's only in Notes. The folder of all of an app's notes is
     /// shared as a notebook for the notes straight in it, and not for everything it holds.
     /// </summary>
-    internal SharedFile? InFiles => Files && (Kind != NoteShareKind.Notebook
-        || !Notes.NotesService.Areas.Any(area => area.Folder.Equals(Path, StringComparison.OrdinalIgnoreCase)))
+    internal SharedFile? InFiles => Files && !IsPartOfFolder(Kind, Path)
         ? new SharedFile(Id, OwnerId, PersonId, Path, Access, Seen, Kind) : null;
+
+    /// <summary>Whether it's only the notes straight in a folder that are shared, and not the folder with everything in it.</summary>
+    internal static bool IsPartOfFolder(NoteShareKind kind, string path) => kind == NoteShareKind.Notebook
+        && Notes.NotesService.Areas.Any(area => area.Folder.Equals(path, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>What somebody has made of a note or a list that's another person's, which is theirs alone.</summary>
@@ -51,7 +54,8 @@ public sealed class NoteShares(ControlDatabase database)
     /// <summary>
     /// Shares something with somebody, or changes what they can do with it. It's new to them only the first time: being
     /// able to do more or less with it doesn't make it another. Nor does being notes: a folder that was shared as files before
-    /// there was a note in it is the same share, by the address they have for it, and in their files still.
+    /// there was a note in it is the same share, by the address they have for it, and in their files still. The folder of all
+    /// of an app's notes isn't the same thing as the notes straight in it, and can be shared as both.
     /// </summary>
     /// <param name="seen">Whether they know of it already, having made it themselves.</param>
     /// <param name="files">Whether it's shared from My files. Once it has been it stays in theirs, wherever it's changed from.</param>
@@ -62,7 +66,7 @@ public sealed class NoteShares(ControlDatabase database)
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var now = Sql.Time(DateTimeOffset.UtcNow);
-        var (was, since, looked) = Sql.Rows(connection, transaction,
+        var (was, since, looked) = NoteShare.IsPartOfFolder(kind, path) ? default : Sql.Rows(connection, transaction,
             "SELECT id, created_at, seen_at FROM file_shares WHERE owner_id = $owner AND person_id = $person AND path = $path",
             row => ((string?)row.GetString(0), row.GetString(1), row.IsDBNull(2) ? null : row.GetString(2)),
             ("$owner", ownerId), ("$person", personId), ("$path", path)).FirstOrDefault();

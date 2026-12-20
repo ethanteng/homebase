@@ -582,6 +582,28 @@ public sealed class FileSharesTests : IAsyncLifetime
         Assert.Empty(await NotesOf(_theo));
     }
 
+    [Fact]
+    public async Task All_of_an_apps_notes_shared_as_a_folder_stays_so_when_the_notes_straight_in_it_are_shared_too()
+    {
+        Put("priya", "Notion/Loose.html", "<h1>Loose</h1>");
+        Put("priya", "Notion/Trip/Ticket.txt", "seat 4");
+        await Read(await ShareAsync(_priya, "sam", "edit", "Notion"));
+        var address = Text(Assert.Single(await Shared(_sam)), "path");
+        Task<HttpResponseMessage> FromNotes(string? access) => _priya.PutAsJsonAsync("/api/notes/people?path=Notion", new { person = Id("sam"), access });
+        await Read(await FromNotes("view"));
+        Assert.Equal(["Loose"], await NotesOf(_sam));
+        // One is the folder with all that's in it, and the other isn't, so each is as it was shared and is stopped by itself.
+        var folder = Assert.Single(await Shared(_sam));
+        Assert.Equal((address, "edit"), (Text(folder, "path"), Text(folder, "access")));
+        Assert.Equal("seat 4", await _sam.GetStringAsync($"/api/files/download?path={Query($"{address}/Trip/Ticket.txt")}"));
+        await Read(await FromNotes(null));
+        Assert.Equal(address, Text(Assert.Single(await Shared(_sam)), "path"));
+        await Read(await FromNotes("view"));
+        await Read(await ShareAsync(_priya, "sam", null, "Notion"));
+        Assert.Empty(await Shared(_sam));
+        Assert.Equal(["Loose"], await NotesOf(_sam));
+    }
+
     [Theory]
     [InlineData("Home", "Home/Trip")]
     [InlineData("", "Trip")]
