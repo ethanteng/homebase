@@ -8,11 +8,10 @@
 
 import { GetObjectRetentionCommand, ListBucketsCommand } from "@aws-sdk/client-s3";
 import { clear, day, expiresOn, raise } from "./alerts.mjs";
-import { before, claimCheck, eachOf, failCheck, finishCheck, leaveCheck, nightOf, saveCheck } from "./checks.mjs";
-import { freshKey, removeKeysNamed } from "./idrive.mjs";
+import { claimCheck, eachOf, failCheck, finishCheck, leaveCheck, nightOf, saveCheck, withKeys } from "./checks.mjs";
 import { inspectBucket, LOCK_DAYS, protectBucket } from "./protection.mjs";
 import { lookAtBackup } from "./restic.mjs";
-import { errorLabel, untilWorks, versionsPage } from "./s3.mjs";
+import { errorLabel, versionsPage } from "./s3.mjs";
 import { loadHousehold, problemIn } from "./setup.mjs";
 
 const HOUR = 3_600_000;
@@ -38,7 +37,7 @@ const FOUND_HERE = ["bucket", "config", "snapshots", "long locks", "short locks"
 /** Checks households until they're all done for tonight or time is short. One that fails stops no other. */
 export async function checkHouseholds(db, idrive, { now, until }) {
   await db.query(`insert into checks (id, household_id, added_at)
-    select id::text, id, ready_at from households where ready_at is not null on conflict do nothing`);
+    select id::text, id, $1 from households where ready_at is not null on conflict do nothing`, [now]);
   const done = { finished: 0, unfinished: 0, failed: 0 };
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     while (Date.now() + GO_NEEDS <= until) {
@@ -57,28 +56,15 @@ export async function checkHouseholds(db, idrive, { now, until }) {
 /** One go at a household, with a key of the service's own that's made for it and removed after it. */
 async function go(db, idrive, check, { now, until }) {
   const household = await loadHousehold(db, check.household_id);
-  const account = { email: household.account_email, storageDn: household.storage_dn };
-  const name = `check-${household.id}`;
   let start;
-  let problem;
   try {
-    start = await before(until, async () => {
-      const s3 = idrive.s3(household.storage_dn, await freshKey(idrive.reseller, account, name, { permissions: 2 }));
-      await untilWorks(() => s3.send(new ListBucketsCommand({})), idrive.patience);
-      return look(db, s3, household, check, { now, until });
-    });
+    // Not done until the key is gone, however the rest went.
+    start = await withKeys(idrive, { email: household.account_email, storageDn: household.storage_dn },
+      [{ name: `check-${household.id}`, options: { permissions: 2 }, probe: new ListBucketsCommand({}) }],
+      until, (s3) => look(db, s3, household, check, { now, until }));
   } catch (error) {
-    problem = error;
-  }
-  // Not done until the key is gone, however the rest went.
-  try {
-    await before(until + 4_000, () => removeKeysNamed(idrive.reseller, account, name));
-  } catch (error) {
-    problem ??= error;
-  }
-  if (problem) {
-    console.error(`Checking household ${household.id}: ${problemIn(problem)}`);
-    await failCheck(db, check, now, problemIn(problem)).catch(() => {});
+    console.error(`Checking household ${household.id}: ${problemIn(error)}`);
+    await failCheck(db, check, now, problemIn(error)).catch(() => {});
     return "failed";
   }
   if (!start) {

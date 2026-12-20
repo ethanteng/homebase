@@ -68,7 +68,7 @@ async function findStuck(db, now) {
     await raise(db, {
       household: check.household_id,
       kind: "unchecked",
-      said: `${check.household_id ? "Its bucket" : "Whether a host's key can destroy old versions"} isn't getting checked: ${check.problem ?? "each go was cut short"}`,
+      said: `${check.household_id ? "Its bucket" : "Whether a host's key can destroy old versions"} isn't getting checked: ${check.problem ?? "there hasn't been time to finish"}`,
       detail: check.finished_night ? `Last checked on ${day(check.finished_night)}.` : "It never has been.",
     }, now);
   }

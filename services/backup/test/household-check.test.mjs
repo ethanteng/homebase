@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { at, backUp, quietly, result, withHouseholds } from "./nights.mjs";
-import { before } from "../lib/checks.mjs";
+import { ListBucketsCommand } from "@aws-sdk/client-s3";
+import { before, withKeys } from "../lib/checks.mjs";
 import { LOCK_DAYS } from "../lib/protection.mjs";
 
 const checks = async (db) => (await db.query("select * from checks where household_id is not null order by id")).rows;
@@ -263,18 +264,86 @@ test("one household failing stops no other, and after a second night of it the o
   });
 });
 
-test("a key that can't be removed means the check isn't done, and the next go removes it", async () => {
-  await withHouseholds(1, async ({ db, idrive, households: [{ account }], call }) => {
-    idrive.failOnce("removeAccessKey");
-    // The deletion check removes keys too, and mustn't be the one that fails.
-    await db.query("update checks set finished_night = '2026-12-20' where id = 'deletion'");
-    await quietly(() => call(at(0)));
-    assert.deepEqual(account.keys.map((key) => key.name.slice(0, 6)), ["check-"]);
-    assert.equal((await checks(db))[0].finished_night, null);
+test("a check that gets a little further every night, or never gets its turn, is told after two nights too", async () => {
+  await withHouseholds(2, async ({ db, households: [slow, waiting], call, inbox }) => {
+    await call(at(0));
+    // Time enough to start nothing: neither is tried, so neither uses up its goes.
+    const none = { until: Date.now() + 1_000 };
+    await db.query("update checks set finished_night = '2026-12-30' where id = 'deletion'");
+    for (const night of [1, 2]) {
+      // As saving a page leaves it.
+      await db.query("update checks set tried_night = $2, tries = 0, progress = '{\"listed\": false}' where id = $1",
+        [slow.id, at(night).toISOString().slice(0, 10)]);
+      await call(at(night), none);
+      await call(at(night, 59), none);
+    }
+    assert.deepEqual(inbox, [], "there was still time on the second night");
 
-    await call(at(0, 6));
+    await call(at(3), none);
+    assert.equal(inbox.length, 1);
+    assert.equal(inbox[0].subject, "Uncloud Backup: a check isn't getting done (2)");
+    for (const { id } of [slow, waiting]) {
+      assert.match(inbox[0].text, new RegExp(`Household ${id}\nIts bucket isn't getting checked: there hasn't been time to finish\nLast checked on 20 December 2026\\.`));
+    }
+
+    await call(at(3, 1));
+    const { rows } = await db.query("select count(*)::int as open from alerts where cleared_at is null");
+    assert.equal(rows[0].open, 0, "over as soon as they're checked");
+  });
+});
+
+test("a household never yet checked has its two nights before anybody is told", async () => {
+  await withHouseholds(1, async ({ db, idrive, households: [{ id }], call, inbox }) => {
+    await db.query("update checks set finished_night = '2026-12-30' where id = 'deletion'");
+    idrive.users.delete(`household-${id}@uncloud.life`);
+    const night = (number) => quietly(async () => { for (let minute = 0; minute < 30; minute += 5) await call(at(number, minute)); });
+    await night(0);
+    assert.deepEqual(inbox, []);
+    await night(1);
+    assert.equal(inbox.length, 1);
+    assert.match(inbox[0].text, /It never has been\./);
+  });
+});
+
+test("a key iDrive was still making when time ran out is taken back once it turns up", async () => {
+  await withHouseholds(1, async ({ idrive, households: [{ account }] }) => {
+    const create = idrive.reseller.createAccessKey;
+    idrive.reseller.createAccessKey = async (options) => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return create(options);
+    };
+    let worked = false;
+    await assert.rejects(withKeys(idrive, { email: account.email, storageDn: "s3.or2.example" },
+      [{ name: "check-late", options: { permissions: 2 }, probe: new ListBucketsCommand({}) }],
+      Date.now() + 20, () => { worked = true; }), /ran out of time/);
+    assert.equal(idrive.count("createAccessKey"), 1, "it was made after all");
     assert.deepEqual(account.keys, []);
-    assert.equal((await checks(db))[0].finished_night, "2026-12-20");
+    assert.equal(worked, false);
+  });
+});
+
+test("a key that can't be removed at once is tried again, and while it's there the check isn't done", async () => {
+  await withHouseholds(1, async ({ db, idrive, households: [{ account }], call }) => {
+    // The deletion check removes keys too, and mustn't be the one that fails.
+    await db.query("update checks set finished_night = '2026-12-21' where id = 'deletion'");
+    await call(at(0));
+    idrive.failOnce("removeAccessKey");
+    await db.query("update checks set finished_night = null where household_id is not null");
+    assert.equal(result(await call(at(0, 1)), "household checks").finished, 1, "a passing fault costs nothing");
+    assert.deepEqual(account.keys, []);
+
+    const remove = idrive.reseller.removeAccessKey;
+    idrive.reseller.removeAccessKey = async () => { throw new Error("POST /remove_access_key answered 520"); };
+    await quietly(() => call(at(1)));
+    assert.deepEqual(account.keys.map((key) => key.name.slice(0, 6)), ["check-"]);
+    const [check] = await checks(db);
+    assert.equal(check.finished_night, "2026-12-20");
+    assert.match(check.problem, /answered 520/);
+
+    idrive.reseller.removeAccessKey = remove;
+    await call(at(1, 6));
+    assert.deepEqual(account.keys, []);
+    assert.equal((await checks(db))[0].finished_night, "2026-12-21");
   });
 });
 

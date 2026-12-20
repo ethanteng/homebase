@@ -217,8 +217,8 @@ test holds the two together.
 
 **What the operator is told** is an email for each of: a changed bucket, locks that are too long or too
 short, a hidden backup, a key that can destroy old versions, a household's setup that has failed
-three times and is still failing, and a check that hasn't been finished for two nights, since a watch
-that has stopped looks just like one with nothing to report. It names the household by its id. Something
+three times and is still failing, and a check that has gone two nights without being finished, whatever
+the reason, since a watch that has stopped looks just like one with nothing to report. It names the household by its id. Something
 new is told at once, and so is something that has got worse or happened again the next night. Something
 that only goes on is told again once a week. Either way, a repeat says so, and when it was first sent.
 Something hidden is told with the day it's cleared for good, which is how long there is to roll back.
@@ -487,8 +487,10 @@ this is what's not yet *done*.
   whose lock had run out, which is most of a backup. `disable_delete_version` now stops it.
 - [ ] **New keys for hosts that joined before 20 December 2026**, in case it doesn't for theirs.
 - [x] **Never start a new backup over one that's gone missing** ("The host").
-- [x] **The nightly protection check** ("What the service watches"). Built, and still to be tried
-  against iDrive itself: `services/backup/scripts/try-nightly.mjs`.
+- [x] **The nightly protection check** ("What the service watches"). Run against iDrive itself on
+  20 December 2026 (`services/backup/scripts/try-nightly.mjs`): a quiet night raised nothing, and after
+  a host's key had changed its bucket, pushed out a lock and hidden its backup, each was noticed and
+  the bucket put right.
 - [x] **Somewhere for alerts to go.** An email to the operator, once `MAILTRAP_TOKEN` and
   `ALERT_EMAIL_TO` are set on the uncloud-backup project.
 - [x] **Send iDrive our questions**, and write their answers in.

@@ -3,6 +3,9 @@
 // is held while a call is at it, writes down how far it has got, and is picked up from there by the
 // next. One that fails is tried again a few minutes later, and gets in no other's way.
 
+import { setTimeout as wait } from "node:timers/promises";
+import { freshKey, removeKeysNamed } from "./idrive.mjs";
+import { untilWorks } from "./s3.mjs";
 import { LEASE_SECONDS } from "./setup.mjs";
 
 /** How many goes in a row may get nowhere before a check is left for the next night. */
@@ -34,7 +37,7 @@ export async function claimCheck(db, now, { own = false } = {}) {
 
 /** Writes down how far a check has got, if it's still this call's. */
 export async function saveCheck(db, check, progress) {
-  await held(db, check, "progress = $3::jsonb, tries = 0", [JSON.stringify(progress)]);
+  await held(db, check, "progress = $3::jsonb, tries = 0, problem = null", [JSON.stringify(progress)]);
   return progress;
 }
 
@@ -63,15 +66,65 @@ async function held(db, check, changes, values) {
   if (!rows.length) throw new Error("Another call has taken this check over.");
 }
 
-/** The checks, the service's own included, that have got nowhere tonight and didn't finish last night either. */
+/**
+ * The checks, the service's own included, that have gone two nights without being finished. Tonight
+ * counts as one once its goes are used up. Before that there's still time, so only the two nights
+ * before it do: that's what catches a check that gets a little further every night, or never gets its
+ * turn, and so never uses up its goes. One that has never been finished counts from when it was added.
+ */
 export async function uncheckedSince(db, now) {
-  const lastNight = nightOf(new Date(now.getTime() - 86_400_000));
+  const nightsAgo = (nights) => nightOf(new Date(now.getTime() - nights * 86_400_000));
   const { rows } = await db.query(
-    `select * from checks
-     where tried_night = $1 and tries >= $2 and finished_night is distinct from $1
-       and (lease is null or lease_until <= $3) and coalesce(finished_night, '') < $4`,
-    [nightOf(now), TRIES, now, lastNight]);
+    `select * from (
+       select *, coalesce(finished_night, to_char((added_at at time zone 'UTC') - interval '1 day', 'YYYY-MM-DD')) as last_night
+       from checks) as check_nights
+     where last_night <= $5
+       or (last_night <= $4 and tried_night = $1 and tries >= $2 and (lease is null or lease_until <= $3))`,
+    [nightOf(now), TRIES, now, nightsAgo(2), nightsAgo(3)]);
   return rows;
+}
+
+/**
+ * Lends `work` keys of the service's own to a bucket's account, and takes them back however it went.
+ * `wanted` is each key's name, options and a request that works once the key does; `work` gets a
+ * client for each. Time running out stops the waiting but not iDrive, which can still be making a key,
+ * so taking them back waits for that first: otherwise the key would turn up after it had looked.
+ */
+export async function withKeys(idrive, { email, storageDn }, wanted, until, work) {
+  const account = { email, storageDn };
+  const making = [];
+  let result;
+  let problem;
+  try {
+    result = await before(until, async () => {
+      const clients = await Promise.all(wanted.map(async ({ name, options, probe }) => {
+        const key = freshKey(idrive.reseller, account, name, options);
+        making.push(key);
+        const s3 = idrive.s3(storageDn, await key);
+        await untilWorks(() => s3.send(probe), idrive.patience);
+        return s3;
+      }));
+      // Given up on while the keys were being made, so they're on their way out again.
+      if (Date.now() >= until) throw new Error("It ran out of time.");
+      return work(...clients);
+    });
+  } catch (error) {
+    problem = error;
+  }
+  // It goes on past its own time if it has to, for as long as the function is there. iDrive has answered
+  // a removal with a 520 and been fine a moment later, which isn't worth doing the whole check again for.
+  try {
+    await before(until + 4_000, async () => {
+      await Promise.allSettled(making);
+      for (const { name } of wanted) {
+        await upTo(3, idrive.patience.every, () => removeKeysNamed(idrive.reseller, account, name));
+      }
+    });
+  } catch (error) {
+    problem ??= error;
+  }
+  if (problem) throw problem;
+  return result;
 }
 
 /** Waits for `work` until `deadline`, and no longer: a store that has gone quiet mustn't hold the rest up. */
@@ -86,6 +139,18 @@ export async function before(deadline, work) {
     ]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Tries `work` so many times, a moment apart. */
+async function upTo(times, every, work) {
+  for (let tried = 1; ; tried += 1) {
+    try {
+      return await work();
+    } catch (error) {
+      if (tried === times) throw error;
+      await wait(every);
+    }
   }
 }
 

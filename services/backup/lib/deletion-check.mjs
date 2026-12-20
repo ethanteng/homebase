@@ -6,9 +6,8 @@
 import { DeleteObjectCommand, DeleteObjectsCommand, ListBucketsCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import { setTimeout as wait } from "node:timers/promises";
 import { clear, raise } from "./alerts.mjs";
-import { before, claimCheck, failCheck, finishCheck, leaveCheck, saveCheck } from "./checks.mjs";
-import { freshKey, removeKeysNamed } from "./idrive.mjs";
-import { errorLabel, untilWorks, versionsUnder } from "./s3.mjs";
+import { before, claimCheck, failCheck, finishCheck, leaveCheck, saveCheck, withKeys } from "./checks.mjs";
+import { errorLabel, versionsUnder } from "./s3.mjs";
 import { hasStorage, makeStorage, problemIn } from "./setup.mjs";
 
 /** Two keys made and waited for, locks of ten seconds run out, and what's left counted. */
@@ -25,7 +24,8 @@ export async function checkDeletion(db, idrive, { now, until }) {
       await leaveCheck(db, check);
       return { result: "unfinished" };
     }
-    const { destroyed, of } = await withKeys(idrive, storage, until, (keys) => tryDestroying(keys, storage.bucket, idrive.briefly));
+    const { destroyed, of } = await withKeys(idrive, { email: storage.account_email, storageDn: storage.storage_dn },
+      keysFor(storage), until, (host, control) => tryDestroying({ host, control }, storage.bucket, idrive.briefly));
     if (destroyed) {
       await raise(db, {
         kind: "deletion",
@@ -59,45 +59,22 @@ async function ownStorage(db, idrive, check, until) {
   });
 }
 
-/** Two keys for as long as `work` takes: one as a host's is made, and one without the option. */
-async function withKeys(idrive, storage, until, work) {
-  const account = { email: storage.account_email, storageDn: storage.storage_dn };
-  const names = { host: `host-${storage.id}`, control: `control-${storage.id}` };
-  const made = async (name, options, probe) => {
-    const s3 = idrive.s3(storage.storage_dn, await freshKey(idrive.reseller, account, name, options));
-    await untilWorks(() => s3.send(probe), idrive.patience);
-    return s3;
-  };
-  let result;
-  let problem;
-  try {
-    result = await before(until, async () => {
-      const [host, control] = await Promise.all([
-        // What issueHostKey asks for (setup.mjs); a test holds the two together.
-        made(names.host, {
-          permissions: 2,
-          buckets: [storage.bucket],
-          disable_delete_bucket: true,
-          disable_delete_version: true,
-          bypass_governance_retention: false,
-        }, new ListObjectsV2Command({ Bucket: storage.bucket, MaxKeys: 1 })),
-        made(names.control, { permissions: 2 }, new ListBucketsCommand({})),
-      ]);
-      return work({ host, control });
-    });
-  } catch (error) {
-    problem = error;
-  }
-  try {
-    await before(until + 4_000, async () => {
-      for (const name of Object.values(names)) await removeKeysNamed(idrive.reseller, account, name);
-    });
-  } catch (error) {
-    problem ??= error;
-  }
-  if (problem) throw problem;
-  return result;
-}
+/** The keys it's tried with: one as a host's is made, and one without the option. */
+const keysFor = ({ id, bucket }) => [
+  {
+    name: `host-${id}`,
+    // What issueHostKey asks for (setup.mjs); a test holds the two together.
+    options: {
+      permissions: 2,
+      buckets: [bucket],
+      disable_delete_bucket: true,
+      disable_delete_version: true,
+      bypass_governance_retention: false,
+    },
+    probe: new ListObjectsV2Command({ Bucket: bucket, MaxKeys: 1 }),
+  },
+  { name: `control-${id}`, options: { permissions: 2 }, probe: new ListBucketsCommand({}) },
+];
 
 /**
  * Writes a few versions locked for seconds, waits for the locks to run out, and tries to destroy them:
