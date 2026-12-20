@@ -1316,15 +1316,14 @@ app.MapPost("/api/shares", (ShareFiles request, HttpContext context, CurrentUser
 app.MapPatch("/api/shares/{id}", (string id, ChangeShare request, HttpContext context, CurrentUser user, ShareLinks links, UserWorkspaces workspaces) =>
 {
     var library = workspaces.For(user.Account).Library;
-    ShareLink? link = null;
-    if (request.Linked is { } linked)
+    ShareAccess? access = request.Linked is null || request.Access is not null ? ShareAccessNames.Parse(request.Access) : null;
+    var link = links.Change(user.Id, id, access, request.Linked is { } linked ? current =>
     {
         // One it leads to already stays, though it can't be found just now; any other has to be there.
-        var had = links.List(user.Id).FirstOrDefault(one => one.Id == id)?.Linked ?? [];
+        var had = current.Linked;
         var added = linked.Except(had, StringComparer.Ordinal).ToArray();
-        link = links.SetLinked(user.Id, id, [.. had.Intersect(linked, StringComparer.Ordinal), .. added.Length == 0 ? [] : library.ShareablePaths(added)]);
-    }
-    if (link is null || request.Access is not null) link = links.SetAccess(user.Id, id, ShareAccessNames.Parse(request.Access));
+        return [.. had.Intersect(linked, StringComparer.Ordinal), .. added.Length == 0 ? [] : library.ShareablePaths(added)];
+    } : null);
     return Results.Ok(LinkView(link, library, LinkBase(context.Request)));
 });
 

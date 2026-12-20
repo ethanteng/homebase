@@ -213,31 +213,32 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
     }
 
     /// <summary>Lets the people with this link view, comment or edit from now on.</summary>
-    public ShareLink SetAccess(string userId, string id, ShareAccess access)
-    {
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction(deferred: false);
-        var link = Read(connection, transaction, userId, id).SingleOrDefault() ?? throw NoSuchLink();
-        SetAccess(connection, transaction, id, access);
-        transaction.Commit();
-        return link with { Access = access };
-    }
+    public ShareLink SetAccess(string userId, string id, ShareAccess access) => Change(userId, id, access);
 
-    /// <summary>
-    /// Has this link lead to these as well, which the page it shares links to, and to nothing else it did before besides what
-    /// it shares. They have to be in the owner's folder already (the library checks that).
-    /// </summary>
-    public ShareLink SetLinked(string userId, string id, IReadOnlyList<string> linked)
+    /// <summary>Has this link lead to these as well, which have already been checked by the library.</summary>
+    public ShareLink SetLinked(string userId, string id, IReadOnlyList<string> linked) => Change(userId, id, null, _ => linked);
+
+    /// <summary>Changes the access and linked paths together, resolving new paths against the link as it is now.</summary>
+    public ShareLink Change(string userId, string id, ShareAccess? access, Func<ShareLink, IReadOnlyList<string>>? linked = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var link = Read(connection, transaction, userId, id).SingleOrDefault() ?? throw NoSuchLink();
-        var paths = linked.Except(link.Paths, StringComparer.Ordinal).ToArray();
-        if (link.Paths.Count + paths.Length > MaxItems) throw new LibraryException($"A link can share up to {MaxItems:N0} things.");
-        Sql.Run(connection, transaction, "UPDATE share_links SET linked = $linked WHERE id = $id",
-            ("$linked", JsonSerializer.Serialize(paths)), ("$id", id));
+        if (linked is not null)
+        {
+            var paths = linked(link).Except(link.Paths, StringComparer.Ordinal).ToArray();
+            if (link.Paths.Count + paths.Length > MaxItems) throw new LibraryException($"A link can share up to {MaxItems:N0} things.");
+            Sql.Run(connection, transaction, "UPDATE share_links SET linked = $linked WHERE id = $id",
+                ("$linked", JsonSerializer.Serialize(paths)), ("$id", id));
+            link = link with { Linked = paths };
+        }
+        if (access is { } level)
+        {
+            SetAccess(connection, transaction, id, level);
+            link = link with { Access = level };
+        }
         transaction.Commit();
-        return link with { Linked = paths };
+        return link;
     }
 
     /// <summary>

@@ -327,6 +327,31 @@ public sealed class LinkedNotesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Changing_linked_files_and_access_is_all_or_nothing()
+    {
+        var anybody = _host.Anonymous();
+        var note = await Note(_sam, "Plan");
+        await Put(_sam, "House/Quote.pdf", "%PDF");
+        var link = await Read(await _sam.PostAsJsonAsync("/api/shares", new { paths = new[] { note }, access = "edit" }));
+        var id = Text(link, "id");
+        var token = Text(link, "url").Split('/').Last();
+        Task<HttpResponseMessage> Change(object to) => _sam.PatchAsJsonAsync($"/api/shares/{id}", to);
+        Task<HttpResponseMessage> Download() => anybody.GetAsync($"/api/shared/{token}/download?path=Quote.pdf");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Change(new { linked = new[] { "House/Quote.pdf" }, access = "invalid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Download()).StatusCode);
+        Assert.Empty(_host.Services.GetRequiredService<ShareLinks>().Find(token)!.Linked);
+        Assert.Equal(HttpStatusCode.NotFound, (await Change(new { linked = new[] { "Missing.pdf" }, access = "view" })).StatusCode);
+        Assert.Equal(ShareAccess.Edit, _host.Services.GetRequiredService<ShareLinks>().Find(token)!.Access);
+
+        link = await Read(await Change(new { linked = new[] { "House/Quote.pdf" }, access = "view" }));
+        Assert.Equal("view", Text(link, "access"));
+        Assert.Equal("House/Quote.pdf", Text(Assert.Single(link.GetProperty("linked").EnumerateArray()), "path"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Download()).StatusCode);
+        Assert.True((await anybody.GetAsync($"/api/shared/{token}/file?path=Quote.pdf")).IsSuccessStatusCode);
+    }
+
+    [Fact]
     public void A_link_from_before_shares_only_what_it_did()
     {
         var config = Directory.CreateDirectory(Path.Combine(_temporary, "Before")).FullName;
