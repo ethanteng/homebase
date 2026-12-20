@@ -113,7 +113,9 @@ export default function SharedPage({ token }: Props) {
   }, []);
 
   const only = info?.items.length === 1 ? info.items[0] : null;
-  const title = only ? only.name : info ? `${info.items.length} items` : "";
+  // A folder the address is in that isn't in the one thing that's shared, but that the page there links to and leads on to.
+  const beyond = only && path && path !== only.path && !path.startsWith(`${only.path}/`) ? path.split("/")[0] : null;
+  const title = beyond ?? (only ? only.name : info ? `${info.items.length} items` : "");
   useEffect(() => {
     if (title) document.title = `${title} · Uncloud`;
   }, [title]);
@@ -177,7 +179,7 @@ export default function SharedPage({ token }: Props) {
   );
 
   // One file: it's the page.
-  if (only && !only.isDirectory)
+  if (only && !only.isDirectory && !beyond)
     return (
       <Frame host={pages.id}>
         {heading(
@@ -216,7 +218,7 @@ export default function SharedPage({ token }: Props) {
     );
 
   // A folder, or several things: looked through like My files. A link to one folder starts in it.
-  const base = only ? only.path : "";
+  const base = beyond ?? (only ? only.path : "");
   return (
     <Frame host={pages.id}>
       <SharedFolder

@@ -203,7 +203,7 @@ struct NotesTests {
         ("GET", "/api/notes/shared/page", true), ("PUT", "/api/notes/shared/page", true), ("DELETE", "/api/notes/shared/page", false),
         ("POST", "/api/notes/shared/page/copy", true), ("GET", "/api/notes/shared/page-file", true), ("GET", "/api/notes/shared/download", false),
         ("PUT", "/api/notes/people", false), ("DELETE", "/api/notes/shared", false),
-        ("POST", "/api/files/page/copy", true), ("GET", "/api/files/file", true), ("GET", "/api/files/link", true), ("GET", "/api/files/linked", false), ("POST", "/api/notes", true),
+        ("POST", "/api/files/page/copy", true), ("GET", "/api/files/file", true), ("GET", "/api/files/link", true), ("GET", "/api/files/linked", false), ("GET", "/api/files/page-file", true), ("PUT", "/api/files/page-file", false), ("POST", "/api/notes", true),
         ("DELETE", "/api/notes", false), ("GET", "/api/session", false), ("DELETE", "/api/session", false),
         ("POST", "/api/account/password", false), ("GET", "/api/files/page/../../session", false), ("GET", "/api/files/page/", false),
         ("GET", "/api/files/download", false), ("GET", "/api/mail/accounts", false), ("GET", "", false),
@@ -252,7 +252,9 @@ struct NotesTests {
         let request = try #require(client.sharedNoteFileRequest("/api/notes/shared/page-file?page=.shared%2Fa%2FTrip.html&src=Trip%2520files%2Fa.pdf&download=true"))
         #expect(query(request) == ["page": ".shared/a/Trip.html", "src": "Trip%20files/a.pdf", "download": "true"])
         #expect(request.value(forHTTPHeaderField: "Cookie") == "uncloud_session=t" && request.httpMethod == "GET")
-        for other in ["/api/files/download?path=a", "https://example.com/api/notes/shared/page-file?x", "/api/notes/shared/page-file?a#b", ""] {
+        // Or of a page they share among files.
+        #expect(client.sharedNoteFileRequest("/api/files/page-file?page=.shared%2Fa%2FHouse%2FTrip.html&src=a.pdf")?.url?.path == "/api/files/page-file")
+        for other in ["/api/files/download?path=a", "/api/files/page-files?path=a", "https://example.com/api/notes/shared/page-file?x", "/api/notes/shared/page-file?a#b", ""] {
             #expect(client.sharedNoteFileRequest(other) == nil)
         }
     }

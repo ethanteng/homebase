@@ -569,11 +569,11 @@ extension UncloudClient {
         return (Data(#"{"detail":"Update Uncloud on its computer to attach files to notes."}"#.utf8), said)
     }
 
-    /// Asks for a file attached to somebody else's note, by the address the editor has for it, to keep on this phone. Nil
-    /// for an address of anything else.
+    /// Asks for a file attached to somebody else's note, or to a page of theirs among files, by the address the editor has for
+    /// it, to keep on this phone. Nil for an address of anything else.
     public func sharedNoteFileRequest(_ from: String) -> URLRequest? {
-        guard from.hasPrefix("/api/notes/shared/page-file?"), !from.contains("#"), let url = URL(string: address.url.absoluteString + from) else { return nil }
-        var request = request("GET", "/api/notes/shared/page-file")
+        guard let path = ["/api/notes/shared/page-file", "/api/files/page-file"].first(where: { from.hasPrefix($0 + "?") }), !from.contains("#"), let url = URL(string: address.url.absoluteString + from) else { return nil }
+        var request = request("GET", path)
         request.url = url
         request.timeoutInterval = 120
         return request
@@ -709,7 +709,7 @@ extension UncloudClient {
     public static func noteMayAsk(_ method: String, _ path: String) -> Bool {
         switch path {
         case "/api/files/page", "/api/notes/shared/page": method == "GET" || method == "PUT"
-        case "/api/files/file", "/api/files/link", "/api/notes/shared/page-file": method == "GET"
+        case "/api/files/file", "/api/files/link", "/api/files/page-file", "/api/notes/shared/page-file": method == "GET"
         case "/api/files/page/copy", "/api/notes/shared/page/copy", "/api/notes", "/api/notes/name": method == "POST"
         default: false
         }

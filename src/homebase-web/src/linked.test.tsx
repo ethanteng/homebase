@@ -135,6 +135,40 @@ describe("a link in a shared note", () => {
     expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
+  it("opens a folder that goes with a note that's shared by link, and the note without one", async () => {
+    leads = { "https://uncloud.test/#House": { place: "folder", path: "House" } };
+    host(link("https://uncloud.test/#House", "House"));
+    const { unmount } = render(<SharedPage token="T" />);
+    await click(await screen.findByRole("link", { name: "House" }));
+    expect(opened).toEqual(["/s/T#House"]);
+    unmount();
+
+    const pages = fetch;
+    const listed: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname !== "/api/shared/T/files") return url.pathname.endsWith("/size") ? json({ bytes: 1, files: 1 }) : pages(input);
+      const path = url.searchParams.get("path")!;
+      listed.push(path);
+      const inside = path === "House" ? { name: "Roof", isDirectory: true } : { name: "Quote.pdf", isDirectory: false };
+      return json({ path, entries: [{ ...inside, path: `${path}/${inside.name}`, size: null, modifiedAt: "2026-12-19T00:00:00Z", preview: null }], skippedCount: 0 });
+    });
+    window.location.hash = "House";
+    render(<SharedPage token="T" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
+    await click(await screen.findByRole("button", { name: "Open Roof" }));
+    expect(await screen.findByText("Quote.pdf")).toBeInTheDocument();
+    expect(listed).toEqual(["House", "House/Roof"]);
+    // Up again only as far as that folder.
+    await click(within(screen.getByRole("navigation", { name: "Folder path" })).getByRole("button", { name: "House" }));
+    expect(listed.at(-1)).toBe("House");
+    await act(async () => {
+      window.location.hash = "";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+  });
+
   it("is only asked about when it reads like one of ours", () => {
     for (const ours of [`${HERE}Notes%2Fa.html`, "http://localhost:5210/#House", "https://uncloud.test/?file#a.pdf", "https://uncloud.test/api/files/download?path=a.zip"])
       expect(looksLikeOurs(ours)).toBe(true);

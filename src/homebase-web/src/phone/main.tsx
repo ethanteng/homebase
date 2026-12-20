@@ -15,6 +15,7 @@ import { newNote, openPage, watchMoves } from "../pages/sitting";
 import type { PageHost, Sitting } from "../pages/sitting";
 import { isPage } from "../pages/urls";
 import type { Picking } from "../pages/views";
+import { filePages } from "../sharedFiles";
 import { unsavedWork } from "../unsaved";
 import { linkTo, reported, setWhen, TOOLS } from "./editor";
 import { keepDrafts, keyOf, resumeDrafts, withKey } from "./keeping";
@@ -96,6 +97,20 @@ const host: PageHost = {
   },
 };
 
+/**
+ * Pages somebody shares among files, not in Notes, which a link in a note can lead to. They're only to read here, as
+ * files are in the app. One can have the address that another has in Notes, so these are told apart from those.
+ */
+const amongFiles: PageHost = {
+  ...filePages(true),
+  id: "files",
+  kept: host.kept,
+  signedOut: host.signedOut,
+  save: undefined,
+  saveCopy: undefined,
+  notes: undefined,
+};
+
 // ───────────────────────────── What's on the screen ─────────────────────────────
 
 interface Shown {
@@ -123,6 +138,7 @@ function Note({ sitting, fresh, screen }: Shown) {
     tell(said);
   });
   if (sitting.failure !== null) return null;
+  const files = sitting.host.id === amongFiles.id;
   return (
     <PageEditor
       sitting={sitting}
@@ -138,10 +154,18 @@ function Note({ sitting, fresh, screen }: Shown) {
           const page = sitting.path ?? "";
           // What's beside somebody else's note isn't in My files, so the app is told what to ask for, if anything.
           const theirs = target.kind === "path" && isShared(page) && !isPage(target.path);
-          tell({ kind: "follow", target, ...(theirs && { theirs, from: host.file(page, href, target.path) }) });
+          tell({
+            kind: "follow",
+            target: target.kind === "path" && !theirs ? { ...target, kind: files ? "page" : "path" } : target,
+            ...(theirs && { theirs, from: sitting.host.file(page, href, target.path) }),
+          });
         },
-        onLead: ({ place, path, url }) =>
-          tell({ kind: "follow", target: place === "web" ? { kind: "web", href: url } : { kind: place === "here" ? "path" : place, path } }),
+        onLead: ({ place, path, url }) => {
+          const among = place === "page" || (place === "here" && files);
+          // One's own opens as a note does, wherever it is.
+          const kind = place === "file" || place === "folder" ? place : among && isShared(path) ? "page" : "path";
+          tell({ kind: "follow", target: place === "web" ? { kind: "web", href: url } : { kind, path } });
+        },
       }}
     />
   );
@@ -172,8 +196,9 @@ const phone = {
     resumeDrafts(host, drafts);
     return true;
   },
-  open(path: string, screen: string) {
-    const sitting = openPage(host, path);
+  /** @param files Whether it's a page that's shared among files, and not in Notes. */
+  open(path: string, screen: string, files = false) {
+    const sitting = openPage(files ? amongFiles : host, path);
     put({ sitting, fresh: false, screen });
     void sitting.open();
   },

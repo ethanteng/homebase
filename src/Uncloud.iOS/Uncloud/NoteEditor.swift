@@ -71,6 +71,8 @@ final class NoteEditor: NSObject {
     enum Target: Equatable {
         case web(URL)
         case file(String)
+        /// A web page that somebody shares among files, and not in Notes.
+        case page(String)
         /// A file attached to somebody else's note, which isn't in My files: what it's called, where it's as good as, and
         /// what to ask the host for, or nil when it's not to be had by whoever's signed in.
         case theirs(path: String, from: String?)
@@ -107,6 +109,8 @@ final class NoteEditor: NSObject {
         /// Nil for a new one that isn't made yet, which is in `notebook` if it's in any.
         var path: String?
         var notebook: String?
+        /// Whether it's shared among files, and not in Notes, where the same address can be another's.
+        var amongFiles = false
         /// What the page knows it by, for as long as it's open there.
         var key: String?
     }
@@ -179,6 +183,7 @@ final class NoteEditor: NSObject {
         if places[screen] == nil {
             switch route {
             case .note(let path): places[screen] = Place(path: path)
+            case .page(let path): places[screen] = Place(path: path, amongFiles: true)
             case .new(let notebook): places[screen] = Place(notebook: notebook)
             }
         }
@@ -201,7 +206,7 @@ final class NoteEditor: NSObject {
         // It's been saved and closed, and may have been named or moved as it was.
         guard holder == screen, let place = places[screen] else { return }
         if let path = place.path {
-            _ = await call("open", [path, screen.uuidString])
+            _ = await call("open", [path, screen.uuidString, place.amongFiles])
         } else {
             _ = await call("create", [place.notebook ?? NSNull(), screen.uuidString])
         }
@@ -388,6 +393,8 @@ final class NoteEditor: NSObject {
                 follow(.web(url))
             } else if said.target?.kind == "path", let path = said.target?.path {
                 follow(said.theirs == true ? .theirs(path: path, from: said.from) : .file(path))
+            } else if said.target?.kind == "page", let path = said.target?.path {
+                follow(.page(path))
             } else if let kind = said.target?.kind, kind == "file" || kind == "folder", let path = said.target?.path {
                 follow(.shown(path: path, isFolder: kind == "folder"))
             }
@@ -595,7 +602,7 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
                     await cache.keep(MailKeptPart(headers: Self.headers(response), body: data), as: name)
                 }
                 return passOn(url, data, response)
-            } catch UncloudError.unreachable(_, _) where method == "GET" && (path == "/api/files/file" || path == "/api/notes/shared/page-file") {
+            } catch UncloudError.unreachable(_, _) where method == "GET" && (path == "/api/files/file" || path.hasSuffix("/page-file")) {
                 guard let name = Self.kept(path, given), let kept = await cache.kept(MailKeptPart.self, named: name)?.value else { throw URLError(.notConnectedToInternet) }
                 return (kept.body, Self.response(url, kept.headers))
             }
@@ -686,7 +693,7 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
     private static func kept(_ asked: String, _ given: (String) -> String?) -> String? {
         switch asked {
         case "/api/files/page", "/api/notes/shared/page": given("path").map(page)
-        case "/api/notes/shared/page-file": given("page").flatMap { page in given("src").map { picture("\(page)/\($0)") } }
+        case "/api/notes/shared/page-file", "/api/files/page-file": given("page").flatMap { page in given("src").map { picture("\(page)/\($0)") } }
         default: given("path").map(picture)
         }
     }

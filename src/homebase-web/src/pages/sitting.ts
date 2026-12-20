@@ -61,8 +61,11 @@ export interface PageHost {
 
 /** Where a link leads. */
 export interface Lead {
-  /** A page that opens here, in place of this one; something that comes along with the page, opened as ever; or somewhere else. */
-  place: "here" | "beside" | "file" | "folder" | "web";
+  /**
+   * A page that opens here, in place of this one; something that comes along with the page, opened as ever; or somewhere
+   * else, which is a page when it's in Notes and this is among files, or the other way round.
+   */
+  place: "here" | "beside" | "note" | "page" | "file" | "folder" | "web";
   /** What it's known by to whoever's reading. */
   path: string;
   /** Where it opens, when that's not here; empty when it can't be. */

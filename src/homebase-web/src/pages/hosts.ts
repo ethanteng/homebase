@@ -44,7 +44,7 @@ export const leadIn = (notes: boolean): NonNullable<PageHost["lead"]> => (page, 
         if (place === "web") return { place, path, url: href };
         if (place === "beside") return { place, path, url: "" };
         if (place === (notes ? "note" : "page")) return { place: "here", path, url: "" };
-        return place === "folder" ? { place, path, url: `/#${at}` } : { place: "file", path, url: `/?${place === "note" ? "note" : "file"}#${at}` };
+        return { place, path, url: place === "folder" ? `/#${at}` : `/?${place === "note" ? "note" : "file"}#${at}` };
       });
 
 /** Your own pages, in My files: opened, followed and saved. */
