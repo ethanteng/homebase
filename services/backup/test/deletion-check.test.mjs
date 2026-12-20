@@ -63,6 +63,30 @@ test("a key that can destroy them is told at once, then weekly, and it's over on
   }, options);
 });
 
+test("a confirmed deletion failure is told even when taking back the temporary keys fails", async () => {
+  await withHouseholds(0, async ({ db, idrive, call, inbox }) => {
+    assert.equal(result(await call(at(-1)), "deletion check").result, "held");
+    idrive.keepVersions(false);
+    const remove = idrive.reseller.removeAccessKey;
+    idrive.reseller.removeAccessKey = async (email, storageDn, keyId) => {
+      if (email.startsWith("household-deletion-check-")) throw new Error("cannot take back the key");
+      return remove(email, storageDn, keyId);
+    };
+    await quietly(async () => {
+      assert.equal(result(await call(at(0)), "deletion check").result, "failed");
+    });
+    assert.equal(inbox.length, 1);
+    assert.match(inbox[0].text, /destroyed 3 of 3 versions/);
+    const { rows: [check] } = await db.query("select finished_night from checks where id = 'deletion'");
+    assert.equal(check.finished_night, "2026-12-19");
+
+    idrive.reseller.removeAccessKey = remove;
+    assert.equal(result(await call(at(0, 6)), "deletion check").result, "destroyed");
+    assert.equal(inbox.length, 1);
+    assert.deepEqual(own(idrive)[0].keys, []);
+  });
+});
+
 test("a night when nothing could be shown is tried again, and told after a second one", async () => {
   await withHouseholds(1, async ({ db, idrive, call, inbox }) => {
     await call(at(0));

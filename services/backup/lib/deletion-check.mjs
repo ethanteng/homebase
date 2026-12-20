@@ -24,14 +24,12 @@ export async function checkDeletion(db, idrive, { now, until }) {
       await leaveCheck(db, check);
       return { result: "unfinished" };
     }
-    const { destroyed, of } = await withKeys(idrive, { email: storage.account_email, storageDn: storage.storage_dn },
-      keysFor(storage), until, (host, control) => tryDestroying({ host, control }, storage.bucket, idrive.briefly));
-    if (destroyed) {
-      await raise(db, {
-        kind: "deletion",
-        said: `A key with disable_delete_version destroyed ${destroyed} of ${of} versions whose lock had run out. Any host's key can now do that to the older part of its backup.`,
-      }, now);
-    }
+    const reportDestroyed = (destroyed, of) => raise(db, {
+      kind: "deletion",
+      said: `A key with disable_delete_version destroyed ${destroyed} of ${of} versions whose lock had run out. Any host's key can now do that to the older part of its backup.`,
+    }, now);
+    const destroyed = await withKeys(idrive, { email: storage.account_email, storageDn: storage.storage_dn },
+      keysFor(storage), until, (host, control) => tryDestroying({ host, control }, storage.bucket, idrive.briefly, reportDestroyed));
     await finishCheck(db, check, now);
     await clear(db, { kinds: ["deletion", "unchecked"], since: now }, now);
     return { result: destroyed ? "destroyed" : "held" };
@@ -83,7 +81,7 @@ const keysFor = ({ id, bucket }) => [
  * that's still there only held if the store refused: no answer, or one about the key and not what it
  * asked, would leave it there as well.
  */
-async function tryDestroying({ host, control }, Bucket, { lock, margin }) {
+async function tryDestroying({ host, control }, Bucket, { lock, margin }, reportDestroyed) {
   const until = new Date(Date.now() + lock);
   const write = async (name) => {
     const { VersionId } = await control.send(new PutObjectCommand({
@@ -112,13 +110,16 @@ async function tryDestroying({ host, control }, Bucket, { lock, margin }) {
     throw new Error(`Nothing was destroyed, but not because it was refused (${said.join(", then ")}), so this shows nothing.`);
   }
 
+  // Record a confirmed failure before cleanup, which may itself fail.
+  if (destroyed) await reportDestroyed(destroyed, tried.length);
+
   // What held is cleared away, along with anything left by a night that was cut short.
   const { versions, markers } = await versionsUnder(control, Bucket, FOLDER);
   for (const { Key, VersionId } of [...versions, ...markers]) {
     await control.send(new DeleteObjectCommand({ Bucket, Key, VersionId }))
       .catch((error) => console.error(`Clearing away ${Key}: ${errorLabel(error)}`));
   }
-  return { destroyed, of: tried.length };
+  return destroyed;
 }
 
 const REFUSED = "AccessDenied";
