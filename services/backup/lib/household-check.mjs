@@ -44,7 +44,11 @@ export async function checkHouseholds(db, idrive, { now, until }) {
     while (Date.now() + GO_NEEDS <= until) {
       const check = await claimCheck(db, now);
       if (!check) return;
-      done[await go(db, idrive, check, { now, until })] += 1;
+      const outcome = await go(db, idrive, check, { now, until }).catch((error) => {
+        console.error(`Checking household ${check.household_id}: ${problemIn(error)}`);
+        return "failed";
+      });
+      done[outcome] += 1;
     }
   }));
   return done;

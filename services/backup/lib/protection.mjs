@@ -15,7 +15,8 @@ import {
 /**
  * How long each version is locked, and how long a replaced or deleted one is kept (docs/backup.md,
  * "The lock period"). iDrive bills old versions until the expiry rule removes them, which it does.
- * Changing these changes what new versions get, never the lock on one already written.
+ * Changing these changes what new versions get, never the lock on one already written. The next
+ * nightly check then finds every bucket different, puts it right, and tells the operator of each.
  */
 export const LOCK_DAYS = 30;
 export const EXPIRE_DAYS = 30;

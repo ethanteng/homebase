@@ -9,13 +9,13 @@ It's the Vercel project **uncloud-backup**, separate from the landing page's, so
 other project's environment. It deploys from this folder of this repository: a push that changes
 nothing here doesn't deploy it.
 
-So far: its tables, invites, hosts joining with one, and setting up each household's storage. The
-nightly checks come next.
+So far: its tables, invites, hosts joining with one, setting up each household's storage, and the
+nightly checks, with an email to the operator when they find something.
 
 ## What's here
 
 - `api/health.js`: whether the service is set up. It says which of the reseller token, the operator
-  token, the cron secret and the database are in place, whether the database answers, and whether
+  token, the cron secret, the database, and the token and address alerts need are in place, whether the database answers, and whether
   its tables are up to date. It never says what any of them are.
 - `api/operator/invites.js`: the operator's invites. `POST` with `{ "note": "the Smiths", "days":
   30 }` makes one and answers with its code, which isn't kept anywhere, only its hash; `GET` lists
@@ -73,8 +73,18 @@ nightly checks come next.
   it's done gives the host a new key, and the old one stops working.
 - `api/operator/households.js`: `GET`, for the operator, lists every household, how far its setup
   has got, and the last thing that went wrong with it.
-- `api/cron/nightly.js`: Vercel Cron's nightly call, at 10:00 UTC (`vercel.json`). It only lets
-  Vercel in, by the cron secret.
+- `api/cron/nightly.js`: Vercel Cron's nightly calls, every minute from 10:00 to 10:59 UTC
+  (`vercel.json`). It only lets Vercel in, by the cron secret.
+- `lib/nightly.mjs`: what a call does: whatever is left of the night's work, as far as its minute goes.
+  Once it's all done, the rest of the hour's calls find nothing to do.
+- `lib/household-check.mjs`, `lib/restic.mjs`: looking over a household's bucket: its protection, read
+  back and put right, whether its backup has been hidden, and the locks on what's in it.
+- `lib/deletion-check.mjs`: trying whether a host's key can destroy a version whose lock has run out,
+  in an account of the service's own (`household-deletion-check-…@uncloud.life`), made on the first
+  night and kept.
+- `lib/checks.mjs`: how checks are shared out between calls, gone on with, and tried again.
+- `lib/alerts.mjs`: what the operator is to be told, kept until it has been, and the email. Something
+  new is sent at once, and what only goes on once a week, marked as a repeat.
 - `lib/setup.mjs`: setting a household up: its e2 account, storage in a region, and a bucket with
   object lock, each step remembered once done and each looking at what's already at iDrive before
   making anything, so a setup cut short anywhere picks up without making anything twice. Then each
@@ -93,7 +103,7 @@ nightly checks come next.
 
 ## Setting it up
 
-The project exists and is connected to this repository. Three things it needs are yours to give it,
+The project exists and is connected to this repository. What it needs is yours to give it,
 in the Vercel dashboard under the **uncloud-backup** project:
 
 1. **A database.** Under **Storage**, add Postgres from the marketplace. Neon is the usual choice,
@@ -114,6 +124,13 @@ in the Vercel dashboard under the **uncloud-backup** project:
    the operator page's install codes ones the Mac app accepts; with a different value, they're
    turned down. Without it, the operator page says so when you make one. It isn't part of
    `/api/health`: backups don't need it.
+
+6. **Where alerts go.** Add `ALERT_EMAIL_TO`, the address the nightly checks write to, and
+   `MAILTRAP_TOKEN`, marked **Sensitive**, the same one the landing project sends its emails with, both
+   for Production. Until both are there, `/api/health` isn't ready, and alerts are kept and sent once
+   they are. `ALERT_EMAIL_FROM` is optional, `hello@uncloud.life` without it; its domain has to be
+   verified at Mailtrap. `MAILTRAP_INBOX_ID`, also optional, keeps them in Mailtrap's sandbox instead
+   of sending them.
 
 Then redeploy, and `/api/health` on the production address should say `"ready": true`.
 
@@ -137,3 +154,13 @@ node --env-file=../../tools/idrive-spike/.env scripts/try-setup.mjs
 
 It sets up one pretend household through the service's own code, checks what its host was given
 can and can't do, and removes the account. It takes about a minute.
+
+To try the nightly checks the same way:
+
+```sh
+node --env-file=../../tools/idrive-spike/.env scripts/try-nightly.mjs
+```
+
+It runs a quiet night, then one after a pretend household's host has changed its bucket, pushed out a
+lock and hidden its backup, and prints the emails instead of sending them. It makes two accounts and
+removes them both. With `--pretend` and no token, it runs against the tests' pretend iDrive instead.
