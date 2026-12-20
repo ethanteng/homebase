@@ -745,6 +745,12 @@ public sealed partial class NotesService : IDisposable
             : throw new LibraryException("That’s no longer here.", "not_found"), cancellationToken);
     }
 
+    /// <summary>What notes and lists of the person's are called, by where each is. A page that's neither isn't among them.</summary>
+    internal Task<Dictionary<string, string>> TitlesAsync(IReadOnlyCollection<string> paths, CancellationToken cancellationToken) =>
+        _index.AskAsync((connection, _) => Sql.Rows(connection, null, "SELECT path, title FROM note_pages WHERE path IN (SELECT value FROM json_each($paths))",
+            row => (Path: row.GetString(0), Title: row.GetString(1)), ("$paths", JsonSerializer.Serialize(paths)))
+            .ToDictionary(row => row.Path, row => row.Title, StringComparer.Ordinal), cancellationToken);
+
     /// <summary>Where each note in one of the person's notebooks is.</summary>
     internal Task<string[]> PathsInAsync(string notebook, CancellationToken cancellationToken) => _index.AskAsync((connection, _) =>
         Sql.Rows(connection, null, "SELECT path FROM note_pages WHERE notebook = $notebook AND attached = 0", row => row.GetString(0),

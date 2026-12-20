@@ -33,6 +33,8 @@ final class AppModel {
     var preview: URL?
     /// The same, of a file that's shared with the person only to look at.
     var looking: LookOnly?
+    /// A folder that a link in a note leads to, until Files has opened it.
+    var folderAsked: String?
     /// Why the last file couldn't be opened.
     var openingFailure: String?
     /// The person's mail, when mail is turned on for them here (docs/mail.md, The iPhone app).
@@ -565,11 +567,13 @@ final class AppModel {
         if entry.canDownload { preview = file } else { looking = LookOnly(file: file, name: entry.name) }
     }
 
-    /// Opens a file by where it is, as a link in a note names one.
+    /// Opens a file by where it is, as a link in a note names one. The very thing somebody shares is in no folder here but
+    /// Shared with Me.
     func open(fileAt path: String) async {
         let folder = path.split(separator: "/").dropLast().joined(separator: "/")
+        let alone = SharedAddress.isOne(path) && SharedAddress.top(of: path) == path
         do {
-            guard let entry = try await listing(of: folder).entries.first(where: { $0.path == path }) else {
+            guard let entry = try await (alone ? sharedFiles() : listing(of: folder)).entries.first(where: { $0.path == path }) else {
                 throw Refusal("This file is no longer here.")
             }
             open(entry)

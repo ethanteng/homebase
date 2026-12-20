@@ -801,6 +801,8 @@ export interface ShareLink {
   access: ShareAccess;
   createdAt: string;
   items: ShareItem[];
+  /// What else the page it shares links to that goes with it, come to only from there.
+  linked?: ShareItem[];
 }
 export interface ShareList {
   /// Whether anybody away from this computer can open a link at all.

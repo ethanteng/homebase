@@ -55,9 +55,24 @@ interface FilePerson {
 export const listFilePeople = (paths: string[], signal?: AbortSignal) =>
   ownApi<{ people: FilePerson[] }>("/files/people", { method: "POST", body: JSON.stringify({ paths }), signal }).then((answer) => answer.people);
 
-/** Lets somebody do this with them from now on, or nothing. Says what everybody can now. */
-export const shareFilesWith = (paths: string[], person: string, access: ShareAccess | null) =>
-  ownApi<{ people: FilePerson[] }>("/files/people", { method: "PUT", body: JSON.stringify({ paths, person, access }) }).then((answer) => answer.people);
+/**
+ * Lets somebody do this with them from now on, or nothing. Says what everybody can now.
+ *
+ * @param fromNotes Whether that's from Notes, where a note that's shared is only in Notes.
+ */
+export const shareFilesWith = (paths: string[], person: string, access: ShareAccess | null, fromNotes = false) =>
+  ownApi<{ people: FilePerson[] }>("/files/people", { method: "PUT", body: JSON.stringify({ paths, person, access, ...(fromNotes && { fromNotes }) }) }).then((answer) => answer.people);
+
+/** Something of one's own that a page links to, and who here has it already. */
+export interface LinkedThing {
+  path: string;
+  name: string;
+  isDirectory: boolean;
+  people: string[];
+}
+
+export const listLinked = (path: string, signal?: AbortSignal) =>
+  ownApi<{ linked: LinkedThing[] }>(`/files/linked?${at(path)}`, { signal }).then((answer) => answer.linked);
 
 const pageFile = (page: string, src: string, download = false) =>
   `/api/files/page-file?${new URLSearchParams({ page, src, ...(download && { download: "true" }) })}`;

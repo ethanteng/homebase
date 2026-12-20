@@ -140,6 +140,8 @@ function Note({ sitting, fresh, screen }: Shown) {
           const theirs = target.kind === "path" && isShared(page) && !isPage(target.path);
           tell({ kind: "follow", target, ...(theirs && { theirs, from: host.file(page, href, target.path) }) });
         },
+        onLead: ({ place, path, url }) =>
+          tell({ kind: "follow", target: place === "web" ? { kind: "web", href: url } : { kind: place === "here" ? "path" : place, path } }),
       }}
     />
   );

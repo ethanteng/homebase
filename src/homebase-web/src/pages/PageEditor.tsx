@@ -27,7 +27,7 @@ import type { DirectEditorProps } from "prosemirror-view";
 import { lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import { wrapInList } from "prosemirror-schema-list";
-import { nameTogether } from "../api";
+import { nameTogether, ProblemError } from "../api";
 import { today } from "../calendarTime";
 import type { AppDiff } from "../appsApi";
 import type { Passage } from "../comments";
@@ -48,7 +48,7 @@ import { DownloadPageDraft } from "./PageDrafts";
 import { isPicture } from "./pictures";
 import type { MyFile } from "./pictures";
 import { pageParser, pageSchema } from "./schema";
-import type { Sitting } from "./sitting";
+import type { Lead, Sitting } from "./sitting";
 import { CellView, TableView } from "./tables";
 import { allowedLink, isPage, linkTarget } from "./urls";
 import type { LinkTarget } from "./urls";
@@ -91,7 +91,11 @@ export interface Around {
   onPickDay: (line: Picking) => void;
   /** Opens what a link in the page leads to, given how the page says it. */
   onFollow: (target: LinkTarget, href: string) => void;
+  /** Opens what the host says a link leads to. */
+  onLead: (lead: Lead) => void;
 }
+
+const NOT_SHOWN = "This can’t be shown here, and only editors can download it.";
 
 /** Draws again whenever anything about an open page changes. */
 export function useSitting(sitting: Sitting | null): number {
@@ -241,21 +245,37 @@ export function PageEditor({
     (href: string) => {
       const path = sitting.path ?? "";
       const target = linkTarget(path, href);
-      if (target && outside.current) return outside.current.onFollow(target, href);
-      if (target?.kind === "web") {
-        window.open(target.href, "_blank", "noopener,noreferrer");
-        return;
-      }
-      if (target?.kind === "place") return;
-      if (target?.kind === "path" && isPage(target.path)) {
-        setMessage(null);
-        opens.current(target.path);
-        return;
-      }
-      const url = target?.kind === "path" ? host.file(path, href, target.path) : null;
-      if (url) window.open(url, "_blank", "noopener");
-      else if (attachedName(href, sitting.attachmentFolder) !== null) setMessage("This can’t be shown here, and only editors can download it.");
-      else setMessage("That link leads to something that can’t be opened here.");
+      const asSaid = () => {
+        if (target && outside.current) return outside.current.onFollow(target, href);
+        if (target?.kind === "web") {
+          window.open(target.href, "_blank", "noopener,noreferrer");
+          return;
+        }
+        if (target?.kind === "place") return;
+        if (target?.kind === "path" && isPage(target.path)) {
+          setMessage(null);
+          opens.current(target.path);
+          return;
+        }
+        const url = target?.kind === "path" ? host.file(path, href, target.path) : null;
+        if (url) window.open(url, "_blank", "noopener");
+        else setMessage(attachedName(href, sitting.attachmentFolder) !== null ? NOT_SHOWN : "That link leads to something that can’t be opened here.");
+      };
+      // What's attached to the page comes along with it. Where anything else is depends on who's reading.
+      const asked = target && attachedName(href, sitting.attachmentFolder) === null ? host.lead?.(path, href, target) : null;
+      if (!asked) return asSaid();
+      setMessage(null);
+      asked.then(
+        (lead) => {
+          if (lead.place === "beside") asSaid();
+          else if (outside.current) outside.current.onLead(lead);
+          else if (lead.place === "here") opens.current(lead.path);
+          else if (lead.url) window.open(lead.url, "_blank", "noopener,noreferrer");
+          else setMessage(NOT_SHOWN);
+        },
+        // Nobody to say, as with a host from before it could, it's followed as it's written.
+        (failure: unknown) => (failure instanceof ProblemError ? setMessage(failure.message) : asSaid()),
+      );
     },
     [sitting, host],
   );

@@ -254,7 +254,9 @@ Somebody who allowed notifications before there was a number isn't asked again: 
   listings, and the app then shows none of this.
 - **Shared with Me is a row under that**, with how many are new, and is there even for somebody with no files of their own. Each
   thing in it says whose it is, and a folder says so over what's in it. Holding one, or swiping it to the left, takes it off
-  the list. Holding one of the person's own has **Share…**, with everybody here and the link, as in Notes. A host from before
+  the list. Holding one of the person's own has **Share…**, with everybody here and the link, as in Notes. Of a note, or a page in My
+  files, it offers what that links to as well ([notes.md](notes.md#what-a-note-links-to)); a link in a note opens what the
+  person has of it, in Notes or in Files. A host from before
   files could be shared with people has no `isNew` in its listings, and the app then shows none of this.
 - **What's only to look at** is fetched as the host shows it (`/api/files/file`) and opens in Quick Look under a bar of the
   app's own (`LookOnlyView`), since Quick Look's has a button that would save it. What the host can't show can't be opened.

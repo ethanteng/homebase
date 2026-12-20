@@ -74,6 +74,8 @@ final class NoteEditor: NSObject {
         /// A file attached to somebody else's note, which isn't in My files: what it's called, where it's as good as, and
         /// what to ask the host for, or nil when it's not to be had by whoever's signed in.
         case theirs(path: String, from: String?)
+        /// A file or a folder where the host says it is, in My files or in what somebody here shares.
+        case shown(path: String, isFolder: Bool)
     }
 
     /// What happened to a note here that the list should know.
@@ -386,6 +388,8 @@ final class NoteEditor: NSObject {
                 follow(.web(url))
             } else if said.target?.kind == "path", let path = said.target?.path {
                 follow(said.theirs == true ? .theirs(path: path, from: said.from) : .file(path))
+            } else if let kind = said.target?.kind, kind == "file" || kind == "folder", let path = said.target?.path {
+                follow(.shown(path: path, isFolder: kind == "folder"))
             }
         default:
             break

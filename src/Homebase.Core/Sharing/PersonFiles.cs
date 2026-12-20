@@ -21,6 +21,30 @@ public sealed record PersonFile(
 /// <param name="Folder">The most they can do with it because a folder it's in is shared with them, or null when none is.</param>
 public sealed record FilePerson(string Id, string Name, ShareAccess? Access, bool Mixed, ShareAccess? Folder);
 
+/// <summary>Where a link in a page leads for whoever's reading it.</summary>
+/// <param name="Place">What's there, which says where it opens.</param>
+/// <param name="Path">What it's known by to them there.</param>
+public sealed record LinkLead(LinkPlace Place, string Path);
+
+public enum LinkPlace
+{
+    /// <summary>A note or a list, in Notes.</summary>
+    Note,
+    /// <summary>A web page among files, which may be a note too.</summary>
+    Page,
+    File,
+    Folder,
+    /// <summary>Something that comes along with the page, and is asked for as the page names it.</summary>
+    Beside,
+    /// <summary>Nothing of anybody's here: it opens as any link does.</summary>
+    Web
+}
+
+/// <summary>Something of the person's that a page of theirs links to.</summary>
+/// <param name="Name">What it's called: a note's title, or the name of a file or a folder.</param>
+/// <param name="People">Who here has it already, by itself or in something that's shared with them.</param>
+public sealed record LinkedThing(string Path, string Name, bool IsDirectory, IReadOnlyList<string> People);
+
 /// <summary>Where a path that somebody sent leads, once it's known they may go there.</summary>
 /// <param name="Path">Where it is in its owner's folder, which nobody else is ever told.</param>
 /// <param name="Share">What's shared with them that it's in, or null for their own.</param>
@@ -147,6 +171,22 @@ public sealed class PersonFiles(
                 .Max(share => (ShareAccess?)share.Access);
             return new[] { direct, companion }.Max();
         };
+    }
+
+    /// <summary>
+    /// Where something in somebody's folder that a page of theirs links to is for the person, or null when it isn't shared with
+    /// them. That the page links to it gives nobody anything: whoever can change the page can type any link in it.
+    /// </summary>
+    /// <param name="inNotes">Whether it's in Notes that the page is open, where a note that's there too opens.</param>
+    public LinkLead? Lead(UserAccount owner, LibraryService library, string target, bool inNotes)
+    {
+        if (library.FindSpelled([target]) is not [{ } entry]) return null;
+        var isPage = !entry.IsDirectory && PageSource.IsPage(entry.Path);
+        var note = !isPage ? null : owner.Id != me.Id ? notes.For(me).AddressOf(owner.Id, entry.Path)
+            : NotesService.Whereabouts(entry.Path) is null ? null : entry.Path;
+        var file = AddressOf(owner.Id, entry.Path);
+        if (note is not null && (inNotes || file is null)) return new LinkLead(LinkPlace.Note, note);
+        return file is null ? null : new LinkLead(entry.IsDirectory ? LinkPlace.Folder : isPage ? LinkPlace.Page : LinkPlace.File, file);
     }
 
     private readonly Dictionary<string, IReadOnlyList<string>> _companions = new(StringComparer.Ordinal);
@@ -307,10 +347,54 @@ public sealed class PersonFiles(
     public async Task<IReadOnlyList<FilePerson>> PeopleAsync(IReadOnlyList<string>? paths, CancellationToken cancellationToken) =>
         await PeopleAsync(await WhatAsync(paths, cancellationToken), cancellationToken);
 
+    /// <summary>The most of a page's links that are looked at for what to share with it.</summary>
+    private const int MostLinked = 500;
+
+    /// <summary>
+    /// What a page of the person's links to among their own files, for sharing it along with the page. What comes along
+    /// anyway, its own pictures and files, isn't there, and nor is all of an app's notes at once.
+    /// </summary>
+    /// <param name="isHere">Whether a name is one this Uncloud is reached by.</param>
+    public async Task<IReadOnlyList<LinkedThing>> LinkedAsync(string? path, Func<string, bool> isHere, CancellationToken cancellationToken)
+    {
+        var library = Mine.Library;
+        var page = library.PathOf(path);
+        if (!PageSource.IsPage(page)) return [];
+        string html;
+        try { html = (await library.ReadPageAsync(page, cancellationToken)).Html; }
+        // One that can't be opened here shows nobody a link.
+        catch (LibraryException error) when (error.Code is "too_large" or "unreadable") { return []; }
+        var links = PageLinks.In(html).Select(href => PageLinks.Leads(page, href, isHere)).OfType<string>().Distinct(StringComparer.Ordinal)
+            .Take(MostLinked).ToArray();
+        if (links.Length == 0) return [];
+
+        var (kept, linked, _) = await library.FoldersOfAsync(page, cancellationToken);
+        var found = library.FindSpelled(links).DistinctBy(entry => entry.Path)
+            .Where(entry => entry.Path != page && !Along(entry) && !(entry.IsDirectory && IsArea(entry.Path))).ToArray();
+        var titles = await Mine.Notes.TitlesAsync(found.Select(entry => entry.Path).ToArray(), cancellationToken);
+
+        var files = ByMe();
+        var inNotes = noteShares.By(me.Id);
+        var people = PersonNotes.Others(users, me).Select(person => person.Id).ToArray();
+        return found.Select(entry => new LinkedThing(entry.Path, titles.GetValueOrDefault(entry.Path) ?? entry.Name, entry.IsDirectory,
+            people.Where(person => Has(person, entry)).ToArray())).ToArray();
+
+        // A page in the folder of a page from Notion is one that was under it there, and is shared by itself.
+        bool Along(LibraryEntry entry) => kept.Concat(linked).Any(folder => PageSource.Inside(entry.Path, folder))
+            && (!PageSource.IsPage(entry.Path) || PageSource.Inside(entry.Path, PageSource.Companions(page)[1]));
+
+        bool Has(string person, LibraryEntry entry) => files.Any(share => share.PersonId == person && Within(entry.Path, share.Path))
+            || inNotes.Any(share => share.PersonId == person && (share.Path == entry.Path
+                || (share.Kind == NoteShareKind.Notebook && NotesService.Whereabouts(entry.Path)?.Notebook == share.Path)));
+    }
+
+    private static bool IsArea(string path) => NotesService.Areas.Any(area => area.Folder.Equals(path, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Shares files and folders of the person's with somebody here, changes what they can do with them, or stops.</summary>
     /// <param name="access">Null to stop.</param>
+    /// <param name="fromNotes">Whether that's from Notes, where a note that's shared is only in Notes.</param>
     public async Task<IReadOnlyList<FilePerson>> ShareAsync(
-        IReadOnlyList<string>? paths, string? personId, ShareAccess? access, CancellationToken cancellationToken)
+        IReadOnlyList<string>? paths, string? personId, ShareAccess? access, CancellationToken cancellationToken, bool fromNotes = false)
     {
         var what = await WhatAsync(paths, cancellationToken);
         if (access is not null && (personId is null || personId == me.Id || users.Find(personId) is not { IsActive: true }))
@@ -319,7 +403,7 @@ public sealed class PersonFiles(
         {
             if (inNotes)
             {
-                await notes.For(me).ShareAsync(path, personId, access, cancellationToken, files: true);
+                await notes.For(me).ShareAsync(path, personId, access, cancellationToken, files: !fromNotes || !PageSource.IsPage(path));
                 // It can be shared as any folder is, from before there were notes in it, which sharing it makes the same share.
                 if (access is null) shares.Stop(me.Id, personId ?? "", path);
                 continue;

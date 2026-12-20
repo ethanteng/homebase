@@ -363,6 +363,8 @@ your lists in any order, and nobody else's change.
 Good to know:
 
 - There's one copy, in its owner's space. Only they can move, delete or share it, and rename a notebook or a list.
+- When a note links to your other notes or files, **Share…** says which of them the other person can’t open, and
+  **Share them too** shares those as well. Links in a shared note open whatever of yours they have.
 - **Remove from Shared with me**, or **Remove from my to-dos**, takes something off your list. Its owner still has it.
 - Deleting something stops sharing it, and getting it back from the **Trash** doesn't share it again.
 - A dated line in somebody else's note isn't in your To-dos. Share a list for that.
@@ -448,7 +450,8 @@ can do, as in Google Docs:
 
 Click **Copy link**, and send it however you like. Whoever has it can open it
 without an account. A link to a folder shows everything in it, including what you add later. Things
-ticked together share one link.
+ticked together share one link. When a note links to your other notes or files, **Include them** has the link
+open those too, from the note.
 
 **Shared links**, in the sidebar, lists every link you've made. From there, or from **Share…** again,
 you can copy a link, change what it allows, or turn it off, after which it stops working

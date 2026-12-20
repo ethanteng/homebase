@@ -36,6 +36,12 @@ struct FilesView: View {
             }
         }
         .sheet(isPresented: $showingSettings) { SettingsView(account: account) }
+        .onChange(of: model.folderAsked, initial: true) { _, path in
+            guard let path else { return }
+            model.folderAsked = nil
+            let folder = Folder(path: path, name: String(path.split(separator: "/").last ?? ""))
+            folders = SharedAddress.isOne(path) ? [.shared, folder] : [folder]
+        }
         .alert("Can’t Change Favorites", isPresented: $model.showingStarFailure, presenting: model.starFailure) { _ in
             Button("OK", role: .cancel) {}
         } message: { failure in

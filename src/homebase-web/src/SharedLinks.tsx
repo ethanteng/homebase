@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink, File, Folder, Link2, Link2Off, MessageSquare
 import { api } from "./api";
 import type { ShareAccess, ShareItem, ShareLink, ShareList } from "./api";
 import type { RecentComments } from "./comments";
-import { accessSaid, ACCESS_NAMES, copyText, describeLink, ReachNote } from "./LinkParts";
+import { accessSaid, ACCESS_NAMES, copyText, describeLink, quoted, ReachNote } from "./LinkParts";
 
 interface Props {
   isAdmin: boolean;
@@ -159,6 +159,7 @@ export default function SharedLinks({ isAdmin, open, openFile, onSeen, onOpenSet
                           : gone
                             ? "None of these are there any more"
                             : `${where(first)}${link.items.some((item) => !item.here) ? " · some are no longer there" : ""}`}
+                        {link.linked?.length ? ` · Also opens ${quoted(link.linked)}` : ""}
                         {" · "}
                         {ACCESS_NAMES[link.access]} · Made{" "}
                         {dateFormat.format(new Date(link.createdAt))}

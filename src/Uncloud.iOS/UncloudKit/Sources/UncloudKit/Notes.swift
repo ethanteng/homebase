@@ -450,6 +450,7 @@ public struct TodoPlace: Encodable, Sendable, Equatable {
 public struct SharedLink: Decodable, Sendable, Hashable, Identifiable {
     public struct Item: Decodable, Sendable, Hashable {
         public let path: String
+        public let name: String?
     }
 
     /// What the people with it can do, each everything the one before it can and more.
@@ -465,8 +466,23 @@ public struct SharedLink: Decodable, Sendable, Hashable, Identifiable {
     public let access: String
     public let items: [Item]
 
+    /// What else the page it shares links to that goes with it, come to only from there. Nil from a host that's too old for that.
+    public let linked: [Item]?
+
     /// Whether it shares this and nothing else.
     public func shares(only path: String) -> Bool { items.map(\.path) == [path] }
+
+    /// Whether it leads to this, by itself or in a folder.
+    public func reaches(_ path: String) -> Bool { (items + (linked ?? [])).contains { path == $0.path || path.hasPrefix($0.path + "/") } }
+}
+
+/// Something of the person's own that a page of theirs links to, and who here has it already.
+public struct LinkedThing: Decodable, Sendable, Hashable, Identifiable {
+    public let path: String
+    public let name: String
+    public let isDirectory: Bool
+    public let people: [String]
+    public var id: String { path }
 }
 
 public struct SharedLinks: Decodable, Sendable, Equatable {
@@ -652,6 +668,11 @@ extension UncloudClient {
         try await done(request("PATCH", "/api/shares/\(Self.encodeOne(id))", body: try JSONEncoder().encode(["access": access])))
     }
 
+    /// Has a link lead to these as well, which the page it shares links to, and to nothing else it did.
+    public func changeLink(_ id: String, linked paths: [String]) async throws {
+        try await done(request("PATCH", "/api/shares/\(Self.encodeOne(id))", body: try JSONEncoder().encode(["linked": paths])))
+    }
+
     /// Turns a link off, for good.
     public func turnOffLink(_ id: String) async throws { try await done(request("DELETE", "/api/shares/\(Self.encodeOne(id))")) }
 
@@ -688,7 +709,7 @@ extension UncloudClient {
     public static func noteMayAsk(_ method: String, _ path: String) -> Bool {
         switch path {
         case "/api/files/page", "/api/notes/shared/page": method == "GET" || method == "PUT"
-        case "/api/files/file", "/api/notes/shared/page-file": method == "GET"
+        case "/api/files/file", "/api/files/link", "/api/notes/shared/page-file": method == "GET"
         case "/api/files/page/copy", "/api/notes/shared/page/copy", "/api/notes", "/api/notes/name": method == "POST"
         default: false
         }

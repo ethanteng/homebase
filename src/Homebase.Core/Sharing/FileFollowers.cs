@@ -48,7 +48,7 @@ public sealed class FileFollowers(ShareLinks links, ShareComments comments, Note
     /// shared goes on being shared without it.
     /// </summary>
     public bool HasItsOwn(string ownerId, string path) =>
-        links.List(ownerId).Any(link => link.Paths.Any(shared => Within(shared, path)))
+        links.List(ownerId).Any(link => link.AllPaths.Any(shared => Within(shared, path)))
         || Shared(ownerId).Any(shared => Within(shared, path))
         || comments.Any(ownerId, path);
 

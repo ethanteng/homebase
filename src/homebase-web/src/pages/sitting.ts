@@ -17,6 +17,7 @@ import type { Arriving, MyFile } from "./pictures";
 import { readPage, readWritten, says } from "./read";
 import { pageSchema } from "./schema";
 import { toXhtml } from "./serialize";
+import type { LinkTarget } from "./urls";
 
 /**
  * Where pages come from and go to: your own in My files, or a shared link's. Pictures and files a
@@ -35,6 +36,11 @@ export interface PageHost {
   file: (page: string, href: string, resolved: string) => string | null;
   /** Where a file attached to the page is downloaded from, or null when it can't be. Left out where the app around this does it. */
   download?: (page: string, href: string, resolved: string) => string | null;
+  /**
+   * Asks where a link leads for whoever's reading, or null when there's no need to: it says where something is in the files of
+   * whoever wrote it, which means nothing in anybody else's. Refused, with why, when that isn't shared with them.
+   */
+  lead?: (page: string, href: string, target: LinkTarget) => Promise<Lead> | null;
   /** Saving: your own pages, and a link's that lets people edit. */
   save?: (path: string, content: string, etag: string, save: PageSave) => Promise<SavedPage>;
   /**
@@ -51,6 +57,16 @@ export interface PageHost {
   signedOut?: () => void;
   /** Whether a page is somebody else's, for what's said about where an older version goes: to your Trash, or theirs. */
   shared?: (path: string) => boolean;
+}
+
+/** Where a link leads. */
+export interface Lead {
+  /** A page that opens here, in place of this one; something that comes along with the page, opened as ever; or somewhere else. */
+  place: "here" | "beside" | "file" | "folder" | "web";
+  /** What it's known by to whoever's reading. */
+  path: string;
+  /** Where it opens, when that's not here; empty when it can't be. */
+  url: string;
 }
 
 export interface NoteHost {

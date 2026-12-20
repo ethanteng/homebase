@@ -3,6 +3,7 @@ using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Apps;
 using Homebase.Core.Backup;
+using Homebase.Core.Notes;
 using Homebase.Core.Pages;
 using Homebase.Core.Providers;
 using Homebase.Core.Sharing;
@@ -1001,7 +1002,15 @@ app.MapPut("/api/files/people", async (ShareWithPerson request, CurrentUser user
     Results.Ok(new
     {
         people = (await people.For(user.Account).ShareAsync(request.Paths, request.Person,
-            string.IsNullOrEmpty(request.Access) ? null : ShareAccessNames.Parse(request.Access), cancellationToken)).Select(Sharing)
+            string.IsNullOrEmpty(request.Access) ? null : ShareAccessNames.Parse(request.Access), cancellationToken, request.FromNotes)).Select(Sharing)
+    }));
+
+// What a page of the person's links to among their own, and who has each already, for sharing it along with the page.
+app.MapGet("/api/files/linked", async (string? path, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
+    Results.Ok(new
+    {
+        linked = (await people.For(user.Account).LinkedAsync(path, IsHere, cancellationToken))
+            .Select(one => new { one.Path, one.Name, one.IsDirectory, one.People })
     }));
 
 static object Sharing(FilePerson one) => new
@@ -1057,6 +1066,41 @@ app.MapGet("/api/files/page-file", async (string? page, string? src, bool? downl
     var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
     return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
 });
+
+// Where a link in a page leads for whoever's reading it. A link says where something is in the files of whoever wrote it,
+// or is the address it opens at here, and either means nothing in anybody else's: this says what they have it by, if it's
+// shared with them, and where it opens. The page is named as they have it, in Notes or among their files.
+app.MapGet("/api/files/link", async (string? page, string? href, bool? notes, CurrentUser user, PeopleFiles people, PeopleNotes everybody, CancellationToken cancellationToken) =>
+{
+    var person = people.For(user.Account);
+    var inNotes = notes == true;
+    var (owner, library, path, its) = inNotes && PersonNotes.IsShared(page) ? InNotes() : InFiles();
+    if (PageSource.IsPage(path) && PageLinks.Leads(path, href, IsHere) is { } target)
+    {
+        if (person.Lead(owner, library, target, inNotes) is { } lead) return Results.Ok(Led(lead));
+        // A page that was under one from Notion is a page of its own, and isn't along with it.
+        if (!PageSource.IsPage(target) && PageSource.Resolve(path, href) == target && (await its())(target) is not null) return Results.Ok(Led(new LinkLead(LinkPlace.Beside, "")));
+    }
+    // Its own person's link to what somebody else shares with them opens for them as it is.
+    else if (PageLinks.IsWeb(href, host => owner.Id != user.Id && IsHere(host))) return Results.Ok(Led(new LinkLead(LinkPlace.Web, "")));
+    throw new LibraryException(owner.Id == user.Id ? "This link leads to something that isn’t here any more."
+        : $"What this links to isn’t shared with you. Ask {owner.DisplayName} to share it.", "not_found");
+
+    (UserAccount, LibraryService, string, Func<Task<Func<string, ShareAccess?>>>) InNotes()
+    {
+        var reader = everybody.For(user.Account);
+        var reached = reader.Reach(page);
+        return (reached.Owner, reached.Workspace.Library, reached.Path, () => reader.FilesOfAsync(reached, cancellationToken));
+    }
+
+    (UserAccount, LibraryService, string, Func<Task<Func<string, ShareAccess?>>>) InFiles()
+    {
+        var place = person.At(page);
+        return (place.Owner, place.Library, place.Path, () => person.PageFileAccessAsync(place, cancellationToken));
+    }
+});
+
+static object Led(LinkLead lead) => new { place = lead.Place.ToString().ToLowerInvariant(), lead.Path };
 
 // A web page, as text for the app to show — never as a page for the browser to open, so
 // nothing in it runs here. The app shows only what its editor knows how to. It says where the page
@@ -1224,6 +1268,10 @@ app.MapPost("/api/bin/empty", async (CurrentUser user, UserWorkspaces workspaces
 // the pages they could change themselves and download (Editor). They can change that, or turn the
 // link off, whenever they like; the address then stops working at once.
 
+// Whether a name in an address is one this Uncloud is reached by, so that a link to it leads somewhere here.
+bool IsHere(string host) => binding.AllowedHosts.Contains(host) || remote.Answers(host)
+    || (binding.PublicUrlConfigured && Uri.TryCreate(binding.PublicUrl, UriKind.Absolute, out var given) && given.Host.Equals(host, StringComparison.OrdinalIgnoreCase));
+
 // The address links are opened at: wherever other computers reach this Uncloud, or failing that the
 // one this page is open at, which is the best there is and works at least here.
 string LinkBase(HttpRequest request) => (Reachable() ?? $"{request.Scheme}://{request.Host}").TrimEnd('/');
@@ -1235,10 +1283,13 @@ static object LinkView(ShareLink link, LibraryService library, string at) => new
     url = link.Token is null ? null : $"{at}/s/{link.Token}",
     access = ShareAccessNames.Name(link.Access),
     link.CreatedAt,
-    items = link.Paths.Select(path => library.Find(path) is { } entry
-        ? new { path, name = entry.Name, isDirectory = entry.IsDirectory, here = true }
-        : new { path, name = path[(path.LastIndexOf('/') + 1)..], isDirectory = false, here = false })
+    items = link.Paths.Select(path => LinkedItem(library, path)),
+    linked = link.Linked.Select(path => LinkedItem(library, path))
 };
+
+static object LinkedItem(LibraryService library, string path) => library.Find(path) is { } entry
+    ? new { path, name = entry.Name, isDirectory = entry.IsDirectory, here = true }
+    : new { path, name = path[(path.LastIndexOf('/') + 1)..], isDirectory = false, here = false };
 
 app.MapGet("/api/shares", (HttpContext context, CurrentUser user, ShareLinks links, UserWorkspaces workspaces, PeopleFiles people) =>
 {
@@ -1261,8 +1312,21 @@ app.MapPost("/api/shares", (ShareFiles request, HttpContext context, CurrentUser
     return Results.Ok(LinkView(link, library, LinkBase(context.Request)));
 });
 
+// What people with it can do from now on, or, with linked, what else it leads to from the page it shares.
 app.MapPatch("/api/shares/{id}", (string id, ChangeShare request, HttpContext context, CurrentUser user, ShareLinks links, UserWorkspaces workspaces) =>
-    Results.Ok(LinkView(links.SetAccess(user.Id, id, ShareAccessNames.Parse(request.Access)), workspaces.For(user.Account).Library, LinkBase(context.Request))));
+{
+    var library = workspaces.For(user.Account).Library;
+    ShareLink? link = null;
+    if (request.Linked is { } linked)
+    {
+        // One it leads to already stays, though it can't be found just now; any other has to be there.
+        var had = links.List(user.Id).FirstOrDefault(one => one.Id == id)?.Linked ?? [];
+        var added = linked.Except(had, StringComparer.Ordinal).ToArray();
+        link = links.SetLinked(user.Id, id, [.. had.Intersect(linked, StringComparer.Ordinal), .. added.Length == 0 ? [] : library.ShareablePaths(added)]);
+    }
+    if (link is null || request.Access is not null) link = links.SetAccess(user.Id, id, ShareAccessNames.Parse(request.Access));
+    return Results.Ok(LinkView(link, library, LinkBase(context.Request)));
+});
 
 app.MapDelete("/api/shares/{id}", (string id, CurrentUser user, ShareLinks links) =>
 {
@@ -1420,7 +1484,7 @@ app.MapGet("/api/shared/{token}/page-file", async (string token, string? page, s
     var target = PageSource.IsPage(pagePath)
         && PageSource.Resolve(pagePath, src) is { } resolved
         // Capitals count, as they do to the drive, so a differently named folder never borrows this one's sharing.
-        && (link.Paths.Any(shared => resolved.Equals(shared, StringComparison.Ordinal) || PageSource.Inside(resolved, shared))
+        && (link.Reaches(resolved)
             || PageSource.Companions(pagePath).Any(folder => PageSource.Inside(resolved, folder)))
         && library.Find(resolved) is { IsDirectory: false }
             ? resolved
@@ -1429,6 +1493,23 @@ app.MapGet("/api/shared/{token}/page-file", async (string token, string? page, s
     if (!link.CanDownload) throw OnlyToLookAt();
     var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
     return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
+});
+
+// Where a link in a shared page leads, for whoever has the link to it: to what else that shares, by what they know it by.
+app.MapGet("/api/shared/{token}/link", (string token, string? page, string? href, ShareLinks links, UserStore users, UserWorkspaces workspaces) =>
+{
+    var (link, _, library) = Shared(token, links, users, workspaces);
+    var inside = SharedInside(link, library, page, "Choose a page in what was shared.");
+    if (PageSource.IsPage(inside) && PageLinks.Leads(inside, href, IsHere) is { } target)
+    {
+        if (library.FindSpelled([target]) is [{ } entry] && link.Known(entry.Path) is { } known)
+            return Results.Ok(Led(new LinkLead(entry.IsDirectory ? LinkPlace.Folder : PageSource.IsPage(entry.Path) ? LinkPlace.Page : LinkPlace.File, known)));
+        if (!PageSource.IsPage(target) && PageSource.Resolve(inside, href) == target && PageSource.Companions(inside).Any(folder => PageSource.Inside(target, folder))
+            && library.Find(target) is { IsDirectory: false })
+            return Results.Ok(Led(new LinkLead(LinkPlace.Beside, "")));
+    }
+    else if (PageLinks.IsWeb(href, IsHere)) return Results.Ok(Led(new LinkLead(LinkPlace.Web, "")));
+    throw new LibraryException("What this links to isn’t in what was shared.", "not_found");
 });
 
 app.MapGet("/api/shared/{token}/download", async (string token, string? path, ShareLinks links, UserStore users, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
@@ -2664,7 +2745,8 @@ public sealed record FavoriteFile(bool Favorite);
 public sealed record SharedWith(string[]? Paths);
 /// <param name="Person">Who, by their account's id.</param>
 /// <param name="Access">view, comment or edit, or nothing to stop sharing those with them.</param>
-public sealed record ShareWithPerson(string[]? Paths, string? Person, string? Access);
+/// <param name="FromNotes">Whether it's from Notes, where a note that's shared is only in Notes.</param>
+public sealed record ShareWithPerson(string[]? Paths, string? Person, string? Access, bool FromNotes = false);
 /// <param name="Sitting">Which open editor is saving, for one that saves as it's typed (docs/notes.md).</param>
 /// <param name="Number">Which of its saves this is, each more than the last.</param>
 /// <param name="Today">The day it is where the editor is, as 2026-12-18, for what repeats and was ticked to come back after.</param>
@@ -2718,7 +2800,8 @@ public sealed record SharePlace(bool Shared);
 /// <param name="CanDownload">Whether people with the link can download them, or only look.</param>
 /// <param name="Access">What people with the link can do: <c>view</c>, <c>comment</c> or <c>edit</c>. Nothing is <c>view</c>.</param>
 public sealed record ShareFiles(IReadOnlyList<string>? Paths, string? Access);
-public sealed record ChangeShare(string? Access);
+/// <param name="Linked">What else the link is to lead to, that the page it shares links to; left out to leave that as it is.</param>
+public sealed record ChangeShare(string? Access, IReadOnlyList<string>? Linked = null);
 /// <param name="Author">The name a comment through a link is signed with. A file's owner signs with their own.</param>
 /// <param name="Quote">The words of a page the comment is about, with a little of what came before and after.</param>
 /// <param name="ReplyTo">The comment this answers, instead.</param>

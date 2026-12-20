@@ -193,6 +193,8 @@ struct NoteScreen: View {
         case .file(let path) where path.lowercased().hasSuffix(".html") || path.lowercased().hasSuffix(".htm"): onOpen(path)
         case .file(let path): Task { await model.open(fileAt: path) }
         case .theirs(let path, let from?): model.open(theirs: path, from: from)
+        case .shown(let path, isFolder: true): model.folderAsked = path
+        case .shown(let path, isFolder: false): Task { await model.open(fileAt: path) }
         case .theirs: notes.failure = String(localized: "Only editors can download this file.")
         }
     }

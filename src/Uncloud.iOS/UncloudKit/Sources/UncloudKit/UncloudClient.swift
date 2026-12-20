@@ -138,9 +138,23 @@ public struct UncloudClient: Sendable {
 
     /// Lets somebody do this with it from now on, or nothing, and says what everybody can now.
     public func share(file path: String, with person: String, access: SharedLink.Access?) async throws -> [PersonShare] {
-        struct Share: Encodable { let paths: [String]; let person: String; let access: SharedLink.Access? }
-        let answer: Sharing = try await get(request("PUT", "/api/files/people", body: try JSONEncoder().encode(Share(paths: [path], person: person, access: access))))
+        try await share(files: [path], with: person, access: access)
+    }
+
+    /// The same of several. From Notes, a note that's shared is only in Notes for them.
+    @discardableResult
+    public func share(files paths: [String], with person: String, access: SharedLink.Access?, fromNotes: Bool = false) async throws -> [PersonShare] {
+        struct Share: Encodable { let paths: [String]; let person: String; let access: SharedLink.Access?; let fromNotes: Bool? }
+        let answer: Sharing = try await get(request("PUT", "/api/files/people", body: try JSONEncoder().encode(
+            Share(paths: paths, person: person, access: access, fromNotes: fromNotes ? true : nil))))
         return answer.people
+    }
+
+    /// What a page of the person's links to among their own, for sharing it along with the page.
+    public func linked(from path: String) async throws -> [LinkedThing] {
+        struct Answer: Decodable { let linked: [LinkedThing] }
+        let answer: Answer = try await get(request("GET", "/api/files/linked", items: [("path", path)]))
+        return answer.linked
     }
 
     /// Makes a file or folder a favorite, or no longer one. It's no change to the file.

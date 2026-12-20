@@ -514,7 +514,7 @@ internal static class NotesEndpoints
     /// <summary>Whether one of the person's links reaches a page: one to it, or to a folder it's in.</summary>
     private static Func<string, bool> Linked(ShareLinks links, CurrentUser user)
     {
-        var paths = links.List(user.Id).SelectMany(link => link.Paths).Distinct(StringComparer.Ordinal).ToArray();
+        var paths = links.List(user.Id).SelectMany(link => link.AllPaths).Distinct(StringComparer.Ordinal).ToArray();
         return path => paths.Any(shared => path == shared || path.StartsWith(shared + "/", StringComparison.Ordinal));
     }
 

@@ -23,6 +23,21 @@ public sealed partial class LibraryService
     /// </summary>
     public string PathOf(string? path) => Items(path is null ? null : [path]).Single().Relative;
 
+    /// <summary>What's at each of these paths, by its name as the drive has it, leaving out any with nothing there.</summary>
+    public IReadOnlyList<LibraryEntry> FindSpelled(IEnumerable<string> paths)
+    {
+        var listed = new Dictionary<string, FolderNames>(StringComparer.Ordinal);
+        var found = new List<LibraryEntry>();
+        foreach (var path in paths)
+        {
+            if (Find(path) is null) continue;
+            try { if (Find(Relative(SpelledPath(PathPolicy.Resolve(root, path), listed))) is { } entry) found.Add(entry); }
+            // Gone since, or it can't be looked at just now.
+            catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException) { }
+        }
+        return found;
+    }
+
     /// <param name="listed">Folders looked in already for the same request, which can name thousands of things in one.</param>
     private string SpelledPath(string fullPath, Dictionary<string, FolderNames>? listed = null)
     {
