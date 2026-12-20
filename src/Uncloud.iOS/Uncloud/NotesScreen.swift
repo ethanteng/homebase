@@ -34,7 +34,7 @@ struct NotesScreen: View {
             }
             .navigationDestination(for: NotesRoute.self) { route in
                 switch route {
-                case .note(let note): NoteScreen(route: note) { path.append(.note(.note($0))) }
+                case .note(let note): NoteScreen(route: note) { path.append(.note($0)) }
                 case .list(let list): TodoListScreen(path: list, open: open)
                 case .archived: ArchivedScreen()
                 }

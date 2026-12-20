@@ -1,7 +1,9 @@
 import {
+  api,
   downloadUrl,
   fileUrl,
   loadPage,
+  ownApi,
   pageUrl,
   savePage,
   savePageCopy,
@@ -9,16 +11,42 @@ import {
   saveSharedPageCopy,
   sharedPageFileUrl,
   sharedPageUrl,
+  sharedUrl,
 } from "../api";
 import type { ShareAccess } from "../api";
 import { addFile, addPicture, copyMine, isShared, makeNote, nameNote, saveSharedNote, saveSharedNoteCopy, sharedNoteFileUrl, sharedNoteUrl } from "../notesApi";
-import type { PageHost } from "./sitting";
-import { shown } from "./urls";
+import type { Lead, PageHost } from "./sitting";
+import { looksLikeOurs, shown } from "./urls";
+import type { LinkTarget } from "./urls";
 
 // The folders at the top of My files whose pages are notes, and the one whose pages are lists. A drive
 // that ignores capitals can have them by another name, as the host knows too (docs/notes.md, Notes).
 const NOTES = /^(notes|evernote|notion)\//i;
 const LISTS = /^to-dos\//i;
+
+/** Where the host says a link leads. */
+interface Led {
+  place: "note" | "page" | "file" | "folder" | "beside" | "web";
+  path: string;
+}
+
+/**
+ * Whether the host has to say where a link leads. In one's own page a path leads where it says, and only an address that
+ * opens something here is worth asking about, for it to open in place of the page rather than in another window.
+ */
+const asks = (theirs: boolean, target: LinkTarget | null) =>
+  target?.kind === "web" ? looksLikeOurs(target.href) : theirs && target?.kind !== "place";
+
+/** Asks that of a page in Notes, or among files, where what it leads to opens too if it's there. */
+export const leadIn = (notes: boolean): NonNullable<PageHost["lead"]> => (page, href, target) =>
+  !asks(isShared(page), target) ? null
+    : ownApi<Led>(`/files/link?${new URLSearchParams({ page, href, notes: String(notes) })}`).then(({ place, path }): Lead => {
+        const at = encodeURIComponent(path);
+        if (place === "web") return { place, path, url: href };
+        if (place === "beside") return { place, path, url: "" };
+        if (place === (notes ? "note" : "page")) return { place: "here", path, url: "" };
+        return { place, path, url: place === "folder" ? `/#${at}` : `/?${place === "note" ? "note" : "file"}#${at}` };
+      });
 
 /** Your own pages, in My files: opened, followed and saved. */
 export const ownPages: PageHost = {
@@ -27,6 +55,7 @@ export const ownPages: PageHost = {
   picture: (_page, _src, resolved) => fileUrl(resolved),
   file: (_page, _href, resolved) => (shown(resolved) ? fileUrl(resolved) : downloadUrl(resolved)),
   download: (_page, _href, resolved) => downloadUrl(resolved),
+  lead: leadIn(false),
   save: savePage,
   saveCopy: savePageCopy,
   days: (path) => NOTES.test(path) || LISTS.test(path),
@@ -57,6 +86,7 @@ export const ownNotes: PageHost = {
       : changeable.has(page) ? sharedNoteFileUrl(page, href, true) : null,
   download: (page, href, resolved) =>
     !isShared(page) ? downloadUrl(resolved) : changeable.has(page) ? sharedNoteFileUrl(page, href, true) : null,
+  lead: leadIn(true),
   save: (path, ...rest) => (isShared(path) ? saveSharedNote : savePage)(path, ...rest),
   saveCopy: (path, ...rest) => (isShared(path) ? saveSharedNoteCopy : savePageCopy)(path, ...rest),
   shared: isShared,
@@ -79,6 +109,17 @@ export function sharedPages(token: string, access: ShareAccess): PageHost {
     file: (page, href, resolved) =>
       shown(resolved) ? sharedPageFileUrl(token, page, href) : editor ? sharedPageFileUrl(token, page, href, true) : null,
     download: (page, href) => (editor ? sharedPageFileUrl(token, page, href, true) : null),
+    lead: (page, href, target) =>
+      !asks(true, target) ? null
+        : api<Led>(`/shared/${encodeURIComponent(token)}/link?${new URLSearchParams({ page, href })}`).then(({ place, path }): Lead => {
+            if (place === "web") return { place, path, url: href };
+            if (place === "beside") return { place, path, url: "" };
+            if (place === "folder") return { place, path, url: `/s/${encodeURIComponent(token)}#${encodeURIComponent(path)}` };
+            if (place !== "file") return { place: "here", path, url: "" };
+            // Numbered after its ending, where the link has two of that name.
+            const shows = shown(path.replace(/ \(\d+\)$/, ""));
+            return { place, path, url: shows || editor ? sharedUrl(token, shows ? "file" : "download", path) : "" };
+          }),
     shared: () => true,
     days: () => true,
     ...(editor && {

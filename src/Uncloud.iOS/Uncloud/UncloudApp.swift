@@ -118,6 +118,10 @@ struct SignedInView: View {
                 if let looking { PhoneBadge.shared.looked(at: looking) } else { PhoneBadge.shared.refresh() }
             }
         }
+        // A folder that a link in a note leads to, which Files opens.
+        .onChange(of: model.folderAsked) { _, folder in
+            if folder != nil { shown = .files }
+        }
         // A new-mail notification tapped: Mail, which shows the Inbox.
         .onChange(of: PhoneNotifications.mail.opened, initial: true) { _, show in
             if show, model.mail != nil { shown = .mail }

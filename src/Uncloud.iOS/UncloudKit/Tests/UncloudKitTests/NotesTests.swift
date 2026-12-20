@@ -131,6 +131,39 @@ struct NotesTests {
         #expect(try await host.client().sharedLinks().links == [made])
     }
 
+    @Test func linkedListingReportsPartialResultsAndCompanions() async throws {
+        let host = StubHost { _ in .json(#"{"linked":[{"path":"Notes/Tea/quote.pdf","name":"quote.pdf","isDirectory":false,"people":[],"withLink":true}],"truncated":true}"#) }
+        let listing = try await host.client().linkedListing(from: "Notes/Tea.html")
+        #expect(listing.truncated == true && listing.linked.first?.withLink == true)
+    }
+
+    @Test func saysWhatANoteLinksToAndSharesThatToo() async throws {
+        let link = #"{"id":"1","url":"https://u.test/s/abc","access":"view","createdAt":"2026-12-19T00:00:00Z","items":[{"path":"Notes/Plan.html","name":"Plan.html","isDirectory":false,"here":true}],"linked":[{"path":"House","name":"House","isDirectory":true,"here":true}]}"#
+        let host = StubHost { request in
+            switch request.url!.path {
+            case "/api/files/linked": .json(#"{"linked":[{"path":"Notion/Uncloud/Tracker.html","name":"Tracker","isDirectory":false,"people":["u2"]}]}"#)
+            case "/api/shares": .json(#"{"reachable":true,"links":[\#(link)]}"#)
+            case "/api/files/people": .json(#"{"people":[]}"#)
+            default: .json(link)
+            }
+        }
+        let client = host.client()
+        let linked = try await client.linked(from: "Notes/Plan.html")
+        #expect(linked.map(\.name) == ["Tracker"] && linked[0].people == ["u2"])
+        #expect(query(host.requests[0]) == ["path": "Notes/Plan.html"])
+        // From Notes, so that it's only in Notes for them.
+        try await client.share(files: linked.map(\.path), with: "u3", access: .comment, fromNotes: true)
+        #expect(try sent(host.requests[1]) as NSDictionary
+            == ["paths": ["Notion/Uncloud/Tracker.html"], "person": "u3", "access": "comment", "fromNotes": true] as NSDictionary)
+
+        let shared = try #require(try await client.sharedLinks().links.first)
+        #expect(shared.shares(only: "Notes/Plan.html") && shared.linked?.map(\.name) == ["House"])
+        #expect(shared.reaches("House/Quote.pdf") && shared.reaches("Notes/Plan.html") && !shared.reaches("Household.pdf"))
+        try await client.changeLink("1", linked: ["House", "Notion/Uncloud/Tracker.html"])
+        #expect(host.requests.last?.httpMethod == "PATCH" && host.requests.last?.url?.path == "/api/shares/1")
+        #expect(try sent(#require(host.requests.last)) as NSDictionary == ["linked": ["House", "Notion/Uncloud/Tracker.html"]] as NSDictionary)
+    }
+
     @Test func readsWhatOthersShareAndSharesWithThem() async throws {
         let priya = #"{"id":"u2","name":"Priya"}"#
         let host = StubHost { request in
@@ -176,7 +209,7 @@ struct NotesTests {
         ("GET", "/api/notes/shared/page", true), ("PUT", "/api/notes/shared/page", true), ("DELETE", "/api/notes/shared/page", false),
         ("POST", "/api/notes/shared/page/copy", true), ("GET", "/api/notes/shared/page-file", true), ("GET", "/api/notes/shared/download", false),
         ("PUT", "/api/notes/people", false), ("DELETE", "/api/notes/shared", false),
-        ("POST", "/api/files/page/copy", true), ("GET", "/api/files/file", true), ("POST", "/api/notes", true),
+        ("POST", "/api/files/page/copy", true), ("GET", "/api/files/file", true), ("GET", "/api/files/link", true), ("GET", "/api/files/linked", false), ("GET", "/api/files/page-file", true), ("PUT", "/api/files/page-file", false), ("POST", "/api/notes", true),
         ("DELETE", "/api/notes", false), ("GET", "/api/session", false), ("DELETE", "/api/session", false),
         ("POST", "/api/account/password", false), ("GET", "/api/files/page/../../session", false), ("GET", "/api/files/page/", false),
         ("GET", "/api/files/download", false), ("GET", "/api/mail/accounts", false), ("GET", "", false),
@@ -225,7 +258,9 @@ struct NotesTests {
         let request = try #require(client.sharedNoteFileRequest("/api/notes/shared/page-file?page=.shared%2Fa%2FTrip.html&src=Trip%2520files%2Fa.pdf&download=true"))
         #expect(query(request) == ["page": ".shared/a/Trip.html", "src": "Trip%20files/a.pdf", "download": "true"])
         #expect(request.value(forHTTPHeaderField: "Cookie") == "uncloud_session=t" && request.httpMethod == "GET")
-        for other in ["/api/files/download?path=a", "https://example.com/api/notes/shared/page-file?x", "/api/notes/shared/page-file?a#b", ""] {
+        // Or of a page they share among files.
+        #expect(client.sharedNoteFileRequest("/api/files/page-file?page=.shared%2Fa%2FHouse%2FTrip.html&src=a.pdf")?.url?.path == "/api/files/page-file")
+        for other in ["/api/files/download?path=a", "/api/files/page-files?path=a", "https://example.com/api/notes/shared/page-file?x", "/api/notes/shared/page-file?a#b", ""] {
             #expect(client.sharedNoteFileRequest(other) == nil)
         }
     }

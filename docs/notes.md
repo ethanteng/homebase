@@ -651,6 +651,8 @@ owner's room.
   which its head says. Otherwise an Editor could have any folder of its owner's by linking to it and calling the note what
   it's called. Nor does such a folder go along to a new name that an Editor gives the note. Giving somebody more or less of
   a note settles nothing again; stopping sharing it with everybody and sharing it anew does, by what it links to then.
+- **What a note links to** isn't shared by that. It's offered to be, and its links lead to what whoever's reading has of it
+  ([below](#what-a-note-links-to)).
 - **A favorite**, a list that's put away and where a list is among the others are whoever's they are and nobody
   else's. Of one's own they're said in the page. Of somebody else's they can't be, so they're kept with the accounts
   (`note_marks`).
@@ -695,6 +697,35 @@ note_shares(id, owner_id, person_id, path, kind,    -- note, notebook or list
             access, created_at, seen_at)            -- view, comment or edit
 note_marks(person_id, owner_id, path, favorite, archived, place)
 ```
+
+### What a note links to
+
+A link in a note says where something is in the files of whoever wrote it: a path beside the note, as pages from Notion have,
+or the address it opens at here, `https://<this Uncloud>/?note#<path>`, which is what connected apps give
+([connected-apps.md](connected-apps.md)). In anybody else's files that's nothing, or something else. The user found so in
+December 2026: a note written by an app linked to pages from Notion, the folder those were in was shared with the same
+person, and none of the links opened for them.
+
+- **A link leads to what its reader has.** The app asks `GET /api/files/link?page=&href=&notes=`, with the page as they know it
+  and the link as it's written, and is told `{ place, path }`: a `note` to open in Notes, a `page`, a `file` or a `folder` among
+  their files, each by the address they have for it; `beside` for what comes along with the note; or `web` when it's nobody's
+  here. What isn't shared with them is `404`, and so is what isn't there, with whom to ask. `PageLinks` is the one place that
+  reads what a link leads to, and `PersonFiles.Lead` says what somebody has it as.
+- **A link gives nobody anything.** Whoever can change a note can type any link in it, so if linking to something shared it, an
+  Editor could have any of its owner's files by guessing what one is called.
+- **Sharing a note offers what it links to.** `GET /api/files/linked?path=` lists that, among its owner's own, and who has each.
+  It returns up to 500 shareable targets in `linked`, with `truncated: true` when more were found. Each target has `withLink: true`
+  when the note's public link can already open it as a companion. The sharing sheet says when the list is partial.
+  **Share…** says what of it somebody with the note can't open, and one press shares that with them, to do as much with as they
+  can with the note. From then on each is shared as anything is, and stopping sharing the note doesn't stop it. Only what the
+  note itself links to is offered, and not what that goes on to link to. All of Notes, or of what came from Evernote or Notion,
+  isn't, however it's linked to.
+- **A link to a note can lead to those too**, from the note and nowhere else: the link still opens on the note, and what it
+  shares doesn't list them (`share_links.linked`, [technical.md](technical.md#whats-built)). They're at the link's own level. A
+  visitor's app asks `GET /api/shared/{token}/link?page=&href=`.
+- Addresses with another host's name are the web's, and open as they're written. With a host from before link resolution, the
+  app follows them as written too. When a host refuses a link or can't be reached, its reader is told; but a path to another page
+  is followed even then, since the iPhone can show one that's been read before.
 
 ## Everybody's own
 

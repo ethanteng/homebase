@@ -123,6 +123,8 @@ public sealed class ControlDatabase(string directory)
                     token BLOB NOT NULL,
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     paths TEXT NOT NULL,
+                    -- What the page it shares links to that goes with it, which is come to only from there.
+                    linked TEXT NOT NULL DEFAULT '[]',
                     -- What people with it can do: view, comment, or edit (and download). can_download
                     -- is kept beside it, true only for edit, for a host taken back to an older version.
                     access TEXT NOT NULL DEFAULT 'view',
@@ -431,7 +433,7 @@ public sealed class ControlDatabase(string directory)
                     left_as TEXT, diff TEXT, undone INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_changes_app ON connected_app_changes(app_id, at);
-                PRAGMA user_version = 22;
+                PRAGMA user_version = 23;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
@@ -441,6 +443,7 @@ public sealed class ControlDatabase(string directory)
             ColorMail(connection);
             MoreForApps(connection);
             NotesInFiles(connection);
+            LinkedToo(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
             if (!OperatingSystem.IsWindows() && File.Exists(_path))
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -575,6 +578,23 @@ public sealed class ControlDatabase(string directory)
             ALTER TABLE note_shares ADD COLUMN in_files INTEGER NOT NULL DEFAULT 0;
             UPDATE note_shares SET in_files = 1 WHERE kind = 'notebook' AND instr(path, '/') > 0;
             """;
+        migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>A link from before what a page links to could go with it has only what it shares.</summary>
+    private static void LinkedToo(SqliteConnection connection)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('share_links') WHERE name = 'linked'";
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        columns.Transaction = transaction;
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = "ALTER TABLE share_links ADD COLUMN linked TEXT NOT NULL DEFAULT '[]'";
         migrate.ExecuteNonQuery();
         transaction.Commit();
     }

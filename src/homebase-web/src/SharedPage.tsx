@@ -92,6 +92,8 @@ export default function SharedPage({ token }: Props) {
   const pages = useMemo(() => sharedPages(token, info?.access ?? "view"), [token, info?.access]);
   const comments = useMemo(() => (info && info.access !== "view" ? sharedComments(token) : undefined), [token, info]);
   const canDownload = info?.access === "edit";
+  // The page on the screen, once a link in the one that's shared has led to another that goes with it.
+  const [shown, setShown] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -111,7 +113,9 @@ export default function SharedPage({ token }: Props) {
   }, []);
 
   const only = info?.items.length === 1 ? info.items[0] : null;
-  const title = only ? only.name : info ? `${info.items.length} items` : "";
+  // A folder the address is in that isn't in the one thing that's shared, but that the page there links to and leads on to.
+  const beyond = only && path && path !== only.path && !path.startsWith(`${only.path}/`) ? path.split("/")[0] : null;
+  const title = beyond ?? (only ? only.name : info ? `${info.items.length} items` : "");
   useEffect(() => {
     if (title) document.title = `${title} · Uncloud`;
   }, [title]);
@@ -175,12 +179,12 @@ export default function SharedPage({ token }: Props) {
   );
 
   // One file: it's the page.
-  if (only && !only.isDirectory)
+  if (only && !only.isDirectory && !beyond)
     return (
       <Frame host={pages.id}>
         {heading(
           canDownload && (
-            <a className="button primary" href={sharedUrl(token, "download", only.path)} download>
+            <a className="button primary" href={sharedUrl(token, "download", shown ?? only.path)} download>
               <ArrowDownToLine size={16} />
               Download
             </a>
@@ -188,13 +192,14 @@ export default function SharedPage({ token }: Props) {
         )}
         <div className={only.preview === "page" ? "shared-single shared-page" : "shared-single"}>
           {comments ? (
-            <Commented host={comments} path={only.path} page={only.preview === "page"}>
+            <Commented host={comments} path={shown ?? only.path} page={only.preview === "page"}>
               {(annotations) => (
                 <Preview
                   entry={only}
                   src={sharedUrl(token, "file", only.path)}
                   download={canDownload ? sharedUrl(token, "download", only.path) : null}
                   pages={pages}
+                  onPage={setShown}
                   annotations={annotations}
                 />
               )}
@@ -205,6 +210,7 @@ export default function SharedPage({ token }: Props) {
               src={sharedUrl(token, "file", only.path)}
               download={canDownload ? sharedUrl(token, "download", only.path) : null}
               pages={pages}
+              onPage={setShown}
             />
           )}
         </div>
@@ -212,7 +218,7 @@ export default function SharedPage({ token }: Props) {
     );
 
   // A folder, or several things: looked through like My files. A link to one folder starts in it.
-  const base = only ? only.path : "";
+  const base = beyond ?? (only ? only.path : "");
   return (
     <Frame host={pages.id}>
       <SharedFolder

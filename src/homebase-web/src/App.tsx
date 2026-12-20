@@ -280,6 +280,16 @@ export default function App() {
     window.history.replaceState(null, "", window.location.pathname);
     return note || null;
   });
+  // A link to a file, likewise, as one in somebody's note leads to what they share. It opens where it is: in its folder, or
+  // in Shared with me when that's what is shared.
+  const [askedForFile] = useState(() => {
+    if (!new URLSearchParams(window.location.search).has("file")) return null;
+    const file = readPath();
+    const alone = isShared(file) && file.split("/").length <= 3;
+    const folder = alone || !file.includes("/") ? "" : file.slice(0, file.lastIndexOf("/"));
+    window.history.replaceState(null, "", window.location.pathname + (folder && `#${encodeURIComponent(folder)}`));
+    return file ? { path: file, view: alone ? ("sharedFiles" as const) : ("files" as const) } : null;
+  });
   const [path, setPath] = useState(readPath);
   const [revision, setRevision] = useState(0);
   // Coming back from signing in to Dropbox means picking up where they were: adding files, at the
@@ -365,7 +375,7 @@ export default function App() {
   });
   const googleSaid = useCallback(() => setGoogled(null), []);
   const [view, setView] = useState<View>(() =>
-    googled ? "calendarAccounts" : approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : askedForNote ? "notes" : "files",
+    googled ? "calendarAccounts" : approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : askedForNote ? "notes" : (askedForFile?.view ?? "files"),
   );
   // Held in state rather than a ref alone: the dialog is only rendered once there is a session to
   // show, so an "open" decided before that — arriving back from Dropbox, say — would otherwise be
@@ -540,7 +550,7 @@ export default function App() {
   // Files, notes and lists people here have shared that are yet to be looked at, beside each in the sidebar.
   const [newShared, sawShared] = useNewShared(library?.rootPath != null ? (signedIn ?? null) : null, signedOut);
   // A file to open in My files once its folder is listed, from a comment on it.
-  const [opening, setOpening] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(askedForFile?.path ?? null);
   const opened = useCallback(() => setOpening(null), []);
   // Or only to show there, from Notes and To-dos.
   const [onlyShow, setOnlyShow] = useState(false);
@@ -1237,6 +1247,8 @@ export default function App() {
                 key={view}
                 favorites={view === "favorites"}
                 sharedWithMe={view === "sharedFiles"}
+                opening={view === "sharedFiles" ? opening : null}
+                onOpened={opened}
                 onSeen={sawShared}
                 rootPath={library!.rootPath!}
                 path=""

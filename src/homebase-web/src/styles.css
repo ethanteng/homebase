@@ -11094,6 +11094,33 @@ button.booking-coming-line:hover {
   flex-direction: column;
   gap: 8px;
 }
+/* What the page links to that somebody can't open, and sharing that with them too. */
+.share-linked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.share-people + .share-linked {
+  margin-top: 8px;
+}
+.share-linked + .share-link {
+  margin-top: 8px;
+}
+.share-linked p {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.share-linked .button {
+  flex-shrink: 0;
+}
 .share-link-face {
   background: var(--surface-2);
   color: var(--muted);

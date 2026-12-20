@@ -250,7 +250,7 @@ export default function FileBrowser({
     api<ShareList>("/shares", { signal: controller.signal })
       .then((list) => {
         if (controller.signal.aborted) return;
-        setShared(new Set(list.links.flatMap((link) => link.items.map((item) => item.path))));
+        setShared(new Set(list.links.flatMap((link) => [...link.items, ...(link.linked ?? [])].map((item) => item.path))));
         setWithPeople(list.withPeople ?? []);
       })
       .catch(() => {

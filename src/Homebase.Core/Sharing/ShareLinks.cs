@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Homebase.Core.Accounts;
+using Homebase.Core.Chat;
 using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core.Sharing;
@@ -59,6 +60,18 @@ public static class ShareAccessNames
 public sealed record ShareLink(
     string Id, string UserId, string? Token, IReadOnlyList<string> Paths, ShareAccess Access, DateTimeOffset CreatedAt)
 {
+    /// <summary>
+    /// What the page it shares links to that its owner chose to share with it. Whoever has the link isn't shown these among
+    /// what it shares, and comes to them from the page, with the same to do there.
+    /// </summary>
+    public IReadOnlyList<string> Linked { get; init; } = [];
+
+    /// <summary>Everything the link leads to.</summary>
+    public IEnumerable<string> AllPaths => Paths.Concat(Linked);
+
+    /// <summary>Whether it leads to something, by itself or in a folder it shares.</summary>
+    public bool Reaches(string path) => AllPaths.Any(shared => Within(path, shared));
+
     /// <summary>Whether its files can be downloaded, a folder as a zip: only an editor's can.</summary>
     public bool CanDownload => Access == ShareAccess.Edit;
 
@@ -73,21 +86,23 @@ public sealed record ShareLink(
     /// Two from different folders can come to share a name, after one is moved; the later one is
     /// numbered, so each name still leads to one thing.
     /// </summary>
-    public IReadOnlyList<SharedItem> Items
+    public IReadOnlyList<SharedItem> Items => Named(Paths);
+
+    /// <summary>Those, and after them what's only come to from the page it shares.</summary>
+    private IReadOnlyList<SharedItem> AllItems => Named(AllPaths);
+
+    private static IReadOnlyList<SharedItem> Named(IEnumerable<string> paths)
     {
-        get
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var items = new List<SharedItem>();
+        foreach (var path in paths)
         {
-            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var items = new List<SharedItem>();
-            foreach (var path in Paths)
-            {
-                var name = path[(path.LastIndexOf('/') + 1)..];
-                var candidate = name;
-                for (var number = 2; !taken.Add(candidate); number++) candidate = $"{name} ({number})";
-                items.Add(new SharedItem(candidate, path));
-            }
-            return items;
+            var name = path[(path.LastIndexOf('/') + 1)..];
+            var candidate = name;
+            for (var number = 2; !taken.Add(candidate); number++) candidate = $"{name} ({number})";
+            items.Add(new SharedItem(candidate, path));
         }
+        return items;
     }
 
     /// <summary>
@@ -104,9 +119,16 @@ public sealed record ShareLink(
         if (path.Contains('\\') || path.Contains('\0')) throw Missing();
         var slash = path.IndexOf('/');
         var first = slash < 0 ? path : path[..slash];
-        var item = Items.FirstOrDefault(item => item.Name == first) ?? throw Missing();
+        var item = AllItems.FirstOrDefault(item => item.Name == first) ?? throw Missing();
         return slash < 0 ? item.Path : $"{item.Path}/{path[(slash + 1)..]}";
     }
+
+    /// <summary>What visitors know something in the owner's folder by, or null when the link doesn't lead to it.</summary>
+    public string? Known(string path) =>
+        AllItems.FirstOrDefault(item => Within(path, item.Path)) is { } item ? item.Name + path[item.Path.Length..] : null;
+
+    private static bool Within(string path, string folder) =>
+        path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal);
 
     private static LibraryException Missing() =>
         new("That isn’t in what was shared.", "not_found");
@@ -191,14 +213,32 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
     }
 
     /// <summary>Lets the people with this link view, comment or edit from now on.</summary>
-    public ShareLink SetAccess(string userId, string id, ShareAccess access)
+    public ShareLink SetAccess(string userId, string id, ShareAccess access) => Change(userId, id, access);
+
+    /// <summary>Has this link lead to these as well, which have already been checked by the library.</summary>
+    public ShareLink SetLinked(string userId, string id, IReadOnlyList<string> linked) => Change(userId, id, null, _ => linked);
+
+    /// <summary>Changes the access and linked paths together, resolving new paths against the link as it is now.</summary>
+    public ShareLink Change(string userId, string id, ShareAccess? access, Func<ShareLink, IReadOnlyList<string>>? linked = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var link = Read(connection, transaction, userId, id).SingleOrDefault() ?? throw NoSuchLink();
-        SetAccess(connection, transaction, id, access);
+        if (linked is not null)
+        {
+            var paths = linked(link).Except(link.Paths, StringComparer.Ordinal).ToArray();
+            if (link.Paths.Count + paths.Length > MaxItems) throw new LibraryException($"A link can share up to {MaxItems:N0} things.");
+            Sql.Run(connection, transaction, "UPDATE share_links SET linked = $linked WHERE id = $id",
+                ("$linked", JsonSerializer.Serialize(paths)), ("$id", id));
+            link = link with { Linked = paths };
+        }
+        if (access is { } level)
+        {
+            SetAccess(connection, transaction, id, level);
+            link = link with { Access = level };
+        }
         transaction.Commit();
-        return link with { Access = access };
+        return link;
     }
 
     /// <summary>
@@ -209,8 +249,7 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
     {
         using var connection = database.Open();
         return Read(connection, null, userId, id: null)
-            .Where(link => link.Paths.Any(shared => path == shared || path.StartsWith(shared + "/", StringComparison.Ordinal)))
-            .ToArray();
+            .Where(link => link.Reaches(path)).ToArray();
     }
 
     /// <summary>Turns a link off: its address stops working at once, and for good.</summary>
@@ -267,15 +306,17 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         foreach (var link in Read(connection, transaction, userId, id: null))
         {
             var paths = link.Paths.SelectMany(change).Distinct(StringComparer.Ordinal).ToArray();
-            if (paths.SequenceEqual(link.Paths, StringComparer.Ordinal)) continue;
+            var linked = link.Linked.SelectMany(change).Distinct(StringComparer.Ordinal).ToArray();
+            if (paths.SequenceEqual(link.Paths, StringComparer.Ordinal) && linked.SequenceEqual(link.Linked, StringComparer.Ordinal)) continue;
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             if (paths.Length == 0)
                 command.CommandText = "DELETE FROM share_links WHERE id = $id";
             else
             {
-                command.CommandText = "UPDATE share_links SET paths = $paths WHERE id = $id";
+                command.CommandText = "UPDATE share_links SET paths = $paths, linked = $linked WHERE id = $id";
                 command.Parameters.AddWithValue("$paths", JsonSerializer.Serialize(paths));
+                command.Parameters.AddWithValue("$linked", JsonSerializer.Serialize(linked));
             }
             command.Parameters.AddWithValue("$id", link.Id);
             command.ExecuteNonQuery();
@@ -283,7 +324,7 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         transaction.Commit();
     }
 
-    private const string Columns = "SELECT id, user_id, token, paths, access, created_at FROM share_links";
+    private const string Columns = "SELECT id, user_id, token, paths, access, created_at, linked FROM share_links";
 
     private IEnumerable<ShareLink> Read(SqliteConnection connection, SqliteTransaction? transaction, string userId, string? id)
     {
@@ -310,7 +351,7 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         JsonSerializer.Deserialize<string[]>(reader.GetString(3)) ?? [],
         // A word this version doesn't know, from a newer one, is taken as the least a link can do.
         ShareAccessNames.Kept(reader.GetString(4)),
-        DateTimeOffset.Parse(reader.GetString(5)));
+        DateTimeOffset.Parse(reader.GetString(5))) { Linked = JsonSerializer.Deserialize<string[]>(reader.GetString(6)) ?? [] };
 
     private static void SetAccess(SqliteConnection connection, SqliteTransaction transaction, string id, ShareAccess access)
     {

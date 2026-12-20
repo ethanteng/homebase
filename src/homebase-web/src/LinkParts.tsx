@@ -19,6 +19,9 @@ export function describeLink(link: ShareLink) {
   return names.length === 1 ? `“${names[0]}”` : nameTogether(names.map((name) => `“${name}”`));
 }
 
+/** Several things by name, the way somebody would say them: “Boiler”, “Quote.pdf” and 3 more. */
+export const quoted = (things: { name: string }[]) => nameTogether(things.map(({ name }) => `“${name}”`));
+
 /** What each level is called, the way Shared links and the link's own page say it. */
 export const ACCESS_NAMES: Record<ShareAccess, string> = {
   view: "Viewer",

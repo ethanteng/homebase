@@ -97,6 +97,23 @@ export function linkTarget(pagePath: string, href: string): LinkTarget | null {
   return path === null ? null : { kind: "path", path };
 }
 
+/**
+ * Whether a link to the web reads like one to something here: a note, a file or a folder, by the address it opens at. The
+ * host says whether it is, since it's the one that knows what it's reached by.
+ */
+export function looksLikeOurs(href: string): boolean {
+  let address: URL;
+  try {
+    address = new URL(href);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/.test(address.protocol)) return false;
+  return address.pathname === "/"
+    ? address.hash.length > 1 && ["", "?note", "?note=", "?file", "?file="].includes(address.search)
+    : ["/api/files/file", "/api/files/download"].includes(address.pathname);
+}
+
 /** What a kept picture is, for showing it. Pictures on the web are never fetched: the page could be told when it's read. */
 export type PictureSource = { kind: "web" } | { kind: "embedded"; src: string } | { kind: "path"; path: string };
 

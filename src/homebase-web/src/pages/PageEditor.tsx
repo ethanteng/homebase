@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DragEvent as Dragging, ReactNode } from "react";
 import {
   Bold,
@@ -27,7 +27,7 @@ import type { DirectEditorProps } from "prosemirror-view";
 import { lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import { wrapInList } from "prosemirror-schema-list";
-import { nameTogether } from "../api";
+import { nameTogether, ProblemError } from "../api";
 import { today } from "../calendarTime";
 import type { AppDiff } from "../appsApi";
 import type { Passage } from "../comments";
@@ -48,7 +48,7 @@ import { DownloadPageDraft } from "./PageDrafts";
 import { isPicture } from "./pictures";
 import type { MyFile } from "./pictures";
 import { pageParser, pageSchema } from "./schema";
-import type { Sitting } from "./sitting";
+import type { Lead, Sitting } from "./sitting";
 import { CellView, TableView } from "./tables";
 import { allowedLink, isPage, linkTarget } from "./urls";
 import type { LinkTarget } from "./urls";
@@ -91,7 +91,11 @@ export interface Around {
   onPickDay: (line: Picking) => void;
   /** Opens what a link in the page leads to, given how the page says it. */
   onFollow: (target: LinkTarget, href: string) => void;
+  /** Opens what the host says a link leads to. */
+  onLead: (lead: Lead) => void;
 }
+
+const NOT_SHOWN = "This can’t be shown here, and only editors can download it.";
 
 /** Draws again whenever anything about an open page changes. */
 export function useSitting(sitting: Sitting | null): number {
@@ -237,25 +241,55 @@ export function PageEditor({
   opens.current = onOpen;
   const outside = useRef(around);
   outside.current = around;
+  const following = useRef(0);
+  useLayoutEffect(() => () => {
+    following.current++;
+  }, [sitting, host]);
   const follow = useCallback(
     (href: string) => {
+      const number = ++following.current;
       const path = sitting.path ?? "";
       const target = linkTarget(path, href);
-      if (target && outside.current) return outside.current.onFollow(target, href);
-      if (target?.kind === "web") {
-        window.open(target.href, "_blank", "noopener,noreferrer");
-        return;
-      }
-      if (target?.kind === "place") return;
-      if (target?.kind === "path" && isPage(target.path)) {
-        setMessage(null);
-        opens.current(target.path);
-        return;
-      }
-      const url = target?.kind === "path" ? host.file(path, href, target.path) : null;
-      if (url) window.open(url, "_blank", "noopener");
-      else if (attachedName(href, sitting.attachmentFolder) !== null) setMessage("This can’t be shown here, and only editors can download it.");
-      else setMessage("That link leads to something that can’t be opened here.");
+      const asSaid = () => {
+        if (target && outside.current) return outside.current.onFollow(target, href);
+        if (target?.kind === "web") {
+          window.open(target.href, "_blank", "noopener,noreferrer");
+          return;
+        }
+        if (target?.kind === "place") return;
+        if (target?.kind === "path" && isPage(target.path)) {
+          setMessage(null);
+          opens.current(target.path);
+          return;
+        }
+        const url = target?.kind === "path" ? host.file(path, href, target.path) : null;
+        if (url) window.open(url, "_blank", "noopener");
+        else setMessage(attachedName(href, sitting.attachmentFolder) !== null ? NOT_SHOWN : "That link leads to something that can’t be opened here.");
+      };
+      // Resolve a shared page's relative links on the host, even if they go above its reader's shortened address.
+      // What's attached to the page comes along with it.
+      const asked = allowedLink(href) !== null && attachedName(href, sitting.attachmentFolder) === null ? host.lead?.(path, href, target) : null;
+      if (!asked) return asSaid();
+      setMessage(null);
+      asked.then(
+        (lead) => {
+          if (following.current !== number || (sitting.path ?? "") !== path) return;
+          if (lead.place === "beside") asSaid();
+          else if (outside.current) outside.current.onLead(lead);
+          else if (lead.place === "here") opens.current(lead.path);
+          else if (lead.url) window.open(lead.url, "_blank", "noopener,noreferrer");
+          else setMessage(NOT_SHOWN);
+        },
+        (failure: unknown) => {
+          if (following.current !== number || (sitting.path ?? "") !== path) return;
+          // Older hosts answered with the app itself, or with the generic missing-endpoint problem.
+          if (failure instanceof SyntaxError || (failure instanceof ProblemError && failure.status === 404 && failure.message === "This endpoint doesn’t exist.")) asSaid();
+          else if (failure instanceof ProblemError) setMessage(failure.message);
+          // Not reached: a page is followed as it's written, since the iPhone can still show one that's been read before.
+          else if (target?.kind === "path" && isPage(target.path)) asSaid();
+          else setMessage("Uncloud can’t be reached.");
+        },
+      );
     },
     [sitting, host],
   );

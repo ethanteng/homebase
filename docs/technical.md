@@ -254,7 +254,11 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   `GET /api/notes/shared/new` counts the new ones as `files`, beside notes and lists, so that an app asks once for all of them.
   `POST /api/files/people` with `{ paths }` answers everybody else here with what they can do with those (`mixed` when it
   isn't the same for all of them, and `folder` for what they can because of a folder it's in), and `PUT` with
-  `{ paths, person, access }` changes it for one, or stops with no `access`.
+  `{ paths, person, access }` changes it for one, or stops with no `access`. With `fromNotes`, a note among them is shared as
+  it is from Notes.
+- **A link in somebody else's page** leads to what its reader has of that, and what a page links to is offered to be shared
+  with it, as in Notes ([notes.md](notes.md#what-a-note-links-to)). `/?file#<path>` opens the web app on a file, as `/?note#`
+  does on a note.
 - **Notes are in both.** A note, a notebook or a to-do list is shared as that wherever it's shared from, and is in Notes or
   To-dos for whoever has it ([notes.md](notes.md#sharing-with-people)). Shared from My files, it's in **Shared with me** there
   too, as the folder or the file it is (`note_shares.in_files`): a notebook holds files that Notes doesn't show, and somebody who
@@ -280,7 +284,7 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   named; anything but the three words is `400`. The same set again is the same link, set to the level
   asked for now. `GET /api/shares` answers `{ reachable, links, withPeople }`, the last being where everything is
   that's shared with people here instead (below), and each link
-  `{ id, url, access, createdAt, items: [{ path, name, isDirectory, here }] }`;
+  `{ id, url, access, createdAt, items: [{ path, name, isDirectory, here }], linked }`;
   `PATCH /api/shares/{id}` with `{ access }` changes one, and `DELETE /api/shares/{id}` turns it off.
   Only the account that made a link can see or change it; any other gets `404`.
 - A link's address is `<address>/s/<token>`, the token 32 random bytes in base64url. `<address>` is
@@ -295,13 +299,18 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   and downloaded: on upgrade every one becomes `view` and loses downloading, since downloading is an
   editor's now and nobody chose to let those people edit. Deleting an account deletes its links, and
   a disabled account's links answer as though they weren't there until it's enabled again.
+- A link to a note or another page can lead on to what that links to of its owner's, when they choose so in **Share…**:
+  `PATCH /api/shares/{id}` with `{ linked }`, all the paths there are to be, or none (`share_links.linked`). They're at the
+  same level, aren't listed among what's shared, and go with a move and end with a delete as the rest does; a link whose own
+  things are all gone is turned off whatever else it led to. `/api/shared/{token}/link?page=&href=` says which of them a link
+  in a page is to ([notes.md](notes.md#what-a-note-links-to)).
 - Opening a link needs no session: `/s/<token>` is the app's page, which reads `/api/shared/{token}`
   (`{ sharedBy, access, items }`), `/files?path=` and `/size?path=` to look around,
   `/file?path=` to show a file, and, only on an Editor link, `/download?path=` and `/zip?path=`
   (a folder, or with no path everything, written as one zip as it's read; ZipArchive's few remaining
   synchronous writes are held and sent ahead of the next asynchronous one). Paths are inside what was
-  shared: their first part is the name of something the link shares (numbered when two would share a
-  name), the rest goes down from there through the same path policy as browsing, so nothing beside or
+  shared: their first part is the name of something the link shares, or that it also leads to (numbered when two would
+  share a name), the rest goes down from there through the same path policy as browsing, so nothing beside or
   above it, hidden, or behind a link can be named. A link turned off, one that never was, and one
   whose owner is turned off all answer the same `404`. Everything under `/s` and `/api/shared` is
   sent with `X-Robots-Tag: noindex`, and like every page with `Referrer-Policy: no-referrer`, so an

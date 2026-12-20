@@ -4,17 +4,19 @@ import UIKit
 import UncloudKit
 import UniformTypeIdentifiers
 
-/// A note as the navigation stack holds it: one there is, or a new one in a notebook or in none.
+/// A note as the navigation stack holds it: one there is, or a new one in a notebook or in none; or a web page that somebody
+/// shares among files, which a link in one leads to.
 enum NoteRoute: Hashable {
     case note(String)
+    case page(String)
     case new(String?)
 }
 
 /// An open note: the page itself, sharing and the rest above it, and the bar to write with over the keyboard.
 struct NoteScreen: View {
     let route: NoteRoute
-    /// Opens another note that a link in this one leads to.
-    let onOpen: (String) -> Void
+    /// Opens another note or page that a link in this one leads to.
+    let onOpen: (NoteRoute) -> Void
     @Environment(NotesModel.self) private var notes
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -41,6 +43,8 @@ struct NoteScreen: View {
             .onAppear {
                 editor.follow = follow
                 editor.show(route, on: id)
+                // It's newly shared no more, in Files.
+                if case .page(let path) = route { model.see(path) }
             }
             .onDisappear { editor.leave(id) }
             .sheet(item: mine ? $editor.picking : .constant(nil)) { picking in
@@ -75,6 +79,8 @@ struct NoteScreen: View {
             }
     }
 
+    private var isAmongFiles: Bool { if case .page = route { true } else { false } }
+
     @ViewBuilder
     private func placeholder(_ state: NoteState?) -> some View {
         if let failure = state?.failure {
@@ -92,7 +98,8 @@ struct NoteScreen: View {
 
     @ToolbarContentBuilder
     private func toolbar(_ state: NoteState?) -> some ToolbarContent {
-        if let state, state.ready {
+        // A page among files is only to read here: what can be done with a file is in Files.
+        if !isAmongFiles, let state, state.ready {
             if state.editable, !state.editing {
                 ToolbarItem(placement: .topBarTrailing) { Button("Edit") { notes.editor.edit() } }
             }
@@ -190,9 +197,12 @@ struct NoteScreen: View {
     private func follow(_ target: NoteEditor.Target) {
         switch target {
         case .web(let url): openURL(url)
-        case .file(let path) where path.lowercased().hasSuffix(".html") || path.lowercased().hasSuffix(".htm"): onOpen(path)
+        case .file(let path) where path.lowercased().hasSuffix(".html") || path.lowercased().hasSuffix(".htm"): onOpen(.note(path))
+        case .page(let path): onOpen(.page(path))
         case .file(let path): Task { await model.open(fileAt: path) }
         case .theirs(let path, let from?): model.open(theirs: path, from: from)
+        case .shown(let path, isFolder: true): model.folderAsked = path
+        case .shown(let path, isFolder: false): Task { await model.open(fileAt: path) }
         case .theirs: notes.failure = String(localized: "Only editors can download this file.")
         }
     }
