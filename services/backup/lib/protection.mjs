@@ -1,6 +1,7 @@
 // How every household's bucket is protected (docs/backup.md, "Protecting history"): every version
 // kept, each locked in compliance mode from when it's written, and a rule that clears old versions
-// once their lock allows. Setting a bucket up applies it; the nightly check will read it back.
+// once their lock allows. Setting a bucket up applies it; the nightly check (household-check.mjs)
+// reads it back.
 
 import {
   GetBucketLifecycleConfigurationCommand,

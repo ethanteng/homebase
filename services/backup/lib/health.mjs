@@ -15,6 +15,9 @@ export async function checkHealth(env, db, { deadline = 8_000 } = {}) {
     operatorToken: Boolean(env.OPERATOR_TOKEN),
     cronSecret: Boolean(env.CRON_SECRET),
     database: Boolean(db),
+    // Without both, the nightly checks have nobody to tell (alerts.mjs).
+    mailtrapToken: Boolean(env.MAILTRAP_TOKEN),
+    alertAddress: Boolean(env.ALERT_EMAIL_TO),
   };
   let database = "not set up";
   let tables = null;

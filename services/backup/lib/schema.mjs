@@ -133,6 +133,61 @@ export const migrations = [
       alter table install_codes add column revoked_at timestamptz;
     `,
   },
+  {
+    name: "008_protection_checks",
+    sql: `
+      -- The nightly checks (checks.mjs): one for each household's bucket, and one, 'deletion', on a
+      -- bucket of the service's own. A check can take more than one call, so how far it has got is
+      -- in progress, and whoever is at it holds the lease. Nights are dates, UTC, as text.
+      create table checks (
+        id text primary key,
+        household_id uuid unique references households (id),
+        added_at timestamptz not null default now(),
+        -- The last night it was finished, and when that check began: what was written since then
+        -- is what the next one hasn't seen.
+        finished_night text,
+        finished_start timestamptz,
+        -- Goes tonight since it last got anywhere, and what stopped the last.
+        tried_night text,
+        tries integer not null default 0,
+        problem text,
+        progress jsonb not null default '{}',
+        lease uuid,
+        lease_until timestamptz
+      );
+      insert into checks (id) values ('deletion');
+
+      -- The service's own storage at iDrive, for that last check: one account, kept, since a
+      -- reseller may have about a hundred. Its columns are a household's, so setup.mjs makes it.
+      create table service_storage (
+        id text primary key,
+        account_email text,
+        region text,
+        storage_dn text,
+        bucket text
+      );
+      insert into service_storage (id) values ('deletion-check-' || substr(gen_random_uuid()::text, 1, 8));
+
+      -- What the operator is to be told (alerts.mjs). One row for as long as something goes on, so
+      -- being told of it again says it's a repeat.
+      create table alerts (
+        id uuid primary key default gen_random_uuid(),
+        household_id uuid references households (id),
+        kind text not null,
+        said text not null,
+        detail text,
+        first_at timestamptz not null,
+        last_at timestamptz not null,
+        -- For something that goes on until a date whether or not a night happens to find it.
+        lasts_until timestamptz,
+        untold boolean not null default true,
+        first_told_at timestamptz,
+        told_at timestamptz,
+        cleared_at timestamptz
+      );
+      create unique index alerts_open on alerts (coalesce(household_id::text, ''), kind) where cleared_at is null;
+    `,
+  },
 ];
 
 // Any number will do, as long as nothing else in the database takes the same advisory lock.

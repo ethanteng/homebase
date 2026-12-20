@@ -219,9 +219,8 @@ test("a host that neither confirms nor withdraws stops working, and the night re
 
     assert.equal(await isHost(db, lapsing.credential, past), false);
     await assert.rejects(confirm(lapsing.credential, { ...deps, now: past }), refused("not_a_host"));
-    assert.deepEqual(await nightly({ db, idrive, now: past }), {
-      ran: [{ job: "lapsed recoveries", retired: 1 }, { job: "revoked keys", removed: 1, failed: 0 }],
-    });
+    assert.deepEqual((await nightly({ db, idrive, now: past })).ran.slice(0, 2),
+      [{ job: "lapsed recoveries", retired: 1 }, { job: "revoked keys", removed: 1, failed: 0 }]);
     assert.deepEqual(hostKeys(idrive, joined), [`host-${joined.host.id}`]);
     assert.ok(await isHost(db, joined.credential, past), "the household's host was never touched");
   });
@@ -248,9 +247,8 @@ test("a lost host's key iDrive couldn't remove at once is removed by the next st
     idrive.failOnce("listAccessKeys");
     await quietly(() => confirm(recovered.credential, deps));
 
-    assert.deepEqual(await nightly({ db, idrive, now: later(3600) }), {
-      ran: [{ job: "lapsed recoveries", retired: 0 }, { job: "revoked keys", removed: 1, failed: 0 }],
-    });
+    assert.deepEqual((await nightly({ db, idrive, now: later(3600) })).ran.slice(0, 2),
+      [{ job: "lapsed recoveries", retired: 0 }, { job: "revoked keys", removed: 1, failed: 0 }]);
     assert.deepEqual(hostKeys(idrive, joined), []);
   });
 });

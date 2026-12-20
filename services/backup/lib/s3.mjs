@@ -4,7 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { S3Client } from "@aws-sdk/client-s3";
+import { ListObjectVersionsCommand, S3Client } from "@aws-sdk/client-s3";
 
 /**
  * What requests to e2 are signed for. e2 takes us-east-1 whatever the region (the spike signed
@@ -71,4 +71,33 @@ export async function untilWorks(probe, { timeout = 15_000, every = 1_000 } = {}
       await wait(every);
     }
   }
+}
+
+/**
+ * A page of everything a bucket holds, old versions and delete markers included, from where the last
+ * page stopped. `next` is where this one did, or null at the end.
+ */
+export async function versionsPage(s3, bucket, { prefix, from } = {}) {
+  const page = await s3.send(new ListObjectVersionsCommand({
+    Bucket: bucket, Prefix: prefix, KeyMarker: from?.key, VersionIdMarker: from?.version,
+  }));
+  const next = page.IsTruncated ? { key: page.NextKeyMarker, version: page.NextVersionIdMarker } : null;
+  // A store that says there's more but not where would be asked for the same page for ever.
+  if (next && (!next.key || (next.key === from?.key && next.version === from?.version))) {
+    throw new Error(`Listing ${bucket} stopped short: the store didn't say where the next page starts.`);
+  }
+  return { versions: page.Versions ?? [], markers: page.DeleteMarkers ?? [], next };
+}
+
+/** Every version and delete marker under a prefix, for one that's known to hold few. */
+export async function versionsUnder(s3, bucket, prefix) {
+  const all = { versions: [], markers: [] };
+  let from;
+  do {
+    const page = await versionsPage(s3, bucket, { prefix, from });
+    all.versions.push(...page.versions);
+    all.markers.push(...page.markers);
+    from = page.next;
+  } while (from);
+  return all;
 }

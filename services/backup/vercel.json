@@ -7,7 +7,7 @@
     "api/**/*.js": { "maxDuration": 60 }
   },
   "crons": [
-    { "path": "/api/cron/nightly", "schedule": "0 10 * * *" }
+    { "path": "/api/cron/nightly", "schedule": "* 10 * * *" }
   ],
   "headers": [
     {

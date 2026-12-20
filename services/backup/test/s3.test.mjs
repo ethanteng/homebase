@@ -6,14 +6,18 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetBucketLifecycleConfigurationCommand,
   GetBucketVersioningCommand,
   GetObjectLockConfigurationCommand,
+  GetObjectRetentionCommand,
   ListBucketsCommand,
   ListObjectsV2Command,
+  PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { protectBucket } from "../lib/protection.mjs";
-import { endpointFor, s3Client } from "../lib/s3.mjs";
+import { endpointFor, s3Client, versionsPage } from "../lib/s3.mjs";
 
 async function withStore(run) {
   const seen = [];
@@ -73,6 +77,36 @@ test("compliance mode and the expiry rule reach the wire as meant", async () => 
   assert.match(lifecycle, /<NoncurrentDays>30<\/NoncurrentDays>/);
   assert.match(lifecycle, /<ExpiredObjectDeleteMarker>true<\/ExpiredObjectDeleteMarker>/);
   assert.doesNotMatch(lifecycle, /AbortIncompleteMultipartUpload/);
+});
+
+test("what the nightly checks ask for reaches the wire as meant, with Content-MD5 where a checksum is due", async () => {
+  const seen = await withStore(async (s3) => {
+    await versionsPage(s3, "b", { from: { key: "data/1", version: "v1" } });
+    await s3.send(new GetObjectRetentionCommand({ Bucket: "b", Key: "data/1", VersionId: "v1" }));
+    await s3.send(new PutObjectCommand({
+      Bucket: "b", Key: "check/1", Body: "check", ChecksumAlgorithm: "CRC32", ObjectLockMode: "COMPLIANCE", ObjectLockRetainUntilDate: new Date("2026-12-20T10:00:10Z"),
+    }));
+    await s3.send(new DeleteObjectCommand({ Bucket: "b", Key: "check/1", VersionId: "v1" }));
+    await s3.send(new DeleteObjectsCommand({ Bucket: "b", Delete: { Objects: [{ Key: "check/1", VersionId: "v1" }] } }));
+  });
+
+  const [list, retention, put, alone, together] = seen;
+  assert.match(list.url, /[?&]versions/);
+  assert.match(list.url, /key-marker=data%2F1/);
+  assert.match(list.url, /version-id-marker=v1/);
+  assert.match(retention.url, /[?&]retention/);
+  assert.equal(put.headers["x-amz-object-lock-mode"], "COMPLIANCE");
+  assert.match(put.headers["x-amz-object-lock-retain-until-date"], /^2026-12-20T10:00:10/);
+  assert.match(alone.url, /versionId=v1/);
+  for (const { headers, method, url } of [put, together]) {
+    assert.match(headers["content-md5"] ?? "", /^[A-Za-z0-9+/]{22}==$/, `${method} ${url}`);
+    assert.deepEqual(Object.keys(headers).filter((name) => name.startsWith("x-amz-checksum")), []);
+  }
+});
+
+test("a listing that says there's more but not where is stopped, not asked for for ever", async () => {
+  const s3 = { send: async () => ({ IsTruncated: true, Versions: [] }) };
+  await assert.rejects(versionsPage(s3, "b"), /stopped short/);
 });
 
 test("e2's bare addresses become URLs", () => {

@@ -14,13 +14,18 @@ test("with nothing set up, health says so and isn't ready", async () => {
   assert.deepEqual(said, {
     service: "uncloud-backup",
     ready: false,
-    configured: { resellerToken: false, operatorToken: false, cronSecret: false, database: false },
+    configured: {
+      resellerToken: false, operatorToken: false, cronSecret: false, database: false, mailtrapToken: false, alertAddress: false,
+    },
     database: "not set up",
     tables: null,
   });
 });
 
-const everything = { IDRIVE_RESELLER_TOKEN: "token-that-opens-everything", OPERATOR_TOKEN: "operator-value", CRON_SECRET: "cron-secret-value" };
+const everything = {
+  IDRIVE_RESELLER_TOKEN: "token-that-opens-everything", OPERATOR_TOKEN: "operator-value", CRON_SECRET: "cron-secret-value",
+  MAILTRAP_TOKEN: "mailtrap-value", ALERT_EMAIL_TO: "operator@example.com",
+};
 
 test("set up, answering and with its tables up to date, health is ready, and never says what anything is", async () => {
   const db = await freshDatabase();

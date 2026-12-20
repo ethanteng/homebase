@@ -22,6 +22,8 @@ export function connectIdrive(env = process.env, { label = "household" } = {}) {
     accountEmail: (householdId) => `${label}-${householdId}@uncloud.life`,
     // How long a new key is given to start working, and how often it's tried meanwhile.
     patience: { timeout: 15_000, every: 1_000 },
+    // How long the nightly deletion check locks a version, and waits after that to be sure it's over.
+    briefly: { lock: 10_000, margin: 3_000 },
   };
 }
 
