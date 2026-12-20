@@ -48,6 +48,7 @@ function conversation(id: string, fields: Partial<ChatConversation> = {}): ChatC
     lastMessageAt: null,
     closed: false,
     canArchive: false,
+    canDelete: false,
     ...fields,
   };
 }

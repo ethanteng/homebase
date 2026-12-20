@@ -761,7 +761,8 @@ struct ChatComposer: View {
 
 // MARK: Details
 
-/// A conversation's details: its name and what it's for, who's in it, adding people, and leaving, closing or archiving.
+/// A conversation's details: its name and what it's for, who's in it, adding people, and leaving, closing, archiving or
+/// deleting.
 struct ChatDetailsSheet: View {
     let conversation: ChatConversation
     @Environment(ChatModel.self) private var chat
@@ -771,6 +772,9 @@ struct ChatDetailsSheet: View {
     @State private var adding: Set<String> = []
     @State private var choosing = false
     @State private var confirmingLeave = false
+    @State private var confirmingDelete = false
+    /// Asked a second time, since it can't be undone and takes what everybody wrote.
+    @State private var certainToDelete = false
 
     var body: some View {
         let people = chat.people
@@ -852,6 +856,9 @@ struct ChatDetailsSheet: View {
                             }
                         }
                     }
+                    if current.canDelete == true {
+                        Button("Delete Channel", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    }
                 } footer: {
                     if !current.isChannel { Text("Closing hides it from your list until someone writes in it again.") }
                 }
@@ -871,6 +878,23 @@ struct ChatDetailsSheet: View {
                 }
             } message: {
                 Text(current.isPrivate ? "It’s private, so someone in it would have to add you back." : "You can join it again from Find Channels.")
+            }
+            .confirmationDialog("Delete #\(current.name ?? "") for everyone?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { certainToDelete = true }
+            } message: {
+                Text("All its messages and files go with it. This can’t be undone.")
+            }
+            .alert("Are you sure?", isPresented: $certainToDelete) {
+                Button("Delete", role: .destructive) {
+                    Task {
+                        if await chat.act("#\(current.name ?? "") is deleted.", { try await $0.deleteChannel(current.id) }) != nil {
+                            dismiss()
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Nobody will be able to get back what was in #\(current.name ?? "").")
             }
             .sheet(isPresented: $choosing) {
                 NavigationStack {

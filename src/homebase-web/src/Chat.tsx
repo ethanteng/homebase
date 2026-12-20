@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, UserPlus, X } from "lucide-react";
+import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Trash2, UserPlus, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import { conversationTitle, needsAttention } from "./chatApi";
 import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
@@ -88,9 +88,15 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
     [onSignedOut],
   );
 
+  // Readings of the list can overlap: one for what changed, and one after something done here. An answer that
+  // comes after a later reading's is out of date, and would say a channel just made has gone.
+  const asked = useRef(0);
+  const answered = useRef(0);
   const load = useCallback(async (signal?: AbortSignal) => {
+    const request = ++asked.current;
     const next = await api<ChatOverview>("/chat", { signal });
-    if (!signal?.aborted) {
+    if (!signal?.aborted && request > answered.current) {
+      answered.current = request;
       setOverview(next);
       setError("");
     }
@@ -160,6 +166,8 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
       null
     );
   }, [overview, openId]);
+  const displayedId = useRef(open?.id);
+  displayedId.current = open?.id;
 
   useEffect(() => {
     if (!open) return;
@@ -169,6 +177,17 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
       // A browser that keeps nothing opens #general next time instead.
     }
   }, [open]);
+
+  // Remember the automatically opened conversation too. If the one open has gone, close its thread and
+  // details. On a narrow window it's back to the list.
+  useEffect(() => {
+    if (!overview || (open?.id ?? null) === openId) return;
+    setOpenId(open?.id ?? null);
+    if (openId === null) return;
+    setThread(null);
+    setReading(false);
+    setDialog((current) => (current === "details" ? null : current));
+  }, [overview, open, openId]);
 
   function show(id: string, withThread: number | null = null) {
     if (id !== open?.id || withThread !== null) setThread(withThread);
@@ -430,10 +449,13 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
             if (said) setNotice(said);
           }}
           onLeft={async (said) => {
-            setDialog(null);
-            setOpenId(null);
-            setThread(null);
-            setReading(false);
+            // The request may have finished after they moved to a different conversation.
+            if (displayedId.current === open.id) {
+              setDialog((current) => (current === "details" ? null : current));
+              setOpenId(null);
+              setThread(null);
+              setReading(false);
+            }
             await load().catch(failed);
             setNotice(said);
           }}
@@ -684,7 +706,8 @@ function FindChannels({
 
 /**
  * What a conversation is and who's in it: a channel's name and topic, which anybody in it can
- * change; adding people; leaving; and archiving, for whoever made it or an administrator.
+ * change; adding people; leaving; archiving, for whoever made it or an administrator; and deleting,
+ * for an administrator.
  */
 function Details({
   conversation,
@@ -917,6 +940,27 @@ function Details({
             >
               <X size={16} />
               Close
+            </button>
+          )}
+          {conversation.canDelete && (
+            <button
+              type="button"
+              className="button danger-outline"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  !window.confirm(`Delete #${title} for everyone, with all its messages and files? This can’t be undone.`) ||
+                  !window.confirm(`Are you sure? Nobody will be able to get back what was in #${title}.`)
+                )
+                  return;
+                void act(async () => {
+                  await api(`/chat/conversations/${conversation.id}`, { method: "DELETE" });
+                  await onLeft(`#${title} is deleted.`);
+                });
+              }}
+            >
+              <Trash2 size={16} />
+              Delete
             </button>
           )}
         </div>

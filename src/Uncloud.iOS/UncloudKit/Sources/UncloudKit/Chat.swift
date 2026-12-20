@@ -59,6 +59,8 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
     /// Direct messages taken out of the list until somebody writes in them again.
     public let closed: Bool
     public let canArchive: Bool
+    /// Whether the person may delete it, with everything in it. Nil from a host from before it said.
+    public let canDelete: Bool?
     /// Nil from a host from before it said, as well as for a conversation nothing's been said in.
     public let last: ChatPreview?
     /// What this phone is told of here: `all`, `mentions` or `none`. Nil for a conversation the person isn't in, or
@@ -69,14 +71,14 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, topic, everyone, archived, joined, people, readTo, unread, mentions, lastMessage,
-             lastMessageAt, closed, canArchive, last, notify
+             lastMessageAt, closed, canArchive, canDelete, last, notify
         case isPrivate = "private"
     }
 
     public init(id: String, kind: String = "channel", name: String? = nil, topic: String? = nil, isPrivate: Bool = false,
                 everyone: Bool = false, archived: Bool = false, joined: Bool = true, people: [String] = [], readTo: Int64 = 0,
                 unread: Int = 0, mentions: Int = 0, lastMessage: Int64 = 0, lastMessageAt: Date? = nil, closed: Bool = false,
-                canArchive: Bool = false, last: ChatPreview? = nil, notify: String? = nil) {
+                canArchive: Bool = false, canDelete: Bool? = nil, last: ChatPreview? = nil, notify: String? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -93,6 +95,7 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
         self.lastMessageAt = lastMessageAt
         self.closed = closed
         self.canArchive = canArchive
+        self.canDelete = canDelete
         self.last = last
         self.notify = notify
     }
@@ -159,6 +162,33 @@ public struct ChatOverview: Codable, Sendable, Equatable {
     /// The list as the app shows it: what's been used most recently first, without direct messages that were closed.
     public var recent: [ChatConversation] {
         conversations.filter { !$0.closed }.sorted { ($0.lastMessage, $0.id) > ($1.lastMessage, $1.id) }
+    }
+
+    /// The conversations in an earlier reading of the list that aren't in this one: deleted, or ones the person was
+    /// taken out of. A channel left that can still be looked in on hasn't gone.
+    public func gone(since before: ChatOverview) -> Set<String> {
+        Set((before.conversations + before.channels).map(\.id)).subtracting((conversations + channels).map(\.id))
+    }
+
+    /// Orders overlapping reads of the list. The host's cursor can go backwards after a restore, so order
+    /// the requests here instead of rejecting an answer by its cursor.
+    public struct Refreshes {
+        private var requested = 0
+        private var applied = 0
+
+        public init() {}
+
+        public mutating func begin() -> Int {
+            requested += 1
+            return requested
+        }
+
+        /// The conversations that have gone, or nil if a newer request's answer was already applied.
+        public mutating func accept(_ request: Int, now: ChatOverview, before: ChatOverview?) -> Set<String>? {
+            guard request > applied else { return nil }
+            applied = request
+            return before.map { now.gone(since: $0) } ?? []
+        }
     }
 
     /// For the Chat tab on a phone whose icon doesn't count Chat: new direct messages, mentions, and threads with
@@ -477,6 +507,11 @@ extension UncloudClient {
 
     public func leaveChannel(_ id: String) async throws {
         try await acknowledged(request("POST", "/api/chat/conversations/\(id)/leave"))
+    }
+
+    /// Deletes a channel for everybody, with its messages and their files.
+    public func deleteChannel(_ id: String) async throws {
+        try await acknowledged(request("DELETE", "/api/chat/conversations/\(id)"))
     }
 
     /// Takes direct messages out of the list until somebody writes in them again.

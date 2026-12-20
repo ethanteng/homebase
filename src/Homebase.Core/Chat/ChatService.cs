@@ -808,8 +808,27 @@ public sealed partial class ChatService(
         return new ChatHostSummary(channels, bytes, direct);
     }
 
+    /// <summary>
+    /// Deletes a channel from its details in Chat, which only an administrator may, and only one they can see: a private
+    /// channel they aren't in is as missing here as everywhere else in Chat.
+    /// </summary>
+    public void DeleteChannel(ChatCaller caller, string id)
+    {
+        RequireAccount(caller);
+        DeleteChannel(id, (connection, transaction) =>
+        {
+            var (row, _) = Reach(connection, transaction, caller, id);
+            if (row.Kind != Channel)
+                throw new LibraryException("A direct message can’t be deleted. Close it to remove it from your list.", "invalid");
+            if (!row.Everyone && !CanDelete(caller, row))
+                throw new LibraryException("Only an admin can delete a channel.", "forbidden");
+        });
+    }
+
     /// <summary>Deletes a channel, its messages and its attachments, as an administrator may. #general is everybody's and stays.</summary>
-    public void DeleteChannel(string id)
+    public void DeleteChannel(string id) => DeleteChannel(id, (_, _) => { });
+
+    private void DeleteChannel(string id, Action<SqliteConnection, SqliteTransaction> allow)
     {
         if (!Ids.IsId(id)) throw Missing();
         var store = Store();
@@ -818,6 +837,7 @@ public sealed partial class ChatService(
         List<string> gone;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
+            allow(connection, transaction);
             var row = Find(connection, transaction, id) ?? throw Missing();
             if (row.Kind != Channel) throw Missing();
             if (row.Everyone) throw new LibraryException("This channel is for everybody, so it can’t be deleted. Rename it instead.", "invalid");
@@ -827,6 +847,12 @@ public sealed partial class ChatService(
             foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id",
                          reader => reader.GetString(0), ("$id", id)))
                 Change(connection, transaction, id, person, "left");
+            // Its threads go with it, so whoever follows one reads the threads they follow again.
+            foreach (var person in Sql.Rows(connection, transaction, """
+                         SELECT DISTINCT f.person FROM followers f JOIN messages m ON m.id = f.message
+                         WHERE m.conversation = $id AND f.following = 1
+                         """, reader => reader.GetString(0), ("$id", id)))
+                Change(connection, transaction, id, person, "thread");
             gone = Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND guest = 1",
                 reader => reader.GetString(0), ("$id", id));
             Sql.Run(connection, transaction, "DELETE FROM conversations WHERE id = $id", ("$id", id));
@@ -1014,6 +1040,10 @@ public sealed partial class ChatService(
 
     private static bool CanArchive(ChatCaller caller, Row row) =>
         row.Kind == Channel && !row.Everyone && !caller.Guest && (row.CreatedBy == caller.Id || caller.IsAdmin);
+
+    /// <summary>Deleting can't be undone and takes what everybody wrote, so it's an administrator's, not its maker's.</summary>
+    private static bool CanDelete(ChatCaller caller, Row row) =>
+        row.Kind == Channel && !row.Everyone && !caller.Guest && caller.IsAdmin;
 
     /// <summary>A message the person wrote, in a conversation they're still in and that isn't archived.</summary>
     private Row Own(SqliteConnection connection, SqliteTransaction transaction, ChatCaller caller, long messageId)
@@ -1290,7 +1320,7 @@ public sealed partial class ChatService(
     private static ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
         int mentions, bool closed, Said? last, string? notify = null) =>
         new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
-            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify);
+            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row));
 
     /// <summary>The newest message still in a conversation, as its preview, and when it was sent.</summary>
     private sealed record Said(ChatPreview Preview, DateTimeOffset At);

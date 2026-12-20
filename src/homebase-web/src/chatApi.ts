@@ -30,6 +30,8 @@ export interface ChatConversation {
   /** Direct messages taken out of the list until somebody writes in them again. */
   closed: boolean;
   canArchive: boolean;
+  /** Deleting it, with everything in it: an administrator's, for any channel but #general. */
+  canDelete: boolean;
 }
 
 export interface ChatOverview {

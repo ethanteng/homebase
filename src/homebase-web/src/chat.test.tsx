@@ -44,6 +44,7 @@ function conversation(id: string, fields: Partial<ChatConversation> = {}): ChatC
     lastMessageAt: null,
     closed: false,
     canArchive: false,
+    canDelete: false,
     ...fields,
   };
 }
@@ -87,6 +88,12 @@ let letSendingThrough: (() => void) | null;
 // Set, the first page of a conversation waits, so a test can send or hear a change before it lands.
 let holdMessages: boolean;
 let letMessagesThrough: (() => void) | null;
+// A deletion whose acknowledgement is delayed while the person moves elsewhere.
+let holdDeletion: boolean;
+let letDeletionThrough: (() => void) | null;
+// Set, the next reading of the list waits, and answers with the list as it was when it was asked for.
+let holdOverview: boolean;
+let letOverviewThrough: (() => void) | null;
 
 beforeEach(() => {
   // What a test before left open, even from work that finished after it.
@@ -119,6 +126,10 @@ beforeEach(() => {
   letSendingThrough = null;
   holdMessages = false;
   letMessagesThrough = null;
+  holdDeletion = false;
+  letDeletionThrough = null;
+  holdOverview = false;
+  letOverviewThrough = null;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     // GIPHY, asked for GIFs by id: those it still has.
     if (String(input).startsWith("https://api.giphy.com/v1/gifs?")) {
@@ -133,7 +144,14 @@ beforeEach(() => {
       return new Promise<Response>((resolve) => {
         answerChanges = (answer) => resolve(json(answer));
       });
-    if (path === "/chat") return Promise.resolve(json(overview));
+    if (path === "/chat") {
+      const answer = json(overview);
+      if (!holdOverview) return Promise.resolve(answer);
+      holdOverview = false;
+      return new Promise<Response>((resolve) => {
+        letOverviewThrough = () => resolve(answer);
+      });
+    }
     const messages = /^\/chat\/conversations\/([0-9a-f]{32})\/messages/.exec(path);
     if (messages && method === "GET") {
       // As the host pages them: after a message, the next ones; otherwise the newest, or those before one.
@@ -210,6 +228,13 @@ beforeEach(() => {
       return Promise.resolve(json({ id: "f".repeat(32), name: "beach.png", size: 5, kind: "image" }));
     if (path === "/chat/conversations" && method === "POST")
       return Promise.resolve(json(conversation("5".repeat(32), { name: "trip" })));
+    if (/^\/chat\/conversations\/[0-9a-f]{32}$/.test(path) && method === "DELETE") {
+      if (holdDeletion)
+        return new Promise<Response>((resolve) => {
+          letDeletionThrough = () => resolve(json({ deleted: true }));
+        });
+      return Promise.resolve(json({ deleted: true }));
+    }
     if (path.endsWith("/join")) return Promise.resolve(json(conversation(BOOKS, { name: "books" })));
     return Promise.resolve(json({ detail: "Not here." }, 404));
   });
@@ -481,6 +506,124 @@ describe("Threads, reactions and GIFs", () => {
     });
     // Read as far as the newest reply, for somebody who follows it.
     await waitFor(() => expect(sent.some((one) => one.path === "/chat/messages/1/read")).toBe(true));
+  });
+
+  it("deletes a channel for an administrator, asking twice, and shows another in its place", async () => {
+    overview.conversations[1] = conversation(GARDEN, { name: "garden", canArchive: true, canDelete: true });
+    const list = await show();
+    // Only where the host says so: not #general.
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+
+    fireEvent.click(within(list).getByRole("button", { name: /garden/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(sent.filter((one) => one.method === "DELETE")).toEqual([]);
+
+    asked.mockReturnValue(true);
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("#garden is deleted.")).toBeInTheDocument();
+    expect(sent.filter((one) => one.method === "DELETE").map((one) => one.path)).toEqual([`/chat/conversations/${GARDEN}`]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: /garden/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /general/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps another channel and its overlays open when a deletion finishes in the background", async () => {
+    overview.conversations[1] = conversation(GARDEN, { name: "garden", canDelete: true });
+    overview.conversations.push(conversation(BOOKS, { name: "books" }));
+    overview.channels = [];
+    pages[BOOKS] = [message(31, ALEX, "Finished it?", { conversation: BOOKS, replies: { count: 1, lastAt: null, people: [JO], following: true, unread: 0 } })];
+    threads[31] = [message(32, JO, "Nearly", { conversation: BOOKS, thread: 31 })];
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    holdDeletion = true;
+    const list = await show();
+    fireEvent.click(within(list).getByRole("button", { name: /garden/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(letDeletionThrough).not.toBeNull());
+
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(list).getByRole("button", { name: /books/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /1 reply/ }));
+    expect(await screen.findByText("Nearly")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("dialog", { name: "#books" })).toBeInTheDocument();
+
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    await act(async () => letDeletionThrough!());
+    expect(await screen.findByText("#garden is deleted.")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: /garden/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /books/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("dialog", { name: "#books" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Thread in #books" })).toBeInTheDocument();
+  });
+
+  it("stays in a channel just made when an earlier reading of the list comes late", async () => {
+    const list = await show();
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    // Somebody writes, so the list is read again, and that answer is slow.
+    holdOverview = true;
+    await act(async () => answerChanges!({ cursor: 11, conversations: [GENERAL], list: false, many: false, reset: false }));
+    await waitFor(() => expect(letOverviewThrough).not.toBeNull());
+
+    const trip = "5".repeat(32);
+    overview = { ...overview, conversations: [...overview.conversations, conversation(trip, { name: "trip" })] };
+    fireEvent.click(screen.getByRole("button", { name: "New channel" }));
+    const dialog = await screen.findByRole("dialog", { name: "New channel" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), { target: { value: "trip" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make channel" }));
+    await waitFor(() => expect(within(list).getByRole("button", { name: /trip/ })).toHaveAttribute("aria-current", "page"));
+
+    await act(async () => letOverviewThrough!());
+    expect(within(list).getByRole("button", { name: /trip/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("closes a channel somebody else deleted, with its thread and its details", async () => {
+    pages[GARDEN] = [message(21, ALEX, "Tomatoes?", { conversation: GARDEN, replies: { count: 1, lastAt: null, people: [JO], following: true, unread: 0 } })];
+    threads = { 21: [message(22, JO, "Yes please", { conversation: GARDEN, thread: 21 })] };
+    const list = await show();
+    fireEvent.click(within(list).getByRole("button", { name: /garden/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /1 reply/ }));
+    expect(await screen.findByText("Yes please")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    await act(async () => answerChanges!({ cursor: 11, conversations: [], list: true, many: false, reset: false, threads: false }));
+    expect(await screen.findByText("Dinner at seven")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Thread in/ })).not.toBeInTheDocument();
+    // On a narrow window, which shows one or the other, that's the list and not another conversation.
+    expect(list.closest(".chat-layout")).not.toHaveClass("reading");
+  });
+
+  it("closes a guest's automatically opened channel and its overlays when it is deleted", async () => {
+    overview.me = person(ME, "Sam", { guest: true });
+    overview.conversations = [conversation(GARDEN, { name: "garden" }), conversation(BOOKS, { name: "books" })];
+    overview.channels = [];
+    pages[GARDEN] = [message(21, ALEX, "Tomatoes?", { conversation: GARDEN, replies: { count: 1, lastAt: null, people: [JO], following: true, unread: 0 } })];
+    threads = { 21: [message(22, JO, "Yes please", { conversation: GARDEN, thread: 21 })] };
+    await act(async () => {
+      render(<Chat guest onSignedOut={() => {}} onAttention={() => {}} />);
+    });
+    const list = await screen.findByRole("navigation", { name: "Conversations" });
+    expect(within(list).getByRole("button", { name: /garden/ })).toHaveAttribute("aria-current", "page");
+    // No channel was explicitly selected in this browser.
+    fireEvent.click(await screen.findByRole("button", { name: /1 reply/ }));
+    expect(await screen.findByText("Yes please")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    overview = { ...overview, conversations: overview.conversations.filter((one) => one.id !== GARDEN) };
+    await act(async () => answerChanges!({ cursor: 11, conversations: [], list: true, many: false, reset: false }));
+    expect(within(list).getByRole("button", { name: /books/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Thread in/ })).not.toBeInTheDocument();
   });
 
   it("lists the threads the person follows, and counts the ones with something new for the sidebar", async () => {

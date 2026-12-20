@@ -512,6 +512,65 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task An_administrator_deletes_a_channel_from_Chat_with_everything_in_it()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var general = await GeneralAsync(owner);
+        var trip = (await ChannelAsync(alex, "Trip")).GetProperty("id").GetString()!;
+        var upload = await OkAsync(alex.PostAsync("/api/chat/uploads?name=tickets.txt", new StringContent("two seats")));
+        var message = await PostAsync(alex, trip, "Tickets", upload.GetProperty("id").GetString()!);
+        var attachment = message.GetProperty("attachments")[0].GetProperty("id").GetString()!;
+        var file = Path.Combine(_host, ".chat", "files", attachment);
+        await OkAsync(alex.PostAsJsonAsync($"/api/chat/conversations/{trip}/messages",
+            new { body = "Seats 4 and 5", thread = message.GetProperty("id").GetInt64() }));
+        Assert.True(File.Exists(file));
+
+        // Whoever made it can archive it but not delete it, and each app is told which of the two it may offer.
+        var theirs = await ConversationIn(alex, trip);
+        Assert.True(theirs.GetProperty("canArchive").GetBoolean());
+        Assert.False(theirs.GetProperty("canDelete").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(alex.DeleteAsync($"/api/chat/conversations/{trip}")));
+        Assert.Equal(["Tickets"], await BodiesAsync(alex, trip));
+
+        // #general stays, and direct messages are closed instead.
+        Assert.False((await ConversationIn(owner, general)).GetProperty("canDelete").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(owner.DeleteAsync($"/api/chat/conversations/{general}")));
+        var direct = (await OkAsync(owner.PostAsJsonAsync("/api/chat/conversations",
+            new { kind = "direct", people = new[] { await MyIdAsync(alex) } })));
+        Assert.False(direct.GetProperty("canDelete").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest,
+            await StatusAsync(owner.DeleteAsync($"/api/chat/conversations/{direct.GetProperty("id").GetString()}")));
+
+        // A private channel an administrator isn't in is as missing here as it is everywhere else in Chat.
+        var secret = (await ChannelAsync(alex, "Surprise", isPrivate: true)).GetProperty("id").GetString()!;
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(owner.DeleteAsync($"/api/chat/conversations/{secret}")));
+        await ConversationIn(alex, secret);
+
+        // An open one can be deleted without joining it, archived or not. It goes from everybody's list, with its
+        // messages, its files and its threads, and everybody's apps are told to look again.
+        await OkAsync(alex.PatchAsJsonAsync($"/api/chat/conversations/{trip}", new { archived = true }));
+        Assert.True((await OkAsync(owner.GetAsync($"/api/chat/conversations/{trip}"))).GetProperty("canDelete").GetBoolean());
+        Assert.Single((await OkAsync(alex.GetAsync("/api/chat/threads"))).GetProperty("threads").EnumerateArray());
+        var cursor = (await OverviewAsync(alex)).GetProperty("cursor").GetInt64();
+        await OkAsync(owner.DeleteAsync($"/api/chat/conversations/{trip}"));
+
+        var changes = await OkAsync(alex.GetAsync($"/api/chat/changes?since={cursor}"));
+        Assert.True(changes.GetProperty("list").GetBoolean());
+        Assert.True(changes.GetProperty("threads").GetBoolean());
+        Assert.DoesNotContain(trip, (await OverviewAsync(alex)).GetProperty("conversations").ToString());
+        Assert.Empty((await OkAsync(alex.GetAsync("/api/chat/threads"))).GetProperty("threads").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(alex.GetAsync($"/api/chat/conversations/{trip}/messages")));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(alex.GetAsync($"/api/chat/attachments/{attachment}")));
+        Assert.False(File.Exists(file));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(owner.DeleteAsync($"/api/chat/conversations/{trip}")));
+
+        // Its name is free for another.
+        await ChannelAsync(alex, "Trip");
+    }
+
+    [Fact]
     public async Task The_list_says_what_each_conversation_last_said()
     {
         var (app, owner) = await StartAsync();

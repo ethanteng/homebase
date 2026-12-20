@@ -99,8 +99,12 @@ about a conversation checks that they're in it.
 - **Names** are unique on the host, ignoring case, and up to 80 characters. Anybody in a channel can
   change its name and its topic.
 - **Archiving** a channel keeps everything and makes it read-only. Whoever made it, or an
-  administrator, can archive it and bring it back. Only an administrator can delete one, from
-  **Settings**, and is asked twice. That deletes its messages and attachments.
+  administrator, can archive it and bring it back.
+- **Deleting** a channel takes its messages, threads and attachments with it, for everybody, and
+  can't be undone. Only an administrator can, from the channel's details, and is asked twice.
+  #general can't be deleted. Whoever has the channel open when it goes is shown their list, or
+  another conversation, in its place. Its invitations stop working, and guests with no other channel
+  are gone with it.
 - **Leaving** an open channel takes it out of your list. Leaving a private one means somebody in it
   has to add you again.
 
@@ -480,7 +484,7 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | --- | --- |
 | `GET /` | The caller's conversations with what's new in each and what each last said (`last`: who, the start of it on one line, and how many files), the open channels (accounts only), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
 | `POST /conversations` | A channel, `{ name, topic, private, people }`, or direct messages, `{ kind: "direct", people }`. Built. |
-| `GET /conversations/{id}`, `PATCH /conversations/{id}` | One conversation as the caller sees it; and `{ name, topic, archived }`. Built. |
+| `GET /conversations/{id}`, `PATCH /conversations/{id}`, `DELETE /conversations/{id}` | One conversation as the caller sees it, with whether they can archive it (`canArchive`) and delete it (`canDelete`); `{ name, topic, archived }`; and deleting a channel, for an administrator who can see it. Built. |
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
 | `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
 | `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built. |
@@ -535,7 +539,7 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
   messages together, the day between days, and a line where you'd read to. The channel's name, topic
   and people above, and its details: name and topic, who's in it, adding people, leaving, archiving,
-  and closing direct messages, and **Invite a guest…** for a channel guests can be asked into.
+  deleting, and closing direct messages, and **Invite a guest…** for a channel guests can be asked into.
 - **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, paste a picture, or
   use the paperclip to attach. `@` offers the people in the conversation, and the one chosen is sent as
   a mention. Your own messages can be edited and deleted from beside them.
