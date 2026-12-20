@@ -5,7 +5,9 @@ Uncloud. Nobody signs in to iDrive, and nobody but the household can read the co
 
 This document is the design; the phases at the end say how much is built. What it says about iDrive comes from
 `tools/idrive-spike/`, which ran every step below against IDrive e2 for real (Oregon-2, October
-2026), and the figures quoted are from those runs. What is still open is listed at the end.
+2026), and the figures quoted are from those runs. iDrive's support answered our questions in
+December 2026, and what they said had changed was run again on the 20th; where the two differ, this
+goes by the runs. What is still open is listed at the end.
 
 ## Decisions
 
@@ -61,6 +63,14 @@ Setting one up, in the order the service does it:
 5. The host's key: permissions 2, `buckets` set to that one bucket, `disable_delete_bucket`,
    `disable_delete_version`, and no `bypass_governance_retention`. Usable after 0.1 to 0.2 seconds.
 
+iDrive says a paid reseller account can have up to 100 users, so 100 households. Its reseller FAQ
+says 100 are free and more cost $5 each a year, so it may be an allowance rather than a limit; which
+is a question for them. There's no limit on buckets.
+
+The accounts are what iDrive calls self-managed (`is_managed: false`), with the usual password
+reset. So whoever reads mail sent to a household's address could sign in to its account: those
+addresses must never deliver to anybody else.
+
 The account is ready a few seconds to a minute after it's asked for. The service runs it as a job
 that remembers each step done, because the reseller API's calls aren't transactional: a setup
 interrupted after step 2 picks up at step 3.
@@ -87,15 +97,16 @@ version of every object, and the host's key must not be able to remove them.
 
 ### What doesn't work
 
-- **`disable_delete_version`** on the host's key. It doesn't stop the key destroying versions: a
-  key made with it destroyed all 20 it tried to. It does keep the key off the bucket's lifecycle
-  rules, though: every spike key with it was refused replacing or deleting the expiry rule, and a
-  key made without it deleted the rule. So the host's key has it, for that.
+- **`disable_delete_version`** by itself. In October a key made with it destroyed all 20 versions it
+  tried to. In December the same test was refused all 20, and iDrive says that's what the option is
+  for. But it changed without our being told, so it could change back: it's the second lock on the
+  door, not the only one.
 - **Object lock in governance mode.** The host's key can't delete a locked version, with or
   without asking to bypass the lock. But asking to bypass it while moving the version's lock date
   is allowed, though the key wasn't given `bypass_governance_retention`. The spike moved a lock
   from a day away to eight seconds away, waited, and destroyed the version. A compromised host
-  could do that to the whole backup.
+  could do that to the whole backup. iDrive says this is fixed; in December the lock still moved,
+  and only `disable_delete_version` then saved the version.
 
 ### What does
 
@@ -105,6 +116,10 @@ spike, the host's key couldn't move a lock, couldn't destroy a version either wa
 suspend versioning or touch the expiry rule. After it tried to wipe the bucket, the service lifted
 the delete markers it left and every file restored byte for byte.
 
+**And `disable_delete_version` on the host's key**, for once a lock has run out (below). It also keeps
+the key off the bucket's lifecycle rules: every spike key with it was refused replacing or deleting
+the expiry rule, and a key made without it deleted the rule.
+
 What compliance costs: nothing can delete a version before its lock ends, the service included.
 Something backed up by mistake stays, and is billed, for the lock period. Cancelling a household
 is unaffected, because `remove_user` removes an account's data whatever its locks; it did so in
@@ -112,9 +127,8 @@ is unaffected, because `remove_user` removes an account's data whatever its lock
 
 ### The lock period
 
-How long each version stays locked is meant to be the window for noticing a compromised host: one
-compromised for longer than that can wait for the oldest good versions to expire and then wipe
-what's left. That holds only once nothing the backup depends on is ever left unlocked (below). It's
+A compromised host can still hide everything behind delete markers, and the expiry rule then clears
+what's hidden, 30 days later. So that's the window for noticing one. It's
 also how long every replaced or deleted version stays billed: iDrive counts old versions in an
 account's storage until the expiry rule removes them (below).
 
@@ -127,27 +141,32 @@ shortens that. Changing the period changes what new versions get, never one alre
 
 ### When a lock runs out
 
-A lock protects a version until its date, and no longer. After that, the host's key can destroy
-the version, since its key can delete versions (`disable_delete_version` doesn't stop it). restic
-writes a pack once and every later snapshot goes on using it, so most of a backup is packs older
-than the lock period. A host compromised today could destroy all of those today, without waiting:
-the lock period bounds how much of the backup is safe, not how long a compromise can go unnoticed.
+A lock protects a version until its date, and no longer. restic writes a pack once and every later
+snapshot goes on using it, so most of a backup is packs older than the lock period, and what
+protects those is `disable_delete_version`: the host's key can hide them behind delete markers, which
+is all restic needs, but not destroy them.
 
-Not yet tested against iDrive, though it's how object lock works on S3, and **not yet solved**. The
-ways out:
+Tested on 20 December 2026, on versions whose compliance lock had just run out. The host's key was
+refused deleting one by itself (`AccessDenied`, 403) and two in one request (`AccessDenied` for
+each), and all three were still there. A key without the option destroyed a version in the same
+state, so it was the option that held. `services/backup/scripts/try-setup.mjs` runs this again,
+through the service's own code.
 
-- **A key that can't destroy versions**, only hide them behind delete markers, which is all restic
-  needs, and what `disable_delete_version` promised. A question for iDrive.
-- **Locks kept rolling.** The service pushes out the lock on every version a snapshot still uses
-  before it runs out, so nothing the backup depends on is ever unlocked. That's one request per
-  object every few weeks, tens of thousands for a large backup, so a job of its own rather than a
-  corner of the nightly check.
+Two things to keep in mind:
+
+- **It's one option on one key**, which didn't hold two months earlier. The nightly check is to try
+  it (below). Should it ever stop holding, the fallback is to keep locks rolling: the service pushes
+  out the lock on every version a snapshot still uses before it runs out, one request per object
+  every few weeks, tens of thousands for a large backup.
+- **Keys made before the change** haven't been tried. A host that has had its key since before
+  20 December 2026 should be given a new one (`POST /api/host/storage` replaces it).
 
 ### The expiry rule
 
 A lifecycle rule on every bucket removes a version a set number of days after it's replaced or
 deleted, once its lock allows, along with delete markers with nothing behind them. iDrive accepts
-the rule and reads it back, but drops the part that would clear unfinished uploads.
+the rule and reads it back, but drops the part that would clear unfinished uploads. It says it
+doesn't charge for those, so nothing needs to clear them.
 
 iDrive acts on it. In the spike, 181 MB of old versions under a one-day lock and a one-day rule
 were still there 27 hours after they were replaced and gone by 51, and the account's storage went
@@ -164,6 +183,11 @@ next, not any version already written, but a compromised host could quietly stop
 backups. So every night the service reads back each bucket's object lock (compliance, the chosen
 period), versioning and expiry rule, puts right anything that has changed, and raises an alert,
 since a change means a host's key has been used against its own bucket.
+
+iDrive has no way to deny a key this, so noticing is all there is. Two more things are to be watched
+the same way: that a host's key still can't destroy a version whose lock has run out (above), tried
+on a bucket of the service's own, and that restic's `config` and its snapshots haven't been hidden
+behind delete markers, which is what wiping a backup comes to.
 
 ### Locks pushed further out
 
@@ -183,8 +207,8 @@ doesn't undo either, and whatever is locked stays billed until its date.
   locked in it. Any history only the old account held goes with it, so this is a decision for the
   household, made with them, not something the service does by itself.
 
-Whether a key can be denied changing locks at all, which would close this off, is a question for
-iDrive.
+No key can be denied changing locks, which would have closed this off: iDrive says neither
+`PutObjectLockConfiguration` nor `PutObjectRetention` can be held back from one.
 
 ### Rolling back
 
@@ -214,7 +238,8 @@ household's storage to try the password on; the household's other computers stay
 Once the password opens the backup, the new host confirms, and only then does the service revoke
 the household's other hosts and remove their e2 keys, so a stolen computer's key stops reaching
 the bucket; a key iDrive couldn't remove at once is tried again until it's gone. If the password
-doesn't open it, the new host withdraws, which retires only itself, and forgets it joined so the
+doesn't open it, or there's no backup there to try it on (wiped, or never made), the new host
+withdraws, which retires only itself, and forgets it joined so the
 kit can be typed in again; the token goes on working until a new kit replaces it, which also
 retires a recovery still under way with the old one. A provisional
 host that neither confirms nor withdraws stops working after an hour, and the night retires it
@@ -240,7 +265,8 @@ do. Whether to offer an opt-in recovery copy held by Uncloud is undecided.
   disabling the account, the first response to both. In the spike an account over its quota stayed
   that way for the three days it was watched, refusing every write and serving every read.
 - **Cancelling** ends with `disable_user` then `remove_user`, which removes the account and its
-  data at once: 9.3 to 16.5 seconds in the spike, locked data included. Because it ignores object
+  data at once: 9.3 to 16.5 seconds in the spike, locked data included, which iDrive confirms is how
+  it's meant to work. Because it ignores object
   lock, it is the one thing that can destroy a backup, and it's the reseller token that can do it.
   So the service only removes an account after a delay, and alerts on every removal. The token
   goes nowhere but the service.
@@ -254,7 +280,10 @@ holding 53.8 MB of current objects and 181 MB of old versions showed `storage_us
 53.8 MB once the expiry rule had removed them. `usage_stats`, by day, lags: it still showed 234.8 MB
 for the day they went.
 
-iDrive bills the reseller, not the household. The smallest reseller plan was 50 TB at $222.75 a
+iDrive bills the reseller, not the household, on the average over 30 days of each day's highest
+storage, all households together. Old versions and delete markers count; unfinished uploads don't. A
+day's highest is what counts, so a prune that rewrites a lot costs something even where it ends up
+smaller. The smallest reseller plan was 50 TB at $222.75 a
 month (or $2,227.50 a year, the first year half off), with use beyond it at $0.005 per GB a month.
 That's paid whatever the number of households. If iDrive's payment from the reseller fails, the
 reseller API answers `payment_failed`, so one lapsed card would touch every household.
@@ -281,9 +310,16 @@ pinned binary comes from `scripts/fetch-restic.sh`.
 - **Pruning, lightly and seldom.** Under object lock every object a prune rewrites leaves its old
   copy behind, locked and billed. restic's default of tolerating 5% unused space keeps rewrites
   rare. Forcing them (`--max-unused 0`) turned 181 MB of a 235 MB backup into old versions.
-- **Time limits on restic.** Reading an object behind a delete marker gets a 405 from iDrive where
-  S3 says 404; restic doesn't recognise it and retries for about fifteen minutes. The host gives
-  restic a limit and, when it can't open the repository, asks the bucket directly what's there.
+- **Time limits on restic.** Asking whether an object behind a delete marker is there (HEAD) gets a
+  405 from iDrive where S3 says 404; restic doesn't recognise it and retries for about fifteen
+  minutes. So the host gives each restic command a limit.
+- **Never starting over.** The host makes a repository in storage that has none, which is right the
+  first time and never again. A backup whose `config` has been hidden looks the same once the store
+  answers 404 for it, as iDrive already does to a GET, and a new one made over it would say it had
+  succeeded every night while the old versions behind it expired. So the host keeps every storage it has
+  had a backup in, and if there's none there any more it backs nothing up and says the backup is
+  missing. Until it's back, mail isn't taken off anybody's provider either, since that counts on
+  there being a backup. A household given a new account has new storage, where it starts afresh.
 - **Verifying the backup** (`POST /api/host/backup/check`, the Backup panel's "Verify the
   backup"). A restore, but not into place: nothing anybody has is changed.
   The newest backup is restored into a folder of its own beside the host's settings, whole if it's
@@ -378,35 +414,24 @@ requests. The operator sees every household's setup, and the last thing that wen
 
 | Where S3 would | iDrive | What we do |
 | --- | --- | --- |
-| Honour `disable_delete_version` | Lets the key destroy versions anyway, but keeps it off lifecycle rules | Object lock, and the option kept for the rules |
-| Refuse moving a governance lock without the bypass permission | Allows it when bypass is asked for | Compliance mode |
+| Honour `disable_delete_version` | Didn't in October 2026, does since December; keeps the key off lifecycle rules too | Object lock as well, and a check that it still holds |
+| Refuse moving a governance lock without the bypass permission | Allows it when bypass is asked for, though said to be fixed | Compliance mode |
 | Refuse deleting a locked version with `AccessDenied` (403) | `InvalidRequest` (400), "Object is WORM protected" | Judge by listing the bucket, not by the code |
-| Answer a read behind a delete marker with 404 | 405 | Time limits on restic |
-| Keep a lifecycle rule as given | Drops `AbortIncompleteMultipartUpload` | Nothing yet; clear unfinished uploads ourselves if they build up |
+| Answer a read behind a delete marker with 404 | 404 to a GET, still 405 to a HEAD, though said to be fixed | Time limits on restic, and never starting over |
+| Keep a lifecycle rule as given | Drops `AbortIncompleteMultipartUpload` | Nothing: unfinished uploads aren't charged |
 | Count usage at once | Up to 8.5 hours later | Headroom on quota; never bill from a fresh reading |
-| Let a key be denied changing locks | No way found | Nightly check; a new account if one's poisoned |
+| Let a key be denied changing locks | No way to, iDrive says | Nightly check; a new account if one's poisoned |
 
 Requests that need a checksum (lock settings, retention, versioning, lifecycle) are sent with
 `Content-MD5`, which iDrive accepts.
 
 ## Still open
 
-- **Versions whose lock has run out** can be destroyed by a host's key (above). Which way out, and
-  testing it: a fresh spike run with a one-day lock, looked at again a day later.
-- **For iDrive:**
-  - Can a key be allowed delete markers but not destroying versions? `disable_delete_version`
-    keeps a key off lifecycle rules, but not from destroying versions.
-  - Should a key without `bypass_governance_retention` be able to move a governance lock when it
-    asks to bypass it? It looks like a bug.
-  - Can a key be denied changing the bucket's default lock, or pushing out a version's lock?
-  - Is the 405 for an object behind a delete marker intended?
-  - Is `AbortIncompleteMultipartUpload` supported in lifecycle rules?
-  - What does `is_managed: false` mean for users made with `create_user`?
-  - Is there a limit on users per reseller account, or on request rates?
-  - Is a plan's storage shared across its users?
-  - Which figure is billed, `storage_used` or `usage_stats`' daily `disk_used`, and do delete
-    markers count?
-  - Can we rely on `remove_user` removing compliance-locked data, as it did in the spike?
+- **For iDrive**, after its answers of December 2026:
+  - Does `disable_delete_version` now hold for keys made before it changed?
+  - Is 100 users a limit, or can a reseller pay for more, as its FAQ says?
+  - What are the reseller API's rate limits? It says there are some.
+  - The governance bypass and the 405 to a HEAD are still there, though both were said to be fixed.
 - **Pricing**, and how long a cancelled household's data is kept before removal.
 - **An opt-in recovery copy held by Uncloud**, or none.
 
@@ -417,18 +442,19 @@ this is what's not yet *done*.
 
 ### Before any household but ours joins
 
-- [ ] **Close the expired-lock gap** ("When a lock runs out"). A host's key can destroy any version
-  whose lock has run out, which is most of a backup. Either a key that can only place delete
-  markers (waiting on iDrive), or the service pushing out the lock on every version a snapshot
-  still uses before it runs out. First, confirm it against iDrive: a spike run with a one-day lock,
-  looked at again a day later.
+- [x] **Close the expired-lock gap** ("When a lock runs out"). A host's key could destroy any version
+  whose lock had run out, which is most of a backup. `disable_delete_version` now stops it.
+- [ ] **New keys for hosts that joined before 20 December 2026**, in case it doesn't for theirs.
+- [x] **Never start a new backup over one that's gone missing** ("The host").
 - [ ] **The nightly protection check** ("What the service watches"). Vercel Cron already calls
-  `/api/cron/nightly`, which does nothing yet. For each ready household: read back versioning, the
-  lock and the expiry rule (`inspectBucket` in `services/backup/lib/protection.mjs` already does
-  this), put right what's changed, sample version lock dates for ones pushed out, and alert.
+  `/api/cron/nightly`, which so far only tidies up after recoveries. For each ready household: read
+  back versioning, the lock and the expiry rule (`inspectBucket` in
+  `services/backup/lib/protection.mjs` already does this), put right what's changed, sample version
+  lock dates for ones pushed out, look for a hidden `config` or snapshots, and alert. Once a night,
+  on a bucket of the service's own, that a host's key still can't destroy a version.
 - [ ] **Somewhere for alerts to go.** Nothing in the service can tell the operator anything yet:
   an email, say, for a changed bucket, a failing setup or a removal.
-- [ ] **Send iDrive the questions above**, and write their answers in.
+- [x] **Send iDrive our questions**, and write their answers in.
 
 ### Small fixes found along the way
 
@@ -475,6 +501,7 @@ this is what's not yet *done*.
 ### Phases 3 and 4
 
 - [ ] Uncloud accounts, billing, read-only on failed payments, pricing.
+- [ ] More than 100 households, whichever way iDrive says that works ("One account per household").
 - [ ] Regular kit checks, a kit per administrator, a region per household, verifying the backup on
   a schedule, and the opt-in recovery copy if there is one.
 

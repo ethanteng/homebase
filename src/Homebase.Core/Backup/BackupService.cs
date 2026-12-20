@@ -102,6 +102,13 @@ public sealed partial class BackupService
     internal const string HostName = "uncloud";
     internal const string Tag = "uncloud";
     private const string StatusKey = "backup_status";
+    // Every storage this host has had a backup in, as fingerprints of their addresses: what tells a backup that has
+    // gone missing from one not made yet. All of them, since backups can be sent somewhere else and back again. Kept
+    // apart from the status, so a run that's stopped doesn't lose it.
+    private const string RepositoriesKey = "backup_repositories";
+    private const string Missing =
+        "The backups already made are missing from the storage. Uncloud hasn't started over, because they may still "
+        + "be recoverable. Email hello@uncloud.life for help.";
 
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
@@ -119,6 +126,11 @@ public sealed partial class BackupService
     // reading. On this host, this does: forgetting and pruning wait for a restore, and a restore for
     // them. A backup adding to the repository needs neither, and goes on beside a restore.
     private readonly SemaphoreSlim _maintenance = new(1, 1);
+    private readonly Lock _repositories = new();
+    // A check may find the repository missing while a backup is still running. Keep that
+    // observation through the backup's final status write, even if restic reported success.
+    private readonly Lock _status = new();
+    private readonly HashSet<string> _missingDuringBackup = [];
     private volatile bool _running;
 
     public BackupService(
@@ -166,6 +178,53 @@ public sealed partial class BackupService
     private static string? Fingerprint(string? repository) => repository is null
         ? null
         : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(repository)))[..16];
+
+    /// <summary>
+    /// Whether this host has had a backup in this storage. Older versions kept only the storage of the last
+    /// complete backup. If they made only partial backups, their location is unknown, so missing storage
+    /// cannot safely be initialized until a repository has been identified.
+    /// </summary>
+    private bool HasBackedUpTo(string repository)
+    {
+        var status = Load();
+        var known = Repositories(status);
+        return known.Contains(Fingerprint(repository)!) ||
+            (known.Count == 0 && (status.LastSucceeded is not null || status.Snapshot is not null));
+    }
+
+    private void RememberRepository(string repository)
+    {
+        // A kit can be tried while a backup is starting, and neither may lose what the other adds.
+        lock (_repositories)
+        {
+            var known = Repositories(Load());
+            known.Add(Fingerprint(repository)!);
+            // Saved even when it's not new: it may have been known only from the status, which moves on.
+            _database.SetSetting(RepositoriesKey, string.Join(' ', known));
+        }
+    }
+
+    private HashSet<string> Repositories(BackupStatus status)
+    {
+        HashSet<string> known = [.. (_database.Setting(RepositoriesKey) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+        if (status.CompleteIn is { } complete) known.Add(complete);
+        return known;
+    }
+
+    private static BackupStatus WithoutCompleteIn(BackupStatus status, string fingerprint) =>
+        status.CompleteIn == fingerprint ? status with { LastComplete = null, CompleteIn = null } : status;
+
+    private void InvalidateMissingRepository(string repository)
+    {
+        RememberRepository(repository);
+        var fingerprint = Fingerprint(repository)!;
+        lock (_status)
+        {
+            _missingDuringBackup.Add(fingerprint);
+            var status = Load();
+            Save(WithoutCompleteIn(status, fingerprint));
+        }
+    }
 
     /// <summary>Starts a backup in the background unless one is running. Says whether it started one.</summary>
     public bool TryStart(CancellationToken stopping)
@@ -249,9 +308,14 @@ public sealed partial class BackupService
         _running = true;
         try
         {
-            var previous = Load();
             var started = _time.GetUtcNow();
-            Save(previous with { LastStarted = started });
+            BackupStatus previous;
+            lock (_status)
+            {
+                _missingDuringBackup.Clear();
+                previous = Load();
+                Save(previous with { LastStarted = started });
+            }
             _logger.LogInformation("Backing up to {Repository}", _target()?.Repository);
             BackupStatus finished;
             try { finished = await BackUpAsync(previous with { LastStarted = started }, cancellationToken); }
@@ -280,7 +344,12 @@ public sealed partial class BackupService
                 finished = previous with { LastStarted = started, LastOutcome = BackupOutcome.Failed, Message = error.Message };
             }
             finished = finished with { LastFinished = _time.GetUtcNow() };
-            Save(finished);
+            lock (_status)
+            {
+                if (finished.CompleteIn is { } complete && _missingDuringBackup.Contains(complete))
+                    finished = WithoutCompleteIn(finished, complete);
+                Save(finished);
+            }
             _logger.LogInformation("Backup finished: {Outcome}. {Message}", finished.LastOutcome, finished.Message);
             return Status;
         }
@@ -305,6 +374,16 @@ public sealed partial class BackupService
         var opened = await restic.RunAsync(["cat", "config"], _policy.OpenLimit, cancellationToken);
         if (opened.NoRepository)
         {
+            // Storage that has had this host's backup in it and now shows none has been wiped, or had everything in
+            // it hidden. A new backup over it would look like success while the old versions behind it expired.
+            if (HasBackedUpTo(restic.Repository))
+            {
+                _logger.LogError("The backup repository at {Repository} is missing, so nothing was backed up", restic.Repository);
+                // Nothing counts as backed up there any more, so no mail is taken off a provider's server on the
+                // strength of a backup that's gone. That forgets where it was, so it's noted here first.
+                RememberRepository(restic.Repository);
+                return WithoutCompleteIn(status, Fingerprint(restic.Repository)!) with { LastOutcome = BackupOutcome.Failed, Message = Missing };
+            }
             var made = await restic.RunAsync(["init"], _policy.OpenLimit, cancellationToken);
             if (!made.Succeeded) return Failure(status, made, "make the backup", _policy.OpenLimit);
             _logger.LogInformation("Made a new backup repository at {Repository}", restic.Repository);
@@ -313,6 +392,7 @@ public sealed partial class BackupService
         {
             return Failure(status, opened, "open the backup", _policy.OpenLimit);
         }
+        RememberRepository(restic.Repository);
 
         var host = StageHost();
         var now = _time.GetUtcNow();

@@ -128,9 +128,9 @@ export async function issueHostKey(db, idrive, household, host, { now = new Date
   let key;
   try {
     // Read and write, to this one bucket only, without deleting the bucket. No bypassing a lock,
-    // which compliance mode refuses anyway. disable_delete_version doesn't stop a key destroying
-    // versions, but it's what keeps it off the bucket's lifecycle rules: every spike key with it
-    // was refused changing the expiry rule, and a key without it deleted the rule.
+    // which compliance mode refuses anyway. disable_delete_version is what protects a version once
+    // its lock has run out, and keeps the key off the bucket's lifecycle rules: every spike key with
+    // it was refused changing the expiry rule, and a key without it deleted the rule.
     key = await freshKey(idrive.reseller, account, `host-${host.id}`, {
       permissions: 2,
       buckets: [household.bucket],
