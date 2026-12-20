@@ -148,25 +148,42 @@ describe("a link in a shared note", () => {
     expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
-  it("falls back for the older host’s missing-endpoint problem, but not for denied or failed requests", async () => {
+  it("falls back for the older host’s missing-endpoint problem, but not for denied requests", async () => {
     const old = json({ detail: "This endpoint doesn’t exist." }, 404);
     leads = {
       [`${HERE}a`]: old,
       "Other.html": json({ detail: "This endpoint doesn’t exist." }, 404),
       [`${HERE}b`]: json({ detail: "What this links to isn’t shared with you." }, 404),
-      [`${HERE}c`]: new TypeError("Failed to fetch"),
     };
-    host(link(`${HERE}a`, "Older") + link("Other.html", "Relative") + link(`${HERE}b`, "Denied") + link(`${HERE}c`, "Offline"));
+    host(link(`${HERE}a`, "Older") + link("Other.html", "Relative") + link(`${HERE}b`, "Denied"));
     render(<PageView path=".shared/a.html" host={ownNotes} download={null} />);
     await click(await screen.findByRole("link", { name: "Older" }));
     expect(opened).toEqual([`${HERE}a`]);
     await click(screen.getByRole("link", { name: "Denied" }));
     expect(await screen.findByText("What this links to isn’t shared with you.")).toBeInTheDocument();
-    await click(screen.getByRole("link", { name: "Offline" }));
-    expect(await screen.findByText("Failed to fetch")).toBeInTheDocument();
     expect(opened).toHaveLength(1);
     await click(screen.getByRole("link", { name: "Relative" }));
     expect(await screen.findByRole("heading", { name: "It’s .shared/Other.html" })).toBeInTheDocument();
+  });
+
+  it("still opens another page of a shared notebook while the host can't be reached, as the iPhone has those it's read", async () => {
+    leads = { [`${HERE}c`]: new TypeError("Load failed"), "Boiler.html": new TypeError("Load failed"), "a.pdf": new TypeError("Load failed") };
+    host(link(`${HERE}c`, "Elsewhere") + link("a.pdf", "Quote") + link("Boiler.html", "Boiler"));
+    const pages = fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (String(input).includes("/shared/page?")) throw new TypeError("Load failed");
+      return pages(input);
+    });
+    const kept = vi.fn(async (path: string) => ({ html: page(path.endsWith("Boiler.html") ? "<h1>As it was read</h1>" : `<h1>Plan</h1>${link(`${HERE}c`, "Elsewhere")}${link("a.pdf", "Quote")}${link("Boiler.html", "Boiler")}`), kind: "uncloud" as const, editable: false, etag: '"1"' }));
+    render(<PageView path=".shared/a/Plan.html" host={{ ...ownNotes, kept }} download={null} />);
+    for (const name of ["Elsewhere", "Quote"]) {
+      await click(await screen.findByRole("link", { name }));
+      expect(await screen.findByText("Uncloud can’t be reached.")).toBeInTheDocument();
+    }
+    expect(opened).toEqual([]);
+    await click(screen.getByRole("link", { name: "Boiler" }));
+    expect(await screen.findByRole("heading", { name: "As it was read" })).toBeInTheDocument();
+    expect(kept).toHaveBeenLastCalledWith(".shared/a/Boiler.html");
   });
 
   it("ignores link responses superseded by another click or by leaving the page", async () => {

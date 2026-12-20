@@ -284,7 +284,10 @@ export function PageEditor({
           if (following.current !== number || (sitting.path ?? "") !== path) return;
           // Older hosts answered with the app itself, or with the generic missing-endpoint problem.
           if (failure instanceof SyntaxError || (failure instanceof ProblemError && failure.status === 404 && failure.message === "This endpoint doesn’t exist.")) asSaid();
-          else setMessage(failure instanceof Error ? failure.message : "That link couldn’t be opened. Try again.");
+          else if (failure instanceof ProblemError) setMessage(failure.message);
+          // Not reached: a page is followed as it's written, since the iPhone can still show one that's been read before.
+          else if (target?.kind === "path" && isPage(target.path)) asSaid();
+          else setMessage("Uncloud can’t be reached.");
         },
       );
     },

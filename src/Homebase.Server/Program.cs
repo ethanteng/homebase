@@ -1313,13 +1313,16 @@ app.MapPatch("/api/shares/{id}", (string id, ChangeShare request, HttpContext co
 {
     var library = workspaces.For(user.Account).Library;
     ShareAccess? access = request.Linked is null || request.Access is not null ? ShareAccessNames.Parse(request.Access) : null;
-    var link = links.Change(user.Id, id, access, request.Linked is { } linked ? current =>
+    Func<ShareLink, IReadOnlyList<string>>? leads = null;
+    if (request.Linked is { } linked)
     {
-        // One it leads to already stays, though it can't be found just now; any other has to be there.
-        var had = current.Linked;
-        var added = linked.Except(had, StringComparer.Ordinal).ToArray();
-        return [.. had.Intersect(linked, StringComparer.Ordinal), .. added.Length == 0 ? [] : library.ShareablePaths(added)];
-    } : null);
+        // One it leads to already stays, though it can't be found just now; any other has to be there. They're looked for
+        // before it's changed, or everybody would wait for a drive that's slow to answer.
+        var added = linked.Except(links.List(user.Id).FirstOrDefault(one => one.Id == id)?.Linked ?? [], StringComparer.Ordinal).ToArray();
+        var there = added.Length == 0 ? [] : library.ShareablePaths(added);
+        leads = now => [.. now.Linked.Intersect(linked, StringComparer.Ordinal).Union(there, StringComparer.Ordinal)];
+    }
+    var link = links.Change(user.Id, id, access, leads);
     return Results.Ok(LinkView(link, library, LinkBase(context.Request)));
 });
 

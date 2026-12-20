@@ -724,7 +724,8 @@ person, and none of the links opened for them.
   shares doesn't list them (`share_links.linked`, [technical.md](technical.md#whats-built)). They're at the link's own level. A
   visitor's app asks `GET /api/shared/{token}/link?page=&href=`.
 - Addresses with another host's name are the web's, and open as they're written. With a host from before link resolution, the
-  app follows them as written too. When a host refuses a link or can't be reached, its reader is told.
+  app follows them as written too. When a host refuses a link or can't be reached, its reader is told; but a path to another page
+  is followed even then, since the iPhone can show one that's been read before.
 
 ## Everybody's own
 
