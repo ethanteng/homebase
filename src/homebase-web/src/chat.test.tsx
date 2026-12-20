@@ -91,6 +91,9 @@ let letMessagesThrough: (() => void) | null;
 // A deletion whose acknowledgement is delayed while the person moves elsewhere.
 let holdDeletion: boolean;
 let letDeletionThrough: (() => void) | null;
+// Set, the next reading of the list waits, and answers with the list as it was when it was asked for.
+let holdOverview: boolean;
+let letOverviewThrough: (() => void) | null;
 
 beforeEach(() => {
   // What a test before left open, even from work that finished after it.
@@ -125,6 +128,8 @@ beforeEach(() => {
   letMessagesThrough = null;
   holdDeletion = false;
   letDeletionThrough = null;
+  holdOverview = false;
+  letOverviewThrough = null;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     // GIPHY, asked for GIFs by id: those it still has.
     if (String(input).startsWith("https://api.giphy.com/v1/gifs?")) {
@@ -139,7 +144,14 @@ beforeEach(() => {
       return new Promise<Response>((resolve) => {
         answerChanges = (answer) => resolve(json(answer));
       });
-    if (path === "/chat") return Promise.resolve(json(overview));
+    if (path === "/chat") {
+      const answer = json(overview);
+      if (!holdOverview) return Promise.resolve(answer);
+      holdOverview = false;
+      return new Promise<Response>((resolve) => {
+        letOverviewThrough = () => resolve(answer);
+      });
+    }
     const messages = /^\/chat\/conversations\/([0-9a-f]{32})\/messages/.exec(path);
     if (messages && method === "GET") {
       // As the host pages them: after a message, the next ones; otherwise the newest, or those before one.
@@ -549,6 +561,26 @@ describe("Threads, reactions and GIFs", () => {
     expect(within(list).getByRole("button", { name: /books/ })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("dialog", { name: "#books" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Thread in #books" })).toBeInTheDocument();
+  });
+
+  it("stays in a channel just made when an earlier reading of the list comes late", async () => {
+    const list = await show();
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    // Somebody writes, so the list is read again, and that answer is slow.
+    holdOverview = true;
+    await act(async () => answerChanges!({ cursor: 11, conversations: [GENERAL], list: false, many: false, reset: false }));
+    await waitFor(() => expect(letOverviewThrough).not.toBeNull());
+
+    const trip = "5".repeat(32);
+    overview = { ...overview, conversations: [...overview.conversations, conversation(trip, { name: "trip" })] };
+    fireEvent.click(screen.getByRole("button", { name: "New channel" }));
+    const dialog = await screen.findByRole("dialog", { name: "New channel" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), { target: { value: "trip" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make channel" }));
+    await waitFor(() => expect(within(list).getByRole("button", { name: /trip/ })).toHaveAttribute("aria-current", "page"));
+
+    await act(async () => letOverviewThrough!());
+    expect(within(list).getByRole("button", { name: /trip/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("closes a channel somebody else deleted, with its thread and its details", async () => {

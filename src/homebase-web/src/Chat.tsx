@@ -88,9 +88,15 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
     [onSignedOut],
   );
 
+  // Readings of the list can overlap: one for what changed, and one after something done here. An answer that
+  // comes after a later reading's is out of date, and would say a channel just made has gone.
+  const asked = useRef(0);
+  const answered = useRef(0);
   const load = useCallback(async (signal?: AbortSignal) => {
+    const request = ++asked.current;
     const next = await api<ChatOverview>("/chat", { signal });
-    if (!signal?.aborted) {
+    if (!signal?.aborted && request > answered.current) {
+      answered.current = request;
       setOverview(next);
       setError("");
     }

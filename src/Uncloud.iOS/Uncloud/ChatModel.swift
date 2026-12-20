@@ -176,9 +176,9 @@ final class ChatModel {
         let request = overviewRefreshes.begin()
         do {
             let now = try await ask { try await $0.chat() }
-            // An action can have read the list again while a background request was on its way. If we didn't
-            // apply this answer, staying current must ask about the same changes again.
-            guard let gone = overviewRefreshes.accept(request, now: now, before: overview) else { return false }
+            // An action can have read the list again while a background request was on its way. What's shown was then
+            // asked for after this was, so it has everything this would have said, and there's nothing to ask again.
+            guard let gone = overviewRefreshes.accept(request, now: now, before: overview) else { return true }
             overview = now
             overviewFailure = nil
             leave(gone)
