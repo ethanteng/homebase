@@ -759,6 +759,42 @@ public sealed class BackupTests : IDisposable
         Assert.False(Directory.Exists(Repository));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_host_that_only_made_partial_backups_before_it_kept_where_doesnt_start_over(bool checkedFirst)
+    {
+        var backups = Backups();
+        var calendar = Directory.CreateDirectory(Path.Combine(Account("alice"), ".calendar")).FullName;
+        File.WriteAllText(Path.Combine(calendar, "calendar.db"), "this was never a database, though it's long enough to look like one");
+        var partial = await backups.RunAsync(CancellationToken.None);
+        Assert.Equal(BackupOutcome.Partial, partial.LastOutcome);
+        Assert.NotNull(partial.LastSucceeded);
+        Assert.NotNull(partial.Snapshot);
+        Assert.Null(partial.CompleteIn);
+        // An older version's partial backup recorded no storage fingerprint.
+        new ControlDatabase(Config).SetSetting("backup_repositories", "");
+        Directory.Move(Repository, Repository + "-hidden");
+
+        var upgraded = Backups();
+        if (checkedFirst)
+        {
+            var check = await upgraded.CheckAsync(CancellationToken.None);
+            Assert.False(check.Passed);
+            Assert.Contains("missing from the storage", check.Message);
+        }
+        Assert.Contains("missing from the storage", (await upgraded.RunAsync(CancellationToken.None)).Message);
+        Assert.False(Directory.Exists(Repository));
+        Assert.Contains("missing from the storage", (await Backups().RunAsync(CancellationToken.None)).Message);
+
+        Directory.Move(Repository + "-hidden", Repository);
+        Assert.Equal(BackupOutcome.Partial, (await upgraded.RunAsync(CancellationToken.None)).LastOutcome);
+        // Once the partial backup's storage is known, a new location can be initialized.
+        var elsewhere = Path.Combine(_temporary, "elsewhere");
+        Assert.Equal(BackupOutcome.Partial, (await Backups(target: new BackupTarget(elsewhere, Password)).RunAsync(CancellationToken.None)).LastOutcome);
+        Assert.True(File.Exists(Path.Combine(elsewhere, "config")));
+    }
+
     [Fact]
     public async Task Storage_of_a_hosts_own_that_is_new_gets_a_backup_of_its_own()
     {

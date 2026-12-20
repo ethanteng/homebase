@@ -180,27 +180,34 @@ public sealed partial class BackupService
         : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(repository)))[..16];
 
     /// <summary>
-    /// Whether this host has had a backup in this storage. One that backed up before that was kept says so in its
-    /// status, if any of its backups read every file.
+    /// Whether this host has had a backup in this storage. Older versions kept only the storage of the last
+    /// complete backup. If they made only partial backups, their location is unknown, so missing storage
+    /// cannot safely be initialized until a repository has been identified.
     /// </summary>
-    private bool HasBackedUpTo(string repository) => Repositories().Contains(Fingerprint(repository)!);
+    private bool HasBackedUpTo(string repository)
+    {
+        var status = Load();
+        var known = Repositories(status);
+        return known.Contains(Fingerprint(repository)!) ||
+            (known.Count == 0 && (status.LastSucceeded is not null || status.Snapshot is not null));
+    }
 
     private void RememberRepository(string repository)
     {
         // A kit can be tried while a backup is starting, and neither may lose what the other adds.
         lock (_repositories)
         {
-            var known = Repositories();
+            var known = Repositories(Load());
             known.Add(Fingerprint(repository)!);
             // Saved even when it's not new: it may have been known only from the status, which moves on.
             _database.SetSetting(RepositoriesKey, string.Join(' ', known));
         }
     }
 
-    private HashSet<string> Repositories()
+    private HashSet<string> Repositories(BackupStatus status)
     {
         HashSet<string> known = [.. (_database.Setting(RepositoriesKey) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)];
-        if (Load().CompleteIn is { } complete) known.Add(complete);
+        if (status.CompleteIn is { } complete) known.Add(complete);
         return known;
     }
 
