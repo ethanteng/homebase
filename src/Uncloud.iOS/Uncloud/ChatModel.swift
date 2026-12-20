@@ -109,6 +109,7 @@ final class ChatModel {
     @ObservationIgnored private let attachments: URL
     @ObservationIgnored private let signedOut: (String) -> Void
     @ObservationIgnored private let transfers = Transfers()
+    @ObservationIgnored private var overviewRefreshes = ChatOverview.Refreshes()
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private let pictures = NSCache<NSString, UIImage>()
     /// How far each conversation has been told it was read, so the same isn't said twice.
@@ -172,12 +173,15 @@ final class ChatModel {
 
     @discardableResult
     func load() async -> Bool {
+        let request = overviewRefreshes.begin()
         do {
             let now = try await ask { try await $0.chat() }
-            let before = overview
+            // An action can have read the list again while a background request was on its way. If we didn't
+            // apply this answer, staying current must ask about the same changes again.
+            guard let gone = overviewRefreshes.accept(request, now: now, before: overview) else { return false }
             overview = now
             overviewFailure = nil
-            if let before { leave(now.gone(since: before)) }
+            leave(gone)
             return true
         } catch is CancellationError {
             return false

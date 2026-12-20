@@ -170,6 +170,27 @@ public struct ChatOverview: Codable, Sendable, Equatable {
         Set((before.conversations + before.channels).map(\.id)).subtracting((conversations + channels).map(\.id))
     }
 
+    /// Orders overlapping reads of the list. The host's cursor can go backwards after a restore, so order
+    /// the requests here instead of rejecting an answer by its cursor.
+    public struct Refreshes {
+        private var requested = 0
+        private var applied = 0
+
+        public init() {}
+
+        public mutating func begin() -> Int {
+            requested += 1
+            return requested
+        }
+
+        /// The conversations that have gone, or nil if a newer request's answer was already applied.
+        public mutating func accept(_ request: Int, now: ChatOverview, before: ChatOverview?) -> Set<String>? {
+            guard request > applied else { return nil }
+            applied = request
+            return before.map { now.gone(since: $0) } ?? []
+        }
+    }
+
     /// For the Chat tab on a phone whose icon doesn't count Chat: new direct messages, mentions, and threads with
     /// something new.
     public var attention: Int { conversations.reduce(threads ?? 0) { $0 + $1.attention } }

@@ -74,6 +74,30 @@ struct ChatTests {
         #expect(list(["g"]).gone(since: list(["g"])).isEmpty)
     }
 
+    @Test func ignoresDelayedListsWithoutClosingNewConversations() {
+        let me = ChatPerson(id: Self.me, name: "Sam")
+        func list(_ cursor: Int64, _ ids: [String]) -> ChatOverview {
+            ChatOverview(cursor: cursor, me: me, conversations: ids.map { ChatConversation(id: $0) }, people: [me])
+        }
+        let old = list(1, ["g"])
+        let made = list(2, ["g", "new"])
+        var refreshes = ChatOverview.Refreshes()
+        let background = refreshes.begin()
+        let action = refreshes.begin()
+        // The action's answer comes first, with the newly made channel.
+        #expect(refreshes.accept(action, now: made, before: old) == [])
+        // A delayed old answer must not say the channel just opened has gone.
+        #expect(refreshes.accept(background, now: old, before: made) == nil)
+
+        // A newer request that fails does not invalidate a successful answer still on its way.
+        let deletion = refreshes.begin()
+        _ = refreshes.begin()
+        #expect(refreshes.accept(deletion, now: list(3, ["g"]), before: made) == ["new"])
+        // A later reading from a restored host can legitimately have an earlier cursor.
+        let restored = refreshes.begin()
+        #expect(refreshes.accept(restored, now: list(1, []), before: old) == ["g"])
+    }
+
     @Test func sendsWhatsWrittenAndAsksForPagesByWhereTheyStart() async throws {
         let message = #"{"id":5,"conversation":"g","author":"\#(Self.me)","body":"Hi","createdAt":"2026-12-06T10:00:00.5+00:00","editedAt":null,"deleted":false,"attachments":[{"id":"f","name":"a.png","size":3,"kind":"image"}]}"#
         let host = StubHost { request in
