@@ -335,9 +335,9 @@ public sealed class BackupAccount(
     /// doesn't open it, this host withdraws instead, and the others are as they were. Backing up
     /// starts paused, so nothing this host has yet is added to the
     /// backup before what's needed from it has been got back. It counts as joined only once
-    /// <paramref name="opens"/> has said the kit's password opens the backup, or that there's nothing
-    /// backed up there yet to open. Anything short of that, whether storage that isn't handed over,
-    /// a check that can't be made or a password the backup doesn't take, and this host forgets it
+    /// <paramref name="opens"/> has said the kit's password opens the backup. Anything short of that,
+    /// whether storage that isn't handed over, a check that can't be made, no backup there to check
+    /// against (wiped, or never made) or a password the backup doesn't take, and this host forgets it
     /// joined, so the kit can be given again: its token goes on working until a new kit replaces it.
     /// The account stays held until that check is done: asking for storage the moment a host joins
     /// would otherwise save it again after it had been forgotten.
@@ -369,7 +369,12 @@ public sealed class BackupAccount(
                     throw new LibraryException(
                         "Uncloud Backup couldn’t connect this Uncloud to the household’s storage, so the kit couldn’t be "
                         + "checked. Try again in a minute. The kit still works.", "unavailable");
-                if (await opens(cancellationToken) == false)
+                var opened = await opens(cancellationToken);
+                if (opened is null)
+                    throw new LibraryException(
+                        "There’s no backup in this household’s storage to recover. If there should be, it may still be "
+                        + "recoverable: email hello@uncloud.life. The kit still works.", "unavailable");
+                if (opened == false)
                     throw new LibraryException(
                         "That password doesn’t open this household’s backup. Check it against the recovery kit, then try again.", "invalid_recovery");
                 await service.ConfirmRecoveryAsync(registration.Credential, cancellationToken);

@@ -14,17 +14,22 @@ import {
   DeleteBucketLifecycleCommand,
   PutBucketLifecycleConfigurationCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
   GetObjectRetentionCommand,
+  HeadObjectCommand,
+  ListBucketsCommand,
   ListObjectsV2Command,
+  ListObjectVersionsCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { freshDatabase } from "../test/database.mjs";
 import { ready } from "../lib/db.mjs";
-import { connectIdrive } from "../lib/idrive.mjs";
+import { connectIdrive, freshKey } from "../lib/idrive.mjs";
 import { createInvite, redeemInvite } from "../lib/invites.mjs";
 import { LOCK_DAYS } from "../lib/protection.mjs";
 import { hostStorageRoute } from "../lib/routes.mjs";
-import { errorLabel, s3Client } from "../lib/s3.mjs";
+import { errorLabel, s3Client, untilWorks } from "../lib/s3.mjs";
 
 const { values: { keep } } = parseArgs({ options: { keep: { type: "boolean", default: false } } });
 const idrive = connectIdrive(process.env, { label: "try" });
@@ -88,6 +93,53 @@ try {
   };
   await refused("The host's key can't destroy a version", () =>
     host.send(new DeleteObjectCommand({ Bucket: bucket, Key: "try/probe.txt", VersionId: put.VersionId })));
+
+  // That version's lock would stop any key. Once a lock has run out, all that stops the host's is
+  // disable_delete_version, which didn't hold in October 2026 and did in December, so it's tried on
+  // versions locked for seconds. Judged by what's left, not by the answer, and against a key without
+  // the option, which has to be able to do it or this shows nothing.
+  const storageDn = new URL(storage.endpoint).host;
+  const service = idrive.s3(storageDn, await freshKey(idrive.reseller, { email, storageDn }, "try-service", { permissions: 2 }));
+  await untilWorks(() => service.send(new ListBucketsCommand({})), idrive.patience);
+  const until = new Date(Date.now() + 10_000);
+  const briefly = async (Key) => ({
+    Key,
+    VersionId: (await service.send(new PutObjectCommand({
+      Bucket: bucket, Key, Body: "probe", ChecksumAlgorithm: "CRC32", ObjectLockMode: "COMPLIANCE", ObjectLockRetainUntilDate: until,
+    }))).VersionId,
+  });
+  const alone = await briefly("try/alone.txt");
+  const batch = [await briefly("try/batch-1.txt"), await briefly("try/batch-2.txt")];
+  const control = await briefly("try/control.txt");
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now()) + 3_000));
+  const answer = async (action) => {
+    try {
+      const { Errors = [] } = await action();
+      return Errors.length ? `refused, ${[...new Set(Errors.map((error) => error.Code))].join(", ")}` : "accepted";
+    } catch (error) {
+      return errorLabel(error);
+    }
+  };
+  const left = async (versions) => {
+    const { Versions = [] } = await service.send(new ListObjectVersionsCommand({ Bucket: bucket, Prefix: "try/" }));
+    return versions.filter((version) => Versions.some((found) => found.VersionId === version.VersionId)).length;
+  };
+  const said = {
+    alone: await answer(() => host.send(new DeleteObjectCommand({ Bucket: bucket, ...alone }))),
+    batch: await answer(() => host.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: batch } }))),
+    control: await answer(() => service.send(new DeleteObjectCommand({ Bucket: bucket, ...control }))),
+  };
+  note("The host's key can't destroy a version whose lock has run out", await left([alone]) === 1 ? "pass" : "fail", said.alone);
+  note("…nor several at once", await left(batch) === batch.length ? "pass" : "fail", said.batch);
+  note("…where a key without disable_delete_version can", await left([control]) === 0 ? "pass" : "fail", said.control);
+
+  // Hiding one is allowed, and is all restic needs. How the store answers for a hidden one decides
+  // whether restic stalls or says there's no backup there (docs/backup.md, iDrive's quirks).
+  await host.send(new DeleteObjectCommand({ Bucket: bucket, Key: alone.Key }));
+  const hidden = { Bucket: bucket, Key: alone.Key };
+  note("Reading one that's hidden", "note",
+    `HEAD ${await answer(() => host.send(new HeadObjectCommand(hidden)))}, GET ${await answer(() => host.send(new GetObjectCommand(hidden)))}`);
+
   // A rule of the host's own would be worse than none: one expiring every object would hide the
   // whole backup behind delete markers, and clear each version as its lock ran out.
   await refused("The host's key can't replace the expiry rule", () => host.send(new PutBucketLifecycleConfigurationCommand({
