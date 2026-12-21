@@ -175,6 +175,12 @@ extension UncloudClient {
     /// How much of a file is sent at once. A connection that drops costs what was on its way, and no more.
     static let photoPiece = 8 * 1024 * 1024
 
+    /// How long to wait for word of some photos. The host reads what it has of each through before it says that it has it, which
+    /// for an hour's video on an ordinary hard drive is minutes.
+    static func patience(for photos: [PhonePhoto]) -> TimeInterval {
+        max(120, Double(photos.reduce(0) { $0 + $1.files.reduce(0) { $0 + $1.bytes } }) / 40_000_000)
+    }
+
     /// The camera roll, or nil when it's as it was when the host gave this tag.
     public func cameraRoll(unlessStill tag: String?) async throws -> CameraRoll? {
         struct Answer: Decodable { let library: String?; let photos: [RollPhoto] }
@@ -203,7 +209,7 @@ extension UncloudClient {
         // Their pictures come with the last word on them, and not with the first.
         let bare = photos.map { photo in var photo = photo; photo.thumbnail = nil; return photo }
         var request = request("POST", "/api/photos/begin", body: try JSONEncoder().encode(["photos": bare]))
-        request.timeoutInterval = 120
+        request.timeoutInterval = Self.patience(for: photos)
         let answer: Answer = try await get(request)
         return PhotoBatch(library: answer.library, photos: answer.photos)
     }
@@ -246,7 +252,7 @@ extension UncloudClient {
         struct Kept: Decodable { let id: String; let path: String? }
         struct Answer: Decodable { let library: String?; let photos: [Kept] }
         var request = request("POST", "/api/photos/finish", body: try JSONEncoder().encode(["photos": photos]))
-        request.timeoutInterval = 120
+        request.timeoutInterval = Self.patience(for: photos)
         let answer: Answer = try await get(request)
         return PhotoBatch(library: answer.library, photos: Set(answer.photos.filter { $0.path != nil }.map(\.id)))
     }

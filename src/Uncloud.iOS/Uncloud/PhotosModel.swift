@@ -124,9 +124,10 @@ final class PhotosModel {
 
     private nonisolated static func days(of photos: [RollPhoto]) async -> [PhotoDay] { PhotoDay.days(of: photos) }
 
-    /// The small picture of one that's in hand already, so that one scrolled back to is there at once.
+    /// What the small picture of one is kept under here: another once the files have been put back from a backup.
     func pictureKey(of photo: RollPhoto) -> String { "\(photo.pictureKey)/\(pictureLibrary ?? "unknown")" }
 
+    /// The small picture of one that's in hand already, so that one scrolled back to is there at once.
     func pictureInHand(of photo: RollPhoto) -> UIImage? { pictures.object(forKey: pictureKey(of: photo) as NSString) }
 
     /// The small picture of one, from this phone if it has been here before, or nil when there's none.

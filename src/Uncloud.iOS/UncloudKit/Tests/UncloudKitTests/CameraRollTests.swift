@@ -256,6 +256,14 @@ import FoundationNetworking
         #expect(requests.reduce(0) { $0 + ($1.httpBody?.count ?? 0) } == size - 10)
     }
 
+    @Test func aLongVideoIsWaitedForAsLongAsReadingItTakes() {
+        func patience(_ bytes: Int64...) -> TimeInterval {
+            UncloudClient.patience(for: bytes.map { PhonePhoto(identifier: "\($0)", taken: nil, files: [.init(name: "a.MOV", bytes: $0)]) })
+        }
+        #expect(patience(3_000_000, 4_000_000) == 120)
+        #expect(patience(20_000_000_000) == 500)
+    }
+
     @Test func onlyWhatTheHostSaysIsThereCountsAsThere() async throws {
         let photos = ["a", "b"].map { PhonePhoto(identifier: $0, taken: nil, files: [.init(name: "\($0).JPG", bytes: 1)], thumbnail: Data([1, 2, 3])) }
         let host = StubHost { request in

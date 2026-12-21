@@ -58,9 +58,9 @@ public sealed partial class LibraryService
 
     private static bool IsPhonePhoto(string upload) => File.Exists(Path.Combine(upload, PhotoMark));
 
-    /// <summary>A photo as asked about, once what the phone says of it has been looked at.</summary>
     private sealed record SentFile(string Name, long Bytes, string? Sha256);
 
+    /// <summary>A photo as asked about, once what the phone says of it has been looked at.</summary>
     private sealed record Sent(string Id, DateTimeOffset? Taken, IReadOnlyList<SentFile> Files, string? Thumbnail, int? Seconds)
     {
         public string Stem => Path.GetFileNameWithoutExtension(Files[0].Name);
@@ -195,6 +195,10 @@ public sealed partial class LibraryService
             }
             var shown = Path.Combine(year.FullPath, place.Names[0]);
             year.Look();
+            // What they've just been found to be is kept, so that being asked about them again doesn't read them again.
+            for (var i = 0; i < gathered.Length; i++)
+                try { PhotoThumbnails.Digest(root, new FileInfo(Path.Combine(year.FullPath, place.Names[i])), hashes[i]); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
             PhotoThumbnails.Keep(root, new FileInfo(shown), photo.Seconds, photo.Thumbnail, hashes[0]);
             // A recursive delete removes a link it meets rather than following it.
             if (Directory.Exists(upload)) Directory.Delete(upload, recursive: true);
@@ -211,9 +215,8 @@ public sealed partial class LibraryService
     {
         var top = PathPolicy.Resolve(root, CameraRollFolder);
         if (!Directory.Exists(top)) return [];
-        var seconds = PhotoThumbnails.Seconds(root);
-        var videoPrefixes = seconds.Keys.Select(PhotoThumbnails.PrefixOf).ToHashSet(StringComparer.Ordinal);
         var photos = new List<RollPhoto>();
+        var videos = new List<(int At, FileInfo File)>();
         var folders = new Stack<string>([top]);
         while (folders.TryPop(out var folder))
         {
@@ -241,17 +244,17 @@ public sealed partial class LibraryService
                     var best = one.Min(file => Rank(file.Name));
                     foreach (var file in one.Where(file => Rank(file.Name) == best))
                     {
-                        int? length = null;
-                        if (best == 2 && videoPrefixes.Contains(PhotoThumbnails.Prefix(file)))
-                            try
-                            {
-                                if (seconds.TryGetValue(PhotoThumbnails.Key(root, file), out var duration)) length = duration;
-                            }
-                            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
+                        if (best == 2) videos.Add((photos.Count, file));
                         photos.Add(new RollPhoto(Relative(file.FullName), file.Length, PhotoThumbnails.Milliseconds(file),
-                            best == 2 ? "video" : one.Any(other => Rank(other.Name) == 2) ? "live" : "photo", length));
+                            best == 2 ? "video" : one.Any(other => Rank(other.Name) == 2) ? "live" : "photo", null));
                     }
                 }
+        }
+        var lengths = new PhotoThumbnails.Lengths(root);
+        foreach (var alike in videos.GroupBy(video => PhotoThumbnails.Prefix(video.File), StringComparer.Ordinal))
+        {
+            var alone = alike.Count() == 1;
+            foreach (var (at, file) in alike) photos[at] = photos[at] with { Seconds = lengths.Of(file, alone) };
         }
         return photos.OrderByDescending(photo => photo.Taken).ThenBy(photo => photo.Path, StringComparer.Ordinal).ToArray();
     }
@@ -365,7 +368,8 @@ public sealed partial class LibraryService
 
         /// <summary>
         /// Where a photo goes: under its own name, or the first of “name 2”, “name 3”… that nothing else has. All its files
-        /// get the same, and what's called that already is only ever some of the same photo. Capitals don't tell names
+        /// get the same. When all of it's under a name already it's there, whatever else has the name too, such as a JPEG
+        /// somebody made of it; otherwise what has the name is only ever some of the same photo. Capitals don't tell names
         /// apart, on a drive where they would as well: the folder may sync to a computer where they don't.
         /// </summary>
         public Placing Find(Sent photo, IReadOnlyList<string?> hashes)
@@ -376,7 +380,10 @@ public sealed partial class LibraryService
                 var names = photo.Files.Select(file => stem + Path.GetExtension(file.Name)).ToArray();
                 if (!_there.TryGetValue(Same(stem), out var alike)) return new Placing(names, new bool[names.Length]);
                 var here = new bool[names.Length];
-                if (alike.All(entry => IsOf(photo, entry, hashes, names, here)))
+                var others = false;
+                foreach (var entry in alike)
+                    if (!IsOf(photo, entry, hashes, names, here)) others = true;
+                if (!others || here.All(one => one))
                 {
                     // Use the spelling on disk, including the common stem for any missing companion.
                     var actualStem = Path.GetFileNameWithoutExtension(names[Array.IndexOf(here, true)]);
@@ -388,14 +395,15 @@ public sealed partial class LibraryService
         }
 
         /// <summary>Whether something with a photo's name is one of its files, or goes with them.</summary>
-        private static bool IsOf(Sent photo, FileSystemInfo entry, IReadOnlyList<string?> hashes, string[] names, bool[] here)
+        private bool IsOf(Sent photo, FileSystemInfo entry, IReadOnlyList<string?> hashes, string[] names, bool[] here)
         {
             if (entry is not FileInfo file || Unseen(file) || !file.Exists) return false;
             if (photo.Taken is { } taken && (file.LastWriteTimeUtc - taken.UtcDateTime).Duration() > SameTime) return false;
             for (var i = 0; i < here.Length; i++)
                 if (file.Extension.Equals(Path.GetExtension(photo.Files[i].Name), StringComparison.OrdinalIgnoreCase))
                 {
-                    if (here[i] || file.Length != photo.Files[i].Bytes || hashes[i] is not { } hash || !Matches(file.FullName, hash)) return false;
+                    if (here[i] || file.Length != photo.Files[i].Bytes || hashes[i] is not { } hash
+                        || !PhotoThumbnails.Digest(_library.Root, file).Equals(hash, StringComparison.OrdinalIgnoreCase)) return false;
                     names[i] = file.Name;
                     return here[i] = true;
                 }

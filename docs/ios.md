@@ -574,7 +574,9 @@ moved, renamed or put back from a backup is what it is wherever that leaves it.
 
 - **Nothing is written over.** A name that's taken, because the camera's numbering has gone round, becomes `IMG_1234 2.HEIC`, and
   a Live Photo's two files always get the same.
-- **Nothing is kept twice.** The host verifies the SHA-256 content of each matching file before saying it is already there.
+- **Nothing is kept twice.** The host verifies the SHA-256 content of each matching file before saying it is already there, and
+  remembers what it found for as long as the file is as it is, where it is (`.homebase/thumbnails/by-path`). Whatever else has the
+  photo's name, such as a JPEG somebody made of it, it's still there.
   An answer that was lost, or a reinstall of the app, can be handled by checking the originals before sending their contents.
 
 ### Sending them
@@ -587,7 +589,7 @@ moved, renamed or put back from a backup is what it is wherever that leaves it.
 | `POST /api/photos/begin` | Says of each photo whether it's here already, and how much of each of its files has arrived. Refuses them all, before anything's sent, when the drive has no room. |
 | `PUT /api/photos/{id}?name=&taken=&offset=&size=` | One file, as the body, from an offset on. The app sends 8 MB at a time, so a connection that drops costs what was on its way. |
 | `POST /api/photos/finish` | Puts those that have all arrived in the camera roll, and says where. One that hasn't is said to be nowhere, and is sent again. A small JPEG comes with each, and how long a video is. |
-| `GET /api/photos` | The camera roll, the last taken first, gzipped, with an `ETag`. |
+| `GET /api/photos` | The camera roll, the last taken first, gzipped, with an `ETag`. It never opens the photos: with hundreds of gigabytes of them, that would be minutes. |
 | `GET /api/photos/thumbnail?path=` | The small JPEG of one. |
 
 - **They're gathered as uploads are**, out of sight in `.homebase/uploads`, under the same checks on room and the same day's grace,

@@ -26,7 +26,8 @@ internal static class PhotoEndpoints
         {
             var library = workspaces.For(user.Account).Library;
             var photos = library.CameraRoll(cancellationToken);
-            thumbnails.Tidy(library.Root, photos);
+            // In its own time: whoever's waiting for the list isn't waiting for that.
+            _ = Task.Run(() => thumbnails.Tidy(library.Root, photos), CancellationToken.None);
             var body = JsonSerializer.SerializeToUtf8Bytes(new { library = library.LibraryMark(), photos }, Json);
             var tag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(body))[..32]}\"";
             context.Response.Headers.ETag = tag;

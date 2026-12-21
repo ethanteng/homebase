@@ -390,6 +390,52 @@ public sealed class CameraRollTests : IDisposable
     }
 
     [Fact]
+    public async Task Listing_the_camera_roll_never_reads_the_photos_in_it_even_once_they_have_been_moved()
+    {
+        var (app, phone, root) = await StartAsync();
+        using var _ = app;
+        await BackUpAsync(phone, One("IMG_0050.MOV", "a video") with { Thumbnail = Jpeg, Seconds = 42 },
+            One("IMG_0051.HEIC", "a photo", Snow.AddDays(-1)) with { Thumbnail = Jpeg });
+        // What's known of them is by where they are, so of these nothing is.
+        Directory.Move(Path.Combine(root, "Camera roll", "2026"), Path.Combine(root, "Camera roll", "Winter"));
+        var held = Roll(root).Select(path => new FileStream(Path.Combine(root, path), FileMode.Open, FileAccess.ReadWrite, FileShare.None)).ToArray();
+        try
+        {
+            Assert.All(Roll(root), path => Assert.Throws<IOException>(() => File.ReadAllText(Path.Combine(root, path))));
+            Assert.Equal([42, null], (await RollAsync(phone)).Select(photo => photo.TryGetProperty("seconds", out var seconds) ? seconds.GetInt32() : (int?)null));
+        }
+        finally { foreach (var file in held) file.Dispose(); }
+        // Nor does looking the small pictures over take theirs away.
+        foreach (var name in new[] { "IMG_0050.MOV", "IMG_0051.HEIC" })
+            Assert.Equal(Jpeg, await phone.GetByteArrayAsync($"/api/photos/thumbnail?path=Camera%20roll/Winter/{name}"));
+    }
+
+    [Fact]
+    public async Task One_that_is_here_is_known_whatever_else_has_its_name_and_is_not_read_again()
+    {
+        var (app, phone, root) = await StartAsync();
+        using var _ = app;
+        var live = new Photo(NewId(), Snow, [("IMG_0060.HEIC", "a picture"), ("IMG_0060.MOV", "its moment")]);
+        await BackUpAsync(phone, live);
+        // A JPEG made of it in Finder, and another app's notes on it.
+        await File.WriteAllTextAsync(Path.Combine(root, "Camera roll/2026/IMG_0060.jpg"), "converted");
+        await File.WriteAllTextAsync(Path.Combine(root, "Camera roll/2026/IMG_0060.xmp"), "notes");
+        var held = new[] { "HEIC", "MOV" }.Select(ending =>
+            new FileStream(Path.Combine(root, $"Camera roll/2026/IMG_0060.{ending}"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)).ToArray();
+        try
+        {
+            Assert.Throws<IOException>(() => File.ReadAllText(held[0].Name));
+            Assert.True((await AskAsync(phone, "begin", live with { Id = NewId() }))[0].GetProperty("here").GetBoolean());
+        }
+        finally { foreach (var file in held) file.Dispose(); }
+        Assert.Equal(["Camera roll/2026/IMG_0060.HEIC"], await BackUpAsync(phone, live with { Id = NewId() }));
+        Assert.Equal(4, Roll(root).Length);
+        // Without all of it there, it goes under a name of its own.
+        File.Delete(Path.Combine(root, "Camera roll/2026/IMG_0060.MOV"));
+        Assert.Equal(["Camera roll/2026/IMG_0060 2.HEIC"], await BackUpAsync(phone, live with { Id = NewId() }));
+    }
+
+    [Fact]
     public async Task A_thumbnail_goes_a_while_after_its_photo_does()
     {
         var root = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Alone")).FullName);
