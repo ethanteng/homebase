@@ -71,7 +71,7 @@ before Uncloud's password vault is offered.
 
 ## Tunnel and Go dependencies
 
-The tunnel uses **tailscale.com v1.102.4**, Copyright (c) 2020 Tailscale Inc & AUTHORS,
+The tunnel uses **tailscale.com v1.106.7**, Copyright (c) 2020 Tailscale Inc & AUTHORS,
 under BSD-3-Clause. Its license and upstream dependency manifest are included in
 THIRD_PARTY_LICENSES.txt. The manifest describes upstream CLI/daemon builds; it is
 not an exact list of packages linked into Uncloud's custom tsnet tunnel. go.mod
