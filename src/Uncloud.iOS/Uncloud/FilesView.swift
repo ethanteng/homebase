@@ -19,16 +19,38 @@ struct Folder: Hashable {
 struct FilesView: View {
     let account: AppModel.Account
     @Environment(AppModel.self) private var model
+    /// Whether it's My files or the camera roll that's showing, at the top.
+    enum Side { case files, photos }
+
     @State private var folders: [Folder] = []
     @State private var showingSettings = false
+    @State private var side = Side.files
 
     var body: some View {
         @Bindable var model = model
         NavigationStack(path: $folders) {
-            FolderView(folder: .top) { showingSettings = true }
-                .navigationDestination(for: Folder.self) { folder in
-                    FolderView(folder: folder)
+            Group {
+                if let photos = model.photos, side == .photos {
+                    PhotosScreen(photos: photos) { showingSettings = true }
+                } else {
+                    FolderView(folder: .top, switches: model.photos != nil) { showingSettings = true }
                 }
+            }
+            .toolbar {
+                if model.photos != nil {
+                    ToolbarItem(placement: .principal) {
+                        Picker("Show", selection: $side) {
+                            Text("Files").tag(Side.files)
+                            Text("Photos").tag(Side.photos)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 204)
+                    }
+                }
+            }
+            .navigationDestination(for: Folder.self) { folder in
+                FolderView(folder: folder)
+            }
         }
         .safeAreaInset(edge: .bottom) {
             if let opening = model.opening {
@@ -39,6 +61,7 @@ struct FilesView: View {
         .onChange(of: model.folderAsked, initial: true) { _, path in
             guard let path else { return }
             model.folderAsked = nil
+            side = .files
             let folder = Folder(path: path, name: String(path.split(separator: "/").last ?? ""))
             folders = SharedAddress.isOne(path) ? [.shared, folder] : [folder]
         }
@@ -52,6 +75,8 @@ struct FilesView: View {
 
 struct FolderView: View {
     let folder: Folder
+    /// Whether the switch to the camera roll is where its name would be.
+    var switches = false
     /// Opens Settings, from the folder at the top.
     var settings: (() -> Void)?
     @Environment(AppModel.self) private var model
@@ -123,9 +148,12 @@ struct FolderView: View {
                     Text(skipped == 1 ? "1 item here can’t be shown." : "\(skipped) items here can’t be shown.")
                 }
             }
+            // There's nothing over the first row for a line to tell it from.
+            .listSectionSeparator(.hidden, edges: .top)
         }
         .listStyle(.plain)
         .navigationTitle(folder.name)
+        .navigationBarTitleDisplayMode(switches ? .inline : .automatic)
         .modifier(Searching(folder: folder, query: $query))
         .refreshable {
             await load()
@@ -146,7 +174,8 @@ struct FolderView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            // To the left of the switch, so that it's in the same place on both sides.
+            ToolbarItem(placement: switches ? .topBarLeading : .topBarTrailing) {
                 Menu {
                     Picker("Sort By", selection: $sort) {
                         ForEach(Sort.allCases, id: \.self) { order in

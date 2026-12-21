@@ -2,7 +2,7 @@ import SwiftUI
 import UncloudKit
 
 /// Settings, behind the gear on Files (docs/ios.md, Settings): who is signed in, as a card that opens their profile; their mail accounts,
-/// each opening to its signatures and when its mail leaves the provider; their calendar accounts, each opening to its
+/// each opening to its signatures and when its mail leaves the provider; backing up photos; their calendar accounts, each opening to its
 /// calendars, and adding one; notifications; and the host in Safari.
 struct SettingsView: View {
     let account: AppModel.Account
@@ -36,6 +36,7 @@ struct SettingsView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
+                if let photos = model.photos { PhotosSection(photos: photos) }
                 if let mail = model.mail {
                     if let accounts = mail.accounts, !accounts.isEmpty {
                         Section("Mail Accounts") {

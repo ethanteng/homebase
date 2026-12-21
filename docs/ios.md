@@ -15,7 +15,8 @@ milestones say so.
 kept on the phone and new-mail notifications are built. What it does, and why, is in
 [`mail.md`](mail.md#the-iphone-app). **Notes**, with to-dos, is a tab for everybody, described in
 [`notes.md`](notes.md#the-iphone-app). **Calendar** and **Chat** are tabs too, described in
-[`calendar.md`](calendar.md#the-iphone-app) and [`chat.md`](chat.md).
+[`calendar.md`](calendar.md#the-iphone-app) and [`chat.md`](chat.md). **Photos and videos** are
+[backed up](#backing-up-photos) from the phone, and shown by day beside Files.
 
 - [Why an app](#why-an-app)
 - [What the first version does](#what-the-first-version-does)
@@ -28,7 +29,7 @@ kept on the phone and new-mail notifications are built. What it does, and why, i
 - [Testing and shipping](#testing-and-shipping), and [building it](#building-it)
 - [Server changes worth making](#server-changes-worth-making)
 - [After viewing: uploading and syncing](#after-viewing-uploading-and-syncing)
-- [Backing up the camera roll](#backing-up-the-camera-roll), so Uncloud can take iCloud Photos' place
+- [Backing up photos](#backing-up-photos), so Uncloud can take iCloud Photos' place
 - [Decisions](#decisions) and [milestones](#milestones)
 
 ## Why an app
@@ -175,6 +176,8 @@ sheet, opened by a gear on Files. On iPad the tabs can become a sidebar.
   The host signs out every other session and keeps this one. A wrong current password is refused
   with a `401`, as a wrong one at sign-in is, so the app asks `/api/session` before taking it for
   the session ending.
+- **Photos**, on a host that takes them: backing them up on or off, the date it starts from, whether it may use cellular
+  data, and when it last had everything ([Backing up photos](#backing-up-photos)).
 - **Mail Accounts**, for whoever has mail: each account by its address alone, opening to how far
   its copy has got, its signatures and when its mail leaves the provider
   ([mail.md](mail.md#the-iphone-app)).
@@ -506,7 +509,7 @@ None of these is needed for the first version.
 | An "Add a phone" QR code in **My account** | The phone scans it instead of anybody typing an address. A one-time sign-in code in it, like `PairingCodes`, would save typing the password too | After the first version |
 | Naming sessions by device, and revoking one | A lost phone, without changing the password | Phase 2 of multi-user.md |
 | A typed endpoint for media | Streaming video with `AVPlayer`. Only for an allowlist of media types, and never anything a browser could run | Later |
-| `POST /api/camera-roll` | A photo sent by iOS while the app isn't running, in one request ([below](#the-server-one-request-per-file)) | Milestone 5 |
+| A photo in one request | Sent by iOS while the app isn't running ([below](#sending-them-while-the-app-is-closed)) | Milestone 5 |
 
 Thumbnails are the one with a real choice in it. .NET has no image decoding of its own. On a Mac
 host, `sips` and Quick Look make thumbnails of everything the Mac can open, HEIC included, but
@@ -527,8 +530,7 @@ phone that means a Photos picker, a document picker, and a share extension. Uplo
 background only through a background `URLSession`, which uploads from a file, so photos are written
 out to files first. All of that goes behind `Transfers`.
 
-**Backing up the camera roll** is its own thing, with its own way of running in the background, and
-has [its own section](#backing-up-the-camera-roll).
+**Backing up photos** is its own thing, and has [its own section](#backing-up-photos).
 
 **Syncing** doesn't mean Syncthing on a phone. There is no official Syncthing for iOS, and iOS
 wouldn't let it run in the background if there were. On an iPhone, "my Uncloud files, kept in step"
@@ -540,174 +542,93 @@ What the first version does so this isn't in the way: `UncloudKit` has no UIKit 
 extension; the session is in a Keychain item that can be shared; downloads go through `Transfers`,
 which uploads will use too.
 
-## Backing up the camera roll
+## Backing up photos
 
-What a household needs before Uncloud can take the place of iCloud Photos: every photo and video
-taken on the phone arrives in Uncloud by itself, without anybody opening the app.
+**Built** (December 2026). The Files tab has a switch at the top, **Files** and **Photos**. Photos is the person's camera roll
+on their Uncloud, by day, and where backing this phone's photos and videos up to it is turned on. Drawn and chosen before it
+was built: a grid under each day (1A), behind a switch as in Notes (2B), and a start date the person picks.
 
-iOS has no setting that swaps iCloud Photos for another service. The Photos app keeps the library on
-the phone either way, and a backup app copies it out, which is how Google Photos and Immich work. So
-this is the app's job, and none of it is built yet.
+Photos are sent **while the app is open**, and for the half minute or so iOS allows after it's left. [Sending them while it's
+closed](#sending-them-while-the-app-is-closed) is still to come, and changes nothing here but when.
 
-Facts about Apple's side come from [Uploading asset resources in the
-background](https://developer.apple.com/documentation/photokit/uploading-asset-resources-in-the-background)
-and the [`PHAssetResourceUploadJob`](https://developer.apple.com/documentation/photos/phassetresourceuploadjob)
-pages, read in November 2026. Where something comes from a developer forum instead, it says so.
+### Which photos
 
-### How iOS lets it run
+- **Everything on this iPhone, or starting from a date**, which is today unless it's changed. Turning it on writes down the
+  photos from before that day as left out, and everything else is sent. So one that arrives later is sent whenever it was
+  taken: an old one that somebody AirDrops is new here. The date can be changed later in Settings. An earlier one brings in
+  the photos since; a later one takes nothing back. One that was on the phone already and only comes into sight later, as when
+  the app is let see all the photos and not only some, isn't new. From iOS 26 on, iOS says when each was added.
+- **The original of each**, as it was taken: for a Live Photo its moment beside it (`IMG_1234.HEIC`, `IMG_1234.MOV`), and for a
+  raw photo its JPEG and its raw file. What's been done to one since in Photos isn't sent. The original is what can't be
+  made again.
+- **All of a burst**, not only the one that Photos shows for it. Not what's in a shared album, which isn't only theirs, and
+  not what's in the Hidden album, which iOS keeps from apps.
+- **It's a backup, not a sync.** One deleted on the phone stays in Uncloud, and one deleted in Uncloud isn't sent again.
 
-**iOS 26.1 added a way for exactly this.** The app hands Photos a `URLRequest` for each thing to
-send, with `PHAssetResourceUploadJobChangeRequest.creationRequestForJob(destination:resource:)`
-inside `PHPhotoLibrary.performChanges`. The system sends it when it judges the network, power and
-how the phone is being used are right, fetching the original from iCloud first if it isn't on the
-phone. From time to time it wakes the app's background upload extension
-(`com.apple.photos.background-upload`), which makes new jobs, acknowledges the ones that have
-finished and retries the ones that failed.
+### Where they go
 
-- **It needs full access to the library** (`.readWrite`, `.authorized`), so the app asks for
-  `NSPhotoLibraryUsageDescription` too; the add-only key it has today isn't enough. The app turns the
-  extension on and off with `PHPhotoLibrary.shared().setUploadJobExtensionEnabled(_:)`, and turns it
-  off on sign-out.
-- **The extension sees little of what happened.** A job is registered, pending, succeeded, failed or
-  cancelled. A failed one has a `URLError`. A finished one, either way, has the response's headers,
-  with their names in lower case. The body isn't there, and the status code isn't documented as
-  readable. So anything the server has to tell the phone, it says in a header.
-- **Finished jobs still count.** `jobLimit` is the most jobs not yet acknowledged, *"in-flight and
-  those that have succeeded or failed"*, and its number isn't given. The extension records each
-  finished job and acknowledges it on the same wake, or backups stop once the limit fills.
-- **Two versions of the extension.** On iOS 26.1 it is `PHBackgroundResourceUploadExtension`, whose
-  entry point is `process()`. iOS 27 replaces it with `PHBackgroundResourceUploadJobExtension` and
-  an async `processJobs()`. The work is the same; the app ships both, chosen by `#available`.
-- **It doesn't run in the Simulator.** The logic lives in `UncloudKit` and is tested there; the
-  extension itself only on a real phone. A forum answer says iOS 27 has a *Resource Upload Test Mode*
-  under **Settings → Developer**, which is worth trying first.
+**Into `Camera roll/<year>/` in My files**, called what the phone calls them, last changed when they were taken. The year is in
+UTC, and one with no date goes in `Undated`: the same rules as photos from an iCloud or Google export (`ExportPhotos.Year`), so
+the two can be put together by moving year folders. They're ordinary files. Nothing else says what's there, so one that's
+moved, renamed or put back from a backup is what it is wherever that leaves it.
 
-**Before iOS 26.1**, and if [the address check](#first-check-the-address) rules the extension out, the
-app backs up only while it is open, and a background `URLSession` finishes what it started. That is
-what most backup apps did before 26.1, and why they asked people to open them now and then.
+- **Nothing is written over.** A name that's taken, because the camera's numbering has gone round, becomes `IMG_1234 2.HEIC`, and
+  a Live Photo's two files always get the same.
+- **Nothing is kept twice.** The host verifies the SHA-256 content of each matching file before saying it is already there, and
+  remembers what it found for as long as the file is as it is, where it is (`.homebase/thumbnails/by-path`). Whatever else has the
+  photo's name, such as a JPEG somebody made of it, it's still there.
+  An answer that was lost, or a reinstall of the app, can be handled by checking the originals before sending their contents.
 
-### First, check the address
+### Sending them
 
-The extension's `Info.plist` must have `BackgroundUploadURLBase`, a string Apple describes only as
-*"the base URL for your upload server"*, which *"the system requires for network access
-validation."* It is set when the app is built. Every household's Uncloud has its own address, which
-somebody types in.
+`/api/photos` ([PhotoEndpoints.cs](../src/Homebase.Server/PhotoEndpoints.cs),
+[LibraryService.CameraRoll.cs](../src/Homebase.Core/LibraryService.CameraRoll.cs)), for up to 100 photos at a time:
 
-Every address **Access from anywhere** gives is under `ts.net` (`https://uncloud.tail1234.ts.net`),
-so the thing to find out, on a real phone, before anything else is built: **does a base of
-`https://ts.net` let a job go to a household's address?** Apple's page doesn't say how the check
-matches, or whether a wildcard or more than one value is allowed.
+| Request | What it does |
+| --- | --- |
+| `POST /api/photos/begin` | Says of each photo whether it's here already, and how much of each of its files has arrived. Refuses them all, before anything's sent, when the drive has no room. |
+| `PUT /api/photos/{id}?name=&taken=&offset=&size=` | One file, as the body, from an offset on. The app sends 8 MB at a time, so a connection that drops costs what was on its way. |
+| `POST /api/photos/finish` | Puts those that have all arrived in the camera roll, and says where. One that hasn't is said to be nowhere, and is sent again. A small JPEG comes with each, and how long a video is. |
+| `GET /api/photos` | The camera roll, the last taken first, gzipped, with an `ETag`. It never opens the photos: with hundreds of gigabytes of them, that would be minutes. |
+| `GET /api/photos/thumbnail?path=` | The small JPEG of one. |
 
-If it doesn't:
+- **They're gathered as uploads are**, out of sight in `.homebase/uploads`, under the same checks on room and the same day's grace,
+  but marked as a phone's (`.photo`): a page doesn't offer to finish them, nor take one over.
+- **A host put back from a backup** may be from before some photos were sent. `GET /api/photos` says which copy of the person's
+  files it is (`library`), kept where no backup has it. Backup replies identify the generation too. When it changes, the phone
+  checks previously backed-up photos again, even if the start date has since changed. A ledger from before content verification
+  was introduced is also checked again.
+- **The phone counts a photo as backed up only once the host says it's in the camera roll.**
+- **The thumbnail comes from the phone**, since only a Mac host can make one of a HEIC and none can of a video. One for a picture that
+  got there some other way is made on the host where it can be. They're in `.homebase/thumbnails`, named by the photo's content hash, size and
+  when it was taken, so they stay with one that's moved, and go a month after it does. They're in backups, since a video's can't be
+  made again.
+- **`photos: true` in `GET /api/session`** is how the app knows a host takes them. Without it there's no switch.
 
-- **Sending photos through a fixed Uncloud address is ruled out.** Photos would pass through a
-  server Uncloud runs, which is what people choose Uncloud to avoid.
-- **A household's own build** could have its address built in. That works for the one household on
-  TestFlight and goes no further.
-- Otherwise it is the fallback above, and it is worth asking Apple (Feedback, or a code-level support
-  request) whether the key can be anything else.
+### On the phone
 
-### Which photos, and where they go
-
-- **The original of each photo or video** (the `.photo` or `.video` resource), and for a Live Photo
-  its `.pairedVideo` beside it, under the same name with `.MOV`, as Apple's own exports do. Edits
-  aren't sent in the first version: the original is the thing that can't be made again. Sending the
-  edited version (`.fullSizePhoto`) beside it can come later.
-- **Into `Camera roll/<year>/` in My files**, under the resource's `originalFilename`, with its
-  modified time set to when the photo was taken. The year is the photo's `creationDate` in UTC, and
-  one with no date goes in `Undated`: the same rules as the photos brought in from an iCloud or
-  Google export (`ExportPhotos.Year`), so the two can be put together by moving year folders.
-- **The phone chooses the path; the server never overwrites.** A name already taken, by a photo
-  from the person's iPad, or because the camera's numbering has gone round, becomes `IMG_1234 2.HEIC`,
-  as everywhere else in Uncloud.
-- **It's a backup, not a sync.** Deleting a photo on the phone leaves it in Uncloud, unlike iCloud
-  Photos. That is what lets somebody clear room on the phone once a photo is backed up.
-
-**Asked once, when backup is turned on:** *Back up everything on this iPhone*, or *Only new photos and
-videos*. Somebody who has already brought their library home from an iCloud export has all of it,
-and *everything* would send every photo again into `Camera roll`. *Only new* starts from the
-library's change token at that moment.
-
-### What the phone remembers
-
-Names can't say what has been sent, since the server makes new ones. The phone keeps a small
-record, in an App Group container that the app and the extension share:
-
-- For each photo's `localIdentifier` and resource type: the job's state and the path the server
-  stored it under.
-- The library's last `PHPersistentChangeToken`. `fetchPersistentChanges(since:)` says what was added
-  since, so neither the app nor the extension walks the whole library each time.
-
-That record is where *"All 12,408 backed up"* and *"312 to go"* come from in Settings,
-along with when the phone last got through, which matters on the day the host's tunnel is down. If
-the app is deleted the record goes with it, and setting backup up again should choose *Only new*.
-A server that could say *"a file with these contents is already here"* would remove that caveat, and
-can come later.
-
-### The server: one request per file
-
-Uploads today take three steps, begin, a `PUT` for each file, then finish
-([Program.cs](../src/Homebase.Server/Program.cs)), written for a page that stays open from the first
-to the last. A job is one request that the system sends by itself, and nothing of the app's runs
-between it and the next. So the camera roll gets an endpoint of its own:
-
-`POST /api/camera-roll?path=Camera%20roll/2026/IMG_1234.HEIC&modified=…`, with the file as the body,
-`X-Homebase-Request: 1`, and `X-Uncloud-Item:` an id for this resource of this photo, a hash of its
-`localIdentifier` and resource type.
-
-- **Room is checked from `Content-Length`** before anything is read, as beginning an upload does.
-- **The file is gathered out of sight** and put in place only when it is whole, with the same
-  `Place` that never overwrites. Only ever inside the account's own folder, which comes from the
-  session, as with every edit.
-- **The path it was stored under comes back in `X-Uncloud-Path`**, since the extension sees headers
-  and not the body.
-- **Sending the same item twice keeps one copy.** The system retries, and a photo whose answer was
-  lost on the way back arrives again. The server keeps each item's id against its path in the
-  account's `.homebase/`, and answers the same path a second time rather than keeping
-  `IMG_1234 2.HEIC`.
-- **A refusal says why in `X-Uncloud-Refused`**: `full`, `signed-out` or `not-allowed`, which the
-  app words the way the web would. A `401` should also reach the extension as
-  `URLError.userAuthenticationRequired`, which Apple's own example looks for.
-- **No resuming in the first version.** The system resumes a dropped upload if the server follows
-  the [Resumable Uploads for HTTP](https://datatracker.ietf.org/doc/draft-ietf-httpbis-resumable-upload/)
-  draft: answering `OPTIONS` with `Upload-Limit`, and a `104` interim response with a `Location`
-  while the body arrives. The first version answers `OPTIONS` with `501`, and a dropped upload
-  starts again: fine for photos, costly for a long video over Funnel. A `104` has to get from the
-  server through `uncloud-tunnel` as well, so check both before promising it.
-
-**The session.** The token is the `uncloud_session` cookie. Whether a job may carry a `Cookie` header
-isn't documented, and Apple's example uses `Authorization` instead. Try the cookie first. If it
-doesn't arrive, this endpoint alone also takes `Authorization: Bearer` with the same token: the case
-[Not a bearer token](#signing-in) left open. A backup that runs keeps the session alive, since it
-lasts 30 days from when it was last used. Once it has gone (somebody changed the password), the
-extension stops making jobs and the app says *"Sign in again to carry on backing up."*
-
-`NativeClientTests` grows a test for each rule: the same item twice is one file, a name taken becomes
-`name 2`, the path comes back in the header, and no `Origin` or browser header is needed.
-
-### Over the network
-
-All of it crosses Funnel, which is bandwidth-limited
-([technical.md](technical.md#which-tunnel-and-what-it-costs-you)). Photos are fine. A phone that
-films a lot will take a while, and the system chooses when anyway. Each request sets
-`allowsExpensiveNetworkAccess` and `allowsConstrainedNetworkAccess` to false unless the person turns
-on **Use cellular data**; whether the system honours them on a job is one more thing to check. The
-phone on the host's tailnet ([How the phone reaches the host](#how-the-phone-reaches-the-host))
-helps most here.
+- **`PhotoLedger`** (UncloudKit) keeps what's been sent, what was left out, and whether backup is on, by PhotoKit's identifiers, one
+  account apart from another. It's in Application Support and kept out of the phone's own backup: on another phone the photos
+  have other identifiers, and it would say of all of them that they're new. There, backup is off until it's turned on, and says so.
+- **`PhotosModel`** does the sending: the last taken first, ten at a time and three at once, a video by itself. It waits for Wi-Fi
+  unless **Use Cellular Data** is on, and when Wi-Fi goes it stops what's on its way, an original coming from iCloud included. When the host can't be reached it says so after a few tries and goes on trying. One the host refuses, such as a video there's no room for, is set aside while the
+  rest go, and said.
+- **The phone doesn't lock by itself** while the photos screen shows them being sent, since iOS would stop them.
+- **Full access** to the photo library is asked for as backup is turned on. With only some allowed, those are backed up and the screen
+  says it can see only some.
+- What can't be got off the phone, such as an original iCloud won't give up, is counted (*3 couldn't be backed up*) and never passed
+  over in silence.
 
 ### Leaving iCloud Photos
 
-What somebody does on their side, for the README once this ships:
+What somebody does on their side:
 
 1. **Bring the library home**, one of two ways. Add an iCloud export
-   ([README](../README.md#photos-and-files-from-icloud-and-google)), then choose *Only new*. Or set
+   ([README](../README.md#photos-and-files-from-icloud-and-google)), then start from the date of the export. Or set
    iCloud Photos to **Download and Keep Originals**, wait until the phone has all of them, and
-   choose *Everything*. With Advanced Data Protection on, Apple's export leaves photos out, so it's
+   choose *Everything on this iPhone*. With Advanced Data Protection on, Apple's export leaves photos out, so it's
    the second way.
-2. **Wait until the app says everything is backed up.** Running both for a while is fine. An Apple
-   engineer [says on the forums](https://developer.apple.com/forums/thread/822256) that iCloud
-   Photos being on or off has no bearing on the extension; a developer in the same thread found it
-   never ran with iCloud Photos on, on iOS 26.4, which Apple called a bug. Check it on a real phone.
+2. **Wait until the app says everything is backed up.** Running both for a while is fine.
 3. **Turn off iCloud Photos** (Settings → their name → iCloud → Photos).
 4. **Turn Photo Library off in the phone's iCloud Backup.** Otherwise the phone's backup starts
    holding the library instead.
@@ -716,29 +637,36 @@ What somebody does on their side, for the README once this ships:
 6. **Turn on [Uncloud Backup](backup.md).** Without it, the host is the only copy apart from the
    phone.
 
-### The code, and what to check first
+### Sending them while the app is closed
 
-```text
-src/Uncloud.iOS/
-  UncloudKit/Sources/UncloudKit/
-    CameraRoll.swift       which photos and resources, their paths, the record of what's sent
-  UploadExtension/         the background upload extension, using UncloudKit
-```
+Still to come. **iOS 26.1 added a way for exactly this.** The app hands Photos a `URLRequest` for each thing to send, with
+[`PHAssetResourceUploadJobChangeRequest`](https://developer.apple.com/documentation/photokit/uploading-asset-resources-in-the-background),
+and the system sends it when it judges the network, power and how the phone is being used are right. From time to time it wakes
+the app's background upload extension (`com.apple.photos.background-upload`), which makes new jobs and acknowledges the ones that
+have finished. On iOS 26.1 it's `PHBackgroundResourceUploadExtension`; iOS 27 replaces it with
+`PHBackgroundResourceUploadJobExtension`. It doesn't run in the Simulator.
 
-The app and the extension share the record through an App Group (`group.life.uncloud.ios`), and the
-session through the Keychain access group that is [already there](#the-code).
+What it needs beyond what's built:
 
-Before the server endpoint or any screen, a throwaway extension on a real phone, against a real host,
-answers five questions:
+- **An endpoint that takes a photo in one request.** Nothing of the app's runs between a job and the next, and the extension sees the
+  answer's headers and not its body. Dropped uploads start again unless the host follows
+  [Resumable Uploads for HTTP](https://datatracker.ietf.org/doc/draft-ietf-httpbis-resumable-upload/), whose `104` has to get through
+  `uncloud-tunnel` as well.
+- **The ledger and the session shared** between the app and the extension: an App Group, and the Keychain group that's
+  [already there](#the-code).
 
-1. Does a `BackgroundUploadURLBase` of `https://ts.net` let a job go to a household's address?
-2. Does a `Cookie` header get through?
-3. Is the body the file's bytes as they are, and with what `Content-Type`? Apple doesn't say. If it
-   is multipart, the endpoint has to read that.
-4. Does it run with iCloud Photos on?
-5. Are `allowsExpensiveNetworkAccess` and `allowsConstrainedNetworkAccess` honoured?
+What others have found, in their own notes (read December 2026, and not tried here):
 
-The first decides whether this section is built as written or as the fallback.
+- **`BackgroundUploadURLBase`**, the one address the extension's `Info.plist` must have, needn't be the host's.
+  [Umbrel](https://github.com/getumbrel/umbrel/blob/HEAD/clients/apple/ios/project.yml) tested another on an iPhone with iOS 26.6.1, and
+  [Nextcloud](https://github.com/nextcloud/ios/pull/4279) ships one. Apple doesn't say so.
+- It has to be inside `EXAppExtensionAttributes` as well as at the top, [says another](https://github.com/gvitolocs/SecretaryIOS/blob/HEAD/docs/media-library.md),
+  who also found that jobs can get stuck until the extension is turned off and on.
+- **With iCloud Photos on it may never run.** [A developer found so](https://developer.apple.com/forums/thread/822256) on iOS 26.4, and Apple
+  called it a bug. Whether it's fixed isn't said.
+
+So first a throwaway extension on a real phone with iCloud Photos on, against a real host: whether it runs at all, whether a job gets to a
+household's address, and whether `allowsExpensiveNetworkAccess` is honoured.
 
 ## Decisions
 
@@ -748,9 +676,8 @@ The first decides whether this section is built as written or as the fallback.
 3. **Thumbnails after the first version,** as the next thing after it: photos are most of what a
    family will look at on a phone, and that is where the first version will feel thinnest.
 4. **iPhone and iPad.** One app, the same screens on both to start with.
-5. **The camera roll is backed up through Photos' background upload,** on iOS 26.1 and later, if the
-   address check allows it. The rest of the app stays on iOS 18, and an older phone backs up while
-   the app is open.
+5. **Photos are backed up while the app is open first,** on any phone it runs on, and through Photos'
+   background upload later, on iOS 26.1 and up. Decided December 2026, as the simpler of the two.
 6. **Originals, into `Camera roll`, and never deleted there** when they're deleted from the phone.
 
 ## Milestones
@@ -763,10 +690,9 @@ The first decides whether this section is built as written or as the fallback.
    CI, `version` in `/api/health`.
 3. **Thumbnails.** The server endpoint, and a grid for folders that are mostly photos.
 4. **Uploading.** From Photos, from Files, and from the share sheet in other apps.
-5. **Backing up the camera roll.** First the [five questions](#the-code-and-what-to-check-first) on
-   a real phone, then `POST /api/camera-roll`, the extension, and the screen that turns it on and
-   says how far it has got. Then the steps for [leaving iCloud Photos](#leaving-icloud-photos) go in
-   the README.
+5. **Backing up photos.** Built: [while the app is open](#backing-up-photos), with the screen of them by
+   day. Still to come: [while it's closed](#sending-them-while-the-app-is-closed), and the steps for
+   [leaving iCloud Photos](#leaving-icloud-photos) in the README.
 6. **The Files app.** The File Provider extension, with the change feed it needs.
 
 Mail has its own phases, in [`mail.md`](mail.md#phases): reading and acting, writing, mail kept on

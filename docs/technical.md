@@ -50,6 +50,9 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   Two are made at a time across the host, the same photo asked for twice at once is made once, and
   one that can't be made within a minute is sent as itself and not tried again for an hour unless
   it changes. A host without `sips` (Linux) sends HEIC as it is.
+- Photos and videos backed up from the iPhone app are ordinary files in `Camera roll/<year>/`, put there by `/api/photos`
+  ([ios.md](ios.md#backing-up-photos)). Small JPEGs of them are in `.homebase/thumbnails`, which backups and the account's usage
+  do count.
 - The sidebar shows how much you are using and how much is free on the drive, or in the share of it
   an administrator has allotted Uncloud.
 - Every folder shows its size, in My files and when browsing a place to add files from, without

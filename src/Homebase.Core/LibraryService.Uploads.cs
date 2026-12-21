@@ -134,7 +134,7 @@ public sealed partial class LibraryService
         if (sending.Count == 0) return null;
         // The latest first: the one most likely to be what's being added again.
         var candidates = new DirectoryInfo(uploads).EnumerateDirectories()
-            .Where(upload => UploadId().IsMatch(upload.Name) && upload.LinkTarget is null && !Arriving(upload.Name))
+            .Where(upload => UploadId().IsMatch(upload.Name) && upload.LinkTarget is null && !Arriving(upload.Name) && !IsPhonePhoto(upload.FullName))
             .OrderByDescending(upload => upload.LastWriteTimeUtc)
             .ToArray();
         foreach (var upload in candidates)
@@ -200,6 +200,8 @@ public sealed partial class LibraryService
             cancellationToken.ThrowIfCancellationRequested();
             // Past its time it's as good as gone: the next upload begun clears it away.
             if (!UploadId().IsMatch(upload.Name) || upload.LinkTarget is not null || upload.LastWriteTimeUtc < cutoff) continue;
+            // A phone carries on with its photos by itself.
+            if (IsPhonePhoto(upload.FullName)) continue;
             try
             {
                 var files = 0;

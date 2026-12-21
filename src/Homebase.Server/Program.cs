@@ -226,6 +226,7 @@ builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
 builder.Services.AddSingleton<IImageConverter, SipsImageConverter>();
 builder.Services.AddSingleton<PhotoPreviews>();
+builder.Services.AddSingleton<PhotoThumbnails>();
 // How much of the drive an administrator lets Uncloud fill. Every account's workspace asks it,
 // rather than the drive, how much room is left.
 builder.Services.AddSingleton<StorageAllotment>();
@@ -829,7 +830,9 @@ app.MapGet("/api/session", (HttpContext context, UserStore users, HostService ho
         // And their calendars.
         calendar = account is not null && calendarPeople.IsOn(account.Id),
         // And Chat, which is on unless an administrator turned it off for them.
-        chat = account is not null && chatPeople.IsOn(account.Id)
+        chat = account is not null && chatPeople.IsOn(account.Id),
+        // That this Uncloud takes photos from a phone, which everybody's can send: one from before it did says nothing.
+        photos = account is not null
     });
 });
 
@@ -2694,6 +2697,7 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
 
 // Each person's own notes and to-dos (docs/notes.md).
 app.MapNotes();
+app.MapPhotos();
 app.MapReminders();
 
 // Each person's own mail accounts (docs/mail.md).
