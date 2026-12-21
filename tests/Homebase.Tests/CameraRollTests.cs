@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Providers;
@@ -55,12 +56,12 @@ public sealed class CameraRollTests : IDisposable
     }
 
     /// <summary>A photo as the phone has it.</summary>
-    private sealed record Photo(string Id, DateTimeOffset? Taken, (string Name, string Content)[] Files, byte[]? Thumbnail = null, int? Seconds = null)
+    private sealed record Photo(string Id, DateTimeOffset? Taken, (string Name, string Content)[] Files, byte[]? Thumbnail = null, int? Seconds = null, bool IncludeHash = true)
     {
         public object Said => new
         {
             id = Id, taken = Taken?.ToUnixTimeMilliseconds(),
-            files = Files.Select(file => new { name = file.Name, bytes = Encoding.UTF8.GetByteCount(file.Content) }),
+            files = Files.Select(file => new { name = file.Name, bytes = Encoding.UTF8.GetByteCount(file.Content), sha256 = IncludeHash ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(file.Content))) : null }),
             thumbnail = Thumbnail is null ? null : Convert.ToBase64String(Thumbnail), seconds = Seconds
         };
     }
@@ -153,6 +154,41 @@ public sealed class CameraRollTests : IDisposable
         // All of it sent again anyway, before asking.
         await AskAsync(phone, "begin", One("IMG_9.HEIC", "other"));
         Assert.Single(Roll(root));
+    }
+
+    [Fact]
+    public async Task Same_name_size_and_date_do_not_prove_the_same_contents()
+    {
+        var (app, phone, root) = await StartAsync();
+        using var _ = app;
+        var first = new Photo(NewId(), null, [("a.jpg", "one")]);
+        var second = new Photo(NewId(), null, [("a.jpg", "two")]);
+        await BackUpAsync(phone, first);
+        Assert.False((await AskAsync(phone, "begin", second))[0].GetProperty("here").GetBoolean());
+        Assert.Equal(["Camera roll/Undated/a 2.jpg"], await BackUpAsync(phone, second));
+        Assert.Equal("one", await File.ReadAllTextAsync(Path.Combine(root, "Camera roll/Undated/a.jpg")));
+        Assert.Equal("two", await File.ReadAllTextAsync(Path.Combine(root, "Camera roll/Undated/a 2.jpg")));
+        Assert.Equal(["Camera roll/Undated/a 2.jpg"], await BackUpAsync(phone, second with { Id = NewId(), Files = [("A.JPG", "two")] }));
+
+        // A client without hashes has to send the contents before they can be compared.
+        var older = second with { Id = NewId(), IncludeHash = false };
+        Assert.False((await AskAsync(phone, "begin", older))[0].GetProperty("here").GetBoolean());
+        Assert.Equal(["Camera roll/Undated/a 2.jpg"], await BackUpAsync(phone, older));
+        Assert.Equal(2, Roll(root).Length);
+    }
+
+    [Fact]
+    public async Task A_staged_file_with_the_wrong_hash_is_not_acknowledged_and_can_be_retried()
+    {
+        var (app, phone, root) = await StartAsync();
+        using var _ = app;
+        var photo = One("a.jpg", "one");
+        await AskAsync(phone, "begin", photo);
+        (await PutAsync(phone, photo with { Files = [("a.jpg", "two")] })).EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, (await AskAsync(phone, "finish", photo))[0].GetProperty("path").ValueKind);
+        Assert.Empty(Roll(root));
+        Assert.Equal(["Camera roll/2026/a.jpg"], await BackUpAsync(phone, photo));
+        Assert.Equal("one", await File.ReadAllTextAsync(Path.Combine(root, "Camera roll/2026/a.jpg")));
     }
 
     [Fact]
@@ -336,6 +372,24 @@ public sealed class CameraRollTests : IDisposable
     }
 
     [Fact]
+    public async Task Distinct_videos_with_equal_size_and_capture_time_have_their_own_thumbnail_and_duration()
+    {
+        var (app, phone, root) = await StartAsync();
+        using var _ = app;
+        byte[] otherJpeg = [0xFF, 0xD8, 0xFF, 0xE0, 4, 5, 6];
+        await BackUpAsync(phone, One("a.mov", "one") with { Thumbnail = Jpeg, Seconds = 10 },
+            One("b.mov", "two") with { Thumbnail = otherJpeg, Seconds = 20 });
+        var listed = await RollAsync(phone);
+        Assert.Equal([10, 20], listed.Select(photo => photo.GetProperty("seconds").GetInt32()));
+        Assert.Equal(Jpeg, await phone.GetByteArrayAsync("/api/photos/thumbnail?path=Camera%20roll/2026/a.mov"));
+        Assert.Equal(otherJpeg, await phone.GetByteArrayAsync("/api/photos/thumbnail?path=Camera%20roll/2026/b.mov"));
+        // Renaming the first file still finds its own content, despite the other candidate.
+        File.Move(Path.Combine(root, "Camera roll/2026/a.mov"), Path.Combine(root, "Camera roll/2026/renamed.mov"));
+        Assert.Equal(Jpeg, await phone.GetByteArrayAsync("/api/photos/thumbnail?path=Camera%20roll/2026/renamed.mov"));
+        Assert.Equal([20, 10], (await RollAsync(phone)).Select(photo => photo.GetProperty("seconds").GetInt32()));
+    }
+
+    [Fact]
     public async Task A_thumbnail_goes_a_while_after_its_photo_does()
     {
         var root = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Alone")).FullName);
@@ -396,6 +450,12 @@ public sealed class CameraRollTests : IDisposable
         Assert.Equal(["Camera roll/2026/Scan.jxl", "Camera roll/2026/Art.PSD"], await BackUpAsync(phone, One("Scan.jxl", "a"), One("Art.PSD", "b")));
         Assert.Equal(["photo", "photo"], (await RollAsync(phone)).Select(photo => photo.GetProperty("kind").GetString()));
         Assert.Equal(mark, await Mark());
+        foreach (var operation in new[] { "begin", "finish" })
+        {
+            var response = await phone.PostAsJsonAsync($"/api/photos/{operation}", new { photos = new[] { One("Scan.jxl", "a").Said } });
+            response.EnsureSuccessStatusCode();
+            Assert.Equal(mark, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("library").GetString());
+        }
         // No backup has what's arriving in it.
         Directory.Delete(Path.Combine(root, ".homebase", "uploads"), recursive: true);
         Assert.NotEqual(mark, await Mark());

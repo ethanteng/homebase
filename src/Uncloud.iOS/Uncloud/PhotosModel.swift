@@ -30,6 +30,7 @@ final class PhotosModel {
     private(set) var days: [PhotoDay]?
     /// Why it couldn't be read just now.
     private(set) var failure: String?
+    private var pictureLibrary: String?
     private(set) var backup = Backup.off
     private(set) var access = PhotoLibrary.access
 
@@ -100,15 +101,15 @@ final class PhotosModel {
     private func read() async {
         if days == nil, let kept = await cache.kept(CameraRoll.self, named: "roll")?.value {
             let known = await Self.days(of: kept.photos)
-            if days == nil { (days, tag) = (known, kept.tag) }
+            if days == nil { (days, tag, pictureLibrary) = (known, kept.tag, kept.library) }
         }
         do {
-            if let roll = try await client.cameraRoll(unlessStill: tag) {
+            if let roll = try await client.cameraRoll(unlessStill: ledger.library == nil ? nil : tag) {
                 let now = await Self.days(of: roll.photos)
                 guard !closed else { return }
-                (days, tag) = (now, roll.tag)
-                // Put back from a backup, it may not have all that was sent.
+                // Put back from a backup, it may not have all that was sent. Don't advance the tag if saving fails.
                 if try ledger.found(library: roll.library) { settle(); start() }
+                (days, tag, pictureLibrary) = (now, roll.tag, roll.library)
                 await cache.keep(roll, as: "roll")
             }
             failure = nil
@@ -124,11 +125,13 @@ final class PhotosModel {
     private nonisolated static func days(of photos: [RollPhoto]) async -> [PhotoDay] { PhotoDay.days(of: photos) }
 
     /// The small picture of one that's in hand already, so that one scrolled back to is there at once.
-    func pictureInHand(of photo: RollPhoto) -> UIImage? { pictures.object(forKey: photo.pictureKey as NSString) }
+    func pictureKey(of photo: RollPhoto) -> String { "\(photo.pictureKey)/\(pictureLibrary ?? "unknown")" }
+
+    func pictureInHand(of photo: RollPhoto) -> UIImage? { pictures.object(forKey: pictureKey(of: photo) as NSString) }
 
     /// The small picture of one, from this phone if it has been here before, or nil when there's none.
     func picture(of photo: RollPhoto) async -> UIImage? {
-        let key = photo.pictureKey
+        let key = pictureKey(of: photo)
         if let picture = pictureInHand(of: photo) { return picture }
         guard !pictureless.contains(key) else { return nil }
         var data = await cache.kept(Data.self, named: key)?.value
@@ -138,7 +141,7 @@ final class PhotosModel {
             guard let data else { pictureless.insert(key); return nil }
             await cache.keep(data, as: key)
         }
-        guard let picture = await data.flatMap(UIImage.init(data:))?.byPreparingForDisplay() else { return nil }
+        guard let picture = await data.flatMap(UIImage.init(data:))?.byPreparingForDisplay(), key == pictureKey(of: photo) else { return nil }
         pictures.setObject(picture, forKey: key as NSString)
         return picture
     }
@@ -311,8 +314,14 @@ final class PhotosModel {
                     }
                     // Signed out meanwhile, what's written down here has gone, and is to stay gone.
                     guard !closed else { return }
-                    // Written down whatever else has been said since: the host has them.
-                    try ledger.sent(outcome.sent)
+                    if !outcome.sent.isEmpty {
+                        guard let library = outcome.library else { throw UncloudError.notUncloud }
+                        if ledger.library != nil && ledger.library != library { await load() }
+                        guard !closed, !Task.isCancelled else { return }
+                        guard try ledger.acknowledged(outcome.sent, in: library) else {
+                            throw UncloudError.refused(status: 409, message: "Your files changed while photos were being backed up. Try again.")
+                        }
+                    }
                     failed.formUnion(outcome.failed)
                     tries = outcome.again.isEmpty ? 0 : tries + 1
                     // One that never all arrives, however often it's sent, isn't to hold up the rest.

@@ -1,11 +1,12 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Homebase.Core.Providers;
 
 namespace Homebase.Core;
 
 /// <summary>One file of a photo a phone is backing up.</summary>
-public sealed record PhoneFile(string? Name, long Bytes);
+public sealed record PhoneFile(string? Name, long Bytes, string? Sha256 = null);
 
 /// <summary>A photo or video a phone is backing up.</summary>
 /// <param name="Id">What the phone knows it by, the same each time it's sent: 32 letters and digits.</param>
@@ -35,7 +36,7 @@ public sealed record RollPhoto(string Path, long Size, long Taken, string Kind, 
 /// says what's there, so one moved, renamed or put back from a backup is what it is wherever that leaves it.
 ///
 /// Each is gathered out of sight as an upload is, and put in place only once all of it has arrived. A photo that's here
-/// already, by its name, size and when it was taken, isn't kept twice: an answer can be lost, and the app deleted and
+/// already, by its name, size, when it was taken and verified contents, isn't kept twice: an answer can be lost, and the app deleted and
 /// installed again.
 /// </summary>
 public sealed partial class LibraryService
@@ -58,7 +59,9 @@ public sealed partial class LibraryService
     private static bool IsPhonePhoto(string upload) => File.Exists(Path.Combine(upload, PhotoMark));
 
     /// <summary>A photo as asked about, once what the phone says of it has been looked at.</summary>
-    private sealed record Sent(string Id, DateTimeOffset? Taken, IReadOnlyList<(string Name, long Bytes)> Files, string? Thumbnail, int? Seconds)
+    private sealed record SentFile(string Name, long Bytes, string? Sha256);
+
+    private sealed record Sent(string Id, DateTimeOffset? Taken, IReadOnlyList<SentFile> Files, string? Thumbnail, int? Seconds)
     {
         public string Stem => Path.GetFileNameWithoutExtension(Files[0].Name);
     }
@@ -82,7 +85,7 @@ public sealed partial class LibraryService
             foreach (var photo in asked)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (Year(years, photo).Find(photo) is { Whole: true })
+                if (Year(years, photo).Find(photo, photo.Files.Select(file => file.Sha256).ToArray()) is { Whole: true })
                 {
                     answers.Add(new PhotoArrival(photo.Id, true, photo.Files.Select(file => file.Bytes).ToArray()));
                     continue;
@@ -90,7 +93,7 @@ public sealed partial class LibraryService
                 var upload = Path.Combine(uploads, photo.Id);
                 PathPolicy.RejectLink(upload);
                 var arrived = Directory.Exists(upload)
-                    ? photo.Files.Select(file => PieceArrived(photo.Id, file.Name, file.Bytes, photo.Taken)).ToArray()
+                    ? photo.Files.Select(file => PhotoArrived(photo, upload, file)).ToArray()
                     : new long[photo.Files.Count];
                 needed += photo.Files.Sum(file => file.Bytes) - arrived.Sum();
                 coming.Add(upload);
@@ -110,6 +113,29 @@ public sealed partial class LibraryService
         }
         finally { _edits.Release(); }
     }
+
+    private long PhotoArrived(Sent photo, string upload, SentFile file)
+    {
+        var arrived = PieceArrived(photo.Id, file.Name, file.Bytes, photo.Taken);
+        var target = Path.Combine(upload, file.Name);
+        if (arrived == file.Bytes && file.Sha256 is not null && File.Exists(target)
+            && !Matches(target, file.Sha256))
+        {
+            // A previously gathered file may have the same metadata but different contents. Start it again.
+            File.Delete(target);
+            return 0;
+        }
+        return arrived;
+    }
+
+    private static string Digest(string path)
+    {
+        PathPolicy.RejectLink(path);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+
+    private static bool Matches(string path, string hash) => Digest(path).Equals(hash, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Keeps what a phone sends of one file of a photo, from <paramref name="offset"/> on, until all of the photo is here.
@@ -141,12 +167,16 @@ public sealed partial class LibraryService
     private string? Keep(Sent photo, string upload, YearFolder year)
     {
         PathPolicy.RejectLink(upload);
+        var gathered = photo.Files.Select(file => Path.Combine(upload, file.Name)).ToArray();
+        // Older clients don't supply a digest. They must transfer the bytes before we can compare them.
+        var hashes = photo.Files.Select((file, i) => file.Sha256 ??
+            (Whole(gathered[i], file.Bytes, photo.Taken) ? Digest(gathered[i]) : null)).ToArray();
         while (true)
         {
-            var place = year.Find(photo);
-            var gathered = photo.Files.Select(file => Path.Combine(upload, file.Name)).ToArray();
+            var place = year.Find(photo, hashes);
             for (var i = 0; i < gathered.Length; i++)
-                if (!place.Here[i] && !Whole(gathered[i], photo.Files[i].Bytes, photo.Taken)) return null;
+                if (!place.Here[i] && (!Whole(gathered[i], photo.Files[i].Bytes, photo.Taken)
+                    || hashes[i] is not { } hash || !Matches(gathered[i], hash))) return null;
             if (!place.Whole)
             {
                 AwayFromImport([], year.FullPath, "added");
@@ -165,7 +195,7 @@ public sealed partial class LibraryService
             }
             var shown = Path.Combine(year.FullPath, place.Names[0]);
             year.Look();
-            PhotoThumbnails.Keep(root, new FileInfo(shown), photo.Seconds, photo.Thumbnail);
+            PhotoThumbnails.Keep(root, new FileInfo(shown), photo.Seconds, photo.Thumbnail, hashes[0]);
             // A recursive delete removes a link it meets rather than following it.
             if (Directory.Exists(upload)) Directory.Delete(upload, recursive: true);
             _quietUntil.TryRemove(photo.Id, out _);
@@ -182,6 +212,7 @@ public sealed partial class LibraryService
         var top = PathPolicy.Resolve(root, CameraRollFolder);
         if (!Directory.Exists(top)) return [];
         var seconds = PhotoThumbnails.Seconds(root);
+        var videoPrefixes = seconds.Keys.Select(PhotoThumbnails.PrefixOf).ToHashSet(StringComparer.Ordinal);
         var photos = new List<RollPhoto>();
         var folders = new Stack<string>([top]);
         while (folders.TryPop(out var folder))
@@ -209,9 +240,17 @@ public sealed partial class LibraryService
                 {
                     var best = one.Min(file => Rank(file.Name));
                     foreach (var file in one.Where(file => Rank(file.Name) == best))
+                    {
+                        int? length = null;
+                        if (best == 2 && videoPrefixes.Contains(PhotoThumbnails.Prefix(file)))
+                            try
+                            {
+                                if (seconds.TryGetValue(PhotoThumbnails.Key(root, file), out var duration)) length = duration;
+                            }
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
                         photos.Add(new RollPhoto(Relative(file.FullName), file.Length, PhotoThumbnails.Milliseconds(file),
-                            best == 2 ? "video" : one.Any(other => Rank(other.Name) == 2) ? "live" : "photo",
-                            best == 2 && seconds.TryGetValue(PhotoThumbnails.Key(file), out var length) ? length : null));
+                            best == 2 ? "video" : one.Any(other => Rank(other.Name) == 2) ? "live" : "photo", length));
+                    }
                 }
         }
         return photos.OrderByDescending(photo => photo.Taken).ThenBy(photo => photo.Path, StringComparer.Ordinal).ToArray();
@@ -329,7 +368,7 @@ public sealed partial class LibraryService
         /// get the same, and what's called that already is only ever some of the same photo. Capitals don't tell names
         /// apart, on a drive where they would as well: the folder may sync to a computer where they don't.
         /// </summary>
-        public Placing Find(Sent photo)
+        public Placing Find(Sent photo, IReadOnlyList<string?> hashes)
         {
             for (var number = 1; ; number++)
             {
@@ -337,20 +376,31 @@ public sealed partial class LibraryService
                 var names = photo.Files.Select(file => stem + Path.GetExtension(file.Name)).ToArray();
                 if (!_there.TryGetValue(Same(stem), out var alike)) return new Placing(names, new bool[names.Length]);
                 var here = new bool[names.Length];
-                if (alike.All(entry => IsOf(photo, entry, here))) return new Placing(names, here);
+                if (alike.All(entry => IsOf(photo, entry, hashes, names, here)))
+                {
+                    // Use the spelling on disk, including the common stem for any missing companion.
+                    var actualStem = Path.GetFileNameWithoutExtension(names[Array.IndexOf(here, true)]);
+                    for (var i = 0; i < names.Length; i++)
+                        if (!here[i]) names[i] = actualStem + Path.GetExtension(names[i]);
+                    return new Placing(names, here);
+                }
             }
         }
 
         /// <summary>Whether something with a photo's name is one of its files, or goes with them.</summary>
-        private static bool IsOf(Sent photo, FileSystemInfo entry, bool[] here)
+        private static bool IsOf(Sent photo, FileSystemInfo entry, IReadOnlyList<string?> hashes, string[] names, bool[] here)
         {
             if (entry is not FileInfo file || Unseen(file) || !file.Exists) return false;
             if (photo.Taken is { } taken && (file.LastWriteTimeUtc - taken.UtcDateTime).Duration() > SameTime) return false;
             for (var i = 0; i < here.Length; i++)
                 if (file.Extension.Equals(Path.GetExtension(photo.Files[i].Name), StringComparison.OrdinalIgnoreCase))
-                    return here[i] = file.Length == photo.Files[i].Bytes;
-            // Nothing says when either was taken, so nothing says they go together.
-            return photo.Taken is not null;
+                {
+                    if (here[i] || file.Length != photo.Files[i].Bytes || hashes[i] is not { } hash || !Matches(file.FullName, hash)) return false;
+                    names[i] = file.Name;
+                    return here[i] = true;
+                }
+            // A file of a different extension may belong to another photo; never infer identity from its date.
+            return false;
         }
     }
 
@@ -362,9 +412,13 @@ public sealed partial class LibraryService
         {
             if (photo.Id is null || !UploadId().IsMatch(photo.Id)) throw new LibraryException("Uncloud doesn’t recognize that photo.");
             if (photo.Files is not { Count: > 0 and <= 4 }) throw new LibraryException("Say which files this photo has.");
-            var files = photo.Files.Select(file => file.Bytes >= 0
-                ? (Name: PhotoName(file.Name), file.Bytes)
-                : throw new LibraryException("Say how big this photo is.")).ToArray();
+            var files = photo.Files.Select(file =>
+            {
+                if (file.Bytes < 0) throw new LibraryException("Say how big this photo is.");
+                if (file.Sha256 is { } hash && (hash.Length != 64 || !hash.All(char.IsAsciiHexDigit)))
+                    throw new LibraryException("That isn’t a photo’s content hash.");
+                return new SentFile(PhotoName(file.Name), file.Bytes, file.Sha256);
+            }).ToArray();
             var stem = Path.GetFileNameWithoutExtension(files[0].Name);
             if (files.Any(file => Path.GetFileNameWithoutExtension(file.Name) != stem)
                 || files.DistinctBy(file => Path.GetExtension(file.Name), StringComparer.OrdinalIgnoreCase).Count() != files.Length)

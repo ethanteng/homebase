@@ -61,8 +61,8 @@ import FoundationNetworking
         #expect(ledger.pending(of: photos).isEmpty)
         try ledger.turnOn(from: nil, of: photos)
         #expect(ledger.pending(of: photos).map(\.id) == ["new/L0/001", "old/L0/001", "undated/L0/001"])
-        try ledger.sent(["new/L0/001"])
-        try ledger.sent(["old/L0/001", "new/L0/001"])
+        #expect(try ledger.acknowledged(["new/L0/001"], in: "one"))
+        #expect(try ledger.acknowledged(["old/L0/001", "new/L0/001"], in: "one"))
         #expect(ledger.pending(of: photos).map(\.id) == ["undated/L0/001"])
 
         // The app was closed and opened again.
@@ -84,7 +84,7 @@ import FoundationNetworking
         // Somebody sends a photo from 2019: it's new here.
         photos.append(onPhone("sent to me", "2019-05-01T12:00:00Z"))
         #expect(Set(PhotoLedger(root: root).pending(of: photos).map(\.id)) == ["morning", "undated", "sent to me"])
-        try ledger.sent(["morning", "undated", "sent to me"])
+        #expect(try ledger.acknowledged(["morning", "undated", "sent to me"], in: "one"))
         #expect(ledger.pending(of: photos).isEmpty)
 
         // An earlier date brings in the ones since; a later one takes nothing back, and asks for nothing twice.
@@ -117,7 +117,7 @@ import FoundationNetworking
         var ledger = PhotoLedger(root: root)
         let photos = [onPhone("old", "2020-01-01T00:00:00Z"), onPhone("new", "2026-12-21T00:00:00Z")]
         try ledger.turnOn(from: date("2026-12-20T00:00:00Z"), of: photos, in: utc)
-        try ledger.sent(["new"])
+        #expect(try ledger.acknowledged(["new"], in: "one"))
         #expect(try !ledger.found(library: "one"))
         try ledger.finished()
         #expect(try !ledger.found(library: "one"))
@@ -129,6 +129,68 @@ import FoundationNetworking
         #expect(again.lastBackup == nil)
     }
 
+    @Test func unknownGenerationAcknowledgementsAreRecheckedAndStaleRepliesAreRefused() throws {
+        let root = ledger()
+        defer { PhotoLedger.removeAll(at: root) }
+        var ledger = PhotoLedger(root: root)
+        let photos = [onPhone("old", "2020-01-01T00:00:00Z"), onPhone("new", "2026-12-21T00:00:00Z")]
+        try ledger.turnOn(from: nil, of: photos)
+        try ledger.sent(["old"])
+        try ledger.finished()
+        // An old app could persist acknowledgements before it ever received the library generation.
+        ledger = PhotoLedger(root: root)
+        #expect(ledger.sentCount == 0 && ledger.lastBackup == nil)
+        #expect(Set(ledger.pending(of: photos).map(\.id)) == ["old", "new"])
+        #expect(try ledger.found(library: "restored"))
+        #expect(ledger.lastBackup == nil)
+        #expect(try !ledger.acknowledged(["old"], in: "previous"))
+        #expect(Set(ledger.pending(of: photos).map(\.id)) == ["old", "new"])
+        #expect(try ledger.acknowledged(["new"], in: "restored"))
+        #expect(PhotoLedger(root: root).pending(of: photos).map(\.id) == ["old"])
+    }
+
+    @Test func oldMetadataOnlyAcknowledgementsAreRecheckedEvenWithAKnownGeneration() throws {
+        let root = ledger()
+        defer { PhotoLedger.removeAll(at: root) }
+        var ledger = PhotoLedger(root: root)
+        let photos = [onPhone("a", "2020-01-01T00:00:00Z")]
+        try ledger.turnOn(from: nil, of: photos)
+        #expect(try ledger.acknowledged(["a"], in: "one"))
+        let plan = root.appending(path: "plan.json")
+        var kept = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: plan)) as? [String: Any])
+        kept.removeValue(forKey: "verifiedContents")
+        try JSONSerialization.data(withJSONObject: kept).write(to: plan)
+        ledger = PhotoLedger(root: root)
+        #expect(ledger.pending(of: photos).map(\.id) == ["a"])
+        #expect(try ledger.acknowledged(["a"], in: "one"))
+        #expect(PhotoLedger(root: root).pending(of: photos).isEmpty)
+    }
+
+    @Test func changingToALaterStartDateDoesNotExcludePreviouslyBackedUpPhotosAfterRestore() throws {
+        let root = ledger()
+        defer { PhotoLedger.removeAll(at: root) }
+        var ledger = PhotoLedger(root: root)
+        let taken = date("2020-01-01T00:00:00Z")
+        let photos: [PhotoLedger.OnPhone] = [.init(id: "old", taken: taken, added: taken), .init(id: "excluded", taken: taken, added: taken)]
+        try ledger.turnOn(from: nil, of: photos, in: utc)
+        #expect(try ledger.acknowledged(["old"], in: "one"))
+        let later = date("2026-12-20T00:00:00Z")
+        try ledger.turnOn(from: later, of: photos, since: later, in: utc)
+        #expect(ledger.pending(of: photos).isEmpty)
+        #expect(try ledger.found(library: "two"))
+        ledger = PhotoLedger(root: root)
+        #expect(ledger.pending(of: photos).map(\.id) == ["old"])
+        try ledger.turnOn(from: later, of: photos, since: later, in: utc)
+        #expect(ledger.pending(of: photos).map(\.id) == ["old"])
+    }
+
+    @Test func thumbnailKeysDistinguishFilesOfTheSameSizeAndTime() {
+        let first = photo("a.jpg", "2026-12-20T00:00:00Z")
+        let second = photo("b.jpg", "2026-12-20T00:00:00Z")
+        #expect(first.size == second.size && first.taken == second.taken)
+        #expect(first.pictureKey != second.pictureKey)
+    }
+
     @Test func turnedOffNothingIsSentAndWhatWasSentIsStillKnown() throws {
         let root = ledger()
         defer { PhotoLedger.removeAll(at: root) }
@@ -136,7 +198,7 @@ import FoundationNetworking
         let photos = [onPhone("a", "2026-12-20T00:00:00Z"), onPhone("b", "2026-12-21T00:00:00Z")]
         try ledger.turnOn(from: nil, of: photos)
         try ledger.allowCellular(true)
-        try ledger.sent(["a"])
+        #expect(try ledger.acknowledged(["a"], in: "one"))
         try ledger.finished(at: date("2026-12-20T09:41:00Z"))
         try ledger.turnOff()
         #expect(ledger.pending(of: photos).isEmpty)
@@ -154,7 +216,7 @@ import FoundationNetworking
         var ledger = PhotoLedger(root: root)
         let photos = [onPhone("aaaa", nil), onPhone("bbbb", nil), onPhone("cccc", nil)]
         try ledger.turnOn(from: nil, of: photos)
-        try ledger.sent(["aaaa", "bbbb"])
+        #expect(try ledger.acknowledged(["aaaa", "bbbb"], in: "one"))
         let file = root.appending(path: "sent.txt")
         try Data("aaaa\nbb".utf8).write(to: file)
         #expect(PhotoLedger(root: root).pending(of: photos).map(\.id) == ["bbbb", "cccc"])
@@ -198,12 +260,15 @@ import FoundationNetworking
         let photos = ["a", "b"].map { PhonePhoto(identifier: $0, taken: nil, files: [.init(name: "\($0).JPG", bytes: 1)], thumbnail: Data([1, 2, 3])) }
         let host = StubHost { request in
             request.url!.path.hasSuffix("finish")
-                ? .json(#"{"photos":[{"id":"\#(photos[0].id)","path":"Camera roll/2026/a.JPG"},{"id":"\#(photos[1].id)","path":null}]}"#)
-                : .json(#"{"photos":[{"id":"\#(photos[0].id)","here":true,"arrived":[1]},{"id":"\#(photos[1].id)","here":false,"arrived":[0]}]}"#)
+                ? .json(#"{"library":"one","photos":[{"id":"\#(photos[0].id)","path":"Camera roll/2026/a.JPG"},{"id":"\#(photos[1].id)","path":null}]}"#)
+                : .json(#"{"library":"one","photos":[{"id":"\#(photos[0].id)","here":true,"arrived":[1]},{"id":"\#(photos[1].id)","here":false,"arrived":[0]}]}"#)
         }
         let client = host.client(token: "t")
-        #expect(try await client.beginPhotos(photos) == [.init(id: photos[0].id, here: true, arrived: [1]), .init(id: photos[1].id, here: false, arrived: [0])])
-        #expect(try await client.finishPhotos(photos) == [photos[0].id])
+        let begun = try await client.beginPhotos(photos)
+        let kept = try await client.finishPhotos(photos)
+        #expect(begun.library == "one" && kept.library == "one")
+        #expect(begun.photos == [.init(id: photos[0].id, here: true, arrived: [1]), .init(id: photos[1].id, here: false, arrived: [0])])
+        #expect(kept.photos == [photos[0].id])
         #expect(!String(decoding: host.requests[0].httpBody!, as: UTF8.self).contains("thumbnail"))
         #expect(String(decoding: host.requests[1].httpBody!, as: UTF8.self).contains(#""thumbnail":"AQID""#))
     }

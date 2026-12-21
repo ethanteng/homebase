@@ -148,9 +148,13 @@ private struct PhotoCell: View {
                 }
             }
             .contentShape(.rect)
-            .task(id: photo.pictureKey) {
-                picture = await photos.picture(of: photo)
-                looked = !Task.isCancelled
+            .task(id: photos.pictureKey(of: photo)) {
+                picture = nil
+                looked = false
+                let result = await photos.picture(of: photo)
+                guard !Task.isCancelled else { return }
+                picture = result
+                looked = true
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("\(photo.kind == .video ? String(localized: "Video") : String(localized: "Photo")), \(photo.date.formatted(date: .long, time: .shortened))"))

@@ -44,7 +44,13 @@ internal static class PhotoEndpoints
 
         // What's here already of some photos about to be sent: all, some, or none.
         app.MapPost("/api/photos/begin", async (PhonePhotos request, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
-            Results.Ok(new { photos = await workspaces.For(user.Account).Library.BeginPhotosAsync(request.Photos, cancellationToken) }));
+        {
+            var library = workspaces.For(user.Account).Library;
+            var generation = library.LibraryMark();
+            var photos = await library.BeginPhotosAsync(request.Photos, cancellationToken);
+            if (library.LibraryMark() != generation) throw LibraryChanged();
+            return Results.Ok(new { library = generation, photos });
+        });
 
         // One file of one, as the request's body, from an offset on: a long video comes a piece at a time.
         app.MapPut("/api/photos/{id}", async (string id, string? name, long? taken, long? offset, long size, HttpContext context, CurrentUser user,
@@ -62,9 +68,11 @@ internal static class PhotoEndpoints
             CancellationToken cancellationToken) =>
         {
             var workspace = workspaces.For(user.Account);
+            var generation = workspace.Library.LibraryMark();
             var kept = await workspace.Library.KeepPhotosAsync(request.Photos, cancellationToken);
             usage.Invalidate(workspace.Root);
-            return Results.Ok(new { photos = kept });
+            if (workspace.Library.LibraryMark() != generation) throw LibraryChanged();
+            return Results.Ok(new { library = generation, photos = kept });
         });
 
         app.MapGet("/api/photos/thumbnail", async (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces,
@@ -78,7 +86,10 @@ internal static class PhotoEndpoints
                 if (await thumbnails.ForAsync(library.Root, stream, cancellationToken) is { } jpeg)
                     try
                     {
-                        context.Response.Headers.CacheControl = "private, max-age=31536000";
+                        PathPolicy.PrepareMetadata(library.Root);
+                        PathPolicy.RejectLink(Path.GetDirectoryName(jpeg)!);
+                        PathPolicy.RejectLink(jpeg);
+                        context.Response.Headers.CacheControl = "private, no-cache";
                         return Results.File(new FileStream(jpeg, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), "image/jpeg");
                     }
                     // Let go of between being found and being opened.
@@ -86,6 +97,8 @@ internal static class PhotoEndpoints
             throw new LibraryException("There’s no small picture of this.", "not_found");
         });
     }
+
+    private static LibraryException LibraryChanged() => new("Your files changed while the photos were being backed up. Try again.", "conflict");
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

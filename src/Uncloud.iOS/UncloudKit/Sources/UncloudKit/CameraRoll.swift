@@ -35,8 +35,8 @@ public struct RollPhoto: Codable, Sendable, Hashable, Identifiable {
     public var name: String { path.split(separator: "/").last.map(String.init) ?? path }
     public var date: Date { Date(timeIntervalSince1970: Double(taken) / 1000) }
 
-    /// What its small picture is kept under: the same wherever it's moved to, and another once it's another photo.
-    public var pictureKey: String { "small/\(size)-\(taken)" }
+    /// Distinct files can have identical capture times and sizes; the path distinguishes them.
+    public var pictureKey: String { "small/\(size)-\(taken)-\(path)" }
 
     /// The same as My files lists it, for opening it.
     public var entry: LibraryEntry { LibraryEntry(name: name, path: path, isDirectory: false, size: size, modifiedAt: date) }
@@ -101,10 +101,12 @@ public struct PhonePhoto: Encodable, Sendable, Equatable {
     public struct File: Encodable, Sendable, Equatable {
         public let name: String
         public let bytes: Int64
+        public let sha256: String?
 
-        public init(name: String, bytes: Int64) {
+        public init(name: String, bytes: Int64, sha256: String? = nil) {
             self.name = name
             self.bytes = bytes
+            self.sha256 = sha256
         }
     }
 
@@ -163,6 +165,12 @@ public struct PhotoArrival: Decodable, Sendable, Equatable {
     public let arrived: [Int64]
 }
 
+/// A reply to a backup request, bound to the copy of the files that the host acknowledged.
+public struct PhotoBatch<Value: Sendable>: Sendable {
+    public let library: String?
+    public let photos: Value
+}
+
 extension UncloudClient {
     /// How much of a file is sent at once. A connection that drops costs what was on its way, and no more.
     static let photoPiece = 8 * 1024 * 1024
@@ -181,19 +189,23 @@ extension UncloudClient {
 
     /// The small picture of a photo or video, or nil when there's none to be had.
     public func smallPicture(of photo: RollPhoto) async throws -> Data? {
-        let (data, response) = try await send(request("GET", "/api/photos/thumbnail", query: ["path": photo.path]))
+        var request = request("GET", "/api/photos/thumbnail", query: ["path": photo.path])
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await send(request)
         if response.statusCode == 404 { return nil }
         guard (200..<300).contains(response.statusCode) else { throw UncloudError.from(status: response.statusCode, body: data) }
         return data
     }
 
     /// Asks what's there already of some photos, and has the host make ready for the rest.
-    public func beginPhotos(_ photos: [PhonePhoto]) async throws -> [PhotoArrival] {
-        struct Answer: Decodable { let photos: [PhotoArrival] }
+    public func beginPhotos(_ photos: [PhonePhoto]) async throws -> PhotoBatch<[PhotoArrival]> {
+        struct Answer: Decodable { let library: String?; let photos: [PhotoArrival] }
         // Their pictures come with the last word on them, and not with the first.
         let bare = photos.map { photo in var photo = photo; photo.thumbnail = nil; return photo }
-        let answer: Answer = try await get(request("POST", "/api/photos/begin", body: try JSONEncoder().encode(["photos": bare])))
-        return answer.photos
+        var request = request("POST", "/api/photos/begin", body: try JSONEncoder().encode(["photos": bare]))
+        request.timeoutInterval = 120
+        let answer: Answer = try await get(request)
+        return PhotoBatch(library: answer.library, photos: answer.photos)
     }
 
     /// Sends one file of a photo, from how much of it is there already.
@@ -230,13 +242,13 @@ extension UncloudClient {
 
     /// Has the host put photos that have been sent in the camera roll.
     /// - Returns: Those that are there now, by id. Any other hasn't all arrived, and is to be sent again.
-    public func finishPhotos(_ photos: [PhonePhoto]) async throws -> Set<String> {
+    public func finishPhotos(_ photos: [PhonePhoto]) async throws -> PhotoBatch<Set<String>> {
         struct Kept: Decodable { let id: String; let path: String? }
-        struct Answer: Decodable { let photos: [Kept] }
+        struct Answer: Decodable { let library: String?; let photos: [Kept] }
         var request = request("POST", "/api/photos/finish", body: try JSONEncoder().encode(["photos": photos]))
         request.timeoutInterval = 120
         let answer: Answer = try await get(request)
-        return Set(answer.photos.filter { $0.path != nil }.map(\.id))
+        return PhotoBatch(library: answer.library, photos: Set(answer.photos.filter { $0.path != nil }.map(\.id)))
     }
 }
 
@@ -290,6 +302,8 @@ public struct PhotoLedger: Sendable {
         let lastBackup: Date?
         let cellular: Bool
         let library: String?
+        /// Acknowledgements from older clients were based on metadata alone.
+        let verifiedContents: Bool?
     }
 
     public let root: URL
@@ -300,9 +314,10 @@ public struct PhotoLedger: Sendable {
     /// Whether photos may be sent over cellular data. It's as it was after backup has been off.
     public private(set) var cellular: Bool
     /// Which copy of the person's files what's been sent went to.
-    private var library: String?
+    public private(set) var library: String?
     private var sent: Set<String>
     private var leftOut: Set<String>
+    private var recheck: Set<String>
 
     public init(root: URL) {
         self.root = root
@@ -310,13 +325,15 @@ public struct PhotoLedger: Sendable {
         plan = kept?.plan
         lastBackup = kept?.lastBackup
         cellular = kept?.cellular ?? false
-        library = kept?.library
+        library = kept?.verifiedContents == true ? kept?.library : nil
+        if library == nil { lastBackup = nil }
         sent = Self.lines(of: root.appendingPathComponent("sent.txt"))
         leftOut = Self.lines(of: root.appendingPathComponent("left-out.txt"))
+        recheck = Self.lines(of: root.appendingPathComponent("recheck.txt"))
     }
 
     /// How many are known to be on the host.
-    public var sentCount: Int { sent.count }
+    public var sentCount: Int { library == nil ? 0 : sent.count }
 
     /// Turns backup on, or changes which photos it's for. What's been sent stays sent.
     /// - Parameter from: The first day to back up photos from, or nil for all there are.
@@ -326,7 +343,7 @@ public struct PhotoLedger: Sendable {
     public mutating func turnOn(from: Date?, of photos: [OnPhone], since: Date = .now, partial: Bool = false, in calendar: Calendar = .current) throws {
         let start = from.map(calendar.startOfDay(for:))
         // One that nothing says the date of can't be said to be from before.
-        let before = start.map { start in photos.filter { photo in photo.taken.map { $0 < start } ?? false && !sent.contains(photo.id) && photo.added.map { $0 < since } ?? true }.map(\.id) } ?? []
+        let before = start.map { start in photos.filter { photo in photo.taken.map { $0 < start } ?? false && !sent.contains(photo.id) && !recheck.contains(photo.id) && photo.added.map { $0 < since } ?? true }.map(\.id) } ?? []
         // Written before backup is on: on without it, everything would be sent.
         try write(Data(before.map { $0 + "\n" }.joined().utf8), to: "left-out.txt")
         try keep(Plan(from: start, since: since, partial: partial))
@@ -344,12 +361,15 @@ public struct PhotoLedger: Sendable {
     /// Those of this phone's photos that are still to be sent, the last taken first; none while backup is off.
     public func pending(of photos: [OnPhone]) -> [OnPhone] {
         guard let plan else { return [] }
-        return photos.filter { !sent.contains($0.id) && !leftOut.contains($0.id) && !plan.leavesOut($0) }
+        return photos.filter { photo in
+            if sent.contains(photo.id) { return library == nil }
+            return recheck.contains(photo.id) || (!leftOut.contains(photo.id) && !plan.leavesOut(photo))
+        }
             .sorted { ($0.taken ?? .distantPast) > ($1.taken ?? .distantPast) }
     }
 
     /// Writes down that these are on the host, once it has said so.
-    public mutating func sent(_ ids: [String]) throws {
+    mutating func sent(_ ids: [String]) throws {
         let new = ids.filter { !sent.contains($0) }
         guard !new.isEmpty else { return }
         let file = root.appendingPathComponent("sent.txt")
@@ -364,19 +384,35 @@ public struct PhotoLedger: Sendable {
         sent.formUnion(new)
     }
 
+    /// Records acknowledgements only for the copy of the files they belong to.
+    /// A caller that sees another generation must refresh the host before retrying.
+    public mutating func acknowledged(_ ids: [String], in generation: String) throws -> Bool {
+        if library == nil { _ = try found(library: generation) }
+        guard library == generation else { return false }
+        try sent(ids)
+        return true
+    }
+
     /// The host has said which copy of the person's files it has. If it isn't the one that photos were sent to, it was put back
     /// from a backup, and may not have them all: each is asked about again.
     /// - Returns: Whether it's another.
     public mutating func found(library now: String?) throws -> Bool {
         guard let now, now != library else { return false }
-        let another = library != nil && !sent.isEmpty
+        // An old ledger may contain acknowledgements even though no generation was ever learned.
+        let another = library != nil || !sent.isEmpty
         if another {
+            // Keep previously confirmed photos eligible, even if the user has since chosen a later start date.
+            // Persist this first, so interruption between the two writes cannot lose eligibility.
+            let eligible = recheck.union(sent)
+            try write(Data(eligible.map { $0 + "\n" }.joined().utf8), to: "recheck.txt")
+            recheck = eligible
             try write(Data(), to: "sent.txt")
             sent = []
             lastBackup = nil
         }
+        let previous = library
         library = now
-        try keep(plan)
+        do { try keep(plan) } catch { library = previous; throw error }
         return another
     }
 
@@ -387,7 +423,7 @@ public struct PhotoLedger: Sendable {
 
     private mutating func keep(_ plan: Plan?, lastBackup date: Date? = nil) throws {
         let lastBackup = date ?? lastBackup
-        try write(try JSONEncoder().encode(Kept(plan: plan, lastBackup: lastBackup, cellular: cellular, library: library)), to: "plan.json")
+        try write(try JSONEncoder().encode(Kept(plan: plan, lastBackup: lastBackup, cellular: cellular, library: library, verifiedContents: true)), to: "plan.json")
         self.plan = plan
         self.lastBackup = lastBackup
     }

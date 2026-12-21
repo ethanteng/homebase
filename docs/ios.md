@@ -574,8 +574,8 @@ moved, renamed or put back from a backup is what it is wherever that leaves it.
 
 - **Nothing is written over.** A name that's taken, because the camera's numbering has gone round, becomes `IMG_1234 2.HEIC`, and
   a Live Photo's two files always get the same.
-- **Nothing is kept twice.** One of the same name and size, taken at the same time, is the one that's there. So an answer that
-  was lost, or the app deleted and installed again, costs a question and not a second copy.
+- **Nothing is kept twice.** The host verifies the SHA-256 content of each matching file before saying it is already there.
+  An answer that was lost, or a reinstall of the app, can be handled by checking the originals before sending their contents.
 
 ### Sending them
 
@@ -587,17 +587,19 @@ moved, renamed or put back from a backup is what it is wherever that leaves it.
 | `POST /api/photos/begin` | Says of each photo whether it's here already, and how much of each of its files has arrived. Refuses them all, before anything's sent, when the drive has no room. |
 | `PUT /api/photos/{id}?name=&taken=&offset=&size=` | One file, as the body, from an offset on. The app sends 8 MB at a time, so a connection that drops costs what was on its way. |
 | `POST /api/photos/finish` | Puts those that have all arrived in the camera roll, and says where. One that hasn't is said to be nowhere, and is sent again. A small JPEG comes with each, and how long a video is. |
-| `GET /api/photos` | The camera roll, the last taken first, gzipped, with an `ETag`. 20,000 photos take under a tenth of a second and 370 KB. |
+| `GET /api/photos` | The camera roll, the last taken first, gzipped, with an `ETag`. |
 | `GET /api/photos/thumbnail?path=` | The small JPEG of one. |
 
 - **They're gathered as uploads are**, out of sight in `.homebase/uploads`, under the same checks on room and the same day's grace,
   but marked as a phone's (`.photo`): a page doesn't offer to finish them, nor take one over.
 - **A host put back from a backup** may be from before some photos were sent. `GET /api/photos` says which copy of the person's
-  files it is (`library`), kept where no backup has it, and when that's another the phone asks about everything again.
+  files it is (`library`), kept where no backup has it. Backup replies identify the generation too. When it changes, the phone
+  checks previously backed-up photos again, even if the start date has since changed. A ledger from before content verification
+  was introduced is also checked again.
 - **The phone counts a photo as backed up only once the host says it's in the camera roll.**
 - **The thumbnail comes from the phone**, since only a Mac host can make one of a HEIC and none can of a video. One for a picture that
-  got there some other way is made on the host where it can be. They're in `.homebase/thumbnails`, named by the photo's size and when
-  it was taken, so they stay with one that's moved, and go a month after it does. They're in backups, since a video's can't be
+  got there some other way is made on the host where it can be. They're in `.homebase/thumbnails`, named by the photo's content hash, size and
+  when it was taken, so they stay with one that's moved, and go a month after it does. They're in backups, since a video's can't be
   made again.
 - **`photos: true` in `GET /api/session`** is how the app knows a host takes them. Without it there's no switch.
 

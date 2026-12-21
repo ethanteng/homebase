@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Homebase.Core.Notes;
 using Microsoft.Extensions.Logging;
 
@@ -11,8 +13,8 @@ namespace Homebase.Core;
 /// came some other way is made here the first time it's asked for, where this host can.
 ///
 /// They're kept under the account's <c>.homebase</c>, and backed up with the rest of it: one of a video can't be made again.
-/// Each is called for its photo's size and when it was taken, and not for where it is, so it's still its photo's after
-/// that's moved; and for how long it is, when it's a video, which nothing else here says.
+/// Each is called for its photo's contents, size and when it was taken, so it stays with the photo after a move.
+/// A path-specific reference avoids rereading every original on each camera roll request.
 /// </summary>
 public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThumbnails> logger)
 {
@@ -39,11 +41,64 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
     private readonly ConcurrentDictionary<string, DateTime> _failed = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTime> _tidied = new(StringComparer.Ordinal);
 
-    /// <summary>What a photo's is called, but for how long a video is.</summary>
-    internal static string Key(FileInfo photo) => Key(photo.Length, Milliseconds(photo));
+    /// <summary>Metadata only narrows the candidates; the digest distinguishes their contents.</summary>
+    internal static string Prefix(long size, long taken) =>
+        string.Create(CultureInfo.InvariantCulture, $"{size:x}-{(long)Math.Floor(taken / 1000d):x}-");
 
-    private static string Key(long size, long taken) =>
-        string.Create(CultureInfo.InvariantCulture, $"{size:x}-{(long)Math.Floor(taken / 1000d):x}");
+    internal static string Prefix(FileInfo photo) => Prefix(photo.Length, Milliseconds(photo));
+
+    private static bool IsDigest(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigit);
+
+    internal static string PrefixOf(string key) => key.Length > 64 && key[^65] == '-' && IsDigest(key[^64..]) ? key[..^64] : "";
+
+    private static string ReferenceFolder(string root)
+    {
+        var folder = Path.Combine(Folder(root), "by-path");
+        PathPolicy.RejectLink(folder);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static string Reference(string root, FileInfo photo)
+    {
+        var relative = Path.GetRelativePath(root, photo.FullName);
+        var metadata = string.Create(CultureInfo.InvariantCulture,
+            $"{relative}\n{photo.Length}\n{photo.LastWriteTimeUtc.Ticks}\n{photo.CreationTimeUtc.Ticks}");
+        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(metadata))) + ".ref";
+        return Path.Combine(ReferenceFolder(root), name);
+    }
+
+    /// <summary>The thumbnail's content identity. A renamed file can discover its old thumbnail by hashing it once.</summary>
+    internal static string Key(string root, FileInfo photo, string? verifiedHash = null)
+    {
+        var reference = Reference(root, photo);
+        PathPolicy.RejectLink(reference);
+        var digest = verifiedHash;
+        if (digest is null && new FileInfo(reference) is { Exists: true, Length: 64 })
+        {
+            var known = File.ReadAllText(reference);
+            if (IsDigest(known)) digest = known;
+        }
+        var save = digest is null || verifiedHash is not null;
+        if (digest is null)
+        {
+            PathPolicy.RejectLink(photo.FullName);
+            using var contents = new FileStream(photo.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+            digest = Convert.ToHexStringLower(SHA256.HashData(contents));
+        }
+        digest = digest.ToLowerInvariant();
+        if (save)
+        {
+            var part = reference + $".{Guid.NewGuid():N}.part";
+            try
+            {
+                File.WriteAllText(part, digest);
+                File.Move(part, reference, overwrite: true);
+            }
+            finally { File.Delete(part); }
+        }
+        return Prefix(photo) + digest;
+    }
 
     /// <summary>When a photo was taken, which is when its file says it was last changed, in milliseconds since 1970.</summary>
     internal static long Milliseconds(FileInfo photo) => new DateTimeOffset(photo.LastWriteTimeUtc).ToUnixTimeMilliseconds();
@@ -55,7 +110,7 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
     /// Keeps the one a phone sent with a photo that's just been put in place. It's a convenience: whatever's wrong with it,
     /// the photo has arrived.
     /// </summary>
-    internal static void Keep(string root, FileInfo photo, int? seconds, string? sent)
+    internal static void Keep(string root, FileInfo photo, int? seconds, string? sent, string? verifiedHash = null)
     {
         try
         {
@@ -63,9 +118,11 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
             var jpeg = new byte[MostBytes + 3];
             if (!Convert.TryFromBase64String(sent, jpeg, out var length) || length > MostBytes || NotePictures.Ending(jpeg.AsSpan(0, length)) != ".jpg") return;
             var folder = Folder(root);
+            var key = Key(root, photo, verifiedHash);
             var part = Path.Combine(folder, $"{Guid.NewGuid():N}.part.jpg");
             File.WriteAllBytes(part, jpeg[..length]);
-            PutInPlace(part, Path.Combine(folder, FileName(Key(photo), seconds)));
+            try { PutInPlace(part, Path.Combine(folder, FileName(key, seconds))); }
+            finally { File.Delete(part); }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
     }
@@ -78,6 +135,8 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
         {
             foreach (var path in Directory.EnumerateFiles(Folder(root), "*_*.jpg"))
             {
+                var file = new FileInfo(path);
+                if (file.LinkTarget is not null || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                 var name = Path.GetFileNameWithoutExtension(path);
                 var at = name.IndexOf('_');
                 if (int.TryParse(name.AsSpan(at + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var length)) seconds[name[..at]] = length;
@@ -96,7 +155,8 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
     {
         var source = new FileInfo(photo.Name);
         var folder = Folder(root);
-        var key = Key(source);
+        if ((!converter.Available || !IsPicture(source.Name)) && !Directory.EnumerateFiles(folder, Prefix(source) + "*.jpg").Any()) return null;
+        var key = Key(root, source);
         var jpeg = Path.Combine(folder, key + ".jpg");
         if (Here(jpeg)) return jpeg;
         if (Directory.EnumerateFiles(folder, key + "_*.jpg").FirstOrDefault() is { } video && Here(video)) return video;
@@ -168,12 +228,28 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
         _tidied[root] = now;
         try
         {
-            var there = photos.Select(photo => Key(photo.Size, photo.Taken)).ToHashSet(StringComparer.Ordinal);
-            foreach (var file in new DirectoryInfo(Folder(root)).EnumerateFiles())
+            var files = new DirectoryInfo(Folder(root)).EnumerateFiles().ToArray();
+            var prefixes = files.Select(file => PrefixOf(Path.GetFileNameWithoutExtension(file.Name).Split('_')[0])).ToHashSet(StringComparer.Ordinal);
+            var there = new HashSet<string>(StringComparer.Ordinal);
+            var references = new HashSet<string>(StringComparer.Ordinal);
+            var unreadable = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var photo in photos.Where(photo => prefixes.Contains(Prefix(photo.Size, photo.Taken))))
+            {
+                try
+                {
+                    var original = new FileInfo(PathPolicy.Resolve(root, photo.Path));
+                    if (!original.Exists) continue;
+                    there.Add(Key(root, original));
+                    references.Add(Reference(root, original));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+                { unreadable.Add(Prefix(photo.Size, photo.Taken)); }
+            }
+            foreach (var file in files)
                 try
                 {
                     // Nothing here makes one, and dating it would date what it leads to.
-                    if (file.LinkTarget is not null) continue;
+                    if (file.LinkTarget is not null || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                     if (file.Name.EndsWith(".part.jpg", StringComparison.Ordinal))
                     {
                         // One an hour old was left by a host that stopped partway.
@@ -185,10 +261,14 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
                     {
                         if (file.LastWriteTimeUtc != Wanted) file.LastWriteTimeUtc = Wanted;
                     }
+                    else if (unreadable.Contains(PrefixOf(key))) continue;
                     else if (file.LastWriteTimeUtc == Wanted) file.LastWriteTimeUtc = now;
                     else if (now - file.LastWriteTimeUtc > KeepAfter) file.Delete();
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            foreach (var reference in new DirectoryInfo(ReferenceFolder(root)).EnumerateFiles())
+                if (reference.LinkTarget is null && !reference.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                    && !references.Contains(reference.FullName) && now - reference.LastWriteTimeUtc > KeepAfter) reference.Delete();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
         {
@@ -198,6 +278,7 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
 
     private static void PutInPlace(string part, string jpeg)
     {
+        PathPolicy.RejectLink(jpeg);
         File.SetLastWriteTimeUtc(part, Wanted);
         File.Move(part, jpeg, overwrite: true);
     }
