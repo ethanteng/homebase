@@ -311,6 +311,31 @@ public sealed class CameraRollTests : IDisposable
     }
 
     [Fact]
+    public async Task A_link_in_place_of_a_thumbnail_is_not_followed()
+    {
+        var (app, phone, root) = await StartAsync();
+        using var _ = app;
+        await BackUpAsync(phone, One("IMG_0040.HEIC", "photo") with { Thumbnail = Jpeg }, One("IMG_0041.MOV", "video", Snow.AddDays(-1)) with { Thumbnail = Jpeg, Seconds = 5 });
+        var elsewhere = Path.Combine(_temporary, "elsewhere.jpg");
+        await File.WriteAllTextAsync(elsewhere, "somebody else's");
+        var changed = File.GetLastWriteTimeUtc(elsewhere);
+        foreach (var file in Directory.GetFiles(Path.Combine(root, ".homebase", PhotoThumbnails.FolderName)))
+        {
+            File.Delete(file);
+            File.CreateSymbolicLink(file, elsewhere);
+        }
+        foreach (var name in new[] { "IMG_0040.HEIC", "IMG_0041.MOV" })
+        {
+            var small = await phone.GetAsync($"/api/photos/thumbnail?path=Camera%20roll/2026/{name}");
+            Assert.False(small.IsSuccessStatusCode);
+            Assert.DoesNotContain("somebody else's", await small.Content.ReadAsStringAsync());
+        }
+        // Nor is what it leads to touched as they're looked over.
+        Assert.Equal(2, (await RollAsync(phone)).Length);
+        Assert.Equal(changed, File.GetLastWriteTimeUtc(elsewhere));
+    }
+
+    [Fact]
     public async Task A_thumbnail_goes_a_while_after_its_photo_does()
     {
         var root = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Alone")).FullName);

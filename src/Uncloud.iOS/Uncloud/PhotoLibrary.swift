@@ -67,11 +67,29 @@ enum PhotoLibrary {
         return nil
     }
 
-    /// Writes one out, from iCloud if it isn't on the phone.
+    /// Writes one out, from iCloud if it isn't on the phone. Cancelled, it stops there and then: PhotoKit knows nothing of whether
+    /// photos may go over cellular data, and what it's fetching could be coming that way by now.
     nonisolated static func write(_ resource: PHAssetResource, to file: URL) async throws {
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
-        try await PHAssetResourceManager.default().writeData(for: resource, toFile: file, options: options)
+        try Data().write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        do {
+            try await stoppable { done in
+                let manager = PHAssetResourceManager.default()
+                let request = manager.requestData(for: resource, options: options) { data in
+                    do { try handle.write(contentsOf: data) } catch { done(.failure(error)) }
+                } completionHandler: { error in
+                    done(error.map { .failure($0) } ?? .success(()))
+                }
+                return { PHAssetResourceManager.default().cancelDataRequest(request) }
+            }
+        } catch {
+            // Some of one is never to be taken for all of it.
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
     }
 
     /// A small JPEG, enough to fill a square on the photos screen, or nil when there's none to be had.
@@ -82,10 +100,13 @@ enum PhotoLibrary {
         options.version = .original
         options.resizeMode = .exact
         options.isNetworkAccessAllowed = true
-        return await withCheckedContinuation { continuation in
-            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 320, height: 320), contentMode: .aspectFill, options: options) { image, _ in
-                continuation.resume(returning: image?.jpegData(compressionQuality: 0.7))
+        return try? await stoppable { done in
+            let request = PHImageManager.default().requestImage(
+                for: asset, targetSize: CGSize(width: 320, height: 320), contentMode: .aspectFill, options: options
+            ) { image, _ in
+                done(.success(image?.jpegData(compressionQuality: 0.7)))
             }
+            return { PHImageManager.default().cancelImageRequest(request) }
         }
     }
 }

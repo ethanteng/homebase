@@ -98,8 +98,8 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
         var folder = Folder(root);
         var key = Key(source);
         var jpeg = Path.Combine(folder, key + ".jpg");
-        if (File.Exists(jpeg)) return jpeg;
-        if (Directory.EnumerateFiles(folder, key + "_*.jpg").FirstOrDefault() is { } video) return video;
+        if (Here(jpeg)) return jpeg;
+        if (Directory.EnumerateFiles(folder, key + "_*.jpg").FirstOrDefault() is { } video && Here(video)) return video;
         if (!converter.Available || !IsPicture(source.Name)) return null;
         if (_failed.TryGetValue(jpeg, out var failed))
         {
@@ -117,7 +117,14 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
             logger.LogWarning(error, "Couldn’t make a thumbnail of a photo");
             return null;
         }
-        return File.Exists(jpeg) ? jpeg : null;
+        return Here(jpeg) ? jpeg : null;
+    }
+
+    /// <summary>Whether there's one here to be shown: never a link, which would show whatever it leads to.</summary>
+    private static bool Here(string jpeg)
+    {
+        PathPolicy.RejectLink(jpeg);
+        return File.Exists(jpeg);
     }
 
     private static bool IsPicture(string name) =>
@@ -165,6 +172,8 @@ public sealed class PhotoThumbnails(IImageConverter converter, ILogger<PhotoThum
             foreach (var file in new DirectoryInfo(Folder(root)).EnumerateFiles())
                 try
                 {
+                    // Nothing here makes one, and dating it would date what it leads to.
+                    if (file.LinkTarget is not null) continue;
                     if (file.Name.EndsWith(".part.jpg", StringComparison.Ordinal))
                     {
                         // One an hour old was left by a host that stopped partway.

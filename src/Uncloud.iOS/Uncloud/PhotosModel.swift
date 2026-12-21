@@ -54,7 +54,8 @@ final class PhotosModel {
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var watch: PhotoLibraryWatch?
     @ObservationIgnored private let network = NWPathMonitor()
-    @ObservationIgnored private var overCellular = false
+    /// Whether the phone is on cellular data, or somebody's hotspot. Nil until iOS has said, and nothing's sent until then.
+    @ObservationIgnored private var overCellular: Bool?
     /// Those that couldn't be got off the phone since the app came to the front, which is when they're tried again.
     @ObservationIgnored private var failed: Set<String> = []
     @ObservationIgnored private var parts: [String: Double] = [:]
@@ -213,7 +214,8 @@ final class PhotosModel {
     private func network(isExpensive: Bool) {
         guard overCellular != isExpensive else { return }
         overCellular = isExpensive
-        if active { restart() }
+        // What's on its way in the moment after the app is left stops too, if it may not go this way.
+        if active || isExpensive && !ledger.cellular { restart() }
     }
 
     /// How it stands while nothing's being sent.
@@ -225,7 +227,7 @@ final class PhotosModel {
     }
 
     private func start() {
-        guard !closed, !stopping, active, ledger.plan != nil, access == .authorized || access == .limited else { return }
+        guard !closed, !stopping, active, overCellular != nil, ledger.plan != nil, access == .authorized || access == .limited else { return }
         // Only once there's leave to see them: watching asks for it.
         if watch == nil {
             watch = PhotoLibraryWatch { [weak self] in Task { @MainActor in self?.libraryChanged() } }
@@ -299,7 +301,7 @@ final class PhotosModel {
             }
             parts = [:]
             while !pending.isEmpty, !Task.isCancelled {
-                if overCellular, !ledger.cellular { backup = .waitingForWiFi(left: pending.count); return }
+                if overCellular == true, !ledger.cellular { backup = .waitingForWiFi(left: pending.count); return }
                 show(left: pending.count, of: total)
                 let batch = next(from: pending, alone: alone)
                 let left = pending.count

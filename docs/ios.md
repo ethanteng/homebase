@@ -607,7 +607,7 @@ moved, renamed or put back from a backup is what it is wherever that leaves it.
   account apart from another. It's in Application Support and kept out of the phone's own backup: on another phone the photos
   have other identifiers, and it would say of all of them that they're new. There, backup is off until it's turned on, and says so.
 - **`PhotosModel`** does the sending: the last taken first, ten at a time and three at once, a video by itself. It waits for Wi-Fi
-  unless **Use Cellular Data** is on. When the host can't be reached it says so after a few tries and goes on trying. One the host refuses, such as a video there's no room for, is set aside while the
+  unless **Use Cellular Data** is on, and when Wi-Fi goes it stops what's on its way, an original coming from iCloud included. When the host can't be reached it says so after a few tries and goes on trying. One the host refuses, such as a video there's no room for, is set aside while the
   rest go, and said.
 - **The phone doesn't lock by itself** while the photos screen shows them being sent, since iOS would stop them.
 - **Full access** to the photo library is asked for as backup is turned on. With only some allowed, those are backed up and the screen
