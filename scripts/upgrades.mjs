@@ -250,8 +250,7 @@ export const CHECKS = [
     },
   })),
   {
-    // Restored without NuGet's own audit, which TreatWarningsAsErrors would turn into a failed restore and
-    // which this is in place of.
+    // Restored without NuGet's own audit, which this is in place of.
     name: "Server and apps",
     tool: "dotnet",
     check: (run) => {
