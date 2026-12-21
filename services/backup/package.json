@@ -10,10 +10,10 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1151.0",
+    "@aws-sdk/client-s3": "^3.1190.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.8"
+    "@electric-sql/pglite": "0.6.3"
   }
 }
