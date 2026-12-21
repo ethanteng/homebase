@@ -71,7 +71,7 @@ vault and says why.
 | `ROCKET_ADDRESS`, `ROCKET_PORT` | `127.0.0.1`, a free port | Nothing but the tunnel and Uncloud reaches it. |
 | `DATA_FOLDER` | `<preferences>/vault` | |
 | `WEB_VAULT_FOLDER` | the app's `web-vault` | |
-| `DOMAIN` | `https://<name>:8443` | The address the tunnel announces (`vault=`). Vaultwarden builds links from it. A host whose name changes restarts the vault. Until the tunnel says, `http://localhost:<port>`: the web vault refuses a server it reaches over plain HTTP anywhere but localhost, `127.0.0.1` included ("Insecure URL not allowed"). |
+| `DOMAIN` | `https://<name>:8443` | The address the tunnel announces (`vault=`). Vaultwarden builds links from it. A host whose name changes restarts the vault. Until the tunnel says, `http://localhost:<port>`: the web vault refuses a server it reaches over plain HTTP ("Insecure URL not allowed"), and since 2026.10.1 at least that includes localhost, so nobody can use it until the tunnel does. |
 | `IP_HEADER` | `X-Forwarded-For` | Where the tunnel puts the client's address, which Vaultwarden throttles sign-ins by (10 tries, then one a minute, by default). Nothing sets the default, `X-Real-IP`, so Vaultwarden would fall back to the connection's address, which is the tunnel's, and count everybody as one. |
 | `SIGNUPS_ALLOWED` | `false` | Nobody makes an account Uncloud didn't invite. |
 | `INVITATIONS_ALLOWED` | `false` | Vaultwarden's own invitations are off too. Uncloud invites people first; an organization can still add people who already have an account. It also shuts a side door: naming an emergency contact who has no account would otherwise invite them, mail or no mail. |
@@ -161,7 +161,7 @@ only a hash derived from it to sign in with. That's the point of it, and it mean
 - A forgotten master password can't be reset the way Uncloud resets a password under **People**.
   Without the recovery below, the vault is gone.
 
-Vaultwarden 1.37 does single sign-on (OIDC), and Uncloud could be the provider. But Vaultwarden
+Vaultwarden does single sign-on (OIDC), and Uncloud could be the provider. But Vaultwarden
 still needs the master password to open the vault, so it would save typing an email address and no
 more. Not now.
 
@@ -228,7 +228,7 @@ could guess offline from a stolen backup.
 **Account recovery isn't available.** The design first had the organization's account recovery
 policy as the answer to "I forgot my master password": each member enrolls, giving the
 organization a copy of their vault key, and an owner can set a new master password for them.
-Vaultwarden 1.37 offers it only with mail on. Without, it tells the web vault the organization
+Vaultwarden offers it only with mail on (still so in 1.38.0). Without, it tells the web vault the organization
 can't use it (`useResetPassword` is false), treats the automatic enrollment policy as off, and
 refuses a reset outright ("Password reset is not supported on an email-disabled instance").
 
@@ -293,35 +293,35 @@ Vaultwarden publishes Docker images, and nothing for Macs. So `scripts/build-vau
 from source with `cargo`, as `build-tunnel.sh` builds the tunnel with Go. It follows
 `fetch-syncthing.sh` in everything else:
 
-- **Pinned.** The release (1.37.5), and the commit its tag pointed at (`6ed6921c`). A tag that has
+- **Pinned.** The release (1.38.0), and the commit its tag pointed at (`d9c15a57`). A tag that has
   moved is refused. The Rust release is the one Vaultwarden pins in its `rust-toolchain.toml`
-  (1.99.1), fetched by `rustup`. The web vault is the version Vaultwarden's own images carry
-  (`docker/DockerSettings.yaml`: v2026.10.1), with its archive's SHA-256. That was taken after
+  (1.100.1), fetched by `rustup`. The web vault is the version Vaultwarden's own images carry
+  (`docker/DockerSettings.yaml`: v2026.11.5), with its archive's SHA-256. That was taken after
   checking the archive's signature against the Vaultwarden Security key
   (`13BB 3A34 C9E3 8025 8CE4 3D59 5CB1 50B3 1F64 26BC`, security@vaultwarden.org on
   keys.openpgp.org) and the release's own `sha256sums.txt`.
-- **Self-contained.** Features `sqlite,vendored_openssl`: SQLite compiled in, OpenSSL linked
-  statically. The script refuses a binary that links anything outside `/usr/lib` and
+- **Self-contained.** Feature `sqlite`: SQLite compiled in. So is its cryptography, AWS-LC, which took
+  OpenSSL's place in 1.38.0. The script refuses a binary that links anything outside `/usr/lib` and
   `/System/Library`. Built for macOS 12, the app's `LSMinimumSystemVersion`.
-- **Smaller.** The web vault's source maps are deleted: 81 of its 161 MB, read only by a browser's
+- **Smaller.** The web vault's source maps are deleted: 91 of its 193 MB, read only by a browser's
   developer tools.
 
-On an M4 Pro, from nothing: **5 min 23 s** for Apple silicon, **4 min 22 s** for Intel
-(cross-compiled, with OpenSSL), both with link-time optimisation on everything. CI's Macs will be
-slower, and building on every push would be wasted, so CI keeps what it built for each target
-(`actions/cache`), keyed on `build-vaultwarden.sh` itself, and only builds again when that changes.
+On an M4 Pro, from nothing, both at once: about **6 minutes**, the Intel one cross-compiled, both
+with link-time optimisation on everything. CI's Macs will be slower, and building on every push would
+be wasted, so CI keeps what it built for each target (`actions/cache`), keyed on
+`build-vaultwarden.sh` itself, and only builds again when that changes.
 
 ### Packaging
 
 | | Apple silicon | Intel |
 | --- | --- | --- |
-| `vaultwarden` | 37.6 MB | 40.9 MB |
-| `web-vault/` | 81 MB, 266 files | the same |
-| The disk image, compressed | 99 MB, against 72 MB without it | 109 MB, against 79 MB |
+| `vaultwarden` | 39.7 MB | 43.6 MB |
+| `web-vault/` | 103 MB, 273 files | the same |
+| The disk image, compressed (measured with 1.37.5) | 99 MB, against 72 MB without it | 109 MB, against 79 MB |
 
 `package-macos-app.sh` signs every file in `Contents/MacOS` one at a time, since codesign counts them
 all as code. The web vault goes in `Contents/Resources`, which the bundle's signature seals as a
-whole, so its 266 files aren't 266 signatures.
+whole, so its 273 files aren't 273 signatures.
 
 The spike signed both binaries with the Developer ID, the hardened runtime and a secure timestamp,
 and **no entitlements at all**. Both passed `codesign --verify --strict`, and both ran: the Intel
@@ -330,23 +330,23 @@ on the branch settles it, started by hand, as changes to signing are tried.
 
 ### Notices
 
-Vaultwarden links 435 crates, each with a licence to carry. The Go helpers' notices are kept by
+Vaultwarden links 417 crates, each with a licence to carry. The Go helpers' notices are kept by
 `scripts/go-notices.sh`, from the modules Go records inside each binary, and the build fails when
 what's linked and what's listed disagree. A Rust binary records nothing of the kind, so
 `build-vaultwarden.sh` writes it down beside each build instead, in `vaultwarden.crates`: Vaultwarden's
 lockfile as Cargo resolves it for that target and those features, leaving out procedural macros and
-build tools, but keeping a build script's `*-src` crate, which is how OpenSSL is compiled in.
+build tools, but keeping a build script's `*-src` crate, which is how a crate can compile C source in.
 `scripts/cargo-notices.sh` writes `THIRD_PARTY_VAULTWARDEN.txt` from that, for both targets:
 
 - Vaultwarden's own licence, and the web vault's two, with the notices its bundled JavaScript
   carries (`*.LICENSE.txt`).
 - Rust's licence, from the release that built it.
 - Every licence, notice, copyright and patents file each crate publishes, nested ones included,
-  such as OpenSSL's inside `openssl-src`. A text that's the same word for word is given once,
+  such as AWS-LC's inside `aws-lc-sys`. A text that's the same word for word is given once,
   under every crate that carries it, which keeps the file to 1.1 MB. Not SQLCipher's, whose
   source `libsqlite3-sys` carries only for a feature Vaultwarden doesn't use; and SQLite, which is
   in the public domain with no licence file, is given in its own words.
-- The eleven crates that publish no file, with the licence they declare and their authors, and
+- The twelve crates that publish no file, with the licence they declare and their authors, and
   that licence's standard text from SPDX's licence list (pinned in the script).
 
 `publish-macos.sh` runs `cargo-notices.sh --check` on what it puts in the app, as it does
@@ -359,9 +359,17 @@ running. Moving the pin is a reviewed change to `build-vaultwarden.sh`: the rele
 the web vault's version and SHA-256 from that release's `DockerSettings.yaml`. Vaultwarden's
 security advisories ship within days, through the Mac app's update notice like anything else.
 
-Vaultwarden migrates its database forwards when it starts, and never back. An Uncloud that would
-run an older Vaultwarden than the database has seen refuses to start the vault, rather than
-corrupting it.
+After moving it, open a vault made with the version before, make a new account, and share a login
+between the two. Then follow the links **Passwords** makes into the web vault, whose pages do move.
+The tests stand in for Vaultwarden, so they notice none of this.
+
+Vaultwarden migrates its database forwards when it starts, and never back. An older one starts on a
+newer database without a word (1.37.5 does on 1.38.0's), so an Uncloud put back to an earlier version
+would run one on data it doesn't know. Refusing to is still to build.
+
+1.38.0 makes new accounts with Bitwarden's V2 encryption. Those can't be opened in Bitwarden's apps
+older than 2026.10.1 (2026.10.2 on the desktop). Accounts made before stay as they are, and the two
+kinds share an organization. Bitwarden's apps from 2026.12.0 on need 1.38.0.
 
 ### Linux hosts
 
