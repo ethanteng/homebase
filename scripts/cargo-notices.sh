@@ -9,8 +9,8 @@
 # vaultwarden.crates: Vaultwarden's pinned lockfile as Cargo resolves it for that target and those
 # features, without procedural macros or anything only a build script uses. Each crate's files come
 # from the source Cargo built it from: every licence, notice, copyright and patents file in it,
-# nested ones included, since a crate can carry code under a licence of its own (openssl-src carries
-# OpenSSL). A crate that publishes none is named with the licence it declares and its authors, and
+# nested ones included, since a crate can carry code under a licence of its own (aws-lc-sys carries
+# AWS-LC). A crate that publishes none is named with the licence it declares and its authors, and
 # that licence's standard text is given from SPDX's licence list. Rust's own licence comes from the
 # Rust release that built it. Texts that are the same word for word are given once, under every
 # crate that carries them. Two exceptions are named in the script: source a crate carries only for

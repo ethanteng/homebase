@@ -26,13 +26,13 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 
-vaultwarden_version="1.37.5"
-vaultwarden_commit="6ed6921cc2b0e03b4d74189574d2a5e71c512e97"
-web_vault_version="v2026.10.1"
-web_vault_sha256="354de9056c871e48db84975985e7d57c111ac6537bd4e4720488019e8638060f"
-# SQLite compiled in and OpenSSL linked statically, so the binary needs nothing from Homebrew or
-# anywhere else that a Mac doesn't already have.
-features="sqlite,vendored_openssl"
+vaultwarden_version="1.38.0"
+vaultwarden_commit="d9c15a57f626348db121e48341e2a4c6b56b5547"
+web_vault_version="v2026.11.5"
+web_vault_sha256="fe02e89015cc97632db06f9f785c189dc421f021f4cbfc9749ef0162ca52c99d"
+# SQLite compiled in, so the binary needs nothing from Homebrew or anywhere else that a Mac doesn't
+# already have. Its cryptography, AWS-LC, is always compiled in: aws-lc-sys carries the source.
+features="sqlite"
 # The oldest macOS the app opens on: LSMinimumSystemVersion in package-macos-app.sh.
 export MACOSX_DEPLOYMENT_TARGET=12.0
 
@@ -111,8 +111,8 @@ fi
 # target and these features, as the lockfile has them. A procedural macro runs in the compiler and
 # leaves nothing in the binary, so neither it nor what only it depends on is counted; nor is
 # anything only a test uses, nor a build script's tools. The exception is a build script's *-src
-# crate, which by Rust's convention carries C source the build compiles and links in: openssl-src
-# is how OpenSSL gets into the binary. The workspace's own crates are Vaultwarden.
+# crate, which by Rust's convention carries C source the build compiles and links in, as openssl-src
+# did for OpenSSL until 1.38.0. The workspace's own crates are Vaultwarden.
 crates="$work/crates-$target"
 ( cd -- "$source" && cargo "+$channel" metadata --format-version 1 --locked --features "$features" \
   --filter-platform "$target" ) | python3 -I -c '

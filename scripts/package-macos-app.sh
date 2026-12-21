@@ -56,7 +56,7 @@ if ((${#different[@]})); then
   exit 1
 fi
 cp -R "$desktop/." "$app/Contents/MacOS/"
-# The web vault is 266 files of pages and scripts that Vaultwarden serves, not code macOS runs. In
+# The web vault is 273 files of pages and scripts that Vaultwarden serves, not code macOS runs. In
 # Contents/MacOS codesign would take every one of them for code and sign it on its own; in
 # Contents/Resources the bundle's signature seals them all.
 mv "$app/Contents/MacOS/web-vault" "$app/Contents/Resources/web-vault"
