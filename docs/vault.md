@@ -355,7 +355,8 @@ build tools, but keeping a build script's `*-src` crate, which is how a crate ca
 ### Updates
 
 Vaultwarden releases most months, and Bitwarden's apps now and then want a newer server than the one
-running. Moving the pin is a reviewed change to `build-vaultwarden.sh`: the release, its commit, and
+running. The weekly **Upgrades waiting** issue says when there's a newer one, and whether its notes
+mention security ([technical.md](technical.md#keeping-up-with-upgrades)). Moving the pin is a reviewed change to `build-vaultwarden.sh`: the release, its commit, and
 the web vault's version and SHA-256 from that release's `DockerSettings.yaml`. Vaultwarden's
 security advisories ship within days, through the Mac app's update notice like anything else.
 

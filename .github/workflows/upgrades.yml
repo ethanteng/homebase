@@ -1,0 +1,53 @@
+name: Upgrades
+
+# What Uncloud carries that has moved on, kept in one issue, "Upgrades waiting": the versions pinned in
+# scripts, which Dependabot can't see, and the known vulnerabilities in what ships (scripts/upgrades.mjs).
+# Never on pull requests, so a new advisory doesn't stop unrelated work. A pin, a release or a check that
+# can't be read fails the run, which GitHub emails about. docs/technical.md, "Keeping up with upgrades".
+on:
+  schedule:
+    # Mondays.
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two at once could each open the issue.
+concurrency:
+  group: upgrades
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The script runs govulncheck with the Go release go.mod pins, which this installs.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/uncloud-tunnel/go.mod
+          cache-dependency-path: tools/uncloud-tunnel/go.sum
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # The token is only sent to GitHub's API: for the releases, which it lets the script ask about more
+      # often, and for the issue.
+      - name: Check, and keep the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/upgrades.mjs --issue

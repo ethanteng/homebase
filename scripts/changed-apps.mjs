@@ -16,7 +16,7 @@ const NOT_IN_MAC_APP = [
   /^(\.gitignore|\.editorconfig|AGENTS\.md|README\.md|vercel\.json)$/,
   /^\.github\/(?!workflows\/ci\.yml$)/,
   /^(api|docs|landing|lib|services|tests)\//,
-  /^scripts\/(changed-apps(\.test)?\.mjs|check\.sh|emoji-data\.py|rerun-unplaced-jobs\.sh|run\.sh)$/,
+  /^scripts\/(changed-apps(\.test)?\.mjs|check\.sh|emoji-data\.py|rerun-unplaced-jobs\.sh|run\.sh|upgrades(\.test)?\.mjs)$/,
   /^tools\/([^/]+-spike\/|uncloud-tunnel\/.*_test\.go$)/,
   /^src\/Uncloud\.iOS\//,
   // The note editor's own page for the iPhone, the website's build, and the web app's tests.
