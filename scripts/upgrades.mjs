@@ -43,7 +43,7 @@ export const PINS = [
     name: "Vaultwarden",
     file: "scripts/build-vaultwarden.sh",
     pattern: /^vaultwarden_version="([^"]*)"$/gm,
-    releases: (ask, pinned) => ask.github("dani-garcia/vaultwarden", pinned),
+    releases: (ask, pinned) => ask.github("dani-garcia/vaultwarden", [pinned]),
   },
   {
     // The web vault Vaultwarden's own images carry, so its newest is the one in the newest Vaultwarden's
@@ -56,7 +56,7 @@ export const PINS = [
       const settings = await ask.text(`https://raw.githubusercontent.com/dani-garcia/vaultwarden/${vaultwarden.tag}/docker/DockerSettings.yaml`);
       const carried = /^vault_version:\s*"?([^"\s]+)"?\s*$/m.exec(settings)?.[1];
       if (!parse(carried)) throw new Error(`Vaultwarden ${vaultwarden.tag}'s DockerSettings.yaml names no web vault this can read.`);
-      const releases = await ask.github("dani-garcia/bw_web_builds", compare(pinned, carried) < 0 ? pinned : carried);
+      const releases = await ask.github("dani-garcia/bw_web_builds", [pinned, carried]);
       if (!releases.some((release) => compare(release.version, carried) === 0)) {
         throw new Error(`Vaultwarden ${vaultwarden.tag} carries web vault ${carried}, which isn't among dani-garcia/bw_web_builds's releases.`);
       }
@@ -67,13 +67,13 @@ export const PINS = [
     name: "Syncthing",
     file: "scripts/fetch-syncthing.sh",
     pattern: /^syncthing_version="([^"]*)"$/gm,
-    releases: (ask, pinned) => ask.github("syncthing/syncthing", pinned),
+    releases: (ask, pinned) => ask.github("syncthing/syncthing", [pinned]),
   },
   {
     name: "restic",
     file: "scripts/fetch-restic.sh",
     pattern: /^restic_version="([^"]*)"$/gm,
-    releases: (ask, pinned) => ask.github("restic/restic", pinned),
+    releases: (ask, pinned) => ask.github("restic/restic", [pinned]),
   },
   {
     // The release the tunnel is built with: GOTOOLCHAIN=auto takes go.mod's toolchain line if it has one,
@@ -108,6 +108,26 @@ export function goReleases(html) {
 }
 
 const newestOf = (releases) => [...releases].sort((a, b) => compare(b.version, a.version))[0];
+
+/**
+ * A repository's releases from GitHub, through `page(n)`, which gives the nth page of 100: drafts and release
+ * candidates left out, newest made first. It reads on until every version in `wanted` has been seen, or for one
+ * page when nothing is, and no more than five. An older release isn't a sign the wanted one has been passed,
+ * since a fix to an older line can be made after it.
+ */
+export async function githubReleases(repo, wanted, page) {
+  const found = [];
+  for (let at = 1; at <= 5; at++) {
+    const batch = await page(at);
+    for (const release of batch) {
+      if (release.draft || release.prerelease || !parse(release.tag_name)) continue;
+      found.push({ version: release.tag_name, tag: release.tag_name, date: release.published_at, url: release.html_url, notes: `${release.name ?? ""}\n${release.body ?? ""}` });
+    }
+    if (batch.length < 100 || wanted.every((version) => found.some((release) => compare(release.version, version) === 0))) break;
+  }
+  if (!found.length) throw new Error(`${repo} has no releases this can read.`);
+  return found;
+}
 
 /** What has come out since `pinned`: every newer release, the newest, the newest in the pinned line, and those mentioning security. */
 export function behind(pinned, releases) {
@@ -362,24 +382,10 @@ function asker(token) {
   const cache = new Map();
   return {
     text: async (url) => (await get(url)).text(),
-    // Newest first, back to `until` (or one page without it) and no more than five pages; drafts and release
-    // candidates left out.
-    github: (repo, until) => {
-      const key = `${repo} ${until ?? ""}`;
+    github: (repo, wanted = []) => {
+      const key = `${repo} ${wanted.join(" ")}`;
       if (!cache.has(key)) {
-        cache.set(key, (async () => {
-          const found = [];
-          for (let page = 1; page <= 5; page++) {
-            const batch = await (await get(`https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`, githubHeaders)).json();
-            for (const release of batch) {
-              if (release.draft || release.prerelease || !parse(release.tag_name)) continue;
-              found.push({ version: release.tag_name, tag: release.tag_name, date: release.published_at, url: release.html_url, notes: `${release.name ?? ""}\n${release.body ?? ""}` });
-            }
-            if (batch.length < 100 || !until || found.some((release) => compare(release.version, until) <= 0)) break;
-          }
-          if (!found.length) throw new Error(`${repo} has no releases this can read.`);
-          return found;
-        })());
+        cache.set(key, githubReleases(repo, wanted, async (page) => (await get(`https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`, githubHeaders)).json()));
       }
       return cache.get(key);
     },

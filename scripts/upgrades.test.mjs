@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { PINS, TITLE, behind, dotnetFindings, goReleases, govulncheckFindings, jsonValues, keepIssue, npmAuditFindings, readPin, report } from "./upgrades.mjs";
+import { PINS, TITLE, behind, dotnetFindings, githubReleases, goReleases, govulncheckFindings, jsonValues, keepIssue, npmAuditFindings, readPin, report } from "./upgrades.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const pin = (name) => PINS.find((one) => one.name === name);
@@ -41,6 +41,30 @@ test("what's newer than a pin: the newest, the newest in its line, and every one
   assert.equal(behind("2.2.0", releases).newest, undefined);
   assert.equal(behind("2.1.7", releases.slice(0, 3)).line, undefined, "the newest in the line is only said when it isn't the newest");
   assert.throws(() => behind("2.1.9", releases), /2\.1\.9 isn't among its releases/);
+});
+
+// A page of 100 GitHub releases: these, then drafts to fill it.
+const pageOf = (...tags) => [...tags.map((tag) => ({ tag_name: tag, published_at: "2026-12-01T00:00:00Z", html_url: `https://example.com/${tag}` })), ...Array.from({ length: 100 - tags.length }, () => ({ tag_name: "v0.0.1", draft: true }))];
+
+test("GitHub's releases are read until the pinned one, past any older one before it", async () => {
+  const pages = [pageOf("v2.2.0", "v2.0.9"), pageOf("v2.1.6-rc.1", "v2.1.5"), pageOf("v2.1.4")];
+  const asked = [];
+  const page = async (n) => (asked.push(n), pages[n - 1]);
+  const found = await githubReleases("syncthing/syncthing", ["v2.1.5"], page);
+  assert.deepEqual(asked, [1, 2], "a fix to an older line made after the pin isn't where the pin is");
+  assert.deepEqual(found.map((one) => one.version), ["v2.2.0", "v2.0.9", "v2.1.5"], "drafts and release candidates left out");
+  assert.equal(behind("v2.1.5", found).newest.version, "v2.2.0");
+
+  asked.length = 0;
+  await githubReleases("dani-garcia/bw_web_builds", ["v2.1.5", "v2.0.9"], page);
+  assert.deepEqual(asked, [1, 2], "every version wanted");
+  asked.length = 0;
+  await githubReleases("dani-garcia/vaultwarden", [], page);
+  assert.deepEqual(asked, [1], "only the newest wanted");
+  asked.length = 0;
+  await githubReleases("syncthing/syncthing", ["v9.9.9"], async (n) => (asked.push(n), pageOf("v2.2.0")));
+  assert.deepEqual(asked, [1, 2, 3, 4, 5], "no more than five pages");
+  await assert.rejects(githubReleases("x/y", [], async () => []), /x\/y has no releases this can read/);
 });
 
 test("Go's releases are read from go.dev's release history", () => {
