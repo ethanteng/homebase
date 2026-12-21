@@ -486,7 +486,7 @@ Once, in this order:
    Each build carries `MARKETING_VERSION` from the Xcode project as its version, the app and its extension alike. Once App Review
    approves a version, App Store Connect takes no more builds of it ("the train version is closed"),
    so raise `MARKETING_VERSION` then, and give the store's next version the same number; until it's
-   raised, every upload from `main` fails. 0.1 has been approved, so the app is at 0.2.
+   raised, every upload from `main` fails. 0.1 and 0.2 have been approved, so the app is at 0.3.
 6. For new-mail notifications, once Push Notifications is ticked on `life.uncloud.ios` and the relay
    has its key ([`mail-push.md`](mail-push.md)), add the variable `IOS_PUSH` set to `true`. The archive
    is unsigned, so without it the build carries no `aps-environment`: the app works, but iOS never
