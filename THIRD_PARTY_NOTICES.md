@@ -5,15 +5,15 @@ their original copyrights and licenses. This notice grants no rights in trademar
 
 ## Bundled Syncthing
 
-The packaging script downloads unmodified Syncthing **v2.1.5**, licensed under
+The packaging script downloads unmodified Syncthing **v2.2.0**, licensed under
 **MPL-2.0**, as a separate executable. Source code for that exact version is
-available under MPL-2.0 at https://github.com/syncthing/syncthing/tree/v2.1.5
-and https://github.com/syncthing/syncthing/archive/refs/tags/v2.1.5.tar.gz.
+available under MPL-2.0 at https://github.com/syncthing/syncthing/tree/v2.2.0
+and https://github.com/syncthing/syncthing/archive/refs/tags/v2.2.0.tar.gz.
 Recipients may obtain and modify that source under the MPL. The upstream license
 is reproduced in THIRD_PARTY_LICENSES.txt, and fetch-syncthing.sh also retains
 syncthing-LICENSE.txt alongside the binary. Any future modifications to covered
 files must be made available under MPL-2.0. Verify corresponding source availability
-for each release. The binary also links Go's standard library and runtime and 54
+for each release. The binary also links Go's standard library and runtime and 62
 third-party Go modules (one replaced by a fork, whose licence is the one taken),
 among them Apache-2.0 modules whose NOTICE files must accompany it.
 THIRD_PARTY_SYNCTHING.txt lists every one and reproduces its license, notice and
@@ -21,12 +21,12 @@ patents files, as described for restic below.
 
 ## Bundled restic
 
-The packaging script downloads unmodified restic **0.19.1**, Copyright (c) 2014,
+The packaging script downloads unmodified restic **0.20.0**, Copyright (c) 2014,
 Alexander Neumann, licensed under **BSD-2-Clause**, as a separate executable. Source
-for that exact version is at https://github.com/restic/restic/tree/v0.19.1. The
+for that exact version is at https://github.com/restic/restic/tree/v0.20.0. The
 upstream license is reproduced in THIRD_PARTY_LICENSES.txt, and fetch-restic.sh also
 retains restic-LICENSE.txt alongside the binary. The binary also links Go's standard
-library and runtime and 79 third-party Go modules under their own licenses, among
+library and runtime and 87 third-party Go modules under their own licenses, among
 them Apache-2.0 modules such as minio-go whose NOTICE files must accompany it.
 THIRD_PARTY_RESTIC.txt lists every module linked into the bundled binaries, as Go
 records them in each binary's build info (the same for darwin and linux on arm64

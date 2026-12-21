@@ -16,13 +16,13 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 
-syncthing_version="v2.1.5"
+syncthing_version="v2.2.0"
 syncthing_sha256() {
   case "$1" in
-    macos-arm64) echo 4a3153cce6f3bdc6290824e409b1622c3b78ad8b8a8b2fc846c0061b61e44d4a ;;
-    macos-amd64) echo f4535e479472a1ae43d3e6ffc4bcfc7651179e948387c08f3696847d142b62c7 ;;
-    linux-arm64) echo 3666f3069feeee3651e185f867759206059755101797bdd69ea5317610130855 ;;
-    linux-amd64) echo 3d222b609f7ab2944e02748cb10488b4160d446b49e0eafc107ef2a525ab3486 ;;
+    macos-arm64) echo 03b1a6e64ee32d953d3f4739e6e5134eb8ad6595045a55c1961427e47f3b73c4 ;;
+    macos-amd64) echo dbeed9ad6030fa4c1fbc8dd4871dd212711846346193e3ba8ff639575f60962f ;;
+    linux-arm64) echo b318c3e4952685cc339587a5039a704e5f6c74fe39dd734b5623306f83ae4a36 ;;
+    linux-amd64) echo 7482a95771c7ac7adf1b59dd1c471ca11ab54387c35557a209d09a7b363dcda4 ;;
     *) return 1 ;;
   esac
 }
