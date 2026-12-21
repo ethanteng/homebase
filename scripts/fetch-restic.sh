@@ -18,13 +18,13 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 
-restic_version="0.19.1"
+restic_version="0.20.0"
 restic_sha256() {
   case "$1" in
-    darwin-arm64) echo 7be0a144ccc377880f294204aa271d76e4b79554b42a751151d425ce6ebac143 ;;
-    darwin-amd64) echo c38d579622cf602f665234c5a8c315030b6cf70656028fe6dc29a786b60e5f35 ;;
-    linux-arm64) echo a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465 ;;
-    linux-amd64) echo f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c ;;
+    darwin-arm64) echo 0962c515acd9fb6937a658e9d8505200f72a6a0c6a2d334c0290b8002377dfb7 ;;
+    darwin-amd64) echo 21f0070ef2bc6f3da2e33c070628e3e026e5237ba5fcddb1f9e0e8cabdd809d5 ;;
+    linux-arm64) echo 1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef ;;
+    linux-amd64) echo 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 ;;
     *) return 1 ;;
   esac
 }

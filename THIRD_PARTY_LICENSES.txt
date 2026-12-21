@@ -49666,7 +49666,7 @@ Some packages may only be included on certain architectures or operating systems
  - [tailscale.com/tempfork/spf13/cobra](https://pkg.go.dev/tailscale.com/tempfork/spf13/cobra) ([Apache-2.0](https://github.com/tailscale/tailscale/blob/HEAD/tempfork/spf13/cobra/LICENSE.txt))
 
 
-===== Syncthing v2.1.5 MPL-2.0 — https://raw.githubusercontent.com/syncthing/syncthing/v2.1.5/LICENSE =====
+===== Syncthing v2.2.0 MPL-2.0 — https://raw.githubusercontent.com/syncthing/syncthing/v2.2.0/LICENSE =====
 
 Mozilla Public License Version 2.0
 ==================================
@@ -50070,7 +50070,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-===== restic 0.19.1 BSD-2-Clause — https://raw.githubusercontent.com/restic/restic/v0.19.1/LICENSE =====
+===== restic 0.20.0 BSD-2-Clause — https://raw.githubusercontent.com/restic/restic/v0.20.0/LICENSE =====
 
 BSD 2-Clause License
 
