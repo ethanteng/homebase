@@ -9,6 +9,12 @@
 	<!-- Take Photo, in a note. Choosing photos needs no permission: iOS hands over only those picked. -->
 	<key>NSCameraUsageDescription</key>
 	<string>Uncloud adds the photos you take to your notes.</string>
+	<!-- Backing up photos and videos, once somebody turns it on. If they let the app see only some, iOS isn't to ask for more
+	     each time the app opens. -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Uncloud backs up your photos and videos to your own Uncloud.</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<!-- Quick Look's share sheet offers Save Image and Save Video, which crash without this. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Uncloud saves the photos and videos you choose to your photo library.</string>

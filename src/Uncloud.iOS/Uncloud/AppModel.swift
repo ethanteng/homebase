@@ -45,6 +45,8 @@ final class AppModel {
     private(set) var calendar: CalendarModel?
     /// The person's notes and to-dos, which everybody has (docs/notes.md, The iPhone app).
     private(set) var notes: NotesModel?
+    /// The person's camera roll there, which everybody has, on a host that takes photos (docs/ios.md, Backing up photos).
+    private(set) var photos: PhotosModel?
 
     /// What's a favorite in My files, as the lists say and as has been said here since.
     private(set) var stars = FileStars()
@@ -83,6 +85,7 @@ final class AppModel {
         static let mail = "host.mail"
         static let chat = "host.chat"
         static let calendar = "host.calendar"
+        static let photos = "host.photos"
     }
 
     init(tokens: any TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard) {
@@ -111,6 +114,7 @@ final class AppModel {
             if defaults.bool(forKey: Key.mail) { mail = makeMail(for: account, client: client) }
             if defaults.bool(forKey: Key.chat) { chat = makeChat(for: account, client: client) }
             if defaults.bool(forKey: Key.calendar) { calendar = makeCalendar(client: client) }
+            if defaults.bool(forKey: Key.photos) { photos = makePhotos(for: account, client: client) }
             // Reminders are kept current from launch, one iOS starts in the background included.
             PhoneReminders.shared.begin(client)
         } else if let address, phase == .connect {
@@ -189,6 +193,15 @@ final class AppModel {
             } else if !calendarOn {
                 calendar = nil
             }
+            // A host doesn't stop taking photos, unless an older one's put back.
+            let photosOn = state.photos ?? false
+            defaults.set(photosOn, forKey: Key.photos)
+            if photosOn, photos == nil {
+                photos = makePhotos(for: account, client: client)
+            } else if !photosOn {
+                photos?.close()
+                photos = nil
+            }
             // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
             // the address it gives.
             if mailOn {
@@ -262,11 +275,20 @@ final class AppModel {
         }
     }
 
-    /// What the account has typed in notes that isn't saved. Not in Caches, which iOS empties when it needs the room.
-    private func drafts(for account: Account) -> NoteDrafts {
+    private func makePhotos(for account: Account, client: UncloudClient) -> PhotosModel {
+        PhotosModel(client: client, cache: MailCache(root: beside(account, named: "Photos"), mostBytes: 500_000_000), ledger: kept(for: account, named: "Photos")) { [weak self] message in
+            guard let self, self.client?.token == client.token else { return }
+            self.sessionEnded(message)
+        }
+    }
+
+    /// What the account has typed in notes that isn't saved.
+    private func drafts(for account: Account) -> NoteDrafts { NoteDrafts(root: kept(for: account, named: "Notes")) }
+
+    /// A folder of the account's that isn't in Caches, which iOS empties when it needs the room.
+    private func kept(for account: Account, named name: String) -> URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let place = beside(account, named: "Notes").pathComponents.suffix(3)
-        return NoteDrafts(root: place.reduce(support) { $0.appendingPathComponent($1, isDirectory: true) })
+        return beside(account, named: name).pathComponents.suffix(3).reduce(support) { $0.appendingPathComponent($1, isDirectory: true) }
     }
 
     /// A folder in Caches beside the account's files (Name/host/user for Files/host/user).
@@ -299,6 +321,8 @@ final class AppModel {
         end(account, notice: nil)
         // Somebody signing out knows it goes. A session that ends by itself leaves it for when they're back.
         drafts(for: account).removeAll()
+        // And backing photos up is off, for whoever signs in next. The host still knows what it has.
+        PhotoLedger.removeAll(at: kept(for: account, named: "Photos"))
     }
 
     /// Changes the password. The host signs out everywhere else; this iPhone stays signed in.
@@ -351,10 +375,13 @@ final class AppModel {
         if let cache = notes?.cache { Task { await cache.removeAll() } }
         notes?.close()
         notes = nil
+        photos?.close()
+        photos = nil
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.mail)
         defaults.removeObject(forKey: Key.chat)
         defaults.removeObject(forKey: Key.calendar)
+        defaults.removeObject(forKey: Key.photos)
         client = nil
         forgetListings()
         signInNotice = notice

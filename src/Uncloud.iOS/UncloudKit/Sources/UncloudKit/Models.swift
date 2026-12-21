@@ -29,14 +29,17 @@ public struct SessionState: Decodable, Sendable, Equatable {
     public let chat: Bool?
     /// Whether a calendar is turned on for this person under People. Nil from a host from before calendars.
     public let calendar: Bool?
+    /// Whether the host takes photos from a phone. Nil from one from before it did.
+    public let photos: Bool?
 
-    public init(setupNeeded: Bool, hostConfigured: Bool, user: User?, mail: Bool? = nil, chat: Bool? = nil, calendar: Bool? = nil) {
+    public init(setupNeeded: Bool, hostConfigured: Bool, user: User?, mail: Bool? = nil, chat: Bool? = nil, calendar: Bool? = nil, photos: Bool? = nil) {
         self.setupNeeded = setupNeeded
         self.hostConfigured = hostConfigured
         self.user = user
         self.mail = mail
         self.chat = chat
         self.calendar = calendar
+        self.photos = photos
     }
 }
 

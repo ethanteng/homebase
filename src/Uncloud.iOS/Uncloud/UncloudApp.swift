@@ -108,6 +108,13 @@ struct SignedInView: View {
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await model.refreshSession() }
         }
+        // Photos are backed up while the app's open, whatever's on screen.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { model.photos?.becameActive() } else if phase == .background { model.photos?.leftFront() }
+        }
+        .onChange(of: model.photos != nil) { _, here in
+            if here, scenePhase == .active { model.photos?.becameActive() }
+        }
         .task(id: scenePhase == .active) {
             while scenePhase == .active, !Task.isCancelled {
                 await model.notes?.readNew()
