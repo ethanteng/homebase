@@ -31,7 +31,7 @@ rest() {
   # from treating api/ as a module to resolve.
   node --test "api/*.test.js"
   node --test "landing/*.test.cjs"
-  # What CI goes by to build only the apps a change reaches.
+  # What CI goes by to build only the apps a change reaches, and the weekly check for upgrades.
   node --test "scripts/*.test.mjs"
   # The backup service's own tests. Their Postgres is PGlite, which runs inside Node, so they need no
   # database server.

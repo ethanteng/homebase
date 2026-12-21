@@ -1,0 +1,77 @@
+# What GitHub can read for itself: the npm packages of the web app and the backup service, the NuGet
+# packages of the projects in Homebase.slnx, the tunnel's Go modules, and the Actions the workflows use.
+# Every Monday, one pull request per entry for minor and patch releases together, and one for each new
+# major version; a release is only proposed once it's a week old. Security updates come as advisories
+# are published, without waiting, once they're turned on in the repository's settings.
+#
+# What's pinned in scripts (Vaultwarden, Syncthing, restic and Go itself) is for
+# .github/workflows/upgrades.yml. docs/technical.md, "Keeping up with upgrades", says what to do with
+# each, including the one kind of pull request here that can't pass CI on its own: a change to
+# tools/uncloud-tunnel/go.mod fails until scripts/go-notices.sh tunnel has rewritten THIRD_PARTY_TUNNEL.txt.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /src/homebase-web
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /services/backup
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  # The root has Homebase.slnx, and so the projects in it. The tools/*-spike projects aren't in it.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /tools/uncloud-tunnel
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]

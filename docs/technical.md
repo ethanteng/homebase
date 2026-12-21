@@ -1831,6 +1831,39 @@ CI always runs the script, but builds only the apps a change reaches, which `scr
 
 The tests cover filesystem, indexing, and request-boundary behavior; the native macOS folder chooser isn't automatable and still needs a manual pass, as does completing a real Dropbox sign-in.
 
+### Keeping up with upgrades
+
+Nobody has to remember to look. Two things watch what Uncloud is built on:
+
+- **Dependabot** (`.github/dependabot.yml`), for what GitHub can read: the npm packages in `src/homebase-web` and `services/backup`, the NuGet packages of the projects in `Homebase.slnx`, the tunnel's Go modules, and the Actions the workflows use. On Mondays it opens one pull request for each of those with its minor and patch releases together, and one for each new major version, once a release is a week old. Security updates come as soon as an advisory is published.
+- **Upgrades** (`.github/workflows/upgrades.yml`), on Mondays or by hand from **Actions**. It runs `scripts/upgrades.mjs`, which reads the versions pinned in scripts, which Dependabot can't see, each from the file that holds it: Vaultwarden and its web vault (`scripts/build-vaultwarden.sh`), Syncthing (`scripts/fetch-syncthing.sh`), restic (`scripts/fetch-restic.sh`) and the Go release the tunnel is built with (`tools/uncloud-tunnel/go.mod`). It compares each with the newest stable release; for the web vault, that's the one the newest Vaultwarden carries. Then it checks what ships for known vulnerabilities: govulncheck on the tunnel, run with that Go release; `npm audit --omit=dev` on the web app and the backup service; and `dotnet list package --vulnerable --include-transitive` on the C# projects.
+
+Upgrades keeps one issue, **Upgrades waiting**. It lists what's behind, how long that release has been out, which releases since the pin mention security, and what each check found, each with a link. The issue is opened when there's something to do, gets a comment when something new comes up, and is closed when nothing is left. A pin, a release or a check that can't be read is listed in the issue and fails the run, which GitHub emails about, so silence never passes for up to date. None of it runs on pull requests, so a new advisory doesn't stop unrelated work. The same report, without the issue, from here (it needs Go, npm and the .NET SDK; a `GITHUB_TOKEN` lets it ask GitHub more often):
+
+```sh
+node scripts/upgrades.mjs
+```
+
+**How soon.** Security fixes within days: an advisory that affects what ships, or a release whose notes mention security. Read those notes, since not every mention is a fix that matters here. Everything else goes in a monthly round, early in the month: merge Dependabot's pull requests together and move the pins the issue lists. Do them together because every merge to `main` that reaches the app publishes it, and every Mac is then told there's an update. Read the notes of a major version, or of a pin that moves a long way, from end to end. Vaultwarden 1.38.0 dropped a build option, changed 13 tables' migrations and changed how new accounts are encrypted, and Uncloud's tests, which stand in for Vaultwarden, passed regardless.
+
+**Dependabot's pull requests** pass CI on their own, except one that changes the tunnel's `go.mod`. That one fails until its notices are rewritten:
+
+```sh
+gh pr checkout <number>
+./scripts/go-notices.sh tunnel
+git commit -am "Tunnel: notices for the new modules"
+git push
+```
+
+Dependabot stops rebasing a pull request once somebody else has pushed to it. None of its pull requests touch `THIRD_PARTY_INVENTORY.json`, `THIRD_PARTY_NUGET_INVENTORY.json` or `THIRD_PARTY_LICENSES.txt`, which are kept by hand and which CI doesn't check. Bring them up to date with what the round merged, licences included, since a package can change its licence between versions.
+
+**Moving a pin in a script:**
+
+1. Read every release's notes from the pinned version to the new one, for migrations, removed options and changed defaults.
+2. Take the new checksums from the release's own list, after checking that list's signature against the key the script names: Syncthing's `sha256sum.txt.asc`, and restic's `SHA256SUMS.asc` (restic's `LICENSE` from the same tag is pinned too). For Vaultwarden, pin the tag's commit and the web vault that tag's `docker/DockerSettings.yaml` names, with the web vault archive's SHA-256 taken after checking its `.asc`. The vault's own steps are in [`vault.md`](vault.md#updates). Go's release is the `go` line in `tools/uncloud-tunnel/go.mod`, and Go checks its own download.
+3. Rewrite the notices. That's `scripts/go-notices.sh syncthing`, `restic` or `tunnel`, and `tunnel` again after a new Go, whose licence and version its notices carry. For Vaultwarden it's `scripts/cargo-notices.sh vaultwarden`. CI fails until they match.
+4. Try it on real data before it ships, since CI's tests stand in for most of these. For Vaultwarden, use a copy of a real `vault/`: it migrates its database forwards and never back. For Syncthing, a real pair of computers. For restic, a backup and a restore of a real repository. For the tunnel, remote access from outside the house.
+
 ## Landing page
 
 The standalone **Uncloud** messaging page for **uncloud.life** is in [`landing/`](../landing/README.md). Preview it with `npm --prefix src/homebase-web run dev:landing` at **http://127.0.0.1:5174**. Build it with `npm --prefix src/homebase-web run build:landing`; the static output goes to `artifacts/landing/` and contains no file-browser API. The application and its storage paths still use the internal name Homebase.
