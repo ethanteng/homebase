@@ -85,7 +85,7 @@ reviewing for each release.
 
 ## .NET and desktop dependencies
 
-The restored package inventory is THIRD_PARTY_NUGET_INVENTORY.json (45 distinct
+The restored package inventory is THIRD_PARTY_NUGET_INVENTORY.json (47 distinct
 packages across the four application projects). Microsoft.Data.Sqlite, Avalonia,
 QRCoder, BouncyCastle.Cryptography (managed code only, for Ed25519), MailKit and MimeKit.Core
 (the server's mail, © .NET Foundation and Contributors, license expression only),

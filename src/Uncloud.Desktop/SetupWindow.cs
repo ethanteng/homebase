@@ -238,7 +238,7 @@ public sealed class SetupWindow : Window
             ? "Couldn’t find your Uncloud on this network. Enter the address you use to open it in your browser."
             : "Enter the address you use to open Uncloud in your browser.");
 
-        var address = new TextBox { Watermark = "Address, such as https://home.example.ts.net", Text = _controller.Settings.Address };
+        var address = new TextBox { PlaceholderText = "Address, such as https://home.example.ts.net", Text = _controller.Settings.Address };
         var next = new Button { Content = "Next", Background = Accent, Foreground = Brushes.White };
         next.Click += (_, _) =>
         {
@@ -510,9 +510,9 @@ public sealed class SetupWindow : Window
                 "In Uncloud in your browser, open Computers, then Other ways to connect, and choose Get a pairing code.");
         if (problem is not null) Problem(problem);
 
-        var address = new TextBox { Watermark = "Address, such as https://home.example.ts.net" };
-        var code = new TextBox { Watermark = "Pairing code, such as AB12C-DE34F" };
-        var name = new TextBox { Text = DesktopController.ComputerName(), Watermark = "What to call this computer" };
+        var address = new TextBox { PlaceholderText = "Address, such as https://home.example.ts.net" };
+        var code = new TextBox { PlaceholderText = "Pairing code, such as AB12C-DE34F" };
+        var name = new TextBox { Text = DesktopController.ComputerName(), PlaceholderText = "What to call this computer" };
         if (parsed is not null)
         {
             address.Text = parsed.Address.ToString().TrimEnd('/');
@@ -580,7 +580,7 @@ public sealed class SetupWindow : Window
     private void ShowInstallCode()
     {
         Reset("Enter your install code", "It’s in the email you got when you bought Uncloud, from hello@uncloud.life.");
-        var code = new TextBox { Watermark = "Install code, such as K7QM-3XPD-9TWA-HF2R" };
+        var code = new TextBox { PlaceholderText = "Install code, such as K7QM-3XPD-9TWA-HF2R" };
         var next = new Button { Content = "Continue", Background = Accent, Foreground = Brushes.White, IsDefault = true };
         var back = new Button { Content = "Back" };
         back.Click += (_, _) => ShowChoice();

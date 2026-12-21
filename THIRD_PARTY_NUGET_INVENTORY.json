@@ -132,75 +132,87 @@
     "notice_files": []
   },
   {
-    "package": "Avalonia/11.3.22",
+    "package": "Avalonia/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.Angle.Windows.Natives/2.1.25547.20250602",
+    "package": "Avalonia.Angle.Windows.Natives/2.1.27548.20260419",
     "license": "LICENSE",
-    "copyright": "Copyright 2013-2025 \u00a9 The AvaloniaUI Project",
+    "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": [
       "LICENSE"
     ]
   },
   {
-    "package": "Avalonia.BuildServices/11.3.2",
+    "package": "Avalonia.BuildServices/12.0.0",
     "license": "MIT",
-    "copyright": "Copyright 2023-2025 \u00a9 The AvaloniaUI Project",
+    "copyright": "Copyright 2023-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.Desktop/11.3.22",
-    "license": "MIT",
-    "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
-    "notice_files": []
-  },
-  {
-    "package": "Avalonia.FreeDesktop/11.3.22",
+    "package": "Avalonia.Desktop/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.Native/11.3.22",
+    "package": "Avalonia.FreeDesktop/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.Remote.Protocol/11.3.22",
+    "package": "Avalonia.FreeDesktop.AtSpi/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.Skia/11.3.22",
+    "package": "Avalonia.HarfBuzz/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.Themes.Fluent/11.3.22",
+    "package": "Avalonia.Native/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.Win32/11.3.22",
+    "package": "Avalonia.Remote.Protocol/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "Avalonia.X11/11.3.22",
+    "package": "Avalonia.Skia/12.2.1",
     "license": "MIT",
     "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
     "notice_files": []
   },
   {
-    "package": "HarfBuzzSharp/8.3.1.1",
+    "package": "Avalonia.Themes.Fluent/12.2.1",
+    "license": "MIT",
+    "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
+    "notice_files": []
+  },
+  {
+    "package": "Avalonia.Win32/12.2.1",
+    "license": "MIT",
+    "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
+    "notice_files": []
+  },
+  {
+    "package": "Avalonia.X11/12.2.1",
+    "license": "MIT",
+    "copyright": "Copyright 2013-2026 \u00a9 The AvaloniaUI Project",
+    "notice_files": []
+  },
+  {
+    "package": "HarfBuzzSharp/8.3.1.3",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
     "notice_files": [
@@ -208,16 +220,7 @@
     ]
   },
   {
-    "package": "HarfBuzzSharp.NativeAssets.Linux/8.3.1.1",
-    "license": "MIT",
-    "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
-    "notice_files": [
-      "THIRD-PARTY-NOTICES.txt",
-      "LICENSE.txt"
-    ]
-  },
-  {
-    "package": "HarfBuzzSharp.NativeAssets.macOS/8.3.1.1",
+    "package": "HarfBuzzSharp.NativeAssets.Linux/8.3.1.3",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
     "notice_files": [
@@ -226,16 +229,7 @@
     ]
   },
   {
-    "package": "HarfBuzzSharp.NativeAssets.WebAssembly/8.3.1.1",
-    "license": "MIT",
-    "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
-    "notice_files": [
-      "THIRD-PARTY-NOTICES.txt",
-      "LICENSE.txt"
-    ]
-  },
-  {
-    "package": "HarfBuzzSharp.NativeAssets.Win32/8.3.1.1",
+    "package": "HarfBuzzSharp.NativeAssets.macOS/8.3.1.3",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
     "notice_files": [
@@ -244,13 +238,39 @@
     ]
   },
   {
-    "package": "MicroCom.Runtime/0.11.0",
+    "package": "HarfBuzzSharp.NativeAssets.WebAssembly/8.3.1.3",
+    "license": "MIT",
+    "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
+    "notice_files": [
+      "LICENSE.txt",
+      "THIRD-PARTY-NOTICES.txt"
+    ]
+  },
+  {
+    "package": "HarfBuzzSharp.NativeAssets.Win32/8.3.1.3",
+    "license": "MIT",
+    "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
+    "notice_files": [
+      "LICENSE.txt",
+      "THIRD-PARTY-NOTICES.txt"
+    ]
+  },
+  {
+    "package": "MicroCom.Runtime/0.11.7",
     "license": "MIT",
     "copyright": "Copyright 2021 \u00a9 Nikita Tsukanov",
     "notice_files": []
   },
   {
-    "package": "SkiaSharp/2.88.9",
+    "package": "SkiaSharp/3.119.4",
+    "license": "MIT",
+    "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
+    "notice_files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "package": "SkiaSharp.NativeAssets.Linux/3.119.4",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
     "notice_files": [
@@ -259,7 +279,7 @@
     ]
   },
   {
-    "package": "SkiaSharp.NativeAssets.Linux/2.88.9",
+    "package": "SkiaSharp.NativeAssets.macOS/3.119.4",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
     "notice_files": [
@@ -268,7 +288,7 @@
     ]
   },
   {
-    "package": "SkiaSharp.NativeAssets.macOS/2.88.9",
+    "package": "SkiaSharp.NativeAssets.WebAssembly/3.119.4",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
     "notice_files": [
@@ -277,7 +297,7 @@
     ]
   },
   {
-    "package": "SkiaSharp.NativeAssets.WebAssembly/2.88.9",
+    "package": "SkiaSharp.NativeAssets.Win32/3.119.4",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
     "notice_files": [
@@ -286,16 +306,7 @@
     ]
   },
   {
-    "package": "SkiaSharp.NativeAssets.Win32/2.88.9",
-    "license": "MIT",
-    "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
-    "notice_files": [
-      "LICENSE.txt",
-      "THIRD-PARTY-NOTICES.txt"
-    ]
-  },
-  {
-    "package": "Tmds.DBus.Protocol/0.21.3",
+    "package": "Tmds.DBus.Protocol/0.94.1",
     "license": "MIT",
     "copyright": "Tom Deseyn",
     "notice_files": []

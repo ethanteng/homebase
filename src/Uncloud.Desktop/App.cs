@@ -198,7 +198,7 @@ public sealed class App : Application
                 // through everybody's files.
                 menu.Add(new NativeMenuItem("Everyone’s Files Are Private")
                 {
-                    ToggleType = NativeMenuItemToggleType.CheckBox,
+                    ToggleType = MenuItemToggleType.CheckBox,
                     IsChecked = true,
                     IsEnabled = false
                 });
@@ -210,7 +210,7 @@ public sealed class App : Application
                 // Ticked while it does; either way, changing it asks for an administrator's password.
                 var awake = new NativeMenuItem("Keep This Mac Awake")
                 {
-                    ToggleType = NativeMenuItemToggleType.CheckBox,
+                    ToggleType = MenuItemToggleType.CheckBox,
                     IsChecked = _controller.KeepsAwake
                 };
                 awake.Click += (_, _) => ShowSetup(null, SetupStart.KeepAwake);
@@ -227,7 +227,7 @@ public sealed class App : Application
                     // Not ticked until it's done: Uncloud still runs as whoever is signed in here.
                     var keep = new NativeMenuItem("Keep Everyone’s Files Private…")
                     {
-                        ToggleType = NativeMenuItemToggleType.CheckBox,
+                        ToggleType = MenuItemToggleType.CheckBox,
                         IsChecked = false
                     };
                     keep.Click += (_, _) => ShowSetup(null, SetupStart.KeepPrivate);
@@ -235,7 +235,7 @@ public sealed class App : Application
                 }
                 var reach = new NativeMenuItem("Access From Anywhere")
                 {
-                    ToggleType = NativeMenuItemToggleType.CheckBox,
+                    ToggleType = MenuItemToggleType.CheckBox,
                     IsChecked = _controller.ReachFromAnywhere
                 };
                 reach.Click += async (_, _) => await Guard(() =>
@@ -252,7 +252,7 @@ public sealed class App : Application
         var login = LoginItem.ForThisUser(Environment.ProcessPath ?? "Uncloud");
         if (OperatingSystem.IsMacOS())
         {
-            var atLogin = new NativeMenuItem("Open at Login") { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = login.IsEnabled };
+            var atLogin = new NativeMenuItem("Open at Login") { ToggleType = MenuItemToggleType.CheckBox, IsChecked = login.IsEnabled };
             atLogin.Click += (_, _) => { login.Set(!login.IsEnabled); RebuildMenu(); };
             menu.Add(atLogin);
         }
