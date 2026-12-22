@@ -85,10 +85,12 @@ export default function MailRows({
   const shown = rows.getVirtualItems();
   const last = shown.at(-1)?.index ?? -1;
 
-  // The row at the top of the window, and where it was in the list. Rows are placed by the page, not
+  // The row at the top of the window, and where it was in the window. Rows are placed by the page, not
   // the browser, so the browser can't keep somebody's place when mail comes in above it: when it
-  // does, the window moves down with the row, so what's being read stays put.
-  const anchor = useRef<{ id: number; start: number } | null>(null);
+  // does, the window moves down with the row, so what's being read stays put. Rows above it that are
+  // measured as they're drawn move the window themselves, so this goes by where the row is in the
+  // window rather than by how far down the list it went.
+  const anchor = useRef<{ id: number; within: number } | null>(null);
   // On a phone the list is out of sight while a conversation is open, but still laid out, so its rows
   // keep their sizes; the window is the conversation's then, and the list leaves it alone.
   const away = () => !!list.current && window.getComputedStyle(list.current).visibility === "hidden";
@@ -99,7 +101,7 @@ export default function MailRows({
     }
     const below = window.scrollY + HEADER;
     const row = rows.getVirtualItems().find((each) => each.end > below);
-    anchor.current = row && items[row.index] ? { id: items[row.index].id, start: row.start } : null;
+    anchor.current = row && items[row.index] ? { id: items[row.index].id, within: row.start - window.scrollY } : null;
   };
   const rememberRef = useRef(remember);
   rememberRef.current = remember;
@@ -116,9 +118,13 @@ export default function MailRows({
   useLayoutEffect(() => {
     const before = anchor.current;
     if (drawn.current !== items && before && window.scrollY > top) {
+      // The rows drawn are measured afresh, as the ones just drawn may only now have been measured.
       const index = items.findIndex((item) => item.id === before.id);
-      const now = index >= 0 ? rows.measurementsCache[index]?.start : undefined;
-      if (now !== undefined && now !== before.start) window.scrollBy(0, now - before.start);
+      const now =
+        rows.getVirtualItems().find((each) => each.key === before.id)?.start ??
+        (index >= 0 ? rows.measurementsCache[index]?.start : undefined);
+      const by = now === undefined ? 0 : now - window.scrollY - before.within;
+      if (by !== 0) window.scrollBy(0, by);
     }
     drawn.current = items;
     remember();

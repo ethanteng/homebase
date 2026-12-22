@@ -36,7 +36,7 @@ jobs:
           node-version: '22'
 
       # The script runs govulncheck with the Go release go.mod pins, which this installs.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: tools/uncloud-tunnel/go.mod
           cache-dependency-path: tools/uncloud-tunnel/go.sum

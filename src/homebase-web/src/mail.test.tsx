@@ -664,8 +664,10 @@ describe("Mail", () => {
       summary(30 - at, `Number ${30 - at}`, { latest: new Date(Date.UTC(2026, 10, 30 - at)).toISOString() }),
     );
     // A window scrolled down the list, and rows a hundred pixels tall: what a browser would lay out.
+    // The window moves when it's told to, by the list or by what places its rows.
+    let y = 1500;
     const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
-    Object.defineProperty(window, "scrollY", { configurable: true, value: 1500 });
+    Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
     const rect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
       if (this.matches("ul.mail-rows")) return new DOMRect(0, 200 - window.scrollY, 400, 3000);
@@ -678,19 +680,31 @@ describe("Mail", () => {
         return this.matches("ul.mail-rows > li") ? 100 : 0;
       },
     });
-    const moved = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
-    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const moved = vi.spyOn(window, "scrollBy").mockImplementation(((_: number, by: number) => {
+      y += by;
+    }) as typeof window.scrollBy);
+    vi.spyOn(window, "scrollTo").mockImplementation(((to: ScrollToOptions | number, top?: number) => {
+      y = typeof to === "number" ? top! : (to.top ?? y);
+    }) as typeof window.scrollTo);
     try {
       await show();
       const list = screen.getByRole("region", { name: "Conversations" });
+      // Where a row is in the window: the list starts 200px down the page, and places each row in it.
+      const inWindow = (subject: string) => {
+        const row = within(list).getByText(subject).closest("li")!;
+        return 200 - y + Number.parseFloat(/translateY\((-?[\d.]+)px\)/.exec(row.style.transform)![1]);
+      };
       await within(list).findByText("Number 20");
       await waitFor(() => expect(answerChanges).not.toBeNull());
+      const reading = inWindow("Number 15");
+      moved.mockClear();
       inbox = [summary(31, "Just arrived", { latest: "2026-12-04T09:00:00.000Z" }), ...inbox];
       await act(async () => {
         answerChanges!({ cursor: 9, conversations: [31], many: false, reset: false });
       });
-      // The new row, as tall as a row is thought to be until it's drawn, is above what's being read.
-      await waitFor(() => expect(moved).toHaveBeenCalledWith(0, 96));
+      // The new row is above what's being read, which stays where it was in the window.
+      await waitFor(() => expect(moved).toHaveBeenCalled());
+      expect(inWindow("Number 15")).toBe(reading);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = rect;
       Object.defineProperty(HTMLElement.prototype, "offsetHeight", height);
