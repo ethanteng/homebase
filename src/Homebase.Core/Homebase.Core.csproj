@@ -5,15 +5,15 @@
   <ItemGroup>
     <!-- Ed25519, which .NET lacks: the key Syncthing 2 makes for each computer, which signs its release. -->
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
-    <PackageReference Include="HtmlSanitizer" Version="11.0.75" />
+    <PackageReference Include="HtmlSanitizer" Version="11.0.88" />
     <!-- Calendar (docs/calendar.md): reading iCalendar and working out repeats, MIT; and time zones by their IANA
          names, the same on every host, Apache 2.0. -->
     <PackageReference Include="Ical.Net" Version="5.2.4" />
     <!-- Mail (docs/mail.md): IMAP and SMTP, and reading messages. MailKit brings MimeKit.Core; both MIT. -->
-    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="Markdig" Version="1.8.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageReference Include="NodaTime" Version="3.3.7" />
   </ItemGroup>
 </Project>
