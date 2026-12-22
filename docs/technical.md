@@ -1834,16 +1834,16 @@ The tests cover filesystem, indexing, and request-boundary behavior; the native 
 
 ### When GitHub has no Macs
 
-GitHub's Macs are free for a public repository, but sometimes it has none to give. With the `MAC_FALLBACK` repository variable set, a re-run on `main` sends its Mac jobs to [Namespace](https://namespace.so) instead, which charges by the minute. The first attempt always asks GitHub, so nothing is paid for until GitHub has failed, and only the jobs being re-run are. Any re-run on `main` counts, including one started by hand after a job failed. Pull requests stay with GitHub.
+GitHub's Macs are free for a public repository, but sometimes it has none to give. With the `MAC_FALLBACK` repository variable set, a re-run on `main` sends its Mac jobs to [Namespace](https://namespace.so) instead, which charges by the minute. On `main` the first attempt asks GitHub, and only the jobs being re-run use the paid Macs. Any re-run on `main` counts, including one started by hand after a job failed. Pull requests use GitHub unless they have the `namespace` label and the variable is set.
 
 To set it up:
 
-1. Make a Namespace account and install its GitHub app on this repository only.
-2. Under **Settings → Secrets and variables → Actions → Variables**, set `MAC_FALLBACK` to a [Namespace machine label](https://namespace.so/docs/reference/github-actions/runner-configuration), such as `nscloud-macos-tahoe-arm64-6x14`: the same macOS as `macos-latest`, with six cores.
-3. Under **Settings → Actions → General**, require approval for all external contributors. A pull request from a fork can change the workflow to ask for a Namespace Mac itself.
+1. Under **Settings → Actions → General**, select **Require approval for all external contributors** and save before installing the Namespace app. Review fork workflow changes before approving a run, since a pull request from a fork can change the workflow to ask for a Namespace Mac itself.
+2. Make a Namespace account and install its GitHub app on this repository only.
+3. Under **Settings → Secrets and variables → Actions → Variables**, set `MAC_FALLBACK` to a [Namespace machine label](https://namespace.so/docs/reference/github-actions/runner-configuration), such as `nscloud-macos-tahoe-arm64-6x14`: the same macOS as `macos-latest`, with six cores.
 4. Try it: put the `namespace` label on a pull request that builds both apps, then close and reopen it. Its Mac jobs run at Namespace, without any signing keys. Take the label off afterwards.
 
-To stop, delete the variable. A job already waiting for a Mac at Namespace has to be cancelled by hand. Re-runs on `main` sign and notarize the Mac app and send the iPhone app to TestFlight, so the keys for those are used on Namespace's machines.
+To turn off the fallback and labelled pull request runs at Namespace, delete the variable. To stop all paid runner use, also remove the Namespace GitHub app's access to this repository, since workflows can ask for its runners directly. Cancel any Namespace jobs already queued or running by hand. Re-runs on `main` sign and notarize the Mac app and send the iPhone app to TestFlight, so the keys for those are used on Namespace's machines.
 
 ### Keeping up with upgrades
 
