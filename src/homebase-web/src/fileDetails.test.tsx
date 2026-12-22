@@ -61,6 +61,18 @@ async function open() {
   await screen.findByText("Page 001.md");
 }
 
+// jsdom's window is 1024px wide, and jsdom applies media queries, so the stylesheet lays the page out
+// as it would a narrow window. Taking out the rules for windows up to 1150px wide, which jsdom can't
+// be made wider than, leaves what a wider window gets.
+function widen() {
+  const rules = sheet.sheet!;
+  for (let index = rules.cssRules.length - 1; index >= 0; index--) {
+    const rule = rules.cssRules[index];
+    const widest = rule instanceof CSSMediaRule && /^\(max-width: (\d+)px\)$/.exec(rule.media.mediaText);
+    if (widest && Number(widest[1]) >= window.innerWidth) rules.deleteRule(index);
+  }
+}
+
 // By its label, not its role: that would have jsdom work out, from the whole stylesheet, whether every
 // button in the list can be seen, which takes longer than everything else here.
 const detailsButton = (name: string) => screen.getByLabelText(`Details for ${name}`, { selector: "button" });
@@ -82,25 +94,31 @@ describe("a file's details beside a long list", () => {
       expect(within(details).getByRole("button", { name: action })).toBeInTheDocument();
     expect(within(details).getByRole("link", { name: "Download file" })).toBeInTheDocument();
 
-    // Held in the window under the header rather than left at the top of the page, and no taller
-    // than the window, so the buttons at its foot can still be scrolled to.
-    const style = getComputedStyle(details);
-    expect(style.position).toBe("sticky");
-    expect(style.top).toBe("88px");
-    expect(style.overflowY).toBe("auto");
-    expect(style.maxHeight).toMatch(/^calc\(100d?vh - 108px\)$/);
-
-    // A narrower window puts the details under the list, and holds them at the foot of the window
-    // instead, over the rows there. jsdom applies no media queries, so this reads the rule itself.
-    const narrow = [...sheet.sheet!.cssRules]
+    // A narrow window, as jsdom's is, puts the details under the list, and holds them at the foot of
+    // the window, over the rows there.
+    const narrow = getComputedStyle(details);
+    expect(narrow.position).toBe("sticky");
+    expect(narrow.top).toBe("auto");
+    expect(narrow.bottom).toBe("12px");
+    expect(narrow.overflowY).toBe("auto");
+    // Short enough that the header and one row still fit above the sheet, in the window that's left
+    // once a phone's toolbars are in.
+    expect(narrow.maxHeight).toBe(`${window.innerHeight - 160}px`);
+    const sheetRule = [...sheet.sheet!.cssRules]
       .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule)
       .filter((rule) => rule.media.mediaText === "(max-width: 1150px)")
       .flatMap((rule) => [...rule.cssRules])
       .find((rule): rule is CSSStyleRule => (rule as CSSStyleRule).selectorText === ".details-panel");
-    expect(narrow?.style.top).toBe("auto");
-    expect(narrow?.style.bottom).toBe("12px");
-    // Short enough that the header and one row still fit above the sheet.
-    expect(narrow?.style.maxHeight).toBe("calc(100dvh - 160px)");
+    expect(sheetRule?.style.maxHeight).toBe("calc(100dvh - 160px)");
+
+    // A wide window holds them under the header rather than leaving them at the top of the page, no
+    // taller than the window, so the buttons at their foot can still be scrolled to.
+    widen();
+    const style = getComputedStyle(details);
+    expect(style.position).toBe("sticky");
+    expect(style.top).toBe("88px");
+    expect(style.overflowY).toBe("auto");
+    expect(style.maxHeight).toBe(`${window.innerHeight - 108}px`);
   });
 
   it("start each file's details from the top, rather than where the last one's were left", async () => {
@@ -179,6 +197,7 @@ describe("a file's details beside a long list", () => {
   });
 
   it("scrolls the page until a tall panel beside the list fits in the window", async () => {
+    widen();
     await open();
     const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     const previousHeight = window.innerHeight;
