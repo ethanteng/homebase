@@ -32,8 +32,9 @@ function useLinc<T>(facts: HomeFacts, linc: string | null, read: (id: string, si
 }
 
 /** What it's called, once there's another it could be mistaken for. */
-const calledOf = (facts: HomeFacts, linc: string | null) =>
-  facts.lincs.length > 1 ? (facts.lincs.find((each) => each.id === linc)?.name ?? null) : null;
+const calledOf = (facts: HomeFacts, linc: string | null, answer: LincAnswer<unknown> | null) =>
+  answer?.called !== undefined ? answer.called
+    : facts.lincs.length > 1 ? (facts.lincs.find((each) => each.id === linc)?.name ?? null) : null;
 
 const useCovered = (userId: string) => useSyncExternalStore(subscribeCovered, () => isCovered(userId));
 
@@ -127,7 +128,7 @@ const Amount = ({ amount, currency, covered, ...how }: { amount: number | null; 
 
 function NetWorth({ size, facts, linc, onChooseLinc, heading }: WidgetProps & { heading: string }) {
   const { answer, failed } = useLinc(facts, linc, readLinc);
-  const called = calledOf(facts, linc);
+  const called = calledOf(facts, linc, answer);
   const covered = useCovered(facts.userId);
   const other = instead(answer, failed, "No accounts in Ask Linc yet", onChooseLinc);
   const said = answer?.said;
@@ -232,7 +233,7 @@ export function AccountsWidget({ size, facts, linc, onChooseLinc }: WidgetProps)
   const nothing = "No accounts in Ask Linc yet";
   return (
     <MoneyList
-      size={size} userId={facts.userId} name="Accounts" called={calledOf(facts, linc)}
+      size={size} userId={facts.userId} name="Accounts" called={calledOf(facts, linc, answer)}
       note={count > shown.length ? `${count - shown.length} more` : null}
       status={status}
       other={instead(answer, failed, nothing, onChooseLinc) ?? (accounts.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
@@ -265,7 +266,7 @@ export function TransactionsWidget({ size, facts, linc, onChooseLinc }: WidgetPr
   const status = note ? null : [cached, ...about].filter(Boolean).join(" · ") || null;
   return (
     <MoneyList
-      size={size} userId={facts.userId} name="Transactions" called={calledOf(facts, linc)}
+      size={size} userId={facts.userId} name="Transactions" called={calledOf(facts, linc, answer)}
       note={note}
       status={status}
       other={instead(answer, failed, nothing, onChooseLinc) ?? (transactions.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}

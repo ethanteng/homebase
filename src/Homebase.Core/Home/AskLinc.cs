@@ -71,7 +71,8 @@ public sealed record LincTransaction(string Id, string Day, string? Name, double
 /// <summary>One of the Ask Lincs somebody has connected, by what they call it.</summary>
 public sealed record LincConnection(string Id, string Name);
 
-public sealed record LincAnswer<T>(string State, T? Said = null, DateTimeOffset? CachedAt = null) where T : class;
+/// <param name="Called">The account's name when there are several, captured with the key used for the answer.</param>
+public sealed record LincAnswer<T>(string State, T? Said = null, DateTimeOffset? CachedAt = null, string? Called = null) where T : class;
 
 /// <summary>
 /// Somebody's money, from their own Ask Linc accounts (docs/home.md, Ask Linc). They give this Uncloud a key to each that can only
@@ -227,15 +228,21 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
         }
     }
 
-    public Task<LincAnswer<LincSummary>> SummaryAsync(string userId, string id, CancellationToken cancellationToken) =>
-        Of(userId, id) is { } kept ? SayAsync(kept.Summary, () => SummaryAsync(kept.Key), cancellationToken) : Task.FromResult(new LincAnswer<LincSummary>(LincState.Unset));
+    public async Task<LincAnswer<LincSummary>> SummaryAsync(string userId, string id, CancellationToken cancellationToken)
+    {
+        var (kept, called) = Of(userId, id);
+        return kept is null ? new LincAnswer<LincSummary>(LincState.Unset, Called: called)
+            : (await SayAsync(kept.Summary, () => SummaryAsync(kept.Key), cancellationToken)) with { Called = called };
+    }
 
-    public Task<LincAnswer<LincTransactions>> TransactionsAsync(string userId, string id, CancellationToken cancellationToken) =>
-        Of(userId, id) is { } kept ? SayAsync(kept.Transactions, () => TransactionsAsync(kept.Key), cancellationToken) : Task.FromResult(new LincAnswer<LincTransactions>(LincState.Unset));
+    public async Task<LincAnswer<LincTransactions>> TransactionsAsync(string userId, string id, CancellationToken cancellationToken)
+    {
+        var (kept, called) = Of(userId, id);
+        return kept is null ? new LincAnswer<LincTransactions>(LincState.Unset, Called: called)
+            : (await SayAsync(kept.Transactions, () => TransactionsAsync(kept.Key), cancellationToken)) with { Called = called };
+    }
 
     private static string Provider(string id) => id == First ? ProviderName : $"{ProviderName}:{id}";
-
-    private bool Has(string userId, string id) => connectors.LoadSecret(userId, Provider(id)) is not null;
 
     private static LibraryException Gone() => new("That Ask Linc account isn’t connected any more.", "not_found");
 
@@ -272,17 +279,19 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
         return kept;
     }
 
-    private Kept? Of(string userId, string id)
+    private (Kept? Kept, string? Called) Of(string userId, string id)
     {
-        // Nothing's kept in memory for one that isn't connected, whatever's asked for.
-        if (!Has(userId, id)) return null;
         lock (_changing)
         {
-            if (connectors.LoadSecret(userId, Provider(id)) is not { } key) return null;
+            // Capture the name and the key together. A change while Ask Linc is answering cannot relabel its old data.
+            var connections = Connections(userId);
+            var current = connections.FirstOrDefault(each => each.Id == id);
+            var called = connections.Count > 1 ? current?.Name : null;
+            if (current is null || connectors.LoadSecret(userId, Provider(id)) is not { } key) return (null, called);
             var connection = _connections.GetOrAdd((userId, id), _ => new Connection());
             if (connection.Kept?.Key != key)
                 connection.Kept = new Kept(key);
-            return connection.Kept;
+            return (connection.Kept, called);
         }
     }
 

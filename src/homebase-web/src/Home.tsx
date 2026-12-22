@@ -12,6 +12,7 @@ import { GAP, moveTo, pixels, place, ROW, styles, usual, WIDE } from "./homeLayo
 import { WIDGETS } from "./HomeWidgets";
 import type { HomeFacts } from "./HomeWidgets";
 import { useGridDrag } from "./useGridDrag";
+import { MINUTE } from "./homeRead";
 
 const SIZES: readonly [WidgetSize, string, string][] = [
   ["small", "S", "Small"],
@@ -38,11 +39,17 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
   const [home, setHome] = useState<HomeState | null>(null);
   const [failed, setFailed] = useState("");
   const [tries, setTries] = useState(0);
+  const readingLincs = useRef<AbortController | null>(null);
+  const onLinc = useCallback((connections: LincConnection[]) => {
+    // A read started before this local change may still be on its way back.
+    readingLincs.current?.abort();
+    setHome((current) => current && { ...current, linc: { connections } });
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     // The read may start before the last save commits and finish after it. Keep that arrangement either way.
     const draft = homeDraft(given.userId);
-    void readHome(controller.signal).then(
+    void readHome(controller.signal, given.userId).then(
       (state) => {
         if (controller.signal.aborted) return;
         const latest = homeDraft(given.userId) ?? draft;
@@ -57,6 +64,34 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
     );
     return () => controller.abort();
   }, [tries, onSignedOut, given.userId]);
+
+  // Layout edits are kept locally, but the connection chooser needs changes made in other tabs as well.
+  const opened = home !== null;
+  useEffect(() => {
+    if (!opened) return;
+    const refresh = async () => {
+      if (document.hidden) return;
+      readingLincs.current?.abort();
+      const controller = new AbortController();
+      readingLincs.current = controller;
+      try {
+        const state = await readHome(controller.signal, given.userId);
+        if (!controller.signal.aborted)
+          setHome((current) => current && { ...current, linc: state.linc });
+      } catch (failure) {
+        if (!controller.signal.aborted && failure instanceof SignedOutError) onSignedOut();
+        // Keep the last known list if a refresh fails, and try again when Home is looked at.
+      }
+    };
+    const timer = window.setInterval(() => void refresh(), 10 * MINUTE);
+    const back = () => void refresh();
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      readingLincs.current?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [opened, given.userId, onSignedOut]);
 
   if (!home)
     return failed ? (
@@ -83,7 +118,7 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
       }}
       facts={given}
       onWeather={(weather) => setHome((current) => current && { ...current, weather })}
-      onLinc={(connections) => setHome((current) => current && { ...current, linc: { connections } })}
+      onLinc={onLinc}
     />
   );
 }
@@ -355,9 +390,10 @@ function Widgets({
             change(items.map((each) =>
               each.id === asking.id || (isLinc(each) && !lincs.some(({ id }) => id === each.linc)) ? { ...each, linc } : each));
           }}
-          onChanged={(connections, read) => {
+          onChanged={(connections) => {
             onLinc(connections);
-            if (read) setLincChanged((times) => times + 1);
+            // A rename changes the heading that belongs to the answer even when the key stays the same.
+            setLincChanged((times) => times + 1);
           }}
           onClose={() => setConnecting(null)}
           onSignedOut={onSignedOut}

@@ -64,8 +64,8 @@ export function newId(kind: string, others: readonly { id: string }[]): string {
 }
 
 /** What's there to begin with stands for whatever isn't said, so a host that says less doesn't take the page with it. */
-export async function readHome(signal?: AbortSignal): Promise<HomeState> {
-  const { widgets, weather, linc } = await api<{ widgets?: Omit<PlacedWidget, "id">[] | null; weather?: HomeWeather; linc?: { connections?: LincConnection[] } }>("/home", { signal });
+export async function readHome(signal?: AbortSignal, account?: string): Promise<HomeState> {
+  const { widgets, weather, linc } = await api<{ widgets?: Omit<PlacedWidget, "id">[] | null; weather?: HomeWeather; linc?: { connections?: LincConnection[] } }>("/home", { signal, headers: account ? { "X-Homebase-User": account } : undefined });
   const known: PlacedWidget[] = [];
   for (const { kind, size, place, linc } of widgets ?? []) known.push({ id: newId(kind, known), kind, size, place: place ?? null, linc: linc ?? null });
   return { widgets: widgets ? known : null, weather: weather ?? { available: false, fahrenheit: null }, linc: { connections: linc?.connections ?? [] } };

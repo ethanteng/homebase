@@ -425,6 +425,31 @@ public sealed class AskLincTests : IDisposable
     }
 
     [Fact]
+    public async Task An_answer_keeps_the_name_of_the_key_it_was_read_with()
+    {
+        using var linc = Alone();
+        await linc.ChangeAsync("u", First, null, "Personal", default);
+        await linc.AddAsync("u", Other, "Business", default);
+        const string replacement = "linc_replacementkey";
+        _linc.Keys.Add(replacement);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _linc.Before = (path, key) =>
+        {
+            if (key != Good || path != "/api/v1/summary") return Task.CompletedTask;
+            started.SetResult();
+            return release.Task;
+        };
+        var pending = linc.SummaryAsync("u", First, default);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try { await linc.ChangeAsync("u", First, replacement, "Savings", default); }
+        finally { release.SetResult(); }
+        Assert.Equal("Personal", (await pending).Called);
+        Assert.Equal("Savings", (await linc.SummaryAsync("u", First, default)).Called);
+        Assert.Equal("Savings", (await linc.TransactionsAsync("u", First, default)).Called);
+    }
+
+    [Fact]
     public async Task Another_key_starts_again()
     {
         await using var app = Host();

@@ -103,9 +103,11 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     if (method === "PUT") home.linc.connections = connections.map((each) => (each.id === id && name ? { id, name } : each));
     if (method === "DELETE") home.linc.connections = connections.filter((each) => each.id !== id);
     if (method !== "GET") return json(home.linc);
-    if (!connections.some((each) => each.id === id)) return json({ state: "unset", said: null });
-    if (others[id]) return json({ state: "ready", said: others[id] });
-    return json(path.endsWith("/transactions") ? { state: "ready", said: { old: null, missing: false, transactions: BOUGHT } } : (linc ?? { state: "ready", said: WORTH }));
+    const connection = connections.find((each) => each.id === id);
+    const called = connections.length > 1 ? connection?.name ?? null : null;
+    if (!connection) return json({ state: "unset", said: null, called });
+    if (others[id]) return json({ state: "ready", said: others[id], called });
+    return json({ called, ...(path.endsWith("/transactions") ? { state: "ready", said: { old: null, missing: false, transactions: BOUGHT } } : (linc ?? { state: "ready", said: WORTH })) });
   }
   if (path.startsWith("/home/weather")) {
     if (method !== "PUT") return json({ ...FORECAST, temperature: path.endsWith("=8") ? 5 : 20 });
@@ -602,7 +604,7 @@ describe("Ask Linc", () => {
     fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "Shop" } });
     fireEvent.click(sheet.getByRole("button", { name: "Save" }));
     expect(await widgets().findAllByText("Shop")).toHaveLength(2);
-    expect(sent.at(-1)).toMatchObject({ method: "PUT", path: "/home/linc/b2", body: { key: "", name: "Shop" } });
+    expect(sent.filter((each) => each.method === "PUT" && each.path === "/home/linc/b2").at(-1)).toMatchObject({ body: { key: "", name: "Shop" } });
 
     fireEvent.click(await sheet.findByRole("button", { name: "Change Shop" }));
     fireEvent.click(sheet.getByRole("button", { name: "Disconnect" }));
@@ -614,6 +616,28 @@ describe("Ask Linc", () => {
     fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_good" } });
     fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(kept()).toEqual(["linc-net-worth medium p1", "linc-accounts large n2", "linc-net-worth small n2"]));
+  });
+
+  it("labels refreshed money with its own account even while the chooser is refreshing", async () => {
+    home.linc.connections = [PERSONAL, BUSINESS];
+    home.widgets = [on("linc-net-worth", "medium")];
+    await open();
+    await widgets().findByRole("heading", { name: "Net worth Personal" });
+    expect(await card("Net worth Personal").findByText("$412,860")).toBeInTheDocument();
+    // Another tab changed both the name and the key. Let its financial data arrive before the list of accounts.
+    home.linc.connections = [{ ...PERSONAL, name: "Savings" }, BUSINESS];
+    others.p1 = { ...WORTH, netWorth: 90210 };
+    let reply: ((response: Response) => void) | undefined;
+    refuse = (method, path) => method === "GET" && path === "/home"
+      ? new Promise<Response>((resolve) => { reply = resolve; }) : null;
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await widgets().findByRole("heading", { name: "Net worth Savings" })).toBeInTheDocument();
+    expect(card("Net worth Savings").getByText("$90,210")).toBeInTheDocument();
+    expect(widgets().queryByRole("heading", { name: "Net worth Personal" })).toBeNull();
+    await act(async () => reply!(json(home)));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Net worth, Savings" }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Savings" })).toBeInTheDocument();
   });
 
   it("does not revert a newer name when replacing only a key", async () => {

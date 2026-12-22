@@ -62,6 +62,8 @@ export interface LincAnswer<T> {
   said: T | null;
   /** The last successful read, when the most recent refresh failed. */
   cachedAt?: string | null;
+  /** The name that goes with this answer, when there is more than one connection. */
+  called?: string | null;
 }
 
 // Asked for as whoever's page it is, for the host to refuse if somebody else is signed in by then.

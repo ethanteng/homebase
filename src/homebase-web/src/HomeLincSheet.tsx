@@ -25,8 +25,8 @@ export default function HomeLincSheet({
   onChoose: (id: string) => void;
   /** One that's just been connected, among all of them. */
   onAdded: (id: string, connections: LincConnection[]) => void;
-  /** The rest of what can change, and whether there's something else to read for it. */
-  onChanged: (connections: LincConnection[], read: boolean) => void;
+  /** The connections after a rename, a key change, or a disconnect. */
+  onChanged: (connections: LincConnection[]) => void;
   onClose: () => void;
   onSignedOut: () => void;
 }) {
@@ -87,8 +87,8 @@ export default function HomeLincSheet({
           onAdded(id, all);
           onClose();
         }}
-        onChanged={(all, read) => {
-          onChanged(all, read);
+        onChanged={(all) => {
+          onChanged(all);
           back(all.length);
         }}
         onBack={() => back(connections.length)}
@@ -121,7 +121,7 @@ function KeyForm({
   busy: boolean;
   onBusy: (busy: boolean) => void;
   onAdded: (id: string, connections: LincConnection[]) => void;
-  onChanged: (connections: LincConnection[], read: boolean) => void;
+  onChanged: (connections: LincConnection[]) => void;
   onBack: () => void;
   onSignedOut: () => void;
 }) {
@@ -150,7 +150,7 @@ function KeyForm({
     if (connection) {
       // A key-only edit must not send the name from when the form was opened.
       const renamed = name.trim() === connection.name ? "" : name.trim();
-      onChanged((await changeLinc(connection.id, pasted, renamed)).connections, pasted !== "");
+      onChanged((await changeLinc(connection.id, pasted, renamed)).connections);
     } else {
       if (adding.current?.key !== pasted) adding.current = { key: pasted, id: newId() };
       const { added, connections } = await addLinc(pasted, name.trim(), adding.current.id);
@@ -189,7 +189,7 @@ function KeyForm({
         {connection && (
           <button
             type="button" className="button secondary" disabled={busy}
-            onClick={() => void attempt(async () => onChanged((await disconnectLinc(connection.id)).connections, true))}
+            onClick={() => void attempt(async () => onChanged((await disconnectLinc(connection.id)).connections))}
           >
             Disconnect
           </button>
