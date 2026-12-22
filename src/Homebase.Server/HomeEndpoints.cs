@@ -36,7 +36,7 @@ internal static class HomeEndpoints
 
         app.MapPost("/api/home/linc", async (ConnectAskLinc request, CurrentUser user, AskLincService linc, CancellationToken cancellationToken) =>
         {
-            var added = await linc.AddAsync(user.Id, request.Key, request.Name, cancellationToken);
+            var added = await linc.AddAsync(user.Id, request.Key, request.Name, cancellationToken, request.ConnectionId);
             return Results.Ok(new { added = added.Id, connections = linc.Connections(user.Id) });
         });
 
@@ -101,4 +101,5 @@ public sealed record ReadWeatherIn(bool? Fahrenheit = null);
 
 /// <param name="Key">One that Ask Linc made for them, which can only read.</param>
 /// <param name="Name">What to call it here.</param>
-public sealed record ConnectAskLinc(string? Key = null, string? Name = null);
+/// <param name="ConnectionId">An id chosen by the browser for a new connection, kept the same on retries.</param>
+public sealed record ConnectAskLinc(string? Key = null, string? Name = null, string? ConnectionId = null);

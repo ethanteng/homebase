@@ -261,6 +261,30 @@ public sealed class AskLincTests : IDisposable
     }
 
     [Fact]
+    public async Task Retrying_a_connection_returns_its_saved_id_without_asking_the_provider_again()
+    {
+        await using var app = Host();
+        var owner = await app.SignUpAsync();
+        var connectionId = Guid.NewGuid().ToString("N");
+        var request = new { key = Good, name = "Personal", connectionId };
+        var first = await owner.PostAsJsonAsync("/api/home/linc", request);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(connectionId, (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("added").GetString());
+        // The host saved the key, but the browser didn't receive the result and Ask Linc went offline.
+        var asked = _linc.Asked.Count;
+        _linc.Instead = _ => (HttpStatusCode.BadGateway, "<html>");
+        var replay = await owner.PostAsJsonAsync("/api/home/linc", request);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(connectionId, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("added").GetString());
+        Assert.Equal(asked, _linc.Asked.Count);
+        Assert.Equal(["Personal"], await NamesAsync(owner));
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync("/api/home/linc", new { key = Other, connectionId })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/home/linc", new { key = Good, connectionId = "first" })).StatusCode);
+        _linc.Instead = null;
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/home/linc", new { key = Good, connectionId = Guid.NewGuid().ToString("N") })).StatusCode);
+    }
+
+    [Fact]
     public async Task Connections_with_unreadable_secrets_can_be_replaced_or_removed()
     {
         await using var app = Host();

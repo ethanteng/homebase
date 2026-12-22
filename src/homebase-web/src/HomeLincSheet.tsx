@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { Check, Pencil, Plus } from "lucide-react";
 import { SignedOutError } from "./api";
+import { newId } from "./ids";
 import { addLinc, changeLinc, disconnectLinc } from "./lincApi";
 import type { LincConnection } from "./lincApi";
 import Sheet from "./Sheet";
@@ -128,6 +129,8 @@ function KeyForm({
   const [name, setName] = useState(connection?.name ?? "");
   const [key, setKey] = useState("");
   const [problem, setProblem] = useState("");
+  // Keep the same creation id if a response goes missing and the key is submitted again.
+  const adding = useRef<{ key: string; id: string } | null>(null);
   const attempt = async (what: () => Promise<void>) => {
     onBusy(true);
     setProblem("");
@@ -149,7 +152,8 @@ function KeyForm({
       const renamed = name.trim() === connection.name ? "" : name.trim();
       onChanged((await changeLinc(connection.id, pasted, renamed)).connections, pasted !== "");
     } else {
-      const { added, connections } = await addLinc(pasted, name.trim());
+      if (adding.current?.key !== pasted) adding.current = { key: pasted, id: newId() };
+      const { added, connections } = await addLinc(pasted, name.trim(), adding.current.id);
       onAdded(added, connections);
     }
   });

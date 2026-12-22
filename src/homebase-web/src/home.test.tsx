@@ -530,6 +530,34 @@ describe("Ask Linc", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("reuses the creation id when the connection response goes missing", async () => {
+    home.widgets = [on("linc-net-worth", "small")];
+    await open();
+    fireEvent.click(await widgets().findByRole("button", { name: "Connect" }));
+    const sheet = within(screen.getByRole("dialog"));
+    let requestId: string | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/home/linc" && init?.method === "POST") {
+        const { connectionId } = JSON.parse(init.body as string);
+        if (!requestId) {
+          requestId = connectionId;
+          await serve(input, init);
+          throw new Error("Response lost");
+        }
+        expect(connectionId).toBe(requestId);
+        return json({ added: home.linc.connections[0].id, connections: home.linc.connections });
+      }
+      return serve(input, init);
+    });
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_good" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    expect(await sheet.findByText("Response lost")).toBeInTheDocument();
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(kept()).toEqual(["linc-net-worth small n1"]));
+    expect(home.linc.connections).toHaveLength(1);
+  });
+
   it("can be for one of several, each with its own name and key", async () => {
     home.linc.connections = [PERSONAL];
     home.widgets = [on("linc-net-worth", "medium")];

@@ -73,8 +73,8 @@ interface Connections {
   connections: LincConnection[];
 }
 
-export const addLinc = (key: string, name: string) =>
-  ownApi<Connections & { added: string }>("/home/linc", { method: "POST", body: JSON.stringify({ key, name }) });
+export const addLinc = (key: string, name: string, connectionId: string) =>
+  ownApi<Connections & { added: string }>("/home/linc", { method: "POST", body: JSON.stringify({ key, name, connectionId }) });
 /** Another name for one, another key, or both. Whichever's empty stays as it was. */
 export const changeLinc = (id: string, key: string, name: string) =>
   ownApi<Connections>(`/home/linc/${id}`, { method: "PUT", body: JSON.stringify({ key, name }) });

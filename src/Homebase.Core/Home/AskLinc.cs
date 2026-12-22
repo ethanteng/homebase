@@ -153,13 +153,24 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
             new LincConnection(held.Provider == ProviderName ? First : held.Provider[(ProviderName.Length + 1)..], held.AccountName ?? Unnamed))];
 
     /// <summary>Connects another Ask Linc, once it has taken the key.</summary>
-    public async Task<LincConnection> AddAsync(string userId, string? typed, string? name, CancellationToken cancellationToken)
+    public async Task<LincConnection> AddAsync(string userId, string? typed, string? name, CancellationToken cancellationToken, string? connectionId = null)
     {
         var called = Called(name);
+        var id = connectionId ?? Guid.NewGuid().ToString("N");
+        if (!Guid.TryParseExact(id, "N", out var parsed) || parsed.ToString("N") != id)
+            throw new LibraryException("That isn’t an Ask Linc connection id.", "invalid");
+        var key = typed?.Trim();
+        // A response can have gone missing after the connection was saved, even if Ask Linc is now unreachable.
+        lock (_changing)
+        {
+            if (Replayed(userId, id, key, Connections(userId)) is { } previous) return previous;
+        }
         var kept = await TryAsync(typed, cancellationToken);
         lock (_changing)
         {
             var others = Connections(userId);
+            // Another attempt with the same id may have finished while the provider was answering.
+            if (Replayed(userId, id, key, others) is { } previous) return previous;
             if (others.Count >= MostConnections) throw new LibraryException("That’s as many Ask Linc accounts as there can be.", "invalid");
             OnlyOnce(userId, kept.Key, others);
             for (var number = 1; called is null; number++)
@@ -167,7 +178,7 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
                 var next = number == 1 ? Unnamed : $"{Unnamed} {number}";
                 if (!others.Any(other => string.Equals(other.Name, next, StringComparison.OrdinalIgnoreCase))) called = next;
             }
-            var added = new LincConnection(Guid.NewGuid().ToString("N"), called);
+            var added = new LincConnection(id, called);
             connectors.Save(userId, Provider(added.Id), kept.Key, added.Name);
             _connections[(userId, added.Id)] = new Connection { Kept = kept };
             return added;
@@ -234,6 +245,13 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
         var called = name?.Trim() ?? "";
         if (called.Length > MostName || called.Any(char.IsControl)) throw new LibraryException($"A name can have up to {MostName} characters.", "invalid");
         return called.Length == 0 ? null : called;
+    }
+
+    private LincConnection? Replayed(string userId, string id, string? key, IReadOnlyList<LincConnection> others)
+    {
+        if (others.FirstOrDefault(other => other.Id == id) is not { } previous) return null;
+        if (key is not null && connectors.LoadSecret(userId, Provider(id)) == key) return previous;
+        throw new LibraryException("That connection has changed since this request was made. Check your Ask Linc accounts.", "conflict");
     }
 
     private void OnlyOnce(string userId, string key, IEnumerable<LincConnection> others)
