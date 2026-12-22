@@ -115,12 +115,12 @@ jobs:
           cache: npm
           cache-dependency-path: src/homebase-web/package-lock.json
 
-      # The tunnel Uncloud ships is Go. tailscale.com pins a newer toolchain than this,
-      # which GOTOOLCHAIN=auto fetches rather than failing on.
+      # The tunnel Uncloud ships is Go, built with the release its go.mod pins. setup-go sets
+      # GOTOOLCHAIN=local, so Go won't fetch a newer one itself: install that one.
       - if: matrix.half != 2
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version-file: tools/uncloud-tunnel/go.mod
           cache-dependency-path: tools/uncloud-tunnel/go.sum
 
       # Builds and type-checks the frontend, then runs the backend integration
@@ -242,9 +242,9 @@ jobs:
           cache: npm
           cache-dependency-path: src/homebase-web/package-lock.json
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version-file: tools/uncloud-tunnel/go.mod
           cache-dependency-path: tools/uncloud-tunnel/go.sum
 
       # Vaultwarden, carried for the password vault, is built from source, which takes many minutes.
