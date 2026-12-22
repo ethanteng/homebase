@@ -12,7 +12,7 @@
     <!-- Mail (docs/mail.md): IMAP and SMTP, and reading messages. MailKit brings MimeKit.Core; both MIT. -->
     <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="Markdig" Version="1.8.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageReference Include="NodaTime" Version="3.3.7" />
   </ItemGroup>
