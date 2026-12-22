@@ -37,6 +37,8 @@ export interface HomeState {
   /** In order, or null until they've changed what's there to begin with. */
   widgets: PlacedWidget[] | null;
   weather: HomeWeather;
+  /** Whether they've connected their Ask Linc. */
+  linc: { connected: boolean };
 }
 
 /** Temperatures are in Celsius. Hours and days are the place's own. */
@@ -60,10 +62,10 @@ export function newId(kind: string, others: readonly { id: string }[]): string {
 
 /** What's there to begin with stands for whatever isn't said, so a host that says less doesn't take the page with it. */
 export async function readHome(signal?: AbortSignal): Promise<HomeState> {
-  const { widgets, weather } = await api<{ widgets?: Omit<PlacedWidget, "id">[] | null; weather?: HomeWeather }>("/home", { signal });
+  const { widgets, weather, linc } = await api<{ widgets?: Omit<PlacedWidget, "id">[] | null; weather?: HomeWeather; linc?: { connected: boolean } }>("/home", { signal });
   const known: PlacedWidget[] = [];
   for (const { kind, size, place } of widgets ?? []) known.push({ id: newId(kind, known), kind, size, place: place ?? null });
-  return { widgets: widgets ? known : null, weather: weather ?? { available: false, fahrenheit: null } };
+  return { widgets: widgets ? known : null, weather: weather ?? { available: false, fahrenheit: null }, linc: linc ?? { connected: false } };
 }
 
 /** Sent as whoever arranged it, for the host to refuse if somebody else is signed in by then. */

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent as KeyPress } from "react";
-import { LoaderCircle, MapPin, Minus, TriangleAlert } from "lucide-react";
+import { KeyRound, LoaderCircle, MapPin, Minus, TriangleAlert } from "lucide-react";
 import { SignedOutError } from "./api";
 import { MOST, newId, readHome } from "./homeApi";
 import type { HomeState, PlacedWidget, WidgetSize } from "./homeApi";
 import { homeDraft, saveHome, subscribeHome } from "./homeSaves";
 import HomePlaceSheet from "./HomePlace";
+import HomeLincSheet from "./HomeLincSheet";
 import { GAP, moveTo, pixels, place, ROW, styles, usual, WIDE } from "./homeLayout";
 import { WIDGETS } from "./HomeWidgets";
 import type { HomeFacts } from "./HomeWidgets";
@@ -18,7 +19,10 @@ const SIZES: readonly [WidgetSize, string, string][] = [
 ];
 const byKind = new Map(WIDGETS.map((widget) => [widget.kind, widget]));
 
-interface Props extends Omit<HomeFacts, "weather"> {
+/** What each widget is told that Home itself doesn't say. */
+type Given = Omit<HomeFacts, "weather" | "lincChanged" | "onConnectLinc">;
+
+interface Props extends Given {
   mail: boolean;
   calendar: boolean;
   chat: boolean;
@@ -78,6 +82,7 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
       }}
       facts={given}
       onWeather={(weather) => setHome((current) => current && { ...current, weather })}
+      onLinc={(connected) => setHome((current) => current && { ...current, linc: { connected } })}
     />
   );
 }
@@ -87,12 +92,14 @@ function Widgets({
   has,
   facts: given,
   onWeather,
+  onLinc,
 }: {
   home: HomeState;
   /** Whether there's a widget of a kind, and it's any use to them. */
   has: (kind: string) => boolean;
-  facts: Omit<HomeFacts, "weather">;
+  facts: Given;
   onWeather: (weather: HomeState["weather"]) => void;
+  onLinc: (connected: boolean) => void;
 }) {
   const [kept, setKept] = useState(home.widgets);
   // Those they've put here that can't be shown (Mail's, say, while it's off for them) keep their place for when they can.
@@ -103,9 +110,11 @@ function Widgets({
   const [editing, setEditing] = useState(false);
   // The one a place is being chosen for.
   const [choosing, setChoosing] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [lincChanged, setLincChanged] = useState(0);
   const draft = useSyncExternalStore(subscribeHome, () => homeDraft(given.userId));
   const [said, setSaid] = useState("");
-  const facts: HomeFacts = { ...given, weather: home.weather };
+  const facts: HomeFacts = { ...given, weather: home.weather, lincChanged, onConnectLinc: () => setConnecting(true) };
   const { onSignedOut } = given;
 
   const save = (next: PlacedWidget[]) =>
@@ -244,17 +253,25 @@ function Widgets({
                       aria-label={`Move ${name}`}
                       onPointerDown={(event) => grab(event, one)}
                       onKeyDown={(event) => press(event, one)}
-                      // There's nothing else to do with it until it's for somewhere.
-                      onClick={widget.place === "must" && !one.place ? () => !wasDragged() && setChoosing(id) : undefined}
+                      // There's nothing else to do with it until it's for somewhere, or has somewhere to read.
+                      onClick={
+                        widget.place === "must" && !one.place ? () => !wasDragged() && setChoosing(id)
+                          : widget.linc && !home.linc.connected ? () => !wasDragged() && setConnecting(true) : undefined
+                      }
                     />
                     <button type="button" className="home-remove" aria-label={`Remove ${name}`} onClick={() => remove(one)}>
                       <span><Minus size={16} aria-hidden="true" /></span>
                     </button>
-                    {(sizes.length > 1 || placeable) && (
+                    {(sizes.length > 1 || placeable || widget.linc) && (
                       <div className="home-sizes">
                         {placeable && (
                           <button type="button" aria-label={`Choose a place for ${name}`} title="Choose a place" onClick={() => setChoosing(id)}>
                             <MapPin size={16} aria-hidden="true" />
+                          </button>
+                        )}
+                        {widget.linc && (
+                          <button type="button" aria-label={`Ask Linc key for ${name}`} title="Ask Linc key" onClick={() => setConnecting(true)}>
+                            <KeyRound size={16} aria-hidden="true" />
                           </button>
                         )}
                         {sizes.length > 1 && (
@@ -310,6 +327,17 @@ function Widgets({
         onClose={() => setChoosing(null)}
         onSignedOut={onSignedOut}
       />
+      {connecting && (
+        <HomeLincSheet
+          connected={home.linc.connected}
+          onChanged={(connected) => {
+            onLinc(connected);
+            setLincChanged((times) => times + 1);
+          }}
+          onClose={() => setConnecting(false)}
+          onSignedOut={onSignedOut}
+        />
+      )}
     </div>
   );
 }

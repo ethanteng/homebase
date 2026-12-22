@@ -278,6 +278,10 @@ For the weather, click **Choose a place** and type your city, or the nearest one
 You can add a widget more than once, such as the weather or a clock for two cities. While editing, the pin on each
 one sets its city.
 
+If you use [Ask Linc](https://asklinc.com) for your finances, you can add your net worth, accounts and transactions. In
+Ask Linc, make an API key under **Profile > Account Settings > API Keys**. Then add one of the widgets, click **Connect** and
+paste the key. Only you see what's in them, and the eye hides the amounts.
+
 The iPhone app doesn't have Home yet.
 
 ### Your files

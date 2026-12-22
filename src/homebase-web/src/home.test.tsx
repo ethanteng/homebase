@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
 import type { Place, PlacedWidget } from "./homeApi";
 import { moveTo, place, usual } from "./homeLayout";
+import { money } from "./lincApi";
 import { inFahrenheit, timeIn, weatherLook } from "./HomeWidgets";
 import { unsavedWork } from "./unsaved";
 
@@ -12,11 +13,13 @@ import { unsavedWork } from "./unsaved";
  */
 
 type Said = { kind: string; size: string; place?: Place | null };
-type Kept = { widgets: Said[] | null; weather: { available: boolean; fahrenheit: boolean | null } };
+type Kept = { widgets: Said[] | null; weather: { available: boolean; fahrenheit: boolean | null }; linc: { connected: boolean } };
 let home: Kept;
 let on: { mail: boolean; calendar: boolean; chat: boolean };
 let sent: { method: string; path: string; body: unknown; as: string | null }[];
 let refuse: ((method: string, path: string) => Response | Promise<Response> | null) | null;
+/** What Ask Linc has, once they've connected it. */
+let linc: { state: string; said: object | null; cachedAt?: string } | null;
 let todos: object[];
 let events: object[];
 let mail: object[];
@@ -33,6 +36,25 @@ const FORECAST = {
   hours: [15, 16, 17, 18, 19, 20].map((hour) => ({ hour, temperature: hour, symbol: "rain" })),
   days: ["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"].map((day) => ({ day, high: 5, low: -5, symbol: "snow" })),
 };
+
+const account = (id: string, group: string, balance: number | null, more: object = {}) => ({
+  id, name: id, institution: null, group, balance, currency: "USD", old: null, ...more,
+});
+const WORTH = {
+  currency: "USD", netWorth: 412860, leavesOut: [], cash: 38420, investments: 391650, debt: 17210, homeValue: null, old: null,
+  missing: false, reconnect: false, change: { amount: 6240, days: 30 },
+  points: [{ day: "2026-11-14", netWorth: 406620 }, { day: "2026-12-01", netWorth: 409000 }, { day: "2026-12-14", netWorth: 412860 }],
+  accounts: [
+    account("Car loan", "debt", 14900), account("Checking", "cash", 8420), account("Brokerage", "investments", 148900),
+    account("401(k)", "investments", 146400), account("Roth IRA", "investments", 96350), account("Savings", "cash", 30000, { old: "2026-12-10T20:00:00Z" }),
+    account("Old card", "debt", null),
+  ],
+};
+const BOUGHT = [
+  { id: "a", day: "2026-12-13", name: "Green Hill Market", amount: -84.12, currency: "USD", category: "Groceries" },
+  { id: "b", day: "2026-12-11", name: "Paycheck", amount: 3120, currency: "USD", category: "Income" },
+  { id: "c", day: "2026-12-10", name: null, amount: null, currency: "USD", category: null },
+];
 
 const todo = (id: string, text: string, day: string, more: object = {}) => ({
   id, text, day, time: null, done: false, repeat: null, path: "Notes/Lists/To-dos.html", list: "To-dos", note: false, ...more,
@@ -64,6 +86,12 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (path === "/home") {
     if (method === "PUT") home.widgets = arranged(body);
     return json(home);
+  }
+  if (path.startsWith("/home/linc")) {
+    if (method === "PUT" && (body as { key: string }).key !== "linc_good") return json({ detail: "Ask Linc didn’t accept that key." }, 400);
+    if (method !== "GET") return json((home.linc = { connected: method === "PUT" }));
+    if (!home.linc.connected) return json({ state: "unset", said: null });
+    return json(path.endsWith("/transactions") ? { state: "ready", said: { old: null, missing: false, transactions: BOUGHT } } : (linc ?? { state: "ready", said: WORTH }));
   }
   if (path.startsWith("/home/weather")) {
     if (method !== "PUT") return json({ ...FORECAST, temperature: path.endsWith("=8") ? 5 : 20 });
@@ -124,7 +152,8 @@ beforeEach(() => {
   vi.stubEnv("TZ", "America/Los_Angeles");
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-14T18:12:00Z") });
   window.localStorage.clear();
-  home = { widgets: null, weather: { available: true, fahrenheit: null } };
+  home = { widgets: null, weather: { available: true, fahrenheit: null }, linc: { connected: false } };
+  linc = null;
   on = { mail: true, calendar: true, chat: true };
   sent = [];
   refuse = null;
@@ -193,7 +222,7 @@ describe("Home", () => {
     await edit();
     expect(widgets().getAllByRole("heading", { hidden: true }).map((each) => each.textContent)).toEqual(["To-dos today"]);
     const side = within(screen.getByRole("complementary", { name: "Widgets to add" }));
-    expect(side.getAllByRole("button").map((each) => each.getAttribute("aria-label"))).toEqual(["Add Date", "Add Clock", "Add Digital clock", "Add To-dos today"]);
+    expect(side.getAllByRole("button").map((each) => each.getAttribute("aria-label"))).toEqual(["Add Date", "Add Clock", "Add Digital clock", "Add To-dos today", "Add Ask Linc", "Add Net worth", "Add Accounts", "Add Transactions"]);
     expect(sent.filter((each) => /^\/(mail|calendar|chat)\/?/.test(each.path))).toEqual([]);
   });
 
@@ -417,6 +446,209 @@ describe("the weather", () => {
     expect(inFahrenheit(null, "en-GB")).toBe(false);
     expect(inFahrenheit(null, "en")).toBe(true);
     expect(inFahrenheit(false, "en-US")).toBe(false);
+  });
+});
+
+describe("Ask Linc", () => {
+  const on = (kind: string, size = "large") => ({ kind, size });
+
+  it("isn't there until it's added, and has nothing to show until it's connected", async () => {
+    await edit();
+    expect(widgets().queryByText("Ask Linc")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add Ask Linc" }));
+    await waitFor(() => expect(kept()?.at(-1)).toBe("linc large"));
+    // While editing, a click anywhere on it asks for the key.
+    fireEvent.click(screen.getByRole("button", { name: "Move Ask Linc" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Connect Ask Linc" }));
+    expect(sheet.getByLabelText("API key")).toHaveFocus();
+    expect(sheet.getByLabelText("API key")).toHaveAttribute("type", "password");
+    expect(sheet.getByRole("link", { name: "Get one from Ask Linc" })).toHaveAttribute("href", "https://asklinc.com/profile");
+    expect(sheet.queryByRole("button", { name: "Disconnect" })).toBeNull();
+
+    // One that's refused is still there to put right.
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_bad" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    expect(await sheet.findByText("Ask Linc didn’t accept that key.")).toBeInTheDocument();
+    expect(sheet.getByLabelText("API key")).toHaveValue("linc_bad");
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: " linc_good " } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    expect(await widgets().findByText("$412,860")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent.filter((each) => each.path === "/home/linc" && each.method === "PUT").at(-1)).toMatchObject({ body: { key: "linc_good" }, as: "u" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc key for Ask Linc" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Ask Linc" })).getByRole("button", { name: "Disconnect" }));
+    expect(await widgets().findByRole("button", { name: "Connect", hidden: true })).toBeInTheDocument();
+    expect(widgets().queryByText("$412,860")).toBeNull();
+  });
+
+  it("keeps the key it's trying in front of them until Ask Linc has answered", async () => {
+    home.widgets = [on("linc-net-worth", "small")];
+    await open();
+    fireEvent.click(await widgets().findByRole("button", { name: "Connect" }));
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Connect Ask Linc" });
+    const sheet = within(dialog);
+    let answer = (_: Response) => {};
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/home/linc" && init?.method === "PUT" ? new Promise<Response>((resolve) => { answer = resolve; }) : serve(input, init));
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_once" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+
+    expect(sheet.getByRole("button", { name: "Connecting…" })).toBeDisabled();
+    expect(sheet.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(sheet.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(sheet.getByLabelText("API key")).toHaveAttribute("readonly");
+    // Escape asks, and in Chrome a second one doesn't.
+    expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+    dialog.close();
+    fireEvent(dialog, new Event("close"));
+    expect(screen.getByRole("dialog", { name: "Connect Ask Linc" })).toBe(dialog);
+    expect(dialog.open).toBe(true);
+
+    await act(async () => answer(json({ detail: "Ask Linc can’t be reached right now." }, 409)));
+    expect(await sheet.findByText("Ask Linc can’t be reached right now.")).toBeInTheDocument();
+    expect(sheet.getByLabelText("API key")).toHaveValue("linc_once");
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("has net worth, how far it's come and what it's made of", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc"), on("linc-net-worth", "small")];
+    await open();
+    expect(await widgets().findAllByText("Up $6,240 in 30 days")).toHaveLength(2);
+    expect(widgets().getAllByRole("img", { name: "Net worth over 30 days" })).toHaveLength(1);
+    const rows = widgets().getAllByRole("term").map((term) => `${term.textContent} ${term.nextElementSibling?.textContent}`);
+    expect(rows).toEqual(["Cash $38,420", "Investments $391,650", "Debt $17,210"]);
+  });
+
+  it("lists accounts, the most first, and what's come in and gone out", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-accounts"), on("linc-transactions")];
+    await open();
+    const accounts = card("Accounts");
+    expect(await accounts.findByText("2 more")).toBeInTheDocument();
+    expect(accounts.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "BrokerageInvestments$148,900", "401(k)Investments$146,400", "Roth IRAInvestments$96,350", "SavingsCash · As of Dec 10$30,000", "Car loanDebt$14,900",
+    ]);
+    const transactions = card("Transactions");
+    await transactions.findByText("Paycheck");
+    expect(transactions.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "Green Hill MarketYesterday · Groceries−$84.12", "PaycheckDec 11 · Income+$3,120.00", "TransactionDec 10—",
+    ]);
+  });
+
+  it("counts accounts omitted by the server's list limit", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-accounts")];
+    linc = { state: "ready", said: { ...WORTH, accountCount: 201 } };
+    await open();
+    expect(await card("Accounts").findByText("196 more")).toBeInTheDocument();
+  });
+
+  it("labels cached financial data in all widgets when refreshing failed", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-net-worth", "medium"), on("linc-accounts"), on("linc-transactions")];
+    const cachedAt = "2026-12-14T17:00:00Z";
+    linc = { state: "ready", said: WORTH, cachedAt };
+    refuse = (_, path) => path === "/home/linc/transactions"
+      ? json({ state: "ready", cachedAt, said: { old: null, missing: false, transactions: BOUGHT } }) : null;
+    await open();
+    expect(await widgets().findAllByText(/^Not refreshed since \d/)).toHaveLength(3);
+    expect(widgets().queryByText("Up $6,240 in 30 days")).toBeNull();
+  });
+
+  it("gives a line about a list the room of one of its rows", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-accounts", "medium"), on("linc-transactions", "medium")];
+    linc = { state: "ready", said: { ...WORTH, old: "2026-12-09T20:00:00Z" } };
+    let said: object = { state: "ready", said: { old: "2026-12-09T20:00:00Z", missing: false, transactions: BOUGHT } };
+    refuse = (_, path) => path === "/home/linc/transactions" ? json(said) : null;
+    await open();
+    // Only old, which fits beside the heading, or on the row it's about.
+    expect(await card("Transactions").findByText("As of Dec 9")).toHaveClass("home-more");
+    expect(card("Transactions").getAllByRole("listitem")).toHaveLength(2);
+    expect(card("Accounts").getAllByRole("listitem")).toHaveLength(2);
+    expect(card("Accounts").queryByText("As of Dec 9")).toBeNull();
+    cleanup();
+
+    const cachedAt = "2026-12-14T17:00:00Z";
+    linc = { ...linc, state: "ready", cachedAt };
+    said = { ...said, cachedAt };
+    await open();
+    expect(await card("Transactions").findByText("Not refreshed since 9:00 AM · As of Dec 9")).toHaveClass("linc-list-status");
+    expect(card("Transactions").getAllByRole("listitem")).toHaveLength(1);
+    expect(card("Accounts").getAllByRole("listitem")).toHaveLength(1);
+    expect(card("Accounts").getByText("6 more")).toBeInTheDocument();
+  });
+
+  it("reports missing balances and transactions without claiming the lists are empty", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-net-worth", "medium"), on("linc-accounts"), on("linc-transactions")];
+    linc = { state: "ready", said: { ...WORTH, netWorth: null, accounts: [], missing: true } };
+    refuse = (_, path) => path === "/home/linc/transactions"
+      ? json({ state: "ready", said: { old: null, missing: true, transactions: [] } }) : null;
+    await open();
+    expect(await card("Accounts").findByText("Couldn’t be read just now.")).toBeInTheDocument();
+    expect(await card("Transactions").findByText("Couldn’t be read just now.")).toBeInTheDocument();
+    expect(await card("Net worth").findByText("May be missing accounts")).toBeInTheDocument();
+    expect(widgets().queryByText("No accounts in Ask Linc yet")).toBeNull();
+    expect(widgets().queryByText("No transactions in Ask Linc yet")).toBeNull();
+  });
+
+  it("covers every amount at once, and keeps them covered", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc"), on("linc-accounts"), on("linc-transactions")];
+    await open();
+    await widgets().findByText("Paycheck");
+    expect(await widgets().findByText("$412,860")).toBeInTheDocument();
+    fireEvent.click(widgets().getAllByRole("button", { name: "Hide amounts" })[0]);
+    const grid = screen.getByRole("list", { name: "Widgets on Home" });
+    expect(within(grid).getAllByText("$••••••").length).toBeGreaterThan(10);
+    expect(grid.textContent).not.toMatch(/\$\d|[−+]\$|Up/);
+    expect(window.localStorage.getItem("uncloud.linc.covered.u")).toBe("yes");
+    fireEvent.click(widgets().getAllByRole("button", { name: "Hide amounts", pressed: true })[1]);
+    expect(widgets().getByText("$412,860")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ leavesOut: ["debt"], debt: null }, "Leaves out debt"],
+    [{ leavesOut: ["cash", "debt"] }, "Leaves out cash and debt"],
+    [{ old: "2026-12-09T20:00:00Z", reconnect: true }, "As of Dec 9 · Reconnect a bank"],
+    [{ missing: true, old: "2025-12-09T20:00:00Z" }, "May be missing accounts · As of Dec 9, 2025"],
+    [{ change: { amount: -1200.4, days: 1 } }, "Down $1,200 since yesterday"],
+    [{ change: { amount: 0.2, days: 12 } }, "No change in 12 days"],
+  ])("says what net worth has to be read with: %o", async (more, words) => {
+    home.linc.connected = true;
+    linc = { state: "ready", said: { ...WORTH, ...more } };
+    home.widgets = [on("linc-net-worth", "medium")];
+    await open();
+    expect(await widgets().findByText(words)).toBeInTheDocument();
+  });
+
+  it("says why there's nothing to show", async () => {
+    home.linc.connected = true;
+    linc = { state: "empty", said: null };
+    home.widgets = [on("linc-net-worth", "medium")];
+    await open();
+    expect(await widgets().findByText("No accounts in Ask Linc yet")).toBeInTheDocument();
+    linc = { state: "refused", said: null };
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await widgets().findByText("Ask Linc didn’t accept the key.")).toBeInTheDocument();
+    fireEvent.click(widgets().getByRole("button", { name: "Connect again" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    refuse = (_, path) => path === "/home/linc" ? json({ detail: "Ask Linc can’t be reached right now." }, 409) : null;
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await widgets().findByText("Couldn’t be read just now.")).toBeInTheDocument();
+  });
+
+  it("says amounts in their own currency, or without one that isn't known", () => {
+    expect(money(1234.5, "EUR", { cents: true })).toBe("€1,234.50");
+    expect(money(-20, "USD", { cents: true, signed: true })).toBe("−$20.00");
+    expect(money(-0.2, "USD")).toBe("$0");
+    expect(money(30000, null)).toBe("30,000");
+    expect(money(5, "nonsense")).toBe("5 nonsense");
+    expect(money(123456, null, { covered: true })).toBe("••••••");
   });
 });
 

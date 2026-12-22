@@ -4,16 +4,18 @@ The web app opens on Home: a page of widgets, such as the date, the weather, tod
 mail and new messages. Each person chooses which are on theirs, how big each is and where it goes, as they
 would on a phone. A widget says what's new or on today, and opens the page it's from.
 
-The host keeps what's on each person's Home and asks for the weather
+The host keeps what's on each person's Home, and asks for the weather and what's in Ask Linc
 ([`HomePages.cs`](../src/Homebase.Core/Home/HomePages.cs),
+[`AskLinc.cs`](../src/Homebase.Core/Home/AskLinc.cs),
 [`HomeEndpoints.cs`](../src/Homebase.Server/HomeEndpoints.cs)). The rest is the web app's: `Home.tsx`,
-`HomeWidgets.tsx`, `homeLayout.ts` and `useGridDrag.ts`, in `src/homebase-web/src`.
+`HomeWidgets.tsx`, `HomeLinc.tsx`, `homeLayout.ts` and `useGridDrag.ts`, in `src/homebase-web/src`.
 
 - [Decisions](#decisions)
 - [Widgets](#widgets)
 - [The grid](#the-grid)
 - [Editing](#editing)
 - [Weather](#weather)
+- [Ask Linc](#ask-linc)
 - [The API](#the-api)
 - [Still open](#still-open)
 
@@ -40,6 +42,10 @@ The host keeps what's on each person's Home and asks for the weather
 | `events` | Events today | M, L | people with Calendar on |
 | `mail` | New mail | M, L | people with Mail on |
 | `chat` | New messages | M, L | people with Chat on |
+| `linc` | Ask Linc | L | everybody, with [their own key](#ask-linc) |
+| `linc-net-worth` | Net worth | S, M | the same |
+| `linc-accounts` | Accounts | M, L | the same |
+| `linc-transactions` | Transactions | M, L | the same |
 
 - **Clock** and **Digital clock** have the time where the browser is, or in a city that's chosen for them. Then
   they say which, and **Tomorrow** or **Yesterday** when it's another day there. The host gives the city's time
@@ -50,18 +56,22 @@ The host keeps what's on each person's Home and asks for the weather
   time, with **Now** for one that's on. What's over and what was declined are left out.
 - **New mail** has the newest unread conversations in the inboxes, and the sidebar's number.
 - **New messages** has the conversations with something unread, newest first, each with the last thing said.
+- **Ask Linc** has net worth, how far it's come in 30 days, and the cash, investments, home and debt it's made of.
+  **Net worth** is the first two of those, **Accounts** is what's in each account, the most first, and
+  **Transactions** is what's come in and gone out, the newest first.
 
 A widget reads what it shows from the same API as the page it's from. It reads again when that page's own
 number changes, when the window's looked at again, and every so often. One that can't be read says so in its
 own card, and the others carry on.
 
-Until somebody changes theirs, Home has one of everything they have, put out so there are no gaps. What they
+Until somebody changes theirs, Home has one of everything they have, put out so there are no gaps. Ask Linc's
+aren't among them, as they show nothing until they're connected. What they
 keep is only ever a list of kinds and sizes, in order, with a place for those that are for one. There can be
 several of a kind, 60 widgets in all. A kind the web app doesn't know, or that's for
 something switched off for them, isn't shown, but stays in their list for when it can be.
 
 A new kind is an entry in `WIDGETS` in `HomeWidgets.tsx`: its name, its sizes, what somebody has to have for
-it, whether it can be for a city, and what draws it. The host takes any well-made name, so it doesn't need changing.
+it, whether it can be for a city or needs Ask Linc, and what draws it. The host takes any well-made name, so it doesn't need changing.
 
 ## The grid
 
@@ -128,15 +138,53 @@ chooses. That's one choice for all of somebody's weather widgets.
 
 A place that's on somebody's Home is kept there whole, so it stays if a later list leaves it out.
 
+## Ask Linc
+
+[Ask Linc](https://asklinc.com) keeps track of somebody's money. Each person connects their own account to their own
+Home: they make an API key in Ask Linc, under **Profile > Account Settings > API Keys**, click **Connect** on
+one of the widgets and paste it. While editing, the key button on any of them changes the key or disconnects it.
+
+The key can only read, but anybody who has it can read all of that person's finances, so:
+
+- The host keeps it sealed under the host key, as it does the tokens for Dropbox, bound to the person it's for. It's never
+  sent back to a browser, and nobody else in the household, an administrator included, sees what's read with it.
+- Only the host uses it, and only with Ask Linc's address. It follows no redirects.
+- Something that isn't an Ask Linc key, such as a password that a browser filled in, is refused before anything's sent.
+- A new key is tried before it's kept. One that's refused leaves the last as it was.
+- Disconnecting forgets the key here. It still works until it's revoked in Ask Linc.
+
+What Ask Linc says is kept in the host's memory for five minutes, and shared by a person's widgets. If it can't be reached,
+what it last said stands for up to an hour, with the failed refresh and last successful read shown. Nobody's Ask Linc is asked unless one of their widgets is being looked at,
+and asking doesn't make it look at the banks again.
+
+What's shown is only what Ask Linc knows:
+
+- An amount it doesn't know is a dash, never zero. Net worth says what it leaves out.
+- It says when the balances are from if they're old, if accounts may be missing, and if a bank has to be reconnected.
+- The line and the change over 30 days only compare days that count the same things: not a day recorded while a
+  bank couldn't be read, nor one from before a kind of balance or a home was known. **An account that's connected or
+  removed still moves the total**, and Ask Linc's history doesn't say when that was.
+- Amounts are in the currency Ask Linc gives for each, and have no sign where it gives none.
+
+The eye covers every amount in all of a person's Ask Linc widgets. That's kept in the browser, as it's about who can see
+that screen. The amounts are still sent to the browser.
+
+`Homebase:AskLinc:Address` sends the host to another Ask Linc, for trying things out. It has to be `https`, or on the same
+computer.
+
 ## The API
 
 | | |
 | --- | --- |
-| `GET /api/home` | `{ widgets, weather }`. `widgets` is `[{ kind, size, place }]`, or `null` until they've changed it. `weather` is `{ available, fahrenheit }`. |
+| `GET /api/home` | `{ widgets, weather, linc }`. `widgets` is `[{ kind, size, place }]`, or `null` until they've changed it. `weather` is `{ available, fahrenheit }`. `linc` is `{ connected }`. |
 | `PUT /api/home` | `{ widgets }`, all of them in order, 60 at most, each with its place's `id` if it has one. |
 | `GET /api/home/places?q=` | Places whose names start with what's typed, biggest first. "Portland, Me" narrows it. |
 | `PUT /api/home/weather` | `{ fahrenheit }`, or `null` for what's usual where they are. |
 | `GET /api/home/weather?place=` | The forecast for the place with that `id`: now, today's high and low, the next hours and the next days. |
+| `PUT /api/home/linc` | `{ key }`, kept once Ask Linc has taken it. |
+| `DELETE /api/home/linc` | Forgets the key. |
+| `GET /api/home/linc` | `{ state, said, cachedAt }`. `state` is `ready`, `empty`, `unset`, `refused` or `unverified`. `said`, when it's `ready`, has net worth, what it's made of, the last 30 days, up to 200 accounts (largest first), and their total count. `cachedAt` gives the last successful read after a failed refresh. |
+| `GET /api/home/linc/transactions` | The same, with the ten newest transactions. |
 
 New mail uses `GET /api/mail/conversations?mailbox=inbox&unread=true`, which was added for it.
 
