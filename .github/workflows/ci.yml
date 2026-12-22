@@ -250,7 +250,7 @@ jobs:
       # Vaultwarden, carried for the password vault, is built from source, which takes many minutes.
       # What publish-macos.sh builds is kept between runs, keyed on the script that pins it, so it's
       # only built again when a pin moves; build-vaultwarden.sh finds it there and builds nothing.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: vault
         with:
           path: artifacts/vault-${{ matrix.runtime }}
