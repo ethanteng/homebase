@@ -97,8 +97,13 @@ service sees the host's address and the place, to about a kilometer, but nothing
 Only a Home that's showing the weather asks for it, and everybody with the same place shares one forecast.
 
 The list of places is made from [GeoNames](https://www.geonames.org/export/)' cities of over 15,000 people, by
-`scripts/places.mjs`, and is built into the host. To make it, download `cities15000.zip` (unzipped) and
-`admin1CodesASCII.txt` from [GeoNames](https://download.geonames.org/export/dump/), then:
+`scripts/places.mjs`, and is built into the host. A smaller town isn't in it, so its people choose the nearest
+that is. Places are found by the name GeoNames has for them, with or without its accents, so it's Köln or Koln
+and not Cologne.
+
+What's in the repository was made from GeoNames' files of December 22, 2026. To make it again, download
+`cities15000.zip` (unzipped) and `admin1CodesASCII.txt` from
+[GeoNames](https://download.geonames.org/export/dump/), then:
 
 ```bash
 node scripts/places.mjs cities15000.txt admin1CodesASCII.txt

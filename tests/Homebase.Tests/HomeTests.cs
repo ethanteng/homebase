@@ -165,6 +165,33 @@ public sealed class HomeTests : IDisposable
     public void Places_are_found_by_how_they_start(string? typed, string found) =>
         Assert.Equal(found, string.Join(", ", Known().Search(typed).Select(place => $"{place.Name} {place.Region}".TrimEnd())));
 
+    /// <summary>The world's own, as they're built into the host.</summary>
+    [Theory]
+    [InlineData("Portland, Me", "Portland", "Maine", "US")]
+    [InlineData("washington, d.c.", "Washington", "District of Columbia", "US")]
+    [InlineData("saint louis, mo", "St. Louis", "Missouri", "US")]
+    [InlineData("st louis, us", "St. Louis", "Missouri", "US")]
+    [InlineData("lodz", "Łódź", "Łódź Voivodeship", "PL")]
+    [InlineData("TROMSO", "Tromsø", "Troms", "NO")]
+    [InlineData("xian", "Xi’an", "Shaanxi", "CN")]
+    [InlineData("zurich", "Zürich", null, "CH")]
+    public void The_worlds_places_are_found_as_theyre_typed(string typed, string name, string? region, string country)
+    {
+        var found = new Places().Search(typed).First();
+        Assert.Equal((name, region, country), (found.Name, found.Region, found.Country));
+    }
+
+    [Fact]
+    public void Every_place_in_the_world_keeps_a_time_the_host_knows()
+    {
+        using var packed = typeof(Places).Assembly.GetManifestResourceStream(Places.Resource)!;
+        using var reader = new StreamReader(new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionMode.Decompress));
+        var lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t')).ToList();
+        Assert.True(lines.Count > 30_000);
+        Assert.All(lines, line => Assert.Equal(9, line.Length));
+        Assert.All(lines.Select(line => line[8]).Distinct(), zone => Assert.NotNull(NodaTime.DateTimeZoneProviders.Tzdb.GetZoneOrNull(zone)));
+    }
+
     [Fact]
     public async Task The_weather_is_for_the_place_chosen_in_that_places_own_hours()
     {

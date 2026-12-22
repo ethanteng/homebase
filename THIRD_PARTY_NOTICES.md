@@ -138,6 +138,16 @@ THIRD_PARTY_LICENSES.txt under Unicode). scripts/emoji-data.py makes src/homebas
 from it, keeping each emoji, its name and group, and its skin-tone forms, with Unicode's notice.
 Source: https://unicode.org/Public/emoji/16.0/emoji-test.txt
 
+The weather's places: **GeoNames** (https://www.geonames.org/), **CC BY 4.0**, from cities15000.zip and
+admin1CodesASCII.txt of 2026-12-22. scripts/places.mjs makes src/Homebase.Core/Home/places.tsv.gz from
+them, keeping each place's name, region, country, position and time zone, and leaving out parts of cities
+and places nobody lives in. The app credits GeoNames where a place is chosen.
+Source: https://download.geonames.org/export/dump/
+License: https://creativecommons.org/licenses/by/4.0/
+
+The weather itself isn't distributed: each host fetches it from **MET Norway** (https://api.met.no/), under
+**CC BY 4.0** and its terms of service, and shows it with credit.
+
 ## Distribution and audit limits
 
 package-macos-app.sh copies LICENSE and all root THIRD_PARTY_* files into the app's

@@ -17,7 +17,7 @@ test("the biggest first, with where each is, and without parts of cities", () =>
   ].join("\n");
   assert.deepEqual(places(cities, "US.OR\tOregon\tOregon\t5744337\nUS.ME\tMaine\tMaine\t4971068\nCH.25\tZurich\tZurich\t1\n"), [
     "2\tPortland\tOregon\tOR\tUS\tUnited States\t45.52\t-122.68\tAmerica/Los_Angeles",
-    "5\tZürich\tZurich\t\tCH\tSwitzerland\t47.37\t8.55\tEurope/Zurich",
+    "5\tZürich\t\t\tCH\tSwitzerland\t47.37\t8.55\tEurope/Zurich",
     "1\tPortland\tMaine\tME\tUS\tUnited States\t43.66\t-70.26\tAmerica/New_York",
   ]);
 });

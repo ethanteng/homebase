@@ -22,7 +22,8 @@ public sealed class Places(Func<Stream?> open)
 
     public Places() : this(() => typeof(Places).Assembly.GetManifestResourceStream(Resource)) { }
 
-    private sealed record Known(Place Place, string Name, string Within);
+    /// <param name="Also">The other way of writing a saint's name, where it has one: St. Louis is Saint Louis too.</param>
+    private sealed record Known(Place Place, string Name, string? Also, string Within);
 
     private readonly Lazy<IReadOnlyList<Known>> _all = new(() => Read(open));
     private readonly Lazy<bool> _any = new(() =>
@@ -48,11 +49,22 @@ public sealed class Places(Func<Stream?> open)
         if (name.Length < 2) return [];
         // They're kept biggest first, and ordering leaves those that are equal as they were.
         return [.. _all.Value
-            .Where(known => known.Name.StartsWith(name, StringComparison.Ordinal)
+            .Where(known => (known.Name.StartsWith(name, StringComparison.Ordinal) || known.Also?.StartsWith(name, StringComparison.Ordinal) == true)
                 && (within.Length == 0 || known.Within.Contains(" " + within, StringComparison.Ordinal)))
-            .OrderBy(known => known.Name.Length == name.Length ? 0 : 1)
+            .OrderBy(known => known.Name == name || known.Also == name ? 0 : 1)
             .Take(most).Select(known => known.Place)];
     }
+
+    private static string? Saint(string name) =>
+        name.StartsWith("st ", StringComparison.Ordinal) ? $"saint {name[3..]}"
+        : name.StartsWith("saint ", StringComparison.Ordinal) ? $"st {name[6..]}"
+        : null;
+
+    /// <summary>Letters that aren't another with an accent, as they're typed on a keyboard without them.</summary>
+    private static readonly Dictionary<char, string> Typed = new()
+    {
+        ['ı'] = "i", ['ł'] = "l", ['đ'] = "d", ['ð'] = "d", ['ø'] = "o", ['ħ'] = "h", ['ə'] = "e", ['ß'] = "ss", ['æ'] = "ae", ['œ'] = "oe"
+    };
 
     /// <summary>In small letters with no accents, and one space for whatever is between words.</summary>
     internal static string Plain(string text)
@@ -60,8 +72,13 @@ public sealed class Places(Func<Stream?> open)
         var plain = new StringBuilder(text.Length);
         foreach (var letter in text.Normalize(NormalizationForm.FormD))
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(letter) == UnicodeCategory.NonSpacingMark || letter is '\'' or '’' or '.') continue;
-            if (char.IsLetterOrDigit(letter)) plain.Append(char.ToLowerInvariant(letter));
+            if (CharUnicodeInfo.GetUnicodeCategory(letter) == UnicodeCategory.NonSpacingMark || letter is '\'' or '’' or '‘' or 'ʻ' or '.') continue;
+            if (char.IsLetterOrDigit(letter))
+            {
+                var small = char.ToLowerInvariant(letter);
+                if (Typed.TryGetValue(small, out var typed)) plain.Append(typed);
+                else plain.Append(small);
+            }
             else if (plain.Length > 0 && plain[^1] != ' ') plain.Append(' ');
         }
         return plain.ToString().TrimEnd();
@@ -80,7 +97,8 @@ public sealed class Places(Func<Stream?> open)
             if (said.Length != 9) continue;
             var place = new Place(int.Parse(said[0], CultureInfo.InvariantCulture), said[1], said[2].Length > 0 ? said[2] : null, said[4],
                 double.Parse(said[6], CultureInfo.InvariantCulture), double.Parse(said[7], CultureInfo.InvariantCulture), said[8]);
-            all.Add(new Known(place, Plain(place.Name), $" {Plain(said[2])} {Plain(said[3])} {Plain(said[4])} {Plain(said[5])}"));
+            var name = Plain(place.Name);
+            all.Add(new Known(place, name, Saint(name), $" {Plain(said[2])} {Plain(said[3])} {Plain(said[4])} {Plain(said[5])}"));
         }
         return all;
     }

@@ -13,6 +13,9 @@ import { gzipSync } from "node:zlib";
 /** Parts of a city, and places nobody lives in any more. */
 const LEFT_OUT = new Set(["PPLX", "PPLQ", "PPLH", "PPLW", "PPLCH"]);
 
+/** Zürich is in Zurich, which says nothing more. */
+const plain = (name) => name.normalize("NFD").replace(/\p{M}/gu, "");
+
 export function places(cities, regions) {
   const lines = (text) => text.split("\n").map((line) => line.replace(/\r$/, "")).filter(Boolean);
   const named = new Map(lines(regions).map((line) => line.split("\t")).map(([code, name]) => [code, name]));
@@ -31,7 +34,7 @@ export function places(cities, regions) {
       if (seen.has(key)) return [];
       seen.add(key);
       const short = /^[A-Z]+$/.test(admin) ? admin : "";
-      return [[id, name, region === name ? "" : region, short, country, countries.of(country) ?? country,
+      return [[id, name, plain(region) === plain(name) ? "" : region, short, country, countries.of(country) ?? country,
         Number(latitude).toFixed(2), Number(longitude).toFixed(2), zone].join("\t")];
     });
 }

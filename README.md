@@ -264,13 +264,16 @@ Forgot your password? Ask them. They can give you a new one under **People**.
 
 ### Home
 
-Uncloud opens on **Home**, which has widgets for the date, the time, today's to-dos and events, new mail and new
-messages. Click anything in one to open it. Mail, events and messages are there if you have Mail, Calendar and
+Uncloud opens on **Home**, which has widgets for the date, the time, the weather, today's to-dos and events, new
+mail and new messages. Click anything in one to open it. Mail, events and messages are there if you have Mail, Calendar and
 Chat.
 
 To change what's there, click **Edit**. Drag widgets where you want them, or in from **Widgets**. **S**, **M** and
 **L** change how big one is, and the minus sign takes it off. Click **Done** when you've finished. Your Home is
 yours alone.
+
+For the weather, click **Choose a place** and type your city, or the nearest one. The forecast comes from
+[MET Norway](https://www.met.no/en).
 
 The iPhone app doesn't have Home yet.
 
