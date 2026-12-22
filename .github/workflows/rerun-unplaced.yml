@@ -4,6 +4,8 @@ name: Re-run unplaced jobs
 # cancels the job without running it. Publishing the Mac app needs every check and both apps, so
 # when that happens main keeps an older download. This re-runs those jobs. The script says when it
 # does and when it doesn't: never when a job ran and failed, and never once main has moved on.
+# With the MAC_FALLBACK variable set, ci.yml gives a re-run's Mac jobs a paid Mac instead of asking
+# GitHub again.
 on:
   workflow_run:
     workflows: [CI]

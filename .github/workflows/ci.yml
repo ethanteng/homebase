@@ -88,9 +88,16 @@ jobs:
   # by side (scripts/check.sh). One machine took 20 to 26 minutes over it, and publishing the Mac app waits for
   # it: when it ran out of time, the app wasn't published. Not more than two: with the iPhone app and both Mac
   # apps that's five Macs, which is as many as GitHub gives at once.
+  #
+  # Where a Mac job runs: GitHub's own, which are free but which it sometimes has none of. On main, a
+  # re-run (rerun-unplaced.yml starts one when that happens) goes to a paid Mac at Namespace instead, as
+  # does a pull request labelled "namespace", which is how to try one. The MAC_FALLBACK variable says
+  # which of Namespace's Macs; without it everything stays with GitHub. Each job works it out for itself:
+  # a re-run doesn't run "what changed" again, so an answer from there would be the first attempt's.
+  # See docs/technical.md, When GitHub has no Macs.
   check:
     name: check (${{ matrix.os }}${{ matrix.half && format(', {0} of 2', matrix.half) }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.half && (github.event_name == 'push' && github.run_attempt > 1 || contains(github.event.pull_request.labels.*.name, 'namespace')) && vars.MAC_FALLBACK || matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -153,7 +160,7 @@ jobs:
     name: iOS app
     needs: [changes]
     if: needs.changes.outputs.ios == 'true'
-    runs-on: macos-latest
+    runs-on: &mac ${{ (github.event_name == 'push' && github.run_attempt > 1 || contains(github.event.pull_request.labels.*.name, 'namespace')) && vars.MAC_FALLBACK || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -218,7 +225,7 @@ jobs:
     name: app (${{ matrix.runtime }})
     needs: [changes]
     if: needs.changes.outputs.mac == 'true'
-    runs-on: macos-latest
+    runs-on: *mac
     # Signing takes under a minute; notarizing is Apple's queue, which took 24 and 40 minutes for
     # the first two submissions. Timing out only means main keeps the previous download, but a
     # build Apple would have accepted shouldn't be thrown away for waiting.
@@ -323,6 +330,10 @@ jobs:
           GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_SECRET }}
           GOOGLE_IOS_ID: ${{ secrets.GOOGLE_IOS_ID }}
 
+      # GitHub's Macs have Rosetta. Another's may not, and the Intel app needs it to open there.
+      - if: matrix.runtime == 'osx-x64'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+
       # Opens the app it just built, as somebody would, and fails if it doesn't stay open or can't
       # start the server it carries. The Intel build runs under Rosetta.
       - run: ./scripts/smoke-macos-app.sh artifacts/app-${{ matrix.runtime }}/Uncloud.app
@@ -417,7 +428,7 @@ jobs:
       vars.IOS_TESTFLIGHT == 'true' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
     needs: [ios]
-    runs-on: macos-latest
+    runs-on: *mac
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
