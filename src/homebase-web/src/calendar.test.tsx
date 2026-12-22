@@ -95,6 +95,8 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (path.startsWith("/library")) return json({ rootPath: "/Users/ada/Uncloud", name: "Uncloud", hostRoot: null, canPickFolder: false });
   if (path.startsWith("/storage")) return json({ totalBytes: 1000, freeBytes: 900, usedBytes: 100, usersBytes: 0 });
   if (path.startsWith("/imports/job")) return json({ job: null });
+  // Nothing on Home, so all that's asked for is what Calendar asks for.
+  if (path === "/home") return json({ widgets: [] });
   if (path === "/uploads") return json([]);
   if (path.startsWith("/files")) return json({ path: "", entries: [], parent: null });
   if (path === "/calendar/providers") return json(providers);

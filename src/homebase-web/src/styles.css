@@ -12143,3 +12143,724 @@ label.app-row {
 .connect-ask .signed-in-as {
   margin: 0;
 }
+
+/* Home (docs/home.md): widgets on a grid of squares, four across or two. Where each goes is worked out in homeLayout.ts. */
+.home {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 28px;
+}
+.home-main {
+  flex: 999 1 560px;
+  min-width: 0;
+}
+.home-grid {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-widget,
+.home-slot {
+  position: absolute;
+}
+.home-show {
+  height: 100%;
+  /* Each fits what's in it to its own width, which the window's says little about. */
+  container-type: inline-size;
+}
+.home-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  line-height: 1.4;
+}
+.home-card h2,
+.home-card p {
+  margin: 0;
+}
+.home-date,
+.home-clock,
+.home-digital {
+  align-items: center;
+  justify-content: center;
+}
+.home-date {
+  font-size: 17px;
+}
+.home-weekday {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.home-day {
+  font-size: 76px;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+.home-clock svg {
+  width: 138px;
+  height: 138px;
+}
+.home-clock.placed svg {
+  width: 106px;
+  height: 106px;
+}
+.home-clock-place {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  padding: 0 14px;
+  font-size: 15px;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-align: center;
+}
+.home-clock-place strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-clock-place span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: normal;
+}
+.home-clock line {
+  stroke: var(--text);
+  stroke-linecap: round;
+}
+.home-clock .face {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+.home-clock .quarter {
+  stroke-width: 4;
+  stroke-linecap: butt;
+}
+.home-clock .tick {
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+.home-clock .hour {
+  stroke-width: 6;
+}
+.home-clock .minute {
+  stroke-width: 4;
+}
+.home-clock .second {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.home-clock .pin {
+  fill: var(--accent);
+}
+.home-clock.placed {
+  gap: 4px;
+}
+.home-digital {
+  font-size: clamp(36px, 30cqi, 60px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.home-digital small {
+  color: var(--muted);
+  font-size: 20px;
+  letter-spacing: 0;
+}
+/* The weather: the same blue in light and dark. */
+.home-weather {
+  position: relative;
+  padding: 14px 22px;
+  border: 0;
+  background: #1b5fc6;
+  color: #ffffff;
+}
+.home-weather h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.home-weather h2 span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-weather h2 a {
+  flex-shrink: 0;
+  color: #dbe8ff;
+  font-size: 11px;
+  font-weight: 400;
+}
+.home-weather h2 a:hover {
+  text-decoration: underline;
+}
+.home-weather a:focus-visible,
+.home-weather button:focus-visible {
+  outline-color: #ffffff;
+}
+.home-weather-temperature {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.home-weather-temperature strong {
+  font-size: 52px;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.home-weather-words {
+  display: flex;
+  flex-direction: column;
+  color: #dbe8ff;
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.home-weather.small {
+  padding: 14px 18px;
+}
+.home-weather ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-weather-hours li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+}
+.home-weather-hours li > span {
+  color: #dbe8ff;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.home-weather.medium .home-weather-hours {
+  position: absolute;
+  right: 22px;
+  bottom: 38px;
+  display: flex;
+  justify-content: space-between;
+  width: calc(56% - 22px);
+}
+.home-weather.large {
+  padding: 18px 22px;
+}
+.home-weather.large .home-weather-now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.home-weather.large .home-weather-words {
+  text-align: right;
+}
+.home-weather.large .home-weather-hours {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0 12px;
+}
+.home-weather-days {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.home-weather-days li {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr auto 92px;
+  align-items: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 15px;
+}
+.home-weather-days li > span:last-child {
+  color: #dbe8ff;
+  text-align: right;
+}
+.home-weather-days strong {
+  color: #ffffff;
+}
+.home-weather.unset {
+  align-items: center;
+  justify-content: center;
+}
+.home-choose {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.home-choose:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+/* Lists: what's to be done, what's on, new mail and new messages. */
+.home-listed {
+  padding: 12px 20px 8px;
+}
+.home-listed h2 {
+  font-size: 16px;
+  line-height: 1.4;
+}
+.home-listed h2 button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+}
+.home-listed h2 svg {
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+/* As it is beside a name in the sidebar, on a phone too, where the sidebar puts its own over its icons. */
+.home-listed h2 .nav-count {
+  position: static;
+  margin-left: 0;
+}
+.home-listed h2 button:hover {
+  color: var(--accent-text);
+}
+.home-more {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.home-listed ul {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-listed li {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  font-size: 16px;
+}
+.home-listed li:first-child {
+  border-top: 0;
+}
+.home-listed .home-empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding-bottom: 12px;
+  color: var(--muted);
+  font-size: 16px;
+}
+.home-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-when {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.home-when.late {
+  color: var(--danger-text);
+}
+.home-when.now {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.home-todo {
+  gap: 12px;
+}
+.home-todo label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  cursor: pointer;
+}
+.home-todo input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.home-todo.done .home-words {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.home-listed li > button {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+}
+.home-listed li > button:hover .home-words,
+.home-listed li > button:hover .home-who {
+  color: var(--accent-text);
+}
+.home-listed button:focus-visible {
+  outline-offset: 0;
+  border-radius: 6px;
+}
+.home-event {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.home-event .home-words {
+  flex: 1;
+}
+.home-todo,
+.home-listed li:has(.home-event) {
+  height: 36px;
+}
+.home-listed.large {
+  padding: 18px 20px 14px;
+}
+.home-listed.large h2 {
+  margin-bottom: 6px;
+}
+.home-listed.large .home-todo,
+.home-listed.large li:has(.home-event) {
+  height: 47px;
+}
+.home-message {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  column-gap: 12px;
+  font-size: 15px;
+}
+.home-message .home-words {
+  grid-column: 1 / -1;
+}
+.home-message.with-face {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+.home-message.with-face .chat-avatar {
+  grid-row: 1 / 3;
+  align-self: center;
+  width: 36px;
+  height: 36px;
+}
+.home-message.with-face .home-words {
+  grid-column: 2 / -1;
+}
+.home-who {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-listed li:has(.home-message) {
+  height: 58px;
+}
+.home-listed.large li:has(.home-message) {
+  height: 70px;
+}
+.home-bare {
+  margin: 0;
+  color: var(--muted);
+}
+/* Editing: each widget is held anywhere but its own buttons, and what isn't on Home is at the side. */
+.home-grip {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.home.editing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.home.editing .home-widget {
+  border-radius: 18px;
+  transition:
+    left 0.22s ease,
+    top 0.22s ease,
+    width 0.22s ease,
+    height 0.22s ease;
+}
+.home.editing .home-widget.held {
+  z-index: 5;
+  box-shadow: 0 18px 44px var(--shadow-strong);
+  transition: none;
+}
+.home-widget.held .home-grip {
+  cursor: grabbing;
+}
+.home-slot {
+  border: 2px dashed var(--accent);
+  border-radius: 18px;
+  background: var(--selected);
+}
+.home-remove {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.home-remove span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.home-sizes {
+  position: absolute;
+  right: 14px;
+  bottom: -15px;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 2px 8px var(--shadow);
+}
+.home-sizes > div {
+  display: flex;
+  gap: 2px;
+}
+.home-sizes button,
+.home-degrees button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.home-sizes button:hover,
+.home-degrees button:hover {
+  background: var(--surface-2);
+}
+.home-sizes button[aria-pressed="true"],
+.home-degrees button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.home-side {
+  flex: 1 1 290px;
+  max-width: 290px;
+  min-height: 420px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--surface);
+}
+.home-side.over {
+  background: var(--surface-2);
+}
+.home-side h2 {
+  margin: 0 0 14px;
+  font-size: 17px;
+  line-height: 1.3;
+}
+.home-side > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-side > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.home-offer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.home-offer .home-grip {
+  border-radius: 10px;
+}
+.home-preview {
+  width: 258px;
+  height: 86px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 1px 4px var(--shadow);
+}
+.home-preview.small {
+  width: 121px;
+}
+.home-preview > div {
+  width: 516px;
+  height: 172px;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+  container-type: inline-size;
+}
+.home-preview.small > div {
+  width: 242px;
+}
+.home-place-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.home-place-sheet label {
+  font-weight: 700;
+}
+.home-place-sheet input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--text);
+}
+.home-place-sheet ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-place-sheet li button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  text-align: left;
+}
+.home-place-sheet li button:hover {
+  background: var(--surface-2);
+}
+.home-place-sheet li span,
+.home-place-sheet p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.home-place-sheet .home-problem {
+  color: var(--danger-text);
+}
+.home-place-sheet .home-credit {
+  font-size: 13px;
+}
+.home-credit a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.home-here {
+  align-self: flex-start;
+}
+.home-degrees {
+  display: flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+}
+.home-degrees button {
+  width: 52px;
+  height: 36px;
+}
+@media (max-width: 640px) {
+  .home-side {
+    max-width: none;
+    min-height: 0;
+  }
+}
+@container (max-width: 400px) {
+  .home-weather.medium {
+    padding: 14px 18px;
+  }
+  .home-weather.medium .home-weather-hours {
+    right: 18px;
+    width: calc(100% - 182px);
+  }
+  .home-weather.medium .home-weather-hours li:nth-child(n + 4) {
+    display: none;
+  }
+  .home-weather.medium .home-weather-temperature strong {
+    font-size: 46px;
+    line-height: 1.4;
+  }
+  .home-weather.medium .home-weather-temperature svg {
+    width: 34px;
+  }
+  .home-weather.large {
+    padding: 18px;
+  }
+}
+@container (max-width: 190px) {
+  .home-weather.small {
+    padding: 14px;
+  }
+  .home-weather.small h2 a {
+    position: absolute;
+    bottom: 10px;
+  }
+  .home-weather.small .home-weather-temperature {
+    gap: 8px;
+  }
+  .home-weather.small .home-weather-temperature strong {
+    font-size: 42px;
+    line-height: 1.5;
+  }
+  .home-weather.small .home-weather-temperature svg {
+    width: 32px;
+  }
+  .home-weather.small .home-weather-words {
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home.editing .home-widget {
+    transition: none;
+  }
+}

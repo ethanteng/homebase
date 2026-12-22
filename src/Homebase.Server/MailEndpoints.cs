@@ -206,10 +206,11 @@ internal static class MailEndpoints
             Results.Ok(engine.ReaderFor(user.Id).Mailboxes(accounts.For(user.Id))));
 
         // A page of a mailbox's conversations, newest first. q narrows it to those that match.
-        // ids= asks about those conversations alone, for a list catching up on what it shows further down.
-        app.MapGet("/api/mail/conversations", (string? mailbox, string? q, string? before, int? limit, string? ids, CurrentUser user,
-            MailEngine engine) =>
-            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox ?? MailRoles.Inbox, Query(q), before, limit ?? 50, Ids(ids))));
+        // ids= asks about those conversations alone, for a list catching up on what it shows further down. unread=true is
+        // for those with something unread alone, as Home shows.
+        app.MapGet("/api/mail/conversations", (string? mailbox, string? q, string? before, int? limit, string? ids, bool? unread,
+            CurrentUser user, MailEngine engine) =>
+            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox ?? MailRoles.Inbox, Query(q), before, limit ?? 50, Ids(ids), unread == true)));
 
         app.MapGet("/api/mail/conversations/{id:long}", async (long id, CurrentUser user, MailEngine engine,
             CancellationToken cancellationToken) =>

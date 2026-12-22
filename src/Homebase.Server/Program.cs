@@ -219,6 +219,11 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Reminders.ReminderPu
 builder.Services.AddSingleton<Homebase.Core.Reminders.ReminderWatch>();
 builder.Services.AddSingleton<Homebase.Core.Reminders.Badge>();
 builder.Services.AddHostedService<ReminderHost>();
+// Each person's Home, and the weather on it (docs/home.md).
+builder.Services.AddSingleton<Homebase.Core.Home.HomePages>();
+builder.Services.AddSingleton(_ => new Homebase.Core.Home.Places());
+builder.Services.AddSingleton(_ => new Homebase.Core.Home.WeatherOptions());
+builder.Services.AddSingleton<Homebase.Core.Home.WeatherService>();
 // Claude, and others like it, reading what somebody lets them (docs/connected-apps.md).
 builder.Services.AddApps(provider =>
     Homebase.Core.Files.FileReaderPrograms.Find(AppContext.BaseDirectory, ConfigDirectory(provider, defaultConfig)));
@@ -2699,6 +2704,7 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
 app.MapNotes();
 app.MapPhotos();
 app.MapReminders();
+app.MapHome();
 
 // Each person's own mail accounts (docs/mail.md).
 app.MapMail();

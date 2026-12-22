@@ -102,6 +102,7 @@ const tick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { na
 
 async function open(name = "Shared with me") {
   render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "My files" }));
   await screen.findByRole("heading", { name: "My files", level: 1 });
   if (name !== "My files") fireEvent.click(item(new RegExp(`^${name}`)));
   await screen.findByRole("heading", { name, level: 1 });
@@ -142,7 +143,7 @@ describe("Shared with me", () => {
   it("says so when there's nothing", async () => {
     shared = [];
     render(<App />);
-    await screen.findByRole("heading", { name: "My files", level: 1 });
+    await screen.findByRole("navigation", { name: "Main" });
     fireEvent.click(item(/^Shared with me/));
     expect(await screen.findByRole("heading", { name: "Nothing’s shared with you yet" })).toBeInTheDocument();
   });

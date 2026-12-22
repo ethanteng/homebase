@@ -1394,7 +1394,7 @@ describe("in the app", () => {
     render(<App />);
     const main = await screen.findByRole("navigation", { name: "Main" });
     const names = within(main).getAllByRole("button").map((button) => button.textContent);
-    expect(names.slice(5, 7)).toEqual(["Notes", "To-dos"]);
+    expect(names.slice(6, 8)).toEqual(["Notes", "To-dos"]);
     fireEvent.click(within(main).getByRole("button", { name: "To-dos" }));
     fireEvent.click(within(await under("Tomorrow")).getByRole("button", { name: "Lisbon in March" }));
     expect(await screen.findByRole("heading", { name: "Notes", level: 1 })).toBeInTheDocument();

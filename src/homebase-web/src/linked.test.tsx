@@ -385,4 +385,31 @@ describe("the address of a file", () => {
       // Off the address, so that reloading later doesn't open it again.
       expect(window.location.search).toBe("");
     });
+
+  for (const [what, address, lists, title] of [
+    ["a file in a folder", "/?file#Trips%2FMaine%2FBoat.jpg", "/files?path=Trips%2FMaine", "Boat.jpg"],
+    ["one that's shared by itself", "/?file#.shared%2Fd%2FBoat.jpg", "/files/shared", "Boat.jpg"],
+    ["a note", "/?note#Notes%2FPacking.html", null, null],
+  ] as [string, string, string | null, string | null][])
+    it(`still leads to ${what} once they've signed in`, async () => {
+      const asked: string[] = [];
+      const me = { id: "me", username: "ana", displayName: "Ana", isAdmin: false };
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input).replace(/^.*\/api/, "");
+        asked.push(url);
+        if (url === "/session") return json(init?.method === "POST" ? { user: me } : { user: null, setupNeeded: false, hostConfigured: true });
+        if (url.startsWith("/library")) return json({ rootPath: "/Users/ana/Uncloud", defaultPath: null, needsHostRoot: false });
+        if (url.startsWith("/uploads")) return json([]);
+        const path = decodeURIComponent(address.split("#")[1]);
+        if (url === lists) return json({ path: "", entries: [entry(path)], skippedCount: 0, owner: { id: "s", name: "Sam" }, access: "view" });
+        return json({ path: "", entries: [], skippedCount: 0, links: [], notes: [], notebooks: [], lists: 0, files: 0, people: [], comments: [], unseen: 0 });
+      });
+      window.history.replaceState(null, "", address);
+      render(<App />);
+      fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "ana" } });
+      fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
+      fireEvent.click(screen.getByRole("button", { name: /Sign in/ }));
+      if (title) expect(await screen.findByRole("dialog", { name: title })).toBeInTheDocument();
+      else await waitFor(() => expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Notes" })).toHaveAttribute("aria-current", "page"));
+    });
 });

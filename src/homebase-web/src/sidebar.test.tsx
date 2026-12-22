@@ -88,9 +88,10 @@ describe("The sidebar", () => {
     const sidebar = screen.getByRole("complementary");
     const items = within(sidebar).getAllByRole("button");
     const files = within(sidebar).getByRole("button", { name: "My files" });
+    expect(items[0]).toBe(within(sidebar).getByRole("button", { name: "Home" }));
     const computers = within(sidebar).getByRole("button", { name: "Computers" });
-    expect(items[0]).toBe(files);
-    expect(items.slice(1, 5).map((item) => item.textContent)).toEqual(["Favorites", "Shared with me", "Shared links", "Computers"]);
+    expect(items[1]).toBe(files);
+    expect(items.slice(2, 6).map((item) => item.textContent)).toEqual(["Favorites", "Shared with me", "Shared links", "Computers"]);
     expect(within(sidebar).getByRole("button", { name: "Shared links" })).toHaveClass("sub");
     expect(computers).toHaveClass("sub");
     expect(files).not.toHaveClass("sub");
@@ -106,6 +107,8 @@ describe("The sidebar", () => {
 
   it("has Add files with My files, not over every page", async () => {
     await open();
+    fireEvent.click(screen.getByRole("button", { name: "My files" }));
+    await screen.findByRole("heading", { name: "My files", level: 1 });
     expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Add files" })).toBeNull();
     expect(
       within(screen.getByRole("main").querySelector(".page-heading") as HTMLElement).getByRole("button", {

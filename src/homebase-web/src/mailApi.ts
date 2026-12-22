@@ -269,6 +269,12 @@ export function conversations(
   return api<MailConversationPage>(`/mail/${query ? "search" : "conversations"}?${params}`, { signal });
 }
 
+/** The newest conversations in the inboxes with something unread, for Home. */
+export async function unreadConversations(most: number, signal?: AbortSignal): Promise<MailConversationSummary[]> {
+  const params = new URLSearchParams({ mailbox: "inbox", unread: "true", limit: String(most) });
+  return (await api<MailConversationPage>(`/mail/conversations?${params}`, { signal })).conversations;
+}
+
 /** How many conversations can be asked about by id at once. */
 export const MOST_ASKED_ABOUT = 100;
 

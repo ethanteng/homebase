@@ -8,6 +8,7 @@ import {
   Files,
   HardDrive,
   History,
+  House,
   KeyRound,
   Laptop,
   Link2,
@@ -78,8 +79,10 @@ const Calendar = later(() => import("./Calendar"));
 const Notes = later(() => import("./Notes"));
 // And To-dos, which is under it.
 const Todos = later(() => import("./Todos"));
+const Home = later(() => import("./Home"));
 
 type View =
+  | "home"
   | "files"
   | "favorites"
   | "sharedFiles"
@@ -151,13 +154,23 @@ function useCompactSidebar() {
 }
 
 /** The logo with the version under it, and the theme switch: on every screen, signed in or not. */
-function Header({ lead, children }: { lead?: ReactNode; children?: ReactNode }) {
+function Header({ lead, onHome, children }: { lead?: ReactNode; onHome?: () => void; children?: ReactNode }) {
   const { theme, toggle } = useTheme();
   const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
   return (
     <header className="app-header">
       {lead}
-      <a href="#" className="brand" aria-label="Uncloud home">
+      <a
+        href="#"
+        className="brand"
+        aria-label="Uncloud home"
+        onClick={(event) => {
+          // In a tab of its own it's a link like any other.
+          if (!onHome || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onHome();
+        }}
+      >
         <img className="brand-mark" src="/uncloud.png" width="36" height="36" alt="" />
         <span className="brand-text">
           <span className="brand-name">uncloud</span>
@@ -264,6 +277,12 @@ function AccountStars({ children }: { children: ReactNode }) {
   );
 }
 
+/** Where a file opens: in its folder, or in Shared with me when that's what is shared. */
+function whereIs(file: string): { folder: string; view: "files" | "sharedFiles" } {
+  if (isShared(file) && file.split("/").length <= 3) return { folder: "", view: "sharedFiles" };
+  return { folder: file.slice(0, Math.max(0, file.lastIndexOf("/"))), view: "files" };
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   // Undefined until the host has said; null when it has no folder yet.
@@ -285,10 +304,9 @@ export default function App() {
   const [askedForFile] = useState(() => {
     if (!new URLSearchParams(window.location.search).has("file")) return null;
     const file = readPath();
-    const alone = isShared(file) && file.split("/").length <= 3;
-    const folder = alone || !file.includes("/") ? "" : file.slice(0, file.lastIndexOf("/"));
+    const { folder } = whereIs(file);
     window.history.replaceState(null, "", window.location.pathname + (folder && `#${encodeURIComponent(folder)}`));
-    return file ? { path: file, view: alone ? ("sharedFiles" as const) : ("files" as const) } : null;
+    return file ? { path: file, view: whereIs(file).view } : null;
   });
   const [path, setPath] = useState(readPath);
   const [revision, setRevision] = useState(0);
@@ -375,7 +393,7 @@ export default function App() {
   });
   const googleSaid = useCallback(() => setGoogled(null), []);
   const [view, setView] = useState<View>(() =>
-    googled ? "calendarAccounts" : approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : askedForNote ? "notes" : (askedForFile?.view ?? "files"),
+    googled ? "calendarAccounts" : approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : askedForNote ? "notes" : (askedForFile?.view ?? (arriving || path ? "files" : "home")),
   );
   // Held in state rather than a ref alone: the dialog is only rendered once there is a session to
   // show, so an "open" decided before that — arriving back from Dropbox, say — would otherwise be
@@ -411,6 +429,8 @@ export default function App() {
   const [calendarOn, setCalendarOn] = useState(false);
   // Chat is in it for everybody, unless an administrator has turned it off for them (docs/chat.md).
   const [chatOn, setChatOn] = useState(false);
+  // Who it's been asked for: Home waits to know what to offer them.
+  const [askedOf, setAskedOf] = useState<string | null>(null);
   useEffect(() => {
     if (!signedIn) return;
     const controller = new AbortController();
@@ -422,6 +442,9 @@ export default function App() {
       })
       .catch(() => {
         // An older host, or one that couldn't answer: no Mail, and nothing else changes.
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAskedOf(signedIn);
       });
     return () => controller.abort();
   }, [signedIn, view]);
@@ -515,6 +538,11 @@ export default function App() {
     setLibrary(undefined);
     setStorage(null);
     setReminded(null);
+    setOpening(null);
+    setOpeningNote(null);
+    setOpeningMail(null);
+    setOpeningChat(null);
+    setAskedOf(null);
     forgetOutgoing();
     // A computer asking to be added was asking whoever opened its code. Left unanswered, it isn't
     // put to whoever signs in next on this browser, who would be adding somebody else's computer
@@ -530,15 +558,21 @@ export default function App() {
   const [eventsChanged, setEventsChanged] = useState(0);
   const onEvents = useCallback(() => setEventsChanged((value) => value + 1), []);
 
+  // Each time something's new in either, Home's widgets read it again.
+  const [mailChanged, setMailChanged] = useState(0);
+  const mailRead = useCallback(() => setMailChanged((value) => value + 1), []);
+  const [chatChanged, setChatChanged] = useState(0);
+  const chatRead = useCallback(() => setChatChanged((value) => value + 1), []);
   // Unread in the inboxes, beside Mail in the sidebar. Mail says it itself while it's open.
   const mailOpen = (view === "mail" || view === "mailAccounts") && library?.rootPath != null;
-  const [mailUnread, setMailUnread] = useMailUnread(signedIn ?? null, mailOn && !mailOpen, signedOut);
+  const [mailUnread, setMailUnread] = useMailUnread(signedIn ?? null, mailOn && !mailOpen, signedOut, mailRead);
   // New direct messages and mentions, beside Chat. Chat says it itself while it's open.
   const chatOpen = view === "chat" && library?.rootPath != null;
   const [chatAttention, setChatAttention] = useChatAttention(
     signedIn ?? null,
     chatOn && !chatOpen && library?.rootPath != null,
     signedOut,
+    chatRead,
   );
   // Looked at here is looked at on their phone, whose icon has a number of what hasn't been.
   useLooked(signedIn ?? null, view === "mail" && mailOpen ? "mail" : chatOpen ? "chat" : calendarOpen && view !== "calendarAccounts" ? "calendar" : null);
@@ -557,6 +591,11 @@ export default function App() {
   // A note to open in Notes, from a to-do that's in it.
   const [openingNote, setOpeningNote] = useState<string | null>(askedForNote);
   const openedNote = useCallback(() => setOpeningNote(null), []);
+  // A conversation to open in Mail or Chat, from Home.
+  const [openingMail, setOpeningMail] = useState<number | null>(null);
+  const openedMail = useCallback(() => setOpeningMail(null), []);
+  const [openingChat, setOpeningChat] = useState<string | null>(null);
+  const openedChat = useCallback(() => setOpeningChat(null), []);
   // Where they were going when the page had to start again as a newer version of itself.
   const [returning, setReturning] = useState(takePlace);
   useLayoutEffect(() => {
@@ -645,7 +684,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onHash = () => setPath(readPath());
+    const onHash = () => {
+      const next = readPath();
+      setPath(next);
+      // Back from Home to a folder, which is in My files.
+      if (next) setView((current) => (current === "home" ? "files" : current));
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -658,13 +702,13 @@ export default function App() {
   }, [dialog, dialogElement]);
 
   // Settings and People are for whoever looks after this Uncloud. Anybody else sent to them gets
-  // their files instead of an empty page.
+  // Home instead of an empty page.
   useEffect(() => {
-    if ((view === "settings" || view === "users") && me && !me.isAdmin) setView("files");
+    if ((view === "settings" || view === "users") && me && !me.isAdmin) setView("home");
   }, [view, me]);
 
   // Spent once somebody is signed in, whether they arrived signed in or signed in to get there, so
-  // signing out and back in later lands on their files as usual.
+  // signing out and back in later lands on Home as usual.
   useEffect(() => {
     if (me) setAskedForSettings(false);
   }, [me]);
@@ -700,7 +744,8 @@ export default function App() {
     setView(next);
     setBridgeFocus(false);
     if (next === "settings") setSettingsSection("overview");
-    if (next === "files") navigate("");
+    // Home's address is the plain one, so loading it again is Home again rather than the last folder open.
+    if (next === "files" || next === "home") navigate("");
     else window.scrollTo({ top: 0 });
   }
 
@@ -714,9 +759,13 @@ export default function App() {
     setSession({ setupNeeded: false, hostConfigured: true, user });
     setError("");
     // The Mac menu opens /?settings before this browser is signed in. Keep that request, the way a
-    // computer asking to be added is kept, instead of leaving an admin on My files.
-    setView(googled ? "calendarAccounts" : approving ? "sync" : askedForSettings && user.isAdmin ? "settings" : "files");
-    navigate("");
+    // computer asking to be added is kept, instead of leaving an admin on Home. A link to a file or a note is kept too.
+    const file = opening === null ? null : whereIs(opening);
+    setView(
+      googled ? "calendarAccounts" : approving ? "sync" : askedForSettings && user.isAdmin ? "settings"
+        : (file?.view ?? (openingNote ? "notes" : arriving ? "files" : "home")),
+    );
+    navigate(file?.folder ?? "");
   }
 
   async function signOut(keepAsking = false) {
@@ -962,6 +1011,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <Header
+        onHome={() => show("home")}
         lead={
           <button
             className="sidebar-toggle"
@@ -980,6 +1030,7 @@ export default function App() {
       <div className="app-body">
         <aside className={`sidebar${sidebar.compact ? " compact" : ""}`} id="sidebar">
           <nav className="sidebar-section" aria-label="Main">
+            {navItem("home", <House size={20} />, "Home")}
             {navItem("files", <Files size={20} />, "My files")}
             {/* The favorites among them and what's done to files, under them: each one opens a folder in My files. */}
             {navItem("favorites", <Star size={18} />, "Favorites", { disabled: !hasFolder })}
@@ -1079,6 +1130,47 @@ export default function App() {
                   bridgeFocus={bridgeFocus}
                 />
               </>
+            ) : hasFolder && view === "home" ? (
+              <Later
+                key="home"
+                fallback={
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening Home…
+                  </div>
+                }
+              >
+                {askedOf === me.id ? (
+                  <Home
+                    userId={me.id}
+                    mail={mailOn}
+                    calendar={calendarOn}
+                    chat={chatOn}
+                    mailUnread={mailUnread}
+                    mailChanged={mailChanged}
+                    chatChanged={chatChanged}
+                    onSignedOut={signedOut}
+                    onOpenTodos={() => show("todos")}
+                    onOpenCalendar={(event) => {
+                      setReminded(event);
+                      show("calendar");
+                    }}
+                    onOpenMail={(conversation) => {
+                      setOpeningMail(conversation);
+                      show("mail");
+                    }}
+                    onOpenChat={(conversation) => {
+                      setOpeningChat(conversation);
+                      show("chat");
+                    }}
+                  />
+                ) : (
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening Home…
+                  </div>
+                )}
+              </Later>
             ) : hasFolder && (view === "mail" || view === "mailAccounts") ? (
               // One Mail for both its pages, so going to Accounts and back keeps the mailbox as it was.
               <Later
@@ -1094,6 +1186,8 @@ export default function App() {
                   page={view === "mailAccounts" ? "accounts" : "mail"}
                   onSignedOut={signedOut}
                   onUnread={setMailUnread}
+                  opening={openingMail}
+                  onOpened={openedMail}
                   onSetUpBridge={
                     me.isAdmin
                       ? () => {
@@ -1142,7 +1236,7 @@ export default function App() {
                   </div>
                 }
               >
-                <Chat onSignedOut={signedOut} onAttention={setChatAttention} />
+                <Chat onSignedOut={signedOut} onAttention={setChatAttention} opening={openingChat} onOpened={openedChat} />
               </Later>
             ) : hasFolder && view === "notes" ? (
               <Later

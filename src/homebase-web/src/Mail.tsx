@@ -145,6 +145,8 @@ export default function Mail({
   onSignedOut,
   onUnread,
   onSetUpBridge,
+  opening = null,
+  onOpened,
 }: {
   page?: "mail" | "accounts";
   onSignedOut: () => void;
@@ -152,6 +154,9 @@ export default function Mail({
   onUnread?: (count: number) => void;
   /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
   onSetUpBridge?: () => void;
+  /** A conversation in the inbox to open, from Home, until it has been. */
+  opening?: number | null;
+  onOpened?: () => void;
 }) {
   const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
   const [boxes, setBoxes] = useState<MailMailboxes | null>(null);
@@ -715,6 +720,14 @@ export default function Mail({
     }
     setOpenId(id);
   }
+
+  useEffect(() => {
+    if (opening === null) return;
+    choose("inbox");
+    openConversation(opening);
+    onOpened?.();
+    // Only when there's one to open: what opens it is new each time the page is drawn.
+  }, [opening]);
 
   function clearSelection() {
     setSelected(NONE);

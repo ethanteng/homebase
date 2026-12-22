@@ -46,6 +46,8 @@ plugged into it.
 
 ### What you can do today
 
+- Start from **Home**, with the widgets you choose: the date, today's to-dos and events, new mail and more.
+  See [Home](#home).
 - Browse your folders, see how big each one is, look at file details, and download files, from any
   browser. Photos, videos, music, PDFs and text files open right on the page, without downloading
   them first.
@@ -259,6 +261,24 @@ The person who looks after your Uncloud gives you its address, your username and
 Open the address in any browser and sign in. Then go to **My account → Change my password**.
 
 Forgot your password? Ask them. They can give you a new one under **People**.
+
+### Home
+
+Uncloud opens on **Home**, which has widgets for the date, the time, the weather, today's to-dos and events, new
+mail and new messages. Click anything in one to open it. Mail, events and messages are there if you have Mail, Calendar and
+Chat.
+
+To change what's there, click **Edit**. Drag widgets where you want them, or in from **Widgets**. **S**, **M** and
+**L** change how big one is, and the minus sign takes it off. Click **Done** when you've finished. Your Home is
+yours alone.
+
+For the weather, click **Choose a place** and type your city, or the nearest one. The forecast comes from
+[MET Norway](https://www.met.no/en).
+
+You can add a widget more than once, such as the weather or a clock for two cities. While editing, the pin on each
+one sets its city.
+
+The iPhone app doesn't have Home yet.
 
 ### Your files
 

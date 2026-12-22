@@ -34,6 +34,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly HttpMessageHandler? _mailPush;
     private readonly Homebase.Core.Reminders.ReminderOptions? _reminders;
     private readonly Homebase.Core.Apps.AppOptions? _apps;
+    private readonly Homebase.Core.Home.Places? _places;
+    private readonly Homebase.Core.Home.WeatherOptions? _weather;
 
     static TestHost() =>
         // A real host hashes once a month; this suite signs in hundreds of times a run.
@@ -49,6 +51,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// <param name="reminders">How phones that remind people are kept up, in place of how they usually are.</param>
     /// <param name="mailPush">Answers in place of the new-mail notification relay, at https://push.test/api/mail-push.</param>
     /// <param name="apps">How connected apps behave, with what stands in for the sites they're described on.</param>
+    /// <param name="places">The cities and towns there are to choose from, in place of the world's.</param>
+    /// <param name="weather">What stands in for MET Norway, and what time it is for the weather.</param>
     /// <param name="images">
     /// What makes JPEGs of photos browsers can't draw. None unless a test brings one, so the suite
     /// answers the same on a Mac, which has sips, as on Linux, which doesn't.
@@ -66,7 +70,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
         HttpMessageHandler? mailPush = null,
         Homebase.Core.Calendar.CalendarOptions? calendar = null,
         Homebase.Core.Reminders.ReminderOptions? reminders = null,
-        Homebase.Core.Apps.AppOptions? apps = null)
+        Homebase.Core.Apps.AppOptions? apps = null,
+        Homebase.Core.Home.Places? places = null,
+        Homebase.Core.Home.WeatherOptions? weather = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -89,6 +95,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _mail = mail;
         _calendar = calendar;
         _apps = apps;
+        _places = places;
+        _weather = weather;
         _mailPush = mailPush;
         _reminders = reminders;
     }
@@ -121,6 +129,12 @@ public sealed class TestHost : WebApplicationFactory<Program>
         // How connected apps behave: what stands in for their sites, and what time it is.
         if (_apps is not null)
             builder.ConfigureTestServices(services => services.AddSingleton(_apps));
+        // The weather is never asked for from a test: one that's about it says what answers.
+        builder.ConfigureTestServices(services =>
+        {
+            if (_places is not null) services.AddSingleton(_places);
+            services.AddSingleton(_weather ?? new Homebase.Core.Home.WeatherOptions { Handler = new NoRelay() });
+        });
         // Never Uncloud's own relay: a test that registers a phone says where its notifications go.
         builder.ConfigureTestServices(services => services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
             provider.GetRequiredService<Homebase.Core.Mail.MailDevices>(),

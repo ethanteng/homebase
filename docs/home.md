@@ -1,0 +1,147 @@
+# Uncloud's Home
+
+The web app opens on Home: a page of widgets, such as the date, the weather, today's to-dos and events, new
+mail and new messages. Each person chooses which are on theirs, how big each is and where it goes, as they
+would on a phone. A widget says what's new or on today, and opens the page it's from.
+
+The host keeps what's on each person's Home and asks for the weather
+([`HomePages.cs`](../src/Homebase.Core/Home/HomePages.cs),
+[`HomeEndpoints.cs`](../src/Homebase.Server/HomeEndpoints.cs)). The rest is the web app's: `Home.tsx`,
+`HomeWidgets.tsx`, `homeLayout.ts` and `useGridDrag.ts`, in `src/homebase-web/src`.
+
+- [Decisions](#decisions)
+- [Widgets](#widgets)
+- [The grid](#the-grid)
+- [Editing](#editing)
+- [Weather](#weather)
+- [The API](#the-api)
+- [Still open](#still-open)
+
+## Decisions
+
+| | Decided |
+| --- | --- |
+| **Where it is** | First in the sidebar, and what opens on signing in. A link to a folder, a file or a note still opens that. |
+| **Whose it is** | Each person arranges their own. Nobody else sees or sets it. |
+| **How they're put out** | A grid of squares, with small, medium and large widgets. |
+| **Changing it** | **Edit**, then drag widgets about, in from the side or off to it. **Done** puts the page back to use. |
+| **How many** | As many of each as somebody likes, such as the weather in two cities. |
+| **Which there are** | Uncloud's own, for now. |
+
+## Widgets
+
+| Kind | On the page | Sizes | For |
+| --- | --- | --- | --- |
+| `date` | Date | S | everybody |
+| `clock` | Clock | S | everybody |
+| `digital` | Digital clock | S | everybody |
+| `weather` | Weather | S, M, L | everybody, where the host has [its places](#weather) |
+| `todos` | To-dos today | M, L | everybody |
+| `events` | Events today | M, L | people with Calendar on |
+| `mail` | New mail | M, L | people with Mail on |
+| `chat` | New messages | M, L | people with Chat on |
+
+- **Clock** and **Digital clock** have the time where the browser is, or in a city that's chosen for them. Then
+  they say which, and **Tomorrow** or **Yesterday** when it's another day there. The host gives the city's time
+  zone and the browser works out the time, so one that doesn't know the zone says so rather than show a wrong time.
+- **To-dos today** has what To-dos has under Today, late ones first, and can tick them. It shares To-dos'
+  own store, so a tick made on one is there on the other.
+- **Events today** has what's left of today in the calendars that are shown: whole days, then the rest by
+  time, with **Now** for one that's on. What's over and what was declined are left out.
+- **New mail** has the newest unread conversations in the inboxes, and the sidebar's number.
+- **New messages** has the conversations with something unread, newest first, each with the last thing said.
+
+A widget reads what it shows from the same API as the page it's from. It reads again when that page's own
+number changes, when the window's looked at again, and every so often. One that can't be read says so in its
+own card, and the others carry on.
+
+Until somebody changes theirs, Home has one of everything they have, put out so there are no gaps. What they
+keep is only ever a list of kinds and sizes, in order, with a place for those that are for one. There can be
+several of a kind, 60 widgets in all. A kind the web app doesn't know, or that's for
+something switched off for them, isn't shown, but stays in their list for when it can be.
+
+A new kind is an entry in `WIDGETS` in `HomeWidgets.tsx`: its name, its sizes, what somebody has to have for
+it, whether it can be for a city, and what draws it. The host takes any well-made name, so it doesn't need changing.
+
+## The grid
+
+The grid is four squares across, or two when it's narrower than 640 pixels. A small widget is one square, a
+medium one is two side by side, and a large one is two by two. Each goes in the first gap it fits, in order, so
+the same list makes sense at either width and nothing has to be kept about where things are.
+
+What's in a card fits itself to the card's width rather than the window's.
+
+## Editing
+
+- A mouse picks a widget up as soon as it moves. A finger has to rest on one first, so that the page can still
+  be scrolled.
+- The others make way as one is held over them, always from how they were when it was picked up. They wait
+  until it reaches another square before moving again, or they'd change places back and forth under it.
+- Let go over the side, a widget comes off Home. Escape puts everything back.
+- With the keyboard, the arrow keys move the widget that's focused and Delete takes it off. Where it went is
+  said to a screen reader. A widget at the side is added at the end by a click or Enter.
+- The side has every kind, whether or not it's on Home already. Several of a kind are told apart to a screen
+  reader by their city, or by a number.
+- A widget that can be for a city has a button for choosing one. A weather widget that isn't for one yet asks
+  as soon as it's clicked.
+- Every change is kept as it's made. They're sent one at a time, with only the latest of those that come
+  meanwhile, so the last one is always what's kept. Each is sent as whoever made it. Signing out waits for them,
+  and drops any that can't be sent, so they're never the next person's.
+
+## Weather
+
+Each weather widget is for its own place. Somebody types a city or town and picks it from a list, which is how a
+clock's is chosen too. The host has the list, so nothing that's typed leaves
+it, and no browser says where it is.
+
+The host asks [MET Norway](https://api.met.no/) for the forecast, which covers the whole world. The weather
+service sees the host's address and the place, to about a kilometer, but nothing about who's asking. As
+[its terms](https://docs.api.met.no/doc/TermsOfService) ask, the host:
+
+- says it's Uncloud in each request, with the website's address;
+- keeps each forecast until the time MET Norway gives, and a little longer so that not every host asks at
+  once, and then asks only whether it has changed;
+- waits ten minutes after a failure, showing the last forecast for up to twelve hours;
+- credits MET Norway on the card.
+
+Only a Home that's showing the weather asks for it, and everybody with the same place shares one forecast.
+
+The list of places is made from [GeoNames](https://www.geonames.org/export/)' cities of over 15,000 people, by
+`scripts/places.mjs`, and is built into the host. A smaller town isn't in it, so its people choose the nearest
+that is. Places are found by the name GeoNames has for them, with or without its accents, so it's Köln or Koln
+and not Cologne.
+
+What's in the repository was made from GeoNames' files of December 22, 2026. To make it again, download
+`cities15000.zip` (unzipped) and `admin1CodesASCII.txt` from
+[GeoNames](https://download.geonames.org/export/dump/), then:
+
+```bash
+node scripts/places.mjs cities15000.txt admin1CodesASCII.txt
+```
+
+**A host built without the list doesn't offer the weather widget**, and never contacts MET Norway.
+
+Both are free to use with credit, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Temperatures are kept in Celsius and shown in Fahrenheit where the browser's region uses it, until somebody
+chooses. That's one choice for all of somebody's weather widgets.
+
+A place that's on somebody's Home is kept there whole, so it stays if a later list leaves it out.
+
+## The API
+
+| | |
+| --- | --- |
+| `GET /api/home` | `{ widgets, weather }`. `widgets` is `[{ kind, size, place }]`, or `null` until they've changed it. `weather` is `{ available, fahrenheit }`. |
+| `PUT /api/home` | `{ widgets }`, all of them in order, 60 at most, each with its place's `id` if it has one. |
+| `GET /api/home/places?q=` | Places whose names start with what's typed, biggest first. "Portland, Me" narrows it. |
+| `PUT /api/home/weather` | `{ fahrenheit }`, or `null` for what's usual where they are. |
+| `GET /api/home/weather?place=` | The forecast for the place with that `id`: now, today's high and low, the next hours and the next days. |
+
+New mail uses `GET /api/mail/conversations?mailbox=inbox&unread=true`, which was added for it.
+
+## Still open
+
+- **A marketplace.** Widgets by other people would need a way to run code that isn't Uncloud's without
+  giving it the page, and a say in what each may read. Nothing here does that yet.
+- **The iPhone app** has no Home.

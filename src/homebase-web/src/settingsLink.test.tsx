@@ -41,6 +41,7 @@ function serve(method: string, path: string) {
   if (path.startsWith("/storage")) return json(STORAGE);
   if (path.startsWith("/imports/job")) return json({ job: null });
   if (path === "/uploads") return json([]);
+  if (path === "/home") return json({ widgets: [] });
   if (path.startsWith("/files")) return json({ path: "", entries: [], parent: null });
   // The settings rows ask about the host; here it can't say, which each row copes with.
   return json({ detail: "Not available here." }, 404);
@@ -92,7 +93,7 @@ describe("arriving from the Uncloud menu's Settings link", () => {
 
     await signOut();
     await signIn();
-    expect(await screen.findByRole("heading", { name: "My files", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Home", level: 1 })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Settings", level: 1 })).toBeNull();
   });
 

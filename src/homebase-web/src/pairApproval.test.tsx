@@ -210,7 +210,7 @@ describe("arriving from a computer that asked to be added", () => {
     });
     await signInAs("bo");
 
-    await screen.findByText("Nothing here yet");
+    await screen.findByRole("heading", { name: "Home", level: 1 });
     expect(screen.queryByRole("heading", { name: /Add Ada’s MacBook Air/ })).toBeNull();
     expect(sent.filter((call) => call.path.startsWith("/sync/pairing-requests"))).toHaveLength(1);
   });
@@ -288,7 +288,7 @@ describe("arriving from a computer that asked to be added", () => {
     expect(await screen.findByRole("heading", { name: /Add Ada’s MacBook Air to/ })).toBeTruthy();
   });
 
-  it("opens on My files as usual without one", async () => {
+  it("opens on Home as usual without one", async () => {
     signedIn = USER;
     await arriveAt("");
 

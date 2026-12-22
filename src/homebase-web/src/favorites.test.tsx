@@ -93,6 +93,7 @@ const rows = () =>
 
 async function openFiles() {
   render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "My files" }));
   await star("passport.jpg");
 }
 

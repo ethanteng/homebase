@@ -50,11 +50,15 @@ function inSight(signal: AbortSignal) {
  *
  * Not asked for while Mail is open (`listen` false): Mail reads the same count whenever it reads its
  * mailboxes, and hands it over with the setter this gives back, so the two never disagree.
+ *
+ * @param onRead Each time it has been read, for whatever else shows what's new (Home).
  */
-export function useMailUnread(who: string | null, listen: boolean, onSignedOut: () => void) {
+export function useMailUnread(who: string | null, listen: boolean, onSignedOut: () => void, onRead?: () => void) {
   const [unread, setUnread] = useState<number | null>(null);
   const signedOut = useRef(onSignedOut);
   signedOut.current = onSignedOut;
+  const heard = useRef(onRead);
+  heard.current = onRead;
 
   // Somebody else's count is never shown, even for the moment before theirs arrives.
   useEffect(() => setUnread(null), [who]);
@@ -65,7 +69,10 @@ export function useMailUnread(who: string | null, listen: boolean, onSignedOut: 
     const { signal } = controller;
     const read = async () => {
       const boxes = await api<MailMailboxes>("/mail/mailboxes", { signal });
-      if (!signal.aborted) setUnread(inboxUnread(boxes));
+      if (!signal.aborted) {
+        setUnread(inboxUnread(boxes));
+        heard.current?.();
+      }
       return boxes.cursor;
     };
     void (async () => {

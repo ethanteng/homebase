@@ -230,18 +230,19 @@ internal sealed partial class MailIndex
     /// A page of the conversations with a message in the mailbox (or, with no mailbox, anywhere but Trash) and, with
     /// <paramref name="match"/>, matching it: newest first by their newest such message, starting after
     /// <paramref name="before"/>. Trash holds the messages in Uncloud's Trash; every other mailbox, those that aren't.
-    /// With <paramref name="only"/>, of those conversations alone.
+    /// With <paramref name="only"/>, of those conversations alone. With <paramref name="unread"/>, by unread messages alone.
     /// </summary>
     public IReadOnlyList<(long Conversation, long Latest)> Page(MailboxKey? mailbox, string? match, (long Latest, long Conversation)? before,
-        int limit, IReadOnlyCollection<long>? only = null)
+        int limit, IReadOnlyCollection<long>? only = null, bool unread = false)
     {
-        if (mailbox?.Kind == MailRoles.All && match is null && only is null) return AllMailPage(mailbox.Account, before, limit);
+        if (mailbox?.Kind == MailRoles.All && match is null && only is null && !unread) return AllMailPage(mailbox.Account, before, limit);
         var parameters = new List<(string, object?)> { ("$limit", limit) };
         var where = new List<string>
         {
             "m.conversation IS NOT NULL",
             mailbox?.IsTrash == true ? "m.deleted_at IS NOT NULL" : "m.deleted_at IS NULL",
         };
+        if (unread) where.Add($"(m.flags & {(int)MessageFlags.Seen}) = 0");
         if (only is not null)
         {
             var names = only.Select((id, number) => $"$only{number}").ToList();
@@ -762,8 +763,9 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
     /// matching), as they are now, all on one page. How the apps catch up on conversations shown further down a list
     /// than the page they read again.
     /// </param>
+    /// <param name="unread">Only those with something unread there, by the newest of it: what's new, for Home.</param>
     public MailConversationPage Conversations(string? mailbox, string? query, string? before, int limit,
-        IReadOnlyCollection<long>? only = null)
+        IReadOnlyCollection<long>? only = null, bool unread = false)
     {
         var key = mailbox is null ? null : MailboxKey.Parse(mailbox);
         var match = query is null ? null : Match(query);
@@ -779,7 +781,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
         // Read before the page, so anything that changes while it's read is told of by /changes afterwards.
         var cursor = index.Cursor();
         if (query is not null && match is null) return new MailConversationPage(cursor, [], null);
-        var page = index.Page(key, match, After(before), limit + 1, only);
+        var page = index.Page(key, match, After(before), limit + 1, only, unread);
         var shown = page.Take(limit).ToList();
         var next = page.Count > limit ? $"{shown[^1].Latest}.{shown[^1].Conversation}" : null;
         return new MailConversationPage(cursor, index.Summaries(shown, key?.IsTrash == true), next);
