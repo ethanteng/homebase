@@ -219,11 +219,13 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Reminders.ReminderPu
 builder.Services.AddSingleton<Homebase.Core.Reminders.ReminderWatch>();
 builder.Services.AddSingleton<Homebase.Core.Reminders.Badge>();
 builder.Services.AddHostedService<ReminderHost>();
-// Each person's Home, and the weather on it (docs/home.md).
+// Each person's Home, with the weather and their Ask Linc on it (docs/home.md).
 builder.Services.AddSingleton<Homebase.Core.Home.HomePages>();
 builder.Services.AddSingleton(_ => new Homebase.Core.Home.Places());
 builder.Services.AddSingleton(_ => new Homebase.Core.Home.WeatherOptions());
 builder.Services.AddSingleton<Homebase.Core.Home.WeatherService>();
+builder.Services.AddSingleton(provider => Homebase.Core.Home.AskLincOptions.At(provider.GetRequiredService<IConfiguration>()["Homebase:AskLinc:Address"]));
+builder.Services.AddSingleton<Homebase.Core.Home.AskLincService>();
 // Claude, and others like it, reading what somebody lets them (docs/connected-apps.md).
 builder.Services.AddApps(provider =>
     Homebase.Core.Files.FileReaderPrograms.Find(AppContext.BaseDirectory, ConfigDirectory(provider, defaultConfig)));

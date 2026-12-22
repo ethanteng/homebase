@@ -12411,6 +12411,246 @@ label.app-row {
 .home-choose:hover {
   background: rgba(255, 255, 255, 0.14);
 }
+/* Ask Linc: its own green in light and dark, and lists on Uncloud's own cards. */
+.home-linc {
+  padding: 12px 22px 18px;
+  border: 0;
+  background: #12241b;
+  color: #ffffff;
+}
+.home-linc a:focus-visible,
+.home-linc button:focus-visible {
+  outline-color: #ffffff;
+}
+.home-linc.small {
+  padding: 12px 18px 16px;
+}
+.linc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.home-linc h2,
+.home-linc-list h2 {
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.home-linc h2 a,
+.home-linc-list h2 a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  white-space: nowrap;
+}
+.home-linc h2 a:hover,
+.home-linc-list h2 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.linc-mark {
+  flex-shrink: 0;
+}
+.linc-mark rect {
+  fill: #12241b;
+}
+.linc-mark path {
+  fill: #dbfa6e;
+}
+.linc-cover {
+  position: relative;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0 -7px 0 auto;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.home-linc .linc-cover {
+  color: #c3d2c9;
+}
+/* As big as a finger. */
+.linc-cover::after {
+  position: absolute;
+  inset: -6px;
+  content: "";
+}
+.home-more + .linc-cover {
+  margin-left: 0;
+}
+.linc-cover:hover {
+  color: var(--text);
+}
+.home-linc .linc-cover:hover {
+  color: #ffffff;
+}
+.linc-now {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: 24px;
+  min-height: 0;
+}
+.linc-worth {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* As big as there's room for, however much it is. */
+.linc-number {
+  font-size: clamp(20px, calc((100cqi - 44px) / var(--letters) / 0.62), 40px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.linc-words {
+  color: #c3d2c9;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.home-linc.medium .linc-worth {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.home-linc.medium .linc-number {
+  font-size: clamp(20px, calc((60cqi - 44px) / var(--letters) / 0.62), 40px);
+}
+.linc-line {
+  display: block;
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+}
+.home-linc.medium .linc-line {
+  margin-top: 12px;
+}
+.linc-line .under {
+  fill: rgba(219, 250, 110, 0.13);
+}
+.linc-line .over {
+  fill: none;
+  stroke: #dbfa6e;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.home-linc.large {
+  padding: 18px 22px 12px;
+}
+.home-linc.large .linc-now {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.home-linc.large .linc-worth {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 16px;
+}
+.home-linc dl {
+  margin: 0;
+}
+.home-linc dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 38px;
+  border-top: 1px solid #3c5548;
+  font-size: 16px;
+}
+.home-linc dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.home-linc > p,
+.linc-instead,
+.linc-connect {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 16px;
+  text-align: center;
+}
+.linc-instead {
+  padding-bottom: 12px;
+  color: var(--muted);
+}
+.linc-connect button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+}
+.linc-connect button:hover {
+  background: var(--surface-2);
+}
+.home-linc .linc-connect button {
+  border-color: #dbfa6e;
+  color: #ffffff;
+}
+.home-linc .linc-connect button:hover {
+  background: rgba(219, 250, 110, 0.13);
+}
+.home-linc-list li {
+  gap: 14px;
+  height: 57px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.home-linc-list li > strong {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.linc-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.linc-what .home-words + .home-words {
+  color: var(--muted);
+  font-size: 14px;
+}
+.home-listed.large.home-linc-list h2 {
+  margin-bottom: 0;
+}
+.home-listed.large .linc-head {
+  margin-bottom: 4px;
+}
+.linc-form {
+  margin-top: 14px;
+}
+.linc-get a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.linc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+.linc-actions .button:first-child:nth-last-child(3) {
+  margin-right: auto;
+}
 /* Lists: what's to be done, what's on, new mail and new messages. */
 .home-listed {
   padding: 12px 20px 8px;
@@ -12741,6 +12981,12 @@ label.app-row {
 }
 .home-preview.small > div {
   width: 242px;
+}
+.home-preview.large {
+  height: 180px;
+}
+.home-preview.large > div {
+  height: 360px;
 }
 .home-place-sheet {
   display: flex;

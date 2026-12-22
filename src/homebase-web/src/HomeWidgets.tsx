@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
   CalendarDays, Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, ListTodo,
   Mail, MapPin, MessagesSquare, Moon, Sun,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { api, SignedOutError } from "./api";
+import { api } from "./api";
 import { calendarMark, scheduleBetween } from "./calendarApi";
 import type { CalendarEvent, CalendarGroup } from "./calendarApi";
 import { addDays, onDay, place, timeWords, today, zoneHere } from "./calendarTime";
@@ -16,6 +16,8 @@ import { mentionsAsNames } from "./chatText";
 import { dayName, overdue, timeName } from "./days";
 import { readForecast } from "./homeApi";
 import type { Forecast, HomeWeather, Place, WidgetSize } from "./homeApi";
+import { AccountsWidget, LincWidget, NetWorthWidget, TransactionsWidget } from "./HomeLinc";
+import { CANT, MINUTE, useRead } from "./homeRead";
 import { shortDate, unreadConversations } from "./mailApi";
 import type { MailConversationSummary } from "./mailApi";
 import { canChange } from "./todosApi";
@@ -30,6 +32,9 @@ export interface HomeFacts {
   mailChanged: number;
   chatChanged: number;
   weather: HomeWeather;
+  /** Goes up when their Ask Linc is connected or disconnected. */
+  lincChanged: number;
+  onConnectLinc: () => void;
   onSignedOut: () => void;
   onOpenTodos: () => void;
   onOpenCalendar: (event: CalendarEvent | null) => void;
@@ -55,6 +60,8 @@ export interface Widget {
   needs?: "mail" | "calendar" | "chat" | "weather";
   /** Whether it can be for a city, or has nothing to show until it is. */
   place?: "can" | "must";
+  /** Whether it has nothing to show until their Ask Linc is connected. */
+  linc?: boolean;
   Show: ComponentType<WidgetProps>;
 }
 
@@ -81,50 +88,6 @@ function useNow(every: number) {
     };
   }, [every]);
   return now;
-}
-
-const MINUTE = 60_000;
-
-/**
- * Something read from the host: now, whenever `again` changes, when the page is looked at again, and every so often while
- * it's in sight. What was read stays during refresh, but a failed refresh makes it unavailable.
- */
-function useRead<T>(read: (signal: AbortSignal) => Promise<T>, again: unknown, every: number, onSignedOut: () => void) {
-  const [answer, setAnswer] = useState<T | null>(null);
-  const [failed, setFailed] = useState(false);
-  const latest = useRef({ read, onSignedOut });
-  latest.current = { read, onSignedOut };
-  useEffect(() => {
-    let asking: AbortController | null = null;
-    const ask = async () => {
-      if (document.hidden) return;
-      asking?.abort();
-      const { signal } = (asking = new AbortController());
-      try {
-        const next = await latest.current.read(signal);
-        if (signal.aborted) return;
-        setAnswer(next);
-        setFailed(false);
-      } catch (failure) {
-        if (signal.aborted) return;
-        if (failure instanceof SignedOutError) latest.current.onSignedOut();
-        else {
-          setAnswer(null);
-          setFailed(true);
-        }
-      }
-    };
-    void ask();
-    const timer = window.setInterval(() => void ask(), every);
-    const back = () => void ask();
-    document.addEventListener("visibilitychange", back);
-    return () => {
-      asking?.abort();
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", back);
-    };
-  }, [again, every]);
-  return { answer, failed };
 }
 
 /** A widget that lists things: its name, which opens the page they're from, how many there are, and the first of them. */
@@ -163,8 +126,6 @@ function Listed({
     </div>
   );
 }
-
-const CANT = "Couldn’t be read just now.";
 
 function DateWidget() {
   const now = useNow(MINUTE);
@@ -588,4 +549,8 @@ export const WIDGETS: readonly Widget[] = [
   { kind: "events", name: "Events today", sizes: ["medium", "large"], needs: "calendar", Show: EventsWidget },
   { kind: "mail", name: "New mail", sizes: ["medium", "large"], needs: "mail", Show: MailWidget },
   { kind: "chat", name: "New messages", sizes: ["medium", "large"], needs: "chat", Show: ChatWidget },
+  { kind: "linc", name: "Ask Linc", sizes: ["large"], linc: true, Show: LincWidget },
+  { kind: "linc-net-worth", name: "Net worth", sizes: ["medium", "small"], linc: true, Show: NetWorthWidget },
+  { kind: "linc-accounts", name: "Accounts", sizes: ["large", "medium"], linc: true, Show: AccountsWidget },
+  { kind: "linc-transactions", name: "Transactions", sizes: ["large", "medium"], linc: true, Show: TransactionsWidget },
 ];
