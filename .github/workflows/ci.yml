@@ -44,7 +44,7 @@ jobs:
       mac: ${{ steps.apps.outputs.mac }}
       ios: ${{ steps.apps.outputs.ios }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -128,7 +128,7 @@ jobs:
           xcodebuild -version
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -183,7 +183,7 @@ jobs:
     steps:
       - *xcode
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Whichever iPhone and iPad this Xcode has the newest iOS for, rather than names that change
       # with every Xcode.
@@ -257,7 +257,7 @@ jobs:
     steps:
       - *xcode
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -455,7 +455,7 @@ jobs:
     steps:
       - *xcode
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
