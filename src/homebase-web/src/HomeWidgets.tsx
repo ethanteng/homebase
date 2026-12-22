@@ -18,6 +18,7 @@ import { readForecast } from "./homeApi";
 import type { Forecast, HomeWeather, Place, WidgetSize } from "./homeApi";
 import { AccountsWidget, LincWidget, NetWorthWidget, TransactionsWidget } from "./HomeLinc";
 import { CANT, MINUTE, useRead } from "./homeRead";
+import type { LincConnection } from "./lincApi";
 import { shortDate, unreadConversations } from "./mailApi";
 import type { MailConversationSummary } from "./mailApi";
 import { canChange } from "./todosApi";
@@ -32,9 +33,10 @@ export interface HomeFacts {
   mailChanged: number;
   chatChanged: number;
   weather: HomeWeather;
-  /** Goes up when their Ask Linc is connected or disconnected. */
+  /** The Ask Lincs they've connected. */
+  lincs: readonly LincConnection[];
+  /** Goes up when one of those is connected, disconnected or given another key. */
   lincChanged: number;
-  onConnectLinc: () => void;
   onSignedOut: () => void;
   onOpenTodos: () => void;
   onOpenCalendar: (event: CalendarEvent | null) => void;
@@ -46,8 +48,12 @@ export interface WidgetProps {
   size: WidgetSize;
   /** The city it's for, where one's been chosen. */
   place: Place | null;
+  /** Which of their Ask Lincs it's for. */
+  linc: string | null;
   facts: HomeFacts;
   onChoosePlace: () => void;
+  /** Chooses an Ask Linc for it, or connects one: again, where it's the one it's for that needs another key. */
+  onChooseLinc: (again: boolean) => void;
 }
 
 /** A kind of widget: Uncloud's own, for now (docs/home.md, Widgets). */
@@ -60,7 +66,7 @@ export interface Widget {
   needs?: "mail" | "calendar" | "chat" | "weather";
   /** Whether it can be for a city, or has nothing to show until it is. */
   place?: "can" | "must";
-  /** Whether it has nothing to show until their Ask Linc is connected. */
+  /** Whether it's for one of their Ask Lincs, and has nothing to show until that's connected. */
   linc?: boolean;
   Show: ComponentType<WidgetProps>;
 }

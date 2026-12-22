@@ -21,14 +21,20 @@ export const LincMark = ({ plain = false }: { plain?: boolean }) =>
     </svg>
   );
 
-/** What Ask Linc says for one of them, and nothing it said before the key was changed. */
-function useLinc<T>(facts: HomeFacts, read: (signal: AbortSignal) => Promise<LincAnswer<T>>) {
-  const { lincChanged } = facts;
+/** What the Ask Linc one of them is for says, and nothing another said, or that it said before its key was changed. */
+function useLinc<T>(facts: HomeFacts, linc: string | null, read: (id: string, signal: AbortSignal) => Promise<LincAnswer<T>>) {
+  const asked = `${facts.lincChanged} ${linc}`;
   const { answer, failed } = useRead(
-    async (signal) => ({ lincChanged, answer: await read(signal) }), lincChanged, 10 * MINUTE, facts.onSignedOut,
+    async (signal) => ({ asked, answer: linc === null ? ({ state: "unset", said: null } as LincAnswer<T>) : await read(linc, signal) }),
+    asked, 10 * MINUTE, facts.onSignedOut,
   );
-  return { answer: answer?.lincChanged === lincChanged ? answer.answer : null, failed };
+  return { answer: answer?.asked === asked ? answer.answer : null, failed };
 }
+
+/** What it's called, once there's another it could be mistaken for. */
+const calledOf = (facts: HomeFacts, linc: string | null, answer: LincAnswer<unknown> | null) =>
+  answer?.called !== undefined ? answer.called
+    : facts.lincs.length > 1 ? (facts.lincs.find((each) => each.id === linc)?.name ?? null) : null;
 
 const useCovered = (userId: string) => useSyncExternalStore(subscribeCovered, () => isCovered(userId));
 
@@ -46,24 +52,28 @@ function Cover({ userId }: { userId: string }) {
 }
 
 /** What there is instead of anything to show: why, and how to put it right. Null while there's something. */
-function instead(answer: LincAnswer<unknown> | null, failed: boolean, nothing: string, onConnect: () => void): ReactNode {
+function instead(answer: LincAnswer<unknown> | null, failed: boolean, nothing: string, onConnect: (again: boolean) => void): ReactNode {
   if (!answer) return failed ? <p>{CANT}</p> : <p />;
   if (answer.state === "ready") return null;
   if (answer.state === "empty") return <p>{nothing}</p>;
   if (answer.state === "unverified") return <p>Verify your email address in Ask Linc.</p>;
+  const again = answer.state === "refused";
   return (
     <div className="linc-connect">
-      {answer.state === "refused" && <p>Ask Linc didn’t accept the key.</p>}
-      <button type="button" onClick={onConnect}>{answer.state === "refused" ? "Connect again" : "Connect"}</button>
+      {again && <p>Ask Linc didn’t accept the key.</p>}
+      <button type="button" onClick={() => onConnect(again)}>{again ? "Connect again" : "Connect"}</button>
     </div>
   );
 }
 
-const Heading = ({ plain, children }: { plain?: boolean; children: ReactNode }) => (
+const Heading = ({ plain, called, children }: { plain?: boolean; called: string | null; children: ReactNode }) => (
   <h2>
     <a href="https://asklinc.com/finances" target="_blank" rel="noreferrer">
       <LincMark plain={plain} />
-      {children}
+      <span className="linc-title">
+        <span>{children}</span>{" "}
+        {called && <span className="linc-called" title={called}>{called}</span>}
+      </span>
     </a>
   </h2>
 );
@@ -116,15 +126,16 @@ const Amount = ({ amount, currency, covered, ...how }: { amount: number | null; 
   amount === null ? <strong aria-label="Not known">—</strong>
     : covered ? <strong aria-label="Hidden">{money(amount, currency, { covered })}</strong> : <strong>{money(amount, currency, how)}</strong>;
 
-function NetWorth({ size, facts, heading }: WidgetProps & { heading: string }) {
-  const { answer, failed } = useLinc(facts, readLinc);
+function NetWorth({ size, facts, linc, onChooseLinc, heading }: WidgetProps & { heading: string }) {
+  const { answer, failed } = useLinc(facts, linc, readLinc);
+  const called = calledOf(facts, linc, answer);
   const covered = useCovered(facts.userId);
-  const other = instead(answer, failed, "No accounts in Ask Linc yet", facts.onConnectLinc);
+  const other = instead(answer, failed, "No accounts in Ask Linc yet", onChooseLinc);
   const said = answer?.said;
   if (other || !said)
     return (
       <div className={`home-card home-linc ${size}`}>
-        <Heading plain>{heading}</Heading>
+        <Heading plain called={called}>{heading}</Heading>
         {other}
       </div>
     );
@@ -133,7 +144,7 @@ function NetWorth({ size, facts, heading }: WidgetProps & { heading: string }) {
   return (
     <div className={`home-card home-linc ${size}`}>
       <div className="linc-head">
-        <Heading plain>Net worth</Heading>
+        <Heading plain called={called}>Net worth</Heading>
         <Cover userId={facts.userId} />
       </div>
       <div className="linc-now">
@@ -169,10 +180,12 @@ export const NetWorthWidget = (props: WidgetProps) => <NetWorth {...props} headi
 const rows = (size: string, status: string | null) => (size === "large" ? 5 : 2) - (status ? 1 : 0);
 
 /** A list from Ask Linc on a card like Uncloud's own. */
-function MoneyList({ size, userId, name, note, status, other, children }: {
+function MoneyList({ size, userId, name, called, note, status, other, children }: {
   size: string;
   userId: string;
   name: string;
+  /** Which Ask Linc it's from, where there are several. */
+  called: string | null;
   note: string | null;
   /** What has to be known to read them rightly, on a line of its own. */
   status: string | null;
@@ -183,7 +196,7 @@ function MoneyList({ size, userId, name, note, status, other, children }: {
   return (
     <div className={`home-card home-listed home-linc-list ${size}`}>
       <div className="linc-head">
-        <Heading>{name}</Heading>
+        <Heading called={called}>{name}</Heading>
         {!other && note && <span className="home-more">{note}</span>}
         {!other && <Cover userId={userId} />}
       </div>
@@ -208,8 +221,8 @@ function MoneyRow({ name, about, children }: { name: string; about: string; chil
 const GROUPS: Record<string, string> = { cash: "Cash", investments: "Investments", debt: "Debt" };
 
 /** What's in each account, the most first. */
-export function AccountsWidget({ size, facts }: WidgetProps) {
-  const { answer, failed } = useLinc(facts, readLinc);
+export function AccountsWidget({ size, facts, linc, onChooseLinc }: WidgetProps) {
+  const { answer, failed } = useLinc(facts, linc, readLinc);
   const covered = useCovered(facts.userId);
   const accounts = [...(answer?.said?.accounts ?? [])].sort((one, other) => (other.balance ?? -Infinity) - (one.balance ?? -Infinity) || 0);
   const { missing = false } = answer?.said ?? {};
@@ -220,10 +233,10 @@ export function AccountsWidget({ size, facts }: WidgetProps) {
   const nothing = "No accounts in Ask Linc yet";
   return (
     <MoneyList
-      size={size} userId={facts.userId} name="Accounts"
+      size={size} userId={facts.userId} name="Accounts" called={calledOf(facts, linc, answer)}
       note={count > shown.length ? `${count - shown.length} more` : null}
       status={status}
-      other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (accounts.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
+      other={instead(answer, failed, nothing, onChooseLinc) ?? (accounts.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
     >
       {shown.map((each, index) => (
         <MoneyRow
@@ -239,8 +252,8 @@ export function AccountsWidget({ size, facts }: WidgetProps) {
 }
 
 /** What's come in and gone out, the newest first. */
-export function TransactionsWidget({ size, facts }: WidgetProps) {
-  const { answer, failed } = useLinc(facts, readLincTransactions);
+export function TransactionsWidget({ size, facts, linc, onChooseLinc }: WidgetProps) {
+  const { answer, failed } = useLinc(facts, linc, readLincTransactions);
   const covered = useCovered(facts.userId);
   const transactions = answer?.said?.transactions ?? [];
   const nothing = "No transactions in Ask Linc yet";
@@ -253,10 +266,10 @@ export function TransactionsWidget({ size, facts }: WidgetProps) {
   const status = note ? null : [cached, ...about].filter(Boolean).join(" · ") || null;
   return (
     <MoneyList
-      size={size} userId={facts.userId} name="Transactions"
+      size={size} userId={facts.userId} name="Transactions" called={calledOf(facts, linc, answer)}
       note={note}
       status={status}
-      other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (transactions.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
+      other={instead(answer, failed, nothing, onChooseLinc) ?? (transactions.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
     >
       {transactions.slice(0, rows(size, status)).map((each, index) => {
         const away = daysBetween(now, each.day);

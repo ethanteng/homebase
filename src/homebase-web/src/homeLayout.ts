@@ -76,5 +76,5 @@ export function usual(has: (kind: string) => boolean): PlacedWidget[] {
     { kind: "mail", size: "large" },
     { kind: "chat", size: has("weather") && has("events") ? "medium" : "large" },
   ];
-  return everything.filter((each) => has(each.kind)).map((each) => ({ ...each, id: each.kind, place: null }));
+  return everything.filter((each) => has(each.kind)).map((each) => ({ ...each, id: each.kind, place: null, linc: null }));
 }

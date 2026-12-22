@@ -1,5 +1,11 @@
 import { ownApi } from "./api";
 
+/** One of the Ask Lincs somebody has connected, by what they call it. */
+export interface LincConnection {
+  id: string;
+  name: string;
+}
+
 /** Somebody's money as Ask Linc last had it (docs/home.md, Ask Linc). Anything null isn't known, which isn't zero. */
 export interface LincSummary {
   currency: string;
@@ -56,14 +62,25 @@ export interface LincAnswer<T> {
   said: T | null;
   /** The last successful read, when the most recent refresh failed. */
   cachedAt?: string | null;
+  /** The name that goes with this answer, when there is more than one connection. */
+  called?: string | null;
 }
 
 // Asked for as whoever's page it is, for the host to refuse if somebody else is signed in by then.
-export const readLinc = (signal: AbortSignal) => ownApi<LincAnswer<LincSummary>>("/home/linc", { signal });
-export const readLincTransactions = (signal: AbortSignal) => ownApi<LincAnswer<LincTransactions>>("/home/linc/transactions", { signal });
+export const readLinc = (id: string, signal: AbortSignal) => ownApi<LincAnswer<LincSummary>>(`/home/linc/${id}`, { signal });
+export const readLincTransactions = (id: string, signal: AbortSignal) =>
+  ownApi<LincAnswer<LincTransactions>>(`/home/linc/${id}/transactions`, { signal });
 
-export const connectLinc = (key: string) => ownApi<unknown>("/home/linc", { method: "PUT", body: JSON.stringify({ key }) });
-export const disconnectLinc = () => ownApi<unknown>("/home/linc", { method: "DELETE" });
+interface Connections {
+  connections: LincConnection[];
+}
+
+export const addLinc = (key: string, name: string, connectionId: string) =>
+  ownApi<Connections & { added: string }>("/home/linc", { method: "POST", body: JSON.stringify({ key, name, connectionId }) });
+/** Another name for one, another key, or both. Whichever's empty stays as it was. */
+export const changeLinc = (id: string, key: string, name: string) =>
+  ownApi<Connections>(`/home/linc/${id}`, { method: "PUT", body: JSON.stringify({ key, name }) });
+export const disconnectLinc = (id: string) => ownApi<Connections>(`/home/linc/${id}`, { method: "DELETE" });
 
 /** An amount in its own currency, or as a plain number where that isn't known. */
 export function money(amount: number, currency: string | null, { cents = false, signed = false, covered = false } = {}): string {

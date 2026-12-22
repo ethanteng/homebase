@@ -68,10 +68,14 @@ public sealed record LincTransactions(DateTimeOffset? Old, bool Missing, IReadOn
 /// <param name="Amount">Above zero for money that came in, below for what went out.</param>
 public sealed record LincTransaction(string Id, string Day, string? Name, double? Amount, string? Currency, string? Category);
 
-public sealed record LincAnswer<T>(string State, T? Said = null, DateTimeOffset? CachedAt = null) where T : class;
+/// <summary>One of the Ask Lincs somebody has connected, by what they call it.</summary>
+public sealed record LincConnection(string Id, string Name);
+
+/// <param name="Called">The account's name when there are several, captured with the key used for the answer.</param>
+public sealed record LincAnswer<T>(string State, T? Said = null, DateTimeOffset? CachedAt = null, string? Called = null) where T : class;
 
 /// <summary>
-/// Somebody's money, from their own Ask Linc account (docs/home.md, Ask Linc). They give this Uncloud a key that can only
+/// Somebody's money, from their own Ask Linc accounts (docs/home.md, Ask Linc). They give this Uncloud a key to each that can only
 /// read, which is kept sealed as their other accounts' are and never given back to a browser. The host does the asking,
 /// and only while one of their widgets is being looked at. What's said is kept in memory alone, for a few minutes.
 /// </summary>
@@ -79,14 +83,21 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
 {
     public const string ProviderName = "asklinc";
 
+    /// <summary>The one connected while there could only be one. Widgets put out then don't say which they're for, and are for it.</summary>
+    public const string First = "first";
+
+    private const string Unnamed = "Ask Linc";
+
     /// <summary>Ask Linc has nothing newer than its own last look at the banks, so there's no use asking often.</summary>
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(5), AfterFailing = TimeSpan.FromMinutes(1), TooOld = TimeSpan.FromHours(1);
-    private const int Days = 30, MostTransactions = 10, MostAccounts = 200, MostText = 200;
+    private const int Days = 30, MostTransactions = 10, MostAccounts = 200, MostText = 200, MostConnections = 20, MostName = 40;
 
     private readonly HttpClient _client = Client(options);
-    private readonly ConcurrentDictionary<string, Connection> _connections = new();
+    private readonly ConcurrentDictionary<(string UserId, string Id), Connection> _connections = new();
 
-    // Serialize changes to the saved key and its cache, but never hold the lock during a provider request.
+    // Serialize changes to the saved keys and what's cached for them, but never hold the lock during a provider request.
+    private readonly Lock _changing = new();
+
     private sealed class Connection
     {
         public long Revision;
@@ -137,57 +148,150 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
         return client;
     }
 
-    public bool Connected(string userId) => connectors.LoadSecret(userId, ProviderName) is not null;
+    /// <summary>The Ask Lincs somebody has connected, the first of them first.</summary>
+    public IReadOnlyList<LincConnection> Connections(string userId) =>
+        [.. connectors.Held(userId, ProviderName).Select(held =>
+            new LincConnection(held.Provider == ProviderName ? First : held.Provider[(ProviderName.Length + 1)..], held.AccountName ?? Unnamed))];
 
-    /// <summary>Keeps somebody's key, once Ask Linc has taken it. One that's refused leaves the last as it was.</summary>
-    public async Task ConnectAsync(string userId, string? typed, CancellationToken cancellationToken)
+    /// <summary>Connects another Ask Linc, once it has taken the key.</summary>
+    public async Task<LincConnection> AddAsync(string userId, string? typed, string? name, CancellationToken cancellationToken, string? connectionId = null)
     {
-        var key = typed?.Trim() ?? "";
-        if (!Key().IsMatch(key)) throw new LibraryException("That isn’t an Ask Linc key. They start with “linc_”.", "invalid");
-        var connection = _connections.GetOrAdd(userId, _ => new Connection());
+        var called = Called(name);
+        var id = connectionId ?? Guid.NewGuid().ToString("N");
+        if (!Guid.TryParseExact(id, "N", out var parsed) || parsed.ToString("N") != id)
+            throw new LibraryException("That isn’t an Ask Linc connection id.", "invalid");
+        var key = typed?.Trim();
+        // A response can have gone missing after the connection was saved, even if Ask Linc is now unreachable.
+        lock (_changing)
+        {
+            if (Replayed(userId, id, key, Connections(userId)) is { } previous) return previous;
+        }
+        var kept = await TryAsync(typed, cancellationToken);
+        lock (_changing)
+        {
+            var others = Connections(userId);
+            // Another attempt with the same id may have finished while the provider was answering.
+            if (Replayed(userId, id, key, others) is { } previous) return previous;
+            if (others.Count >= MostConnections) throw new LibraryException("That’s as many Ask Linc accounts as there can be.", "invalid");
+            OnlyOnce(userId, kept.Key, others);
+            for (var number = 1; called is null; number++)
+            {
+                var next = number == 1 ? Unnamed : $"{Unnamed} {number}";
+                if (!others.Any(other => string.Equals(other.Name, next, StringComparison.OrdinalIgnoreCase))) called = next;
+            }
+            var added = new LincConnection(id, called);
+            connectors.Save(userId, Provider(added.Id), kept.Key, added.Name);
+            _connections[(userId, added.Id)] = new Connection { Kept = kept };
+            return added;
+        }
+    }
+
+    /// <summary>Gives one of them another name, or another key once Ask Linc has taken it. A key that's refused leaves both as they were.</summary>
+    public async Task ChangeAsync(string userId, string id, string? typed, string? name, CancellationToken cancellationToken)
+    {
+        var called = Called(name);
+        Connection connection;
         long revision;
-        lock (connection) revision = ++connection.Revision;
-        var kept = new Kept(key);
-        var answer = await SayAsync(kept.Summary, () => SummaryAsync(key), cancellationToken);
-        if (answer.State == LincState.Refused) throw new LibraryException("Ask Linc didn’t accept that key.", "invalid");
-        if (answer.State == LincState.Unverified) throw new LibraryException("Verify your email address in Ask Linc first.", "invalid");
-        // Whoever closed the page while it was being asked didn't change their mind about it.
-        lock (connection)
+        lock (_changing)
+        {
+            // A stored connection can need a replacement key even when its sealed secret can't be opened.
+            if (!Connections(userId).Any(each => each.Id == id)) throw Gone();
+            connection = _connections.GetOrAdd((userId, id), _ => new Connection());
+            revision = ++connection.Revision;
+        }
+        var kept = string.IsNullOrWhiteSpace(typed) ? null : await TryAsync(typed, cancellationToken);
+        lock (_changing)
         {
             if (connection.Revision != revision)
                 throw new LibraryException("The Ask Linc connection changed while this key was being checked. Try again.", "conflict");
-            connectors.Save(userId, ProviderName, key, null);
+            if (Connections(userId).FirstOrDefault(each => each.Id == id) is not { } now) throw Gone();
+            if (kept is null)
+            {
+                if (called is not null) connectors.Rename(userId, Provider(id), called);
+                return;
+            }
+            OnlyOnce(userId, kept.Key, Connections(userId).Where(other => other.Id != id));
+            connectors.Save(userId, Provider(id), kept.Key, called ?? now.Name);
             connection.Kept = kept;
         }
     }
 
-    public void Disconnect(string userId)
+    public void Disconnect(string userId, string id)
     {
-        var connection = _connections.GetOrAdd(userId, _ => new Connection());
-        lock (connection)
+        lock (_changing)
         {
-            connectors.Clear(userId, ProviderName);
+            connectors.Clear(userId, Provider(id));
+            // Whoever is still trying a key for it finds that it's changed.
+            if (!_connections.TryRemove((userId, id), out var connection)) return;
             connection.Revision++;
             connection.Kept = null;
         }
     }
 
-    public Task<LincAnswer<LincSummary>> SummaryAsync(string userId, CancellationToken cancellationToken) =>
-        Of(userId) is { } kept ? SayAsync(kept.Summary, () => SummaryAsync(kept.Key), cancellationToken) : Task.FromResult(new LincAnswer<LincSummary>(LincState.Unset));
-
-    public Task<LincAnswer<LincTransactions>> TransactionsAsync(string userId, CancellationToken cancellationToken) =>
-        Of(userId) is { } kept ? SayAsync(kept.Transactions, () => TransactionsAsync(kept.Key), cancellationToken) : Task.FromResult(new LincAnswer<LincTransactions>(LincState.Unset));
-
-    private Kept? Of(string userId)
+    public async Task<LincAnswer<LincSummary>> SummaryAsync(string userId, string id, CancellationToken cancellationToken)
     {
-        var connection = _connections.GetOrAdd(userId, _ => new Connection());
-        lock (connection)
+        var (kept, called) = Of(userId, id);
+        return kept is null ? new LincAnswer<LincSummary>(LincState.Unset, Called: called)
+            : (await SayAsync(kept.Summary, () => SummaryAsync(kept.Key), cancellationToken)) with { Called = called };
+    }
+
+    public async Task<LincAnswer<LincTransactions>> TransactionsAsync(string userId, string id, CancellationToken cancellationToken)
+    {
+        var (kept, called) = Of(userId, id);
+        return kept is null ? new LincAnswer<LincTransactions>(LincState.Unset, Called: called)
+            : (await SayAsync(kept.Transactions, () => TransactionsAsync(kept.Key), cancellationToken)) with { Called = called };
+    }
+
+    private static string Provider(string id) => id == First ? ProviderName : $"{ProviderName}:{id}";
+
+    private static LibraryException Gone() => new("That Ask Linc account isn’t connected any more.", "not_found");
+
+    /// <summary>A name as it's kept, or null where none was given.</summary>
+    private static string? Called(string? name)
+    {
+        var called = name?.Trim() ?? "";
+        if (called.Length > MostName || called.Any(char.IsControl)) throw new LibraryException($"A name can have up to {MostName} characters.", "invalid");
+        return called.Length == 0 ? null : called;
+    }
+
+    private LincConnection? Replayed(string userId, string id, string? key, IReadOnlyList<LincConnection> others)
+    {
+        if (others.FirstOrDefault(other => other.Id == id) is not { } previous) return null;
+        if (key is not null && connectors.LoadSecret(userId, Provider(id)) == key) return previous;
+        throw new LibraryException("That connection has changed since this request was made. Check your Ask Linc accounts.", "conflict");
+    }
+
+    private void OnlyOnce(string userId, string key, IEnumerable<LincConnection> others)
+    {
+        if (others.FirstOrDefault(other => connectors.LoadSecret(userId, Provider(other.Id)) == key) is { } same)
+            throw new LibraryException($"That key is already connected, as “{same.Name}”.", "invalid");
+    }
+
+    /// <summary>What Ask Linc says to a key that's new here, or why it can't be kept.</summary>
+    private async Task<Kept> TryAsync(string? typed, CancellationToken cancellationToken)
+    {
+        var key = typed?.Trim() ?? "";
+        if (!Key().IsMatch(key)) throw new LibraryException("That isn’t an Ask Linc key. They start with “linc_”.", "invalid");
+        var kept = new Kept(key);
+        var answer = await SayAsync(kept.Summary, () => SummaryAsync(key), cancellationToken);
+        if (answer.State == LincState.Refused) throw new LibraryException("Ask Linc didn’t accept that key.", "invalid");
+        if (answer.State == LincState.Unverified) throw new LibraryException("Verify your email address in Ask Linc first.", "invalid");
+        return kept;
+    }
+
+    private (Kept? Kept, string? Called) Of(string userId, string id)
+    {
+        lock (_changing)
         {
-            if (connectors.LoadSecret(userId, ProviderName) is not { } key)
-                return connection.Kept = null;
+            // Capture the name and the key together. A change while Ask Linc is answering cannot relabel its old data.
+            var connections = Connections(userId);
+            var current = connections.FirstOrDefault(each => each.Id == id);
+            var called = connections.Count > 1 ? current?.Name : null;
+            if (current is null || connectors.LoadSecret(userId, Provider(id)) is not { } key) return (null, called);
+            var connection = _connections.GetOrAdd((userId, id), _ => new Connection());
             if (connection.Kept?.Key != key)
                 connection.Kept = new Kept(key);
-            return connection.Kept;
+            return (connection.Kept, called);
         }
     }
 

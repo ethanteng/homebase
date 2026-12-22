@@ -12439,7 +12439,7 @@ label.app-row {
 }
 .home-linc h2 a,
 .home-linc-list h2 a {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 9px;
   min-height: 32px;
@@ -12449,6 +12449,26 @@ label.app-row {
 .home-linc-list h2 a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* What it's called goes under what it is, and is cut short before it takes room from anything else. */
+.linc-title,
+.linc-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.linc-title {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.linc-called {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.home-linc .linc-called {
+  color: #c3d2c9;
 }
 .linc-mark {
   flex-shrink: 0;
@@ -12478,6 +12498,10 @@ label.app-row {
   position: absolute;
   inset: -6px;
   content: "";
+}
+.linc-head .home-more {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .home-more + .linc-cover {
   margin-left: 0;
@@ -12642,6 +12666,38 @@ label.app-row {
 }
 .linc-form {
   margin-top: 14px;
+}
+.home-place-sheet .linc-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.home-place-sheet .linc-choice button:first-child {
+  flex: 1;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+}
+.home-place-sheet .linc-choice .icon-button {
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+.linc-choice strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.linc-choice svg {
+  flex-shrink: 0;
+}
+.linc-choice [aria-pressed="false"] svg {
+  visibility: hidden;
+}
+.linc-another {
+  align-self: flex-start;
 }
 .linc-get a {
   color: var(--accent-text);

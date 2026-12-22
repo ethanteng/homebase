@@ -48,6 +48,36 @@ public sealed class ConnectorStore(ControlDatabase database, SecretProtector pro
         command.ExecuteNonQuery();
     }
 
+    /// <summary>Somebody's connections to one provider where they can have several, in the order they were made: the one
+    /// called by its name alone, and those with more after a colon.</summary>
+    public IReadOnlyList<(string Provider, string? AccountName)> Held(string userId, string provider)
+    {
+        var held = new List<(string, string?)>();
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT provider, account_name FROM connectors
+            WHERE user_id = $user AND (provider = $provider OR substr(provider, 1, length($provider) + 1) = $provider || ':')
+            ORDER BY rowid
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$provider", provider);
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) held.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
+        return held;
+    }
+
+    public void Rename(string userId, string provider, string accountName)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE connectors SET account_name = $name WHERE user_id = $user AND provider = $provider";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$provider", provider);
+        command.Parameters.AddWithValue("$name", accountName);
+        command.ExecuteNonQuery();
+    }
+
     public void Clear(string userId, string provider)
     {
         using var connection = database.Open();

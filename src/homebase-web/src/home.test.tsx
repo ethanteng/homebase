@@ -12,14 +12,15 @@ import { unsavedWork } from "./unsaved";
  * and moving them, and what's kept of that.
  */
 
-type Said = { kind: string; size: string; place?: Place | null };
-type Kept = { widgets: Said[] | null; weather: { available: boolean; fahrenheit: boolean | null }; linc: { connected: boolean } };
+type Said = { kind: string; size: string; place?: Place | null; linc?: string | null };
+type Kept = { widgets: Said[] | null; weather: { available: boolean; fahrenheit: boolean | null }; linc: { connections: { id: string; name: string }[] } };
 let home: Kept;
 let on: { mail: boolean; calendar: boolean; chat: boolean };
 let sent: { method: string; path: string; body: unknown; as: string | null }[];
 let refuse: ((method: string, path: string) => Response | Promise<Response> | null) | null;
-/** What Ask Linc has, once they've connected it. */
+/** What an Ask Linc has, once they've connected it, and what's in any that has something else. */
 let linc: { state: string; said: object | null; cachedAt?: string } | null;
+let others: Record<string, object>;
 let todos: object[];
 let events: object[];
 let mail: object[];
@@ -50,6 +51,8 @@ const WORTH = {
     account("Old card", "debt", null),
   ],
 };
+const PERSONAL = { id: "p1", name: "Personal" };
+const BUSINESS = { id: "b2", name: "Business" };
 const BOUGHT = [
   { id: "a", day: "2026-12-13", name: "Green Hill Market", amount: -84.12, currency: "USD", category: "Groceries" },
   { id: "b", day: "2026-12-11", name: "Paycheck", amount: 3120, currency: "USD", category: "Income" },
@@ -88,10 +91,23 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     return json(home);
   }
   if (path.startsWith("/home/linc")) {
-    if (method === "PUT" && (body as { key: string }).key !== "linc_good") return json({ detail: "Ask Linc didn’t accept that key." }, 400);
-    if (method !== "GET") return json((home.linc = { connected: method === "PUT" }));
-    if (!home.linc.connected) return json({ state: "unset", said: null });
-    return json(path.endsWith("/transactions") ? { state: "ready", said: { old: null, missing: false, transactions: BOUGHT } } : (linc ?? { state: "ready", said: WORTH }));
+    const id = path.split("/")[3];
+    const { key, name } = (body ?? {}) as { key?: string; name?: string };
+    const { connections } = home.linc;
+    if (key && !key.startsWith("linc_good")) return json({ detail: "Ask Linc didn’t accept that key." }, 400);
+    if (method === "POST") {
+      const added = `n${connections.length + 1}`;
+      home.linc.connections = [...connections, { id: added, name: name || "Ask Linc" }];
+      return json({ added, connections: home.linc.connections });
+    }
+    if (method === "PUT") home.linc.connections = connections.map((each) => (each.id === id && name ? { id, name } : each));
+    if (method === "DELETE") home.linc.connections = connections.filter((each) => each.id !== id);
+    if (method !== "GET") return json(home.linc);
+    const connection = connections.find((each) => each.id === id);
+    const called = connections.length > 1 ? connection?.name ?? null : null;
+    if (!connection) return json({ state: "unset", said: null, called });
+    if (others[id]) return json({ state: "ready", said: others[id], called });
+    return json({ called, ...(path.endsWith("/transactions") ? { state: "ready", said: { old: null, missing: false, transactions: BOUGHT } } : (linc ?? { state: "ready", said: WORTH })) });
   }
   if (path.startsWith("/home/weather")) {
     if (method !== "PUT") return json({ ...FORECAST, temperature: path.endsWith("=8") ? 5 : 20 });
@@ -136,7 +152,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
 const widgets = () => within(screen.getByRole("list", { name: "Widgets on Home" }));
 const card = (name: RegExp | string) => within(widgets().getByRole("heading", { name }).closest(".home-card") as HTMLElement);
 /** What's on Home in the order it's kept in, which is where it's drawn. */
-const kept = () => home.widgets?.map(({ kind, size, place }) => [kind, size, place?.name].filter(Boolean).join(" "));
+const kept = () => home.widgets?.map(({ kind, size, place, linc }) => [kind, size, place?.name, linc].filter(Boolean).join(" "));
 
 async function open() {
   window.history.replaceState(null, "", "/");
@@ -152,8 +168,9 @@ beforeEach(() => {
   vi.stubEnv("TZ", "America/Los_Angeles");
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-14T18:12:00Z") });
   window.localStorage.clear();
-  home = { widgets: null, weather: { available: true, fahrenheit: null }, linc: { connected: false } };
+  home = { widgets: null, weather: { available: true, fahrenheit: null }, linc: { connections: [] } };
   linc = null;
+  others = {};
   on = { mail: true, calendar: true, chat: true };
   sent = [];
   refuse = null;
@@ -450,7 +467,7 @@ describe("the weather", () => {
 });
 
 describe("Ask Linc", () => {
-  const on = (kind: string, size = "large") => ({ kind, size });
+  const on = (kind: string, size = "large", linc = "p1") => ({ kind, size, linc });
 
   it("isn't there until it's added, and has nothing to show until it's connected", async () => {
     await edit();
@@ -474,10 +491,13 @@ describe("Ask Linc", () => {
     fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
     expect(await widgets().findByText("$412,860")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(sent.filter((each) => each.path === "/home/linc" && each.method === "PUT").at(-1)).toMatchObject({ body: { key: "linc_good" }, as: "u" });
+    expect(sent.filter((each) => each.path === "/home/linc" && each.method === "POST").at(-1)).toMatchObject({ body: { key: "linc_good", name: "" }, as: "u" });
+    await waitFor(() => expect(kept()?.at(-1)).toBe("linc large n1"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Ask Linc key for Ask Linc" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Ask Linc" })).getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Ask Linc" }));
+    const only = within(screen.getByRole("dialog", { name: "Ask Linc" }));
+    fireEvent.click(only.getByRole("button", { name: "Change Ask Linc" }));
+    fireEvent.click(only.getByRole("button", { name: "Disconnect" }));
     expect(await widgets().findByRole("button", { name: "Connect", hidden: true })).toBeInTheDocument();
     expect(widgets().queryByText("$412,860")).toBeNull();
   });
@@ -490,7 +510,7 @@ describe("Ask Linc", () => {
     const sheet = within(dialog);
     let answer = (_: Response) => {};
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input) === "/api/home/linc" && init?.method === "PUT" ? new Promise<Response>((resolve) => { answer = resolve; }) : serve(input, init));
+      String(input) === "/api/home/linc" && init?.method === "POST" ? new Promise<Response>((resolve) => { answer = resolve; }) : serve(input, init));
     fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_once" } });
     fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
 
@@ -512,8 +532,132 @@ describe("Ask Linc", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("reuses the creation id when the connection response goes missing", async () => {
+    home.widgets = [on("linc-net-worth", "small")];
+    await open();
+    fireEvent.click(await widgets().findByRole("button", { name: "Connect" }));
+    const sheet = within(screen.getByRole("dialog"));
+    let requestId: string | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/home/linc" && init?.method === "POST") {
+        const { connectionId } = JSON.parse(init.body as string);
+        if (!requestId) {
+          requestId = connectionId;
+          await serve(input, init);
+          throw new Error("Response lost");
+        }
+        expect(connectionId).toBe(requestId);
+        return json({ added: home.linc.connections[0].id, connections: home.linc.connections });
+      }
+      return serve(input, init);
+    });
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_good" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    expect(await sheet.findByText("Response lost")).toBeInTheDocument();
+    expect(requestId).toMatch(/^[a-f0-9]{32}$/);
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(kept()).toEqual(["linc-net-worth small n1"]));
+    expect(home.linc.connections).toHaveLength(1);
+  });
+
+  it("can be for one of several, each with its own name and key", async () => {
+    home.linc.connections = [PERSONAL];
+    home.widgets = [on("linc-net-worth", "medium")];
+    others.n2 = { ...WORTH, netWorth: 90210 };
+    await edit();
+    // Another one's for the first until it's said which, and there's nothing to tell apart yet.
+    fireEvent.click(screen.getByRole("button", { name: "Add Net worth" }));
+    await waitFor(() => expect(widgets().getAllByText("$412,860")).toHaveLength(2));
+    expect(widgets().queryByText("Personal")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Net worth 2" }));
+    const sheet = within(screen.getByRole("dialog"));
+    expect(sheet.getByRole("button", { name: "Personal" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(sheet.getByRole("button", { name: "Connect another" }));
+    expect(sheet.getByLabelText("Name")).toHaveFocus();
+    fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "Business " } });
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_good2" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    expect(await widgets().findByText("$90,210")).toBeInTheDocument();
+    expect(widgets().getByText("$412,860")).toBeInTheDocument();
+    expect(widgets().getByRole("heading", { name: "Net worth Personal", hidden: true })).toBeInTheDocument();
+    expect(widgets().getByRole("heading", { name: "Net worth Business", hidden: true })).toBeInTheDocument();
+    await waitFor(() => expect(kept()).toEqual(["linc-net-worth medium p1", "linc-net-worth medium n2"]));
+
+    // And back to the first.
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Net worth, Business" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Personal" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(kept()).toEqual(["linc-net-worth medium p1", "linc-net-worth medium p1"]));
+    await waitFor(() => expect(widgets().getAllByText("$412,860")).toHaveLength(2));
+  });
+
+  it("leaves the others as they were when one's disconnected or renamed", async () => {
+    home.linc.connections = [PERSONAL, BUSINESS];
+    home.widgets = [on("linc-net-worth", "medium"), on("linc-accounts", "large", "b2"), on("linc-net-worth", "small", "b2")];
+    await edit();
+    await waitFor(() => expect(widgets().getAllByText("$412,860")).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Accounts, Business" }));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "Change Business" }));
+    expect(sheet.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "Shop" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Save" }));
+    expect(await widgets().findAllByText("Shop")).toHaveLength(2);
+    expect(sent.filter((each) => each.method === "PUT" && each.path === "/home/linc/b2").at(-1)).toMatchObject({ body: { key: "", name: "Shop" } });
+
+    fireEvent.click(await sheet.findByRole("button", { name: "Change Shop" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Disconnect" }));
+    // Not the other's money in its place.
+    await waitFor(() => expect(widgets().getAllByRole("button", { name: "Connect", hidden: true })).toHaveLength(2));
+    expect(widgets().getAllByText("$412,860")).toHaveLength(1);
+    // Connecting another is enough for both of those with nothing to show.
+    fireEvent.click(sheet.getByRole("button", { name: "Connect another" }));
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_good" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(kept()).toEqual(["linc-net-worth medium p1", "linc-accounts large n2", "linc-net-worth small n2"]));
+  });
+
+  it("labels refreshed money with its own account even while the chooser is refreshing", async () => {
+    home.linc.connections = [PERSONAL, BUSINESS];
+    home.widgets = [on("linc-net-worth", "medium")];
+    await open();
+    await widgets().findByRole("heading", { name: "Net worth Personal" });
+    expect(await card("Net worth Personal").findByText("$412,860")).toBeInTheDocument();
+    // Another tab changed both the name and the key. Let its financial data arrive before the list of accounts.
+    home.linc.connections = [{ ...PERSONAL, name: "Savings" }, BUSINESS];
+    others.p1 = { ...WORTH, netWorth: 90210 };
+    let reply: ((response: Response) => void) | undefined;
+    refuse = (method, path) => method === "GET" && path === "/home"
+      ? new Promise<Response>((resolve) => { reply = resolve; }) : null;
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await widgets().findByRole("heading", { name: "Net worth Savings" })).toBeInTheDocument();
+    expect(card("Net worth Savings").getByText("$90,210")).toBeInTheDocument();
+    expect(widgets().queryByRole("heading", { name: "Net worth Personal" })).toBeNull();
+    await act(async () => reply!(json(home)));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Net worth, Savings" }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Savings" })).toBeInTheDocument();
+  });
+
+  it("does not revert a newer name when replacing only a key", async () => {
+    home.linc.connections = [PERSONAL, BUSINESS];
+    home.widgets = [on("linc-net-worth", "medium")];
+    await edit();
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Net worth, Personal" }));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "Change Personal" }));
+    // Another tab renamed this connection after the edit form was opened.
+    home.linc.connections = [{ ...PERSONAL, name: "Savings" }, BUSINESS];
+    fireEvent.change(sheet.getByLabelText("New API key"), { target: { value: "linc_good" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Save" }));
+    await sheet.findByRole("button", { name: "Change Savings" });
+    expect(sent.find((each) => each.method === "PUT" && each.path === "/home/linc/p1")).toMatchObject({ body: { key: "linc_good", name: "" } });
+    expect(home.linc.connections[0].name).toBe("Savings");
+  });
+
   it("has net worth, how far it's come and what it's made of", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     home.widgets = [on("linc"), on("linc-net-worth", "small")];
     await open();
     expect(await widgets().findAllByText("Up $6,240 in 30 days")).toHaveLength(2);
@@ -523,7 +667,7 @@ describe("Ask Linc", () => {
   });
 
   it("lists accounts, the most first, and what's come in and gone out", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     home.widgets = [on("linc-accounts"), on("linc-transactions")];
     await open();
     const accounts = card("Accounts");
@@ -539,7 +683,7 @@ describe("Ask Linc", () => {
   });
 
   it("counts accounts omitted by the server's list limit", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     home.widgets = [on("linc-accounts")];
     linc = { state: "ready", said: { ...WORTH, accountCount: 201 } };
     await open();
@@ -547,11 +691,11 @@ describe("Ask Linc", () => {
   });
 
   it("labels cached financial data in all widgets when refreshing failed", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     home.widgets = [on("linc-net-worth", "medium"), on("linc-accounts"), on("linc-transactions")];
     const cachedAt = "2026-12-14T17:00:00Z";
     linc = { state: "ready", said: WORTH, cachedAt };
-    refuse = (_, path) => path === "/home/linc/transactions"
+    refuse = (_, path) => path === "/home/linc/p1/transactions"
       ? json({ state: "ready", cachedAt, said: { old: null, missing: false, transactions: BOUGHT } }) : null;
     await open();
     expect(await widgets().findAllByText(/^Not refreshed since \d/)).toHaveLength(3);
@@ -559,11 +703,11 @@ describe("Ask Linc", () => {
   });
 
   it("gives a line about a list the room of one of its rows", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     home.widgets = [on("linc-accounts", "medium"), on("linc-transactions", "medium")];
     linc = { state: "ready", said: { ...WORTH, old: "2026-12-09T20:00:00Z" } };
     let said: object = { state: "ready", said: { old: "2026-12-09T20:00:00Z", missing: false, transactions: BOUGHT } };
-    refuse = (_, path) => path === "/home/linc/transactions" ? json(said) : null;
+    refuse = (_, path) => path === "/home/linc/p1/transactions" ? json(said) : null;
     await open();
     // Only old, which fits beside the heading, or on the row it's about.
     expect(await card("Transactions").findByText("As of Dec 9")).toHaveClass("home-more");
@@ -583,10 +727,10 @@ describe("Ask Linc", () => {
   });
 
   it("reports missing balances and transactions without claiming the lists are empty", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     home.widgets = [on("linc-net-worth", "medium"), on("linc-accounts"), on("linc-transactions")];
     linc = { state: "ready", said: { ...WORTH, netWorth: null, accounts: [], missing: true } };
-    refuse = (_, path) => path === "/home/linc/transactions"
+    refuse = (_, path) => path === "/home/linc/p1/transactions"
       ? json({ state: "ready", said: { old: null, missing: true, transactions: [] } }) : null;
     await open();
     expect(await card("Accounts").findByText("Couldn’t be read just now.")).toBeInTheDocument();
@@ -597,7 +741,7 @@ describe("Ask Linc", () => {
   });
 
   it("covers every amount at once, and keeps them covered", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     home.widgets = [on("linc"), on("linc-accounts"), on("linc-transactions")];
     await open();
     await widgets().findByText("Paycheck");
@@ -619,7 +763,7 @@ describe("Ask Linc", () => {
     [{ change: { amount: -1200.4, days: 1 } }, "Down $1,200 since yesterday"],
     [{ change: { amount: 0.2, days: 12 } }, "No change in 12 days"],
   ])("says what net worth has to be read with: %o", async (more, words) => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     linc = { state: "ready", said: { ...WORTH, ...more } };
     home.widgets = [on("linc-net-worth", "medium")];
     await open();
@@ -627,7 +771,7 @@ describe("Ask Linc", () => {
   });
 
   it("says why there's nothing to show", async () => {
-    home.linc.connected = true;
+    home.linc.connections = [PERSONAL];
     linc = { state: "empty", said: null };
     home.widgets = [on("linc-net-worth", "medium")];
     await open();
@@ -635,9 +779,13 @@ describe("Ask Linc", () => {
     linc = { state: "refused", said: null };
     fireEvent(document, new Event("visibilitychange"));
     expect(await widgets().findByText("Ask Linc didn’t accept the key.")).toBeInTheDocument();
+    // Straight to the one it's for.
     fireEvent.click(widgets().getByRole("button", { name: "Connect again" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
-    refuse = (_, path) => path === "/home/linc" ? json({ detail: "Ask Linc can’t be reached right now." }, 409) : null;
+    const sheet = within(screen.getByRole("dialog", { name: "Personal" }));
+    expect(sheet.getByLabelText("New API key")).toHaveFocus();
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    refuse = (_, path) => path === "/home/linc/p1" ? json({ detail: "Ask Linc can’t be reached right now." }, 409) : null;
     fireEvent(document, new Event("visibilitychange"));
     expect(await widgets().findByText("Couldn’t be read just now.")).toBeInTheDocument();
   });

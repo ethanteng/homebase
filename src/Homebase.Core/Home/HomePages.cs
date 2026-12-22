@@ -8,7 +8,8 @@ namespace Homebase.Core.Home;
 /// <param name="Kind">What the web app calls it, such as "todos".</param>
 /// <param name="Size">small, medium or large.</param>
 /// <param name="Place">The city its weather or its time is for, where one's been chosen.</param>
-public sealed record HomeWidget(string Kind, string Size, Place? Place = null);
+/// <param name="Linc">Which of their Ask Lincs it's for, by its id. It may have been disconnected since.</param>
+public sealed record HomeWidget(string Kind, string Size, Place? Place = null, string? Linc = null);
 
 /// <summary>What somebody reads the weather in: null for whatever's usual where they are.</summary>
 public sealed record HomeWeather(bool? Fahrenheit = null);
@@ -20,6 +21,8 @@ public sealed record HomeWeather(bool? Fahrenheit = null);
 /// </summary>
 public sealed partial class HomePages(ControlDatabase database)
 {
+    private readonly Lock _arranging = new();
+
     private const string WidgetsKey = "home_widgets", WeatherKey = "home_weather";
 
     /// <summary>Many more than anybody has, so that what's kept is never without end.</summary>
@@ -31,15 +34,25 @@ public sealed partial class HomePages(ControlDatabase database)
     [GeneratedRegex("^[a-z][a-z0-9-]{0,39}$")]
     private static partial Regex Kind();
 
+    [GeneratedRegex(@"\A[a-z0-9]{1,40}\z")]
+    private static partial Regex Linc();
+
     /// <summary>The widgets on somebody's Home, in order, or null until they've changed what's on it to begin with.</summary>
     public IReadOnlyList<HomeWidget>? Widgets(string userId) => Read<List<HomeWidget>>(userId, WidgetsKey);
 
-    public void Arrange(string userId, IReadOnlyList<HomeWidget?>? widgets)
+    public void Arrange(string userId, IReadOnlyList<HomeWidget?>? widgets, bool supportsLincAccounts)
     {
         if (widgets is null || widgets.Count > MostWidgets
-            || widgets.Any(widget => widget?.Kind is null || !Kind().IsMatch(widget.Kind) || !Sizes.Contains(widget.Size)))
+            || widgets.Any(widget => widget?.Kind is null || !Kind().IsMatch(widget.Kind) || !Sizes.Contains(widget.Size)
+                || widget.Linc is { } linc && !Linc().IsMatch(linc)))
             throw new LibraryException("That isn’t a Home that can be kept.", "invalid");
-        Write(userId, WidgetsKey, widgets);
+        lock (_arranging)
+        {
+            // A tab opened before account assignments existed cannot round-trip them, even for unrelated layout edits.
+            if (!supportsLincAccounts && Widgets(userId)?.Any(widget => widget.Linc is not null) == true)
+                throw new LibraryException("Reload Home before arranging widgets with Ask Linc accounts.", "conflict");
+            Write(userId, WidgetsKey, widgets);
+        }
     }
 
     public HomeWeather Weather(string userId) => Read<HomeWeather>(userId, WeatherKey) ?? new HomeWeather();

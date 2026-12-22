@@ -280,7 +280,8 @@ one sets its city.
 
 If you use [Ask Linc](https://asklinc.com) for your finances, you can add your net worth, accounts and transactions. In
 Ask Linc, make an API key under **Profile > Account Settings > API Keys**. Then add one of the widgets, click **Connect** and
-paste the key. Only you see what's in them, and the eye hides the amounts.
+paste the key. If you have more than one Ask Linc account, the key button on each widget, while editing, connects another
+or chooses which one it shows. Only you see what's in them, and the eye hides the amounts.
 
 The iPhone app doesn't have Home yet.
 

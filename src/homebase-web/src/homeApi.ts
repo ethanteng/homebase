@@ -1,4 +1,5 @@
 import { api, ownApi } from "./api";
+import type { LincConnection } from "./lincApi";
 
 /** How big a widget is on Home: one square, two side by side, or four. */
 export type WidgetSize = "small" | "medium" | "large";
@@ -11,6 +12,8 @@ export interface PlacedWidget {
   size: WidgetSize;
   /** The city its weather or its time is for, where one's been chosen. */
   place: Place | null;
+  /** Which of their Ask Lincs it's for, by its id. It may have been disconnected since. */
+  linc: string | null;
 }
 
 /** The most the host keeps. */
@@ -37,8 +40,8 @@ export interface HomeState {
   /** In order, or null until they've changed what's there to begin with. */
   widgets: PlacedWidget[] | null;
   weather: HomeWeather;
-  /** Whether they've connected their Ask Linc. */
-  linc: { connected: boolean };
+  /** The Ask Lincs they've connected, the first of them first. */
+  linc: { connections: LincConnection[] };
 }
 
 /** Temperatures are in Celsius. Hours and days are the place's own. */
@@ -61,18 +64,18 @@ export function newId(kind: string, others: readonly { id: string }[]): string {
 }
 
 /** What's there to begin with stands for whatever isn't said, so a host that says less doesn't take the page with it. */
-export async function readHome(signal?: AbortSignal): Promise<HomeState> {
-  const { widgets, weather, linc } = await api<{ widgets?: Omit<PlacedWidget, "id">[] | null; weather?: HomeWeather; linc?: { connected: boolean } }>("/home", { signal });
+export async function readHome(signal?: AbortSignal, account?: string): Promise<HomeState> {
+  const { widgets, weather, linc } = await api<{ widgets?: Omit<PlacedWidget, "id">[] | null; weather?: HomeWeather; linc?: { connections?: LincConnection[] } }>("/home", { signal, headers: account ? { "X-Homebase-User": account } : undefined });
   const known: PlacedWidget[] = [];
-  for (const { kind, size, place } of widgets ?? []) known.push({ id: newId(kind, known), kind, size, place: place ?? null });
-  return { widgets: widgets ? known : null, weather: weather ?? { available: false, fahrenheit: null }, linc: linc ?? { connected: false } };
+  for (const { kind, size, place, linc } of widgets ?? []) known.push({ id: newId(kind, known), kind, size, place: place ?? null, linc: linc ?? null });
+  return { widgets: widgets ? known : null, weather: weather ?? { available: false, fahrenheit: null }, linc: { connections: linc?.connections ?? [] } };
 }
 
 /** Sent as whoever arranged it, for the host to refuse if somebody else is signed in by then. */
 export const arrangeHome = (widgets: readonly PlacedWidget[], account: string) =>
   ownApi<unknown>("/home", {
     method: "PUT",
-    body: JSON.stringify({ widgets: widgets.map(({ kind, size, place }) => ({ kind, size, place: place?.id ?? null })) }),
+    body: JSON.stringify({ supportsLincAccounts: true, widgets: widgets.map(({ kind, size, place, linc }) => ({ kind, size, place: place?.id ?? null, linc })) }),
     headers: { "X-Homebase-User": account },
   });
 
