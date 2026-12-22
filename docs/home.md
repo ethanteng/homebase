@@ -189,14 +189,14 @@ computer.
 | | |
 | --- | --- |
 | `GET /api/home` | `{ widgets, weather, linc }`. `widgets` is `[{ kind, size, place, linc }]`, or `null` until they've changed it. `weather` is `{ available, fahrenheit }`. `linc` is `{ connections: [{ id, name }] }`, the first connected first. |
-| `PUT /api/home` | `{ widgets }`, all of them in order, 60 at most, each with the `id` of its place and of its Ask Linc account, if it has one. |
+| `PUT /api/home` | `{ widgets }`, all of them in order, 60 at most, each with the `id` of its place and of its Ask Linc account, if it has one. `supportsLincAccounts` says that the page knows about those accounts. Without it, a Home that has any is left as it is (`409`), so that a page from before there could be several can't lose them. |
 | `GET /api/home/places?q=` | Places whose names start with what's typed, biggest first. "Portland, Me" narrows it. |
 | `PUT /api/home/weather` | `{ fahrenheit }`, or `null` for what's usual where they are. |
 | `GET /api/home/weather?place=` | The forecast for the place with that `id`: now, today's high and low, the next hours and the next days. |
-| `POST /api/home/linc` | `{ key, name }`, kept once Ask Linc has taken the key. Gives the new one's `id` as `added`, and all of the `connections`. |
+| `POST /api/home/linc` | `{ key, name, connectionId }`, kept once Ask Linc has taken the key. Gives the new one's `id` as `added`, and all of the `connections`. The page makes up `connectionId`, 32 hexadecimal digits, and sends the same one if it has to ask again, so that an answer that went missing doesn't leave an account it can't find. |
 | `PUT /api/home/linc/{id}` | `{ key, name }`. Whichever's empty stays as it was. |
 | `DELETE /api/home/linc/{id}` | Forgets the key. |
-| `GET /api/home/linc/{id}` | `{ state, said, cachedAt }`. `state` is `ready`, `empty`, `unset`, `refused` or `unverified`. `said`, when it's `ready`, has net worth, what it's made of, the last 30 days, up to 200 accounts (largest first), and their total count. `cachedAt` gives the last successful read after a failed refresh. |
+| `GET /api/home/linc/{id}` | `{ state, said, cachedAt, called }`. `called` is the account's name when there are several, from the same moment as the key that was used. `state` is `ready`, `empty`, `unset`, `refused` or `unverified`. `said`, when it's `ready`, has net worth, what it's made of, the last 30 days, up to 200 accounts (largest first), and their total count. `cachedAt` gives the last successful read after a failed refresh. |
 | `GET /api/home/linc/{id}/transactions` | The same, with the ten newest transactions. |
 
 New mail uses `GET /api/mail/conversations?mailbox=inbox&unread=true`, which was added for it.
