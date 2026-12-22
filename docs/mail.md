@@ -230,7 +230,8 @@ Proton account in it, and trusts it from Settings. Uncloud then reaches it like 
 **What's copied.** For Gmail, All Mail and Spam, each message once, with its labels read from
 Gmail's own label data, not by copying 78 folders of duplicates. For Proton, All Mail likewise,
 with the other folders' membership matched by Message-ID, since Bridge has no IDs that span folders. Trash is followed but not copied
-([Deleted mail](#deleted-mail)). For everybody else, every folder, each holding its own messages, with
+([Deleted mail](#deleted-mail)). Folders are read in the order the server lists them, except that Junk comes after the rest and
+Trash last: a message that comes to Junk part way through a look is then known to be junk before it's downloaded from All Mail. For everybody else, every folder, each holding its own messages, with
 Sent, Drafts, Junk, Trash and Archive known from the marks in the folder list (SPECIAL-USE, which
 Zoho gives without advertising it), or else from their names.
 
@@ -380,7 +381,9 @@ once, because folders are read one after another, and a message moved out of Jun
 until its new folder is read again); and one that has been in Uncloud's Trash for 30 days goes for good, its
 `.eml` file and its place in the index both. On providers other than Gmail, Trash is read only to see
 which known messages are in it: a message that was only ever in Trash isn't copied, and a message in
-Trash is deleted even where a folder of all mail still holds it, as Proton's does. Gmail's Trash isn't
+Trash is deleted even where a folder of all mail still holds it, as Proton's does. What Trash holds that
+isn't known yet is read once more at the next look, so one that came to Trash and All Mail together after
+All Mail was read is in Trash before it can be taken for live mail. Gmail's Trash isn't
 read, but when spam leaves Gmail's Spam it's asked for there by Gmail's own id: found, somebody
 deleted it, and it keeps its 30 days; not found, Gmail cleared it. Deleting in
 Uncloud moves it to the provider's Trash and Uncloud's at once, and *Delete forever* expunges it from the

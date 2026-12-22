@@ -138,6 +138,25 @@ public sealed class GuestsTests : IAsyncDisposable
         Assert.Equal(8, _mail.Sent.Count);
     }
 
+    /// <summary>An answer to the dinner, as Google Calendar sends one, from whoever for whichever guest.</summary>
+    private MimeMessage DinnerReply(string uid, string from, string attendee, string answer, string stamp)
+    {
+        var calendar = new TextPart("calendar")
+        {
+            Text = $"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:{uid}\r\n" +
+                   $"DTSTAMP:{stamp}\r\nDTSTART:20270307T020000Z\r\nORGANIZER:mailto:{_mail.Address}\r\nATTENDEE;PARTSTAT={answer}:mailto:{attendee}\r\nSEQUENCE:0\r\n" +
+                   "END:VEVENT\r\nEND:VCALENDAR\r\n",
+        };
+        calendar.ContentType.Parameters.Add("method", "REPLY");
+        var message = new MimeMessage { Subject = $"Accepted: Dinner with the Parks", Date = DateTimeOffset.UtcNow };
+        message.From.Add(MailboxAddress.Parse(from));
+        message.To.Add(MailboxAddress.Parse(_mail.Address));
+        message.Body = new MultipartAlternative { new TextPart("plain") { Text = "Accepted" }, calendar };
+        return message;
+    }
+
+    private static string UidOf(string ics) => ics.ReplaceLineEndings("\n").Split('\n').First(line => line.StartsWith("UID:", StringComparison.Ordinal))[4..];
+
     [Fact]
     public async Task What_guests_answer_in_their_mail_is_in_the_event_and_only_from_them()
     {
@@ -150,21 +169,7 @@ public sealed class GuestsTests : IAsyncDisposable
         var invitation = (await SentAsync(2))[0].Ics;
         var uid = invitation.ReplaceLineEndings("\n").Split('\n').First(line => line.StartsWith("UID:", StringComparison.Ordinal))[4..];
 
-        MimeMessage Reply(string from, string attendee, string answer, string stamp)
-        {
-            var calendar = new TextPart("calendar")
-            {
-                Text = $"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:{uid}\r\n" +
-                       $"DTSTAMP:{stamp}\r\nDTSTART:20270307T020000Z\r\nORGANIZER:mailto:{_mail.Address}\r\nATTENDEE;PARTSTAT={answer}:mailto:{attendee}\r\nSEQUENCE:0\r\n" +
-                       "END:VEVENT\r\nEND:VCALENDAR\r\n",
-            };
-            calendar.ContentType.Parameters.Add("method", "REPLY");
-            var message = new MimeMessage { Subject = $"Accepted: Dinner with the Parks", Date = DateTimeOffset.UtcNow };
-            message.From.Add(MailboxAddress.Parse(from));
-            message.To.Add(MailboxAddress.Parse(_mail.Address));
-            message.Body = new MultipartAlternative { new TextPart("plain") { Text = "Accepted" }, calendar };
-            return message;
-        }
+        MimeMessage Reply(string from, string attendee, string answer, string stamp) => DinnerReply(uid, from, attendee, answer, stamp);
         _mail.Deliver("INBOX", Reply("dana@parkfamily.net", "dana@parkfamily.net", "ACCEPTED", "20270301T120500Z"));
         // Somebody else can't answer for Jordan, nor an answer from before one that's been heard change it back.
         _mail.Deliver("INBOX", Reply("mallory@example.com", "jordan@parkfamily.net", "DECLINED", "20270301T120600Z"));
@@ -186,6 +191,50 @@ public sealed class GuestsTests : IAsyncDisposable
         _mail.Deliver("INBOX", Reply("jordan@parkfamily.net", "jordan@parkfamily.net", "TENTATIVE", "20270301T120700Z"));
         await Until(() => Answers(EventAsync(owner, id).Result).Contains("jordan@parkfamily.net tentative"), () => string.Join(", ", Answers(EventAsync(owner, id).Result)));
         Assert.Equal(["owner accepted", "Dana Park accepted", "jordan@parkfamily.net tentative"], Answers(await EventAsync(owner, id)));
+    }
+
+    /// <summary>
+    /// A decline that comes to Junk or Trash, and so to All Mail, which holds both as Proton's does, while the copy is part
+    /// way through reading the folders: as the folder named is opened, before it's read.
+    /// </summary>
+    [Theory]
+    [InlineData("Junk", "All Mail")]
+    [InlineData("Junk", "Junk")]
+    [InlineData("Trash", "All Mail")]
+    [InlineData("Trash", "Trash")]
+    public async Task A_reply_that_comes_to_junk_or_trash_while_the_copy_is_reading_isnt_heard(string into, string opening)
+    {
+        // Listed with Junk before All Mail, and Trash after it.
+        _mail.AddFolder("Junk", "\\Junk");
+        _mail.AddFolder("All Mail", "\\All");
+        _mail.AddFolder("Trash", "\\Trash");
+        await using var host = Host();
+        var owner = await OwnerWithMailAsync(host);
+        var id = Text(await AddAsync(owner, Dinner([new { email = "dana@parkfamily.net", name = "Dana Park" }])), "id");
+        var uid = UidOf((await SentAsync(1))[0].Ics);
+        _mail.Deliver("INBOX", DinnerReply(uid, "dana@parkfamily.net", "dana@parkfamily.net", "ACCEPTED", "20270301T120500Z"));
+        await Until(() => Answers(EventAsync(owner, id).Result).Contains("Dana Park accepted"), () => string.Join(", ", Answers(EventAsync(owner, id).Result)));
+
+        var account = host.Services.GetRequiredService<MailAccountStore>().Active().Single();
+        var mail = host.Services.GetRequiredService<MailEngine>();
+        var served = _mail.BodyBytesServed;
+        var came = 0;
+        _mail.Opening = name =>
+        {
+            if (name == opening && Interlocked.Exchange(ref came, 1) == 0)
+                _mail.Deliver(DinnerReply(uid, "dana@parkfamily.net", "dana@parkfamily.net", "DECLINED", "20270301T120800Z"), into, "All Mail");
+        };
+        var passes = mail.Status(account.Id)!.Passes;
+        mail.Poke(account.Id);
+        await Until(() => came == 1, () => $"{opening} was never read.");
+        await MailCopyTests.PassesAsync(host, account.Id, passes + 1);
+        // The next look reads every folder after it came, and downloads it.
+        passes = mail.Status(account.Id)!.Passes;
+        mail.Poke(account.Id);
+        await MailCopyTests.PassesAsync(host, account.Id, passes + 1);
+        // Mail in Trash isn't downloaded at all; mail in Junk is, and is kept as mail.
+        if (into == "Junk") Assert.True(_mail.BodyBytesServed > served, "The decline was never downloaded.");
+        Assert.Equal(["owner accepted", "Dana Park accepted"], Answers(await EventAsync(owner, id)));
     }
 
     [Fact]

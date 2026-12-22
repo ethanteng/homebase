@@ -39,7 +39,7 @@ public sealed class MailCurrentTests : IAsyncDisposable
     }
 
     /// <summary>Asking only every half a minute, so anything seen sooner was pushed, unless a test says otherwise.</summary>
-    private TestHost CreateApp(TimeSpan? askEvery = null, TimeSpan? compareEvery = null) => new(Path.Combine(_temporary, "Config"),
+    private TestHost CreateApp(TimeSpan? askEvery = null, TimeSpan? compareEvery = null, int detailsChunk = 500) => new(Path.Combine(_temporary, "Config"),
         mail: new MailOptions
         {
             PinnedCertificates = [_server.Fingerprint],
@@ -47,6 +47,7 @@ public sealed class MailCurrentTests : IAsyncDisposable
             CompareEvery = compareEvery ?? TimeSpan.FromMinutes(30),
             RetryAfter = TimeSpan.FromMilliseconds(200),
             Timeout = TimeSpan.FromSeconds(10),
+            DetailsChunk = detailsChunk,
             Clock = _clock,
         });
 
@@ -280,6 +281,61 @@ public sealed class MailCurrentTests : IAsyncDisposable
         _server.Expunge("Trash", trashed);
         await LookAsync(app, id);
         Assert.Null(Find(root, id, "regret@elsewhere.test")!.Value.DeletedAt);
+    }
+
+    [Theory]
+    [InlineData(3, false, false)] // More arrivals than a details request can hold.
+    [InlineData(1, true, false)]  // Restart before the next look.
+    [InlineData(1, false, true)]  // The next look fails while fetching the deferred UID.
+    public async Task Trash_that_arrives_after_All_Mail_is_read_is_rechecked_even_across_retries(int count, bool restart, bool fail)
+    {
+        _server.Idle = false;
+        _server.AddFolder("All Mail", "\\All");
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver(TestMailServer.Message("Already deleted", Monday), "Trash", "All Mail");
+        await using var app = CreateApp(detailsChunk: 2);
+        var (id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var passes = engine.Status(id)!.Passes;
+        var came = 0;
+        _server.Opening = name =>
+        {
+            if (name != "Trash" || Interlocked.Exchange(ref came, 1) != 0) return;
+            for (var n = 0; n < count; n++)
+                _server.Deliver(TestMailServer.Message($"Deleted {n}", Monday, messageId: $"deleted-{n}@elsewhere.test"), "Trash", "All Mail");
+        };
+        engine.Poke(id);
+        await MailCopyTests.PassesAsync(app, id, passes + 1);
+        Assert.Equal(1, came);
+        Assert.Null(Find(root, id, "deleted-0@elsewhere.test"));
+        _server.Opening = null;
+
+        // A genuinely live message seen in the next look must still be downloaded.
+        _server.Deliver("All Mail", TestMailServer.Message("Live", Monday, messageId: "live@elsewhere.test"));
+        var refused = 0;
+        if (fail)
+            _server.RefuseDetails = (folder, set) => folder == "Trash" && !set.Contains('*') && Interlocked.Exchange(ref refused, 1) == 0;
+        if (restart)
+        {
+            await engine.RestartAllAsync();
+            await MailCopyTests.PassesAsync(app, id, 1);
+        }
+        else
+        {
+            passes = engine.Status(id)!.Passes;
+            engine.Poke(id);
+            await MailCopyTests.PassesAsync(app, id, passes + 1);
+        }
+
+        if (fail)
+        {
+            Assert.Equal(1, refused);
+            Assert.Equal(1, engine.Status(id)!.Failures);
+        }
+        for (var n = 0; n < count; n++)
+            Assert.True(Find(root, id, $"deleted-{n}@elsewhere.test") is { DeletedAt: not null, Downloaded: false },
+                $"Trash message {n} was treated as live mail.");
+        Assert.True(Find(root, id, "live@elsewhere.test") is { DeletedAt: null, Downloaded: true });
     }
 
     [Fact]
