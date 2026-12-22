@@ -1698,7 +1698,8 @@ macOS machine for a job and cancels it after twenty minutes or so without runnin
 acquired by Runner of type hosted even after multiple attempts"), and then nothing publishes.
 `.github/workflows/rerun-unplaced.yml` re-runs such jobs, at most twice, with
 `scripts/rerun-unplaced-jobs.sh`. It only does so when every job that failed is one GitHub never started,
-and while no newer push to main has a CI run of its own (one that changed only the website has none). Publishing never moves `mac-latest` back to an older
+and while no newer push to main has a CI run of its own (one that changed only the website has none). Those
+re-runs can use paid Macs instead ([When GitHub has no Macs](#when-github-has-no-macs)). Publishing never moves `mac-latest` back to an older
 commit than the one it's on. Beside them is
 `version.json` (`{"version": "0.N", "build": "<sha>"}`, written by the packaging script), uploaded
 after the disk images so it never names a version that isn't there yet. The app fetches it at most
@@ -1830,6 +1831,21 @@ GitHub Actions runs this same script on every pull request and push to `main`, o
 CI always runs the script, but builds only the apps a change reaches, which `scripts/changed-apps.mjs` works out. Everything counts towards the Mac app except what's known not to be in it, such as `docs/`, `tests/`, `services/` and `src/Uncloud.iOS/`. The iPhone app is `src/Uncloud.iOS/` and the note editor it carries: the files that editor imports from the web app, and the rules in `styles.css` that can apply to it. A change to `ci.yml` builds both. A pull request is compared with what it merges into. A push to `main` is compared with the commit each app was last shipped from (`version.json` in `mac-latest`, and the last run whose TestFlight job succeeded), so what a failed or cancelled run left behind goes out with the next push. To build and sign both whatever changed, run **CI** by hand from the **Actions** tab; that sends the iPhone app to TestFlight but doesn't publish the Mac app.
 
 The tests cover filesystem, indexing, and request-boundary behavior; the native macOS folder chooser isn't automatable and still needs a manual pass, as does completing a real Dropbox sign-in.
+
+### When GitHub has no Macs
+
+GitHub's Macs are free for a public repository, but sometimes it has none to give. With the `MAC_FALLBACK` repository variable set, a re-run on `main` sends its Mac jobs to [Namespace](https://namespace.so) instead, which charges by the minute. On `main` the first attempt asks GitHub, and only the jobs being re-run use the paid Macs. Any re-run on `main` counts, including one started by hand after a job failed. Pull requests use GitHub unless they have the `namespace` label and the variable is set.
+
+To set it up:
+
+1. Under **Settings → Actions → General**, select **Require approval for all external contributors** and save before installing the Namespace app. Review fork workflow changes before approving a run, since a pull request from a fork can change the workflow to ask for a Namespace Mac itself.
+2. Make a Namespace account and install its GitHub app on this repository only.
+3. Under **Settings → Secrets and variables → Actions → Variables**, set `MAC_FALLBACK` to a [Namespace machine label](https://namespace.so/docs/reference/github-actions/runner-configuration), such as `nscloud-macos-tahoe-arm64-6x14`: the same macOS as `macos-latest`, with six cores.
+4. Try it: put the `namespace` label on a pull request that builds both apps, then close and reopen it. Its Mac jobs run at Namespace, without any signing keys. Take the label off afterwards.
+
+Namespace's Macs come with several versions of Xcode and start with an older one than GitHub's, so each Mac job there picks the newest release of the same major version.
+
+To turn off the fallback and labelled pull request runs at Namespace, delete the variable. To stop all paid runner use, also remove the Namespace GitHub app's access to this repository, since workflows can ask for its runners directly. Cancel any Namespace jobs already queued or running by hand. Re-runs on `main` sign and notarize the Mac app and send the iPhone app to TestFlight, so the keys for those are used on Namespace's machines.
 
 ### Keeping up with upgrades
 
