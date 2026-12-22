@@ -46,6 +46,10 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
     groups:
+      # Avalonia's packages only work at the same version, so they move together, majors included:
+      # split up, Avalonia 12 came as two pull requests that each left one package on 11.
+      avalonia:
+        patterns: ['Avalonia', 'Avalonia.*']
       minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
