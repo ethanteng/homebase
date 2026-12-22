@@ -252,6 +252,13 @@ internal sealed partial class MailIndex : IDisposable
             highest_modseq INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (account, name)
         );
+        -- Trash UIDs not yet matched to a message, to read again after the other folders at the next look.
+        -- They belong to the folder's saved UIDVALIDITY and are replaced together with its cursor.
+        CREATE TABLE IF NOT EXISTS unlinked_trash (
+            account TEXT NOT NULL, folder TEXT NOT NULL, uid INTEGER NOT NULL,
+            PRIMARY KEY (account, folder, uid),
+            FOREIGN KEY (account, folder) REFERENCES folders(account, name) ON DELETE CASCADE
+        );
         CREATE TABLE IF NOT EXISTS messages (
             id INTEGER PRIMARY KEY,
             account TEXT NOT NULL, file TEXT NOT NULL, downloaded INTEGER NOT NULL DEFAULT 0,
@@ -556,12 +563,33 @@ internal sealed partial class MailIndex : IDisposable
         transaction.Commit();
     }
 
-    public void SetFolderState(string account, string name, uint uidValidity, uint lastUid, ulong highestModSeq) =>
+    public IReadOnlyList<uint> UnlinkedTrashUids(string account, string folder)
+    {
+        using var command = Command("SELECT uid FROM unlinked_trash WHERE account = $account AND folder = $folder ORDER BY uid",
+            ("$account", account), ("$folder", folder));
+        using var reader = command.ExecuteReader();
+        var uids = new List<uint>();
+        while (reader.Read()) uids.Add((uint)reader.GetInt64(0));
+        return uids;
+    }
+
+    /// <summary>Saves the folder's cursor and its next Trash recheck together, so neither can get ahead of the other.</summary>
+    public void SetFolderState(string account, string name, uint uidValidity, uint lastUid, ulong highestModSeq,
+        IReadOnlyList<uint>? unlinked = null)
+    {
+        using var transaction = Begin();
         Execute("""
             UPDATE folders SET uid_validity = $validity, last_uid = $last, highest_modseq = $modseq
             WHERE account = $account AND name = $name
             """, ("$account", account), ("$name", name), ("$validity", (long)uidValidity), ("$last", (long)lastUid),
             ("$modseq", (long)highestModSeq));
+        Execute("DELETE FROM unlinked_trash WHERE account = $account AND folder = $folder", ("$account", account), ("$folder", name));
+        if (unlinked is not null)
+            foreach (var uid in unlinked)
+                Execute("INSERT OR IGNORE INTO unlinked_trash(account, folder, uid) VALUES ($account, $folder, $uid)",
+                    ("$account", account), ("$folder", name), ("$uid", (long)uid));
+        transaction.Commit();
+    }
 
     /// <summary>Forgets where the folder's messages were, after the server numbered it afresh. The messages stay.</summary>
     public void ForgetPlaces(string account, string folder) =>

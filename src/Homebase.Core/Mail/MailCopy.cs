@@ -103,11 +103,6 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
     /// <summary>When each folder's flags were last read in full, for a folder without mod-sequences.</summary>
     private readonly Dictionary<string, DateTimeOffset> _flagsRead = new(StringComparer.Ordinal);
-    /// <summary>
-    /// Messages Trash held at the last look that the copy didn't know of, under the UIDVALIDITY they were read under, to
-    /// be read once more at the next (<see cref="ReadAsync"/>).
-    /// </summary>
-    private readonly Dictionary<string, (uint Validity, List<UniqueId> Uids)> _unlinked = new(StringComparer.Ordinal);
     /// <summary>Gmail's Trash, which isn't read, only asked whether spam the copy lost track of went there.</summary>
     private IMailFolder? _gmailTrash;
     /// <summary>Every folder the server listed at this look, followed or not, for what somebody does to move mail.</summary>
@@ -996,6 +991,7 @@ internal sealed class MailCopy : IAsyncDisposable
         // CONDSTORE is the server's, but a folder can still have no mod-sequences (NOMODSEQ): then it's read as without.
         var condStore = imap.Capabilities.Contains(ImapCapability.CondStore) && seenModSeq > 0;
         var request = DetailsRequest(imap, gmail);
+        var unlinked = linkOnly ? new List<uint>() : null;
         var compareDue = !_compared.TryGetValue(folder.FullName, out var compared) || Now - compared >= _options.CompareEvery;
         // Without CONDSTORE every message's flags are read again instead, as often as UIDs are compared, on a clock of
         // their own: a comparison a changed count brought on mustn't put the next reading of flags off again.
@@ -1016,10 +1012,8 @@ internal sealed class MailCopy : IAsyncDisposable
             // Read through before and empty then, which leaves no last UID: whatever is in it now has come since.
             var arriving = stored.UidValidity == validity ? followed : null;
             var arrived = 0;
-            var unlinked = linkOnly ? new List<UniqueId>() : null;
             foreach (var chunk in missing.Chunk(_options.DetailsChunk))
                 arrived += Record(index, folder, validity, await folder.FetchAsync(chunk, request, stop), linkOnly, arriving, unlinked);
-            Unlinked(folder, validity, unlinked);
             if (arrived > 0) _arrived();
             last = all.Count == 0 ? 0 : all.Max(uid => uid.Id);
             _compared[folder.FullName] = Now;
@@ -1030,15 +1024,15 @@ internal sealed class MailCopy : IAsyncDisposable
             // Trash is read only to see which known messages are in it, but one can come to it after the other folders
             // were read: on Proton, to Trash and All Mail at once, and so known only from All Mail at the next look. What
             // it held last time that wasn't known yet is read again, once, now that the others have been read since.
-            if (linkOnly && _unlinked.Remove(folder.FullName, out var again) && again.Validity == validity && again.Uids.Count > 0)
-                Record(index, folder, validity, await folder.FetchAsync(again.Uids, request, stop), linkOnly);
+            // Keep those UIDs in the index until this read succeeds, even if the copy has to start again midway.
+            if (linkOnly && stored.UidValidity == validity)
+                foreach (var chunk in index.UnlinkedTrashUids(_account.Id, folder.FullName).Chunk(_options.DetailsChunk))
+                    Record(index, folder, validity, await folder.FetchAsync(chunk.Select(uid => new UniqueId(validity, uid)).ToArray(), request, stop), linkOnly);
             // "n:*" always answers with the newest message, even one already known, so only UIDs above the last count.
             var summaries = await folder.FetchAsync(new UniqueIdRange(new UniqueId(validity, last + 1), UniqueId.MaxValue), request, stop);
             var fresh = summaries.Where(summary => summary.UniqueId.Id > last).ToList();
-            var unlinked = linkOnly ? new List<UniqueId>() : null;
             // Only here, past a folder's first read, is anything new mail: what a first read finds was there already.
             if (Record(index, folder, validity, fresh, linkOnly, arriving: followed, unlinked) > 0) _arrived();
-            Unlinked(folder, validity, unlinked);
             if (fresh.Count > 0) last = fresh.Max(summary => summary.UniqueId.Id);
 
             if (condStore && modSeq == 0)
@@ -1069,7 +1063,7 @@ internal sealed class MailCopy : IAsyncDisposable
                 _flagsRead[folder.FullName] = Now;
             }
         }
-        index.SetFolderState(_account.Id, folder.FullName, validity, last, condStore ? seenModSeq : 0);
+        index.SetFolderState(_account.Id, folder.FullName, validity, last, condStore ? seenModSeq : 0, unlinked);
         _counts[folder.FullName] = folder.Count;
     }
 
@@ -1091,23 +1085,11 @@ internal sealed class MailCopy : IAsyncDisposable
     }
 
     /// <summary>
-    /// Keeps the newest of what a Trash read found that the copy didn't know of, as many as one request reads, to read
-    /// again at the next look. Most of a Trash that only ever held its own messages is never known, and needn't be read
-    /// twice over; what came to it during this look is the newest there.
-    /// </summary>
-    private void Unlinked(IMailFolder folder, uint validity, List<UniqueId>? unlinked)
-    {
-        if (unlinked is null) return;
-        if (unlinked.Count == 0) _unlinked.Remove(folder.FullName);
-        else _unlinked[folder.FullName] = (validity, [.. unlinked.OrderByDescending(uid => uid.Id).Take(_options.DetailsChunk)]);
-    }
-
-    /// <summary>
     /// Records messages' details, and says how many of them are new mail, when they've come into <paramref name="arriving"/>.
     /// With <paramref name="linkOnly"/>, the UIDs of those the copy doesn't know of go in <paramref name="unlinked"/>.
     /// </summary>
     private int Record(MailIndex index, IMailFolder folder, uint validity, IEnumerable<IMessageSummary> summaries, bool linkOnly,
-        Followed? arriving = null, List<UniqueId>? unlinked = null)
+        Followed? arriving = null, List<uint>? unlinked = null)
     {
         var arrived = 0;
         var fresh = new List<long>();
@@ -1117,7 +1099,7 @@ internal sealed class MailCopy : IAsyncDisposable
         {
             var details = Details(summary);
             var id = index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly);
-            if (id == 0 && linkOnly) unlinked?.Add(summary.UniqueId);
+            if (id == 0 && linkOnly) unlinked?.Add(summary.UniqueId.Id);
             // Added in another folder earlier this look, or added here: either way this is its first look.
             if (arriving is not null && id != 0 && (added || _newThisPass.Contains(id))
                 && IsNewMail(arriving, details, own ??= OwnAddresses()))
