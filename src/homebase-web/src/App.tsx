@@ -277,6 +277,12 @@ function AccountStars({ children }: { children: ReactNode }) {
   );
 }
 
+/** Where a file opens: in its folder, or in Shared with me when that's what is shared. */
+function whereIs(file: string): { folder: string; view: "files" | "sharedFiles" } {
+  if (isShared(file) && file.split("/").length <= 3) return { folder: "", view: "sharedFiles" };
+  return { folder: file.slice(0, Math.max(0, file.lastIndexOf("/"))), view: "files" };
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   // Undefined until the host has said; null when it has no folder yet.
@@ -298,10 +304,9 @@ export default function App() {
   const [askedForFile] = useState(() => {
     if (!new URLSearchParams(window.location.search).has("file")) return null;
     const file = readPath();
-    const alone = isShared(file) && file.split("/").length <= 3;
-    const folder = alone || !file.includes("/") ? "" : file.slice(0, file.lastIndexOf("/"));
+    const { folder } = whereIs(file);
     window.history.replaceState(null, "", window.location.pathname + (folder && `#${encodeURIComponent(folder)}`));
-    return file ? { path: file, view: alone ? ("sharedFiles" as const) : ("files" as const) } : null;
+    return file ? { path: file, view: whereIs(file).view } : null;
   });
   const [path, setPath] = useState(readPath);
   const [revision, setRevision] = useState(0);
@@ -533,6 +538,8 @@ export default function App() {
     setLibrary(undefined);
     setStorage(null);
     setReminded(null);
+    setOpening(null);
+    setOpeningNote(null);
     setOpeningMail(null);
     setOpeningChat(null);
     setAskedOf(null);
@@ -752,9 +759,13 @@ export default function App() {
     setSession({ setupNeeded: false, hostConfigured: true, user });
     setError("");
     // The Mac menu opens /?settings before this browser is signed in. Keep that request, the way a
-    // computer asking to be added is kept, instead of leaving an admin on Home.
-    setView(googled ? "calendarAccounts" : approving ? "sync" : askedForSettings && user.isAdmin ? "settings" : arriving ? "files" : "home");
-    navigate("");
+    // computer asking to be added is kept, instead of leaving an admin on Home. A link to a file or a note is kept too.
+    const file = opening === null ? null : whereIs(opening);
+    setView(
+      googled ? "calendarAccounts" : approving ? "sync" : askedForSettings && user.isAdmin ? "settings"
+        : (file?.view ?? (openingNote ? "notes" : arriving ? "files" : "home")),
+    );
+    navigate(file?.folder ?? "");
   }
 
   async function signOut(keepAsking = false) {

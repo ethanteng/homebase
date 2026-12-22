@@ -76,7 +76,8 @@ What's in a card fits itself to the card's width rather than the window's.
 - With the keyboard, the arrow keys move the widget that's focused and Delete takes it off. Where it went is
   said to a screen reader. A widget at the side is added at the end by a click or Enter.
 - Every change is kept as it's made. They're sent one at a time, with only the latest of those that come
-  meanwhile, so the last one is always what's kept.
+  meanwhile, so the last one is always what's kept. Each is sent as whoever made it. Signing out waits for them,
+  and drops any that can't be sent, so they're never the next person's.
 
 ## Weather
 

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { KeyboardEvent as KeyPress } from "react";
 import { LoaderCircle, MapPin, Minus, TriangleAlert } from "lucide-react";
 import { SignedOutError } from "./api";
-import { arrangeHome, readHome } from "./homeApi";
+import { readHome } from "./homeApi";
 import type { HomeState, PlacedWidget, WidgetSize } from "./homeApi";
+import { homeSaved, saveHome } from "./homeSaves";
 import HomeWeatherSheet from "./HomeWeather";
 import { GAP, moveTo, pixels, place, ROW, styles, usual, WIDE } from "./homeLayout";
 import { WIDGETS } from "./HomeWidgets";
@@ -34,7 +35,8 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
   const [tries, setTries] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    readHome(controller.signal).then(
+    // Changes made here a moment ago are there once they're kept.
+    void homeSaved(3000).then(() => readHome(controller.signal)).then(
       (state) => {
         setHome(state);
         setFailed("");
@@ -102,31 +104,14 @@ function Widgets({
   const facts: HomeFacts = { ...given, weather: home.weather, onChooseWeather: () => setChoosing(true) };
   const { onSignedOut } = given;
 
-  // One at a time, and only the last of those that come meanwhile.
-  const saving = useRef<{ busy: boolean; next: PlacedWidget[] | null }>({ busy: false, next: null });
-  const save = async (next: PlacedWidget[]) => {
-    const line = saving.current;
-    line.next = [...next, ...all.filter((each) => !has(each.kind))];
-    if (line.busy) return;
-    line.busy = true;
-    try {
-      while (line.next) {
-        const sending: PlacedWidget[] = line.next;
-        line.next = null;
-        await arrangeHome(sending);
-      }
-      setProblem("");
-    } catch (failure) {
-      line.next = null;
+  const save = (next: PlacedWidget[]) =>
+    saveHome(given.userId, [...next, ...all.filter((each) => !has(each.kind))], (failure) => {
       if (failure instanceof SignedOutError) onSignedOut();
-      else setProblem("Your changes to Home couldn’t be saved.");
-    } finally {
-      line.busy = false;
-    }
-  };
+      else setProblem(failure ? "Your changes to Home couldn’t be saved." : "");
+    });
   const change = (next: PlacedWidget[]) => {
     setItems(next);
-    void save(next);
+    save(next);
   };
 
   const grid = useRef<HTMLUListElement>(null);
@@ -147,7 +132,7 @@ function Widgets({
     return () => watch.disconnect();
   }, [fit]);
 
-  const { held, frozen, grab, wasDragged } = useGridDrag({ items, columns, grid, side, setItems, onDrop: (next) => void save(next) });
+  const { held, frozen, grab, wasDragged } = useGridDrag({ items, columns, grid, side, setItems, onDrop: save });
   // Over the side, the rest close up as they will once it's gone.
   const { spots, rows } = place(held?.out ? items.filter((each) => each.kind !== held.kind) : items, columns);
   const drawn = frozen

@@ -49,8 +49,9 @@ export const readHome = async (signal?: AbortSignal): Promise<HomeState> => ({
   ...(await api<Partial<HomeState>>("/home", { signal })),
 });
 
-export const arrangeHome = (widgets: readonly PlacedWidget[]) =>
-  ownApi<HomeState>("/home", { method: "PUT", body: JSON.stringify({ widgets }) });
+/** Sent as whoever arranged it, for the host to refuse if somebody else is signed in by then. */
+export const arrangeHome = (widgets: readonly PlacedWidget[], account: string) =>
+  ownApi<HomeState>("/home", { method: "PUT", body: JSON.stringify({ widgets }), headers: { "X-Homebase-User": account } });
 
 export const findPlaces = async (typed: string, signal?: AbortSignal) =>
   (await api<{ places: WeatherPlace[] }>(`/home/places?${new URLSearchParams({ q: typed })}`, { signal })).places;

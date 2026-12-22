@@ -13,7 +13,7 @@ import { inFahrenheit, weatherLook } from "./HomeWidgets";
 type Kept = { widgets: PlacedWidget[] | null; weather: { available: boolean; place: object | null; fahrenheit: boolean | null } };
 let home: Kept;
 let on: { mail: boolean; calendar: boolean; chat: boolean };
-let sent: { method: string; path: string; body: unknown }[];
+let sent: { method: string; path: string; body: unknown; as: string | null }[];
 let refuse: ((method: string, path: string) => Response | Promise<Response> | null) | null;
 let todos: object[];
 let events: object[];
@@ -46,7 +46,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const path = String(input).replace(/^\/api/, "");
   const method = init?.method ?? "GET";
   const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-  sent.push({ method, path, body });
+  sent.push({ method, path, body, as: new Headers(init?.headers).get("X-Homebase-User") });
   const other = refuse?.(method, path);
   if (other) return other;
   if (path === "/session") return json({ setupNeeded: false, hostConfigured: true, ...on, user: ME });
@@ -417,6 +417,65 @@ describe("editing", () => {
     await act(async () => answer());
     await waitFor(() => expect(waiting).toBe(2));
     expect(kept()).toEqual(["clock small", "date small", "todos medium"]);
+  });
+
+  it("never sends one person's changes as the next", async () => {
+    await edit();
+    let answer!: () => void;
+    refuse = (method, path) => {
+      if (path === "/session" && method === "DELETE") return json({});
+      if (path === "/session" && method === "POST") return json({ user: { ...ME, id: "v", username: "nora", displayName: "Nora" } });
+      return method === "PUT" && path === "/home" && !answer ? new Promise((resolve) => (answer = () => resolve(json(home)))) : null;
+    };
+    const move = (key: string) => fireEvent.keyDown(screen.getByRole("button", { name: "Move Date" }), { key });
+    const changes = () => sent.filter((each) => each.method === "PUT" && each.path === "/home");
+    move("ArrowRight");
+    move("ArrowRight");
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(changes()[0].as).toBe("u");
+
+    // Signing out waits for them, and says so when they can't be kept in time.
+    const sure = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /^Account:/ }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(sure).toHaveBeenCalledOnce();
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "nora" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
+    fireEvent.click(screen.getByRole("button", { name: /Sign in/ }));
+    await screen.findByRole("list", { name: "Widgets on Home" });
+
+    await act(async () => answer());
+    expect(changes()).toHaveLength(1);
+    // Hers are kept as usual.
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    move("ArrowRight");
+    await waitFor(() => expect(changes()).toHaveLength(2));
+    expect(changes()[1].as).toBe("v");
+  });
+
+  it("has them kept before somebody signs out", async () => {
+    await edit();
+    let answer!: () => void;
+    refuse = (method, path) => {
+      if (path === "/session" && method === "DELETE") return json({});
+      return method === "PUT" && path === "/home" && !answer ? new Promise((resolve) => (answer = () => resolve(json(home)))) : null;
+    };
+    const move = (key: string) => fireEvent.keyDown(screen.getByRole("button", { name: "Move Date" }), { key });
+    move("ArrowRight");
+    move("ArrowRight");
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.click(screen.getByRole("button", { name: /^Account:/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await act(async () => answer());
+    await screen.findByLabelText("Username");
+    // Moved twice, so the second got there too.
+    expect(kept()?.indexOf("date small")).toBe(2);
   });
 });
 
