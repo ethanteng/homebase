@@ -588,6 +588,22 @@ describe("Ask Linc", () => {
     await waitFor(() => expect(kept()).toEqual(["linc-net-worth medium p1", "linc-accounts large n2", "linc-net-worth small n2"]));
   });
 
+  it("does not revert a newer name when replacing only a key", async () => {
+    home.linc.connections = [PERSONAL, BUSINESS];
+    home.widgets = [on("linc-net-worth", "medium")];
+    await edit();
+    fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Net worth, Personal" }));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "Change Personal" }));
+    // Another tab renamed this connection after the edit form was opened.
+    home.linc.connections = [{ ...PERSONAL, name: "Savings" }, BUSINESS];
+    fireEvent.change(sheet.getByLabelText("New API key"), { target: { value: "linc_good" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Save" }));
+    await sheet.findByRole("button", { name: "Change Savings" });
+    expect(sent.find((each) => each.method === "PUT" && each.path === "/home/linc/p1")).toMatchObject({ body: { key: "linc_good", name: "" } });
+    expect(home.linc.connections[0].name).toBe("Savings");
+  });
+
   it("has net worth, how far it's come and what it's made of", async () => {
     home.linc.connections = [PERSONAL];
     home.widgets = [on("linc"), on("linc-net-worth", "small")];

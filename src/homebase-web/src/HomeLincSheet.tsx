@@ -144,8 +144,11 @@ function KeyForm({
   const pasted = key.trim();
   const ready = connection ? pasted !== "" || (name.trim() !== "" && name.trim() !== connection.name) : pasted !== "";
   const save = () => attempt(async () => {
-    if (connection) onChanged((await changeLinc(connection.id, pasted, name.trim())).connections, pasted !== "");
-    else {
+    if (connection) {
+      // A key-only edit must not send the name from when the form was opened.
+      const renamed = name.trim() === connection.name ? "" : name.trim();
+      onChanged((await changeLinc(connection.id, pasted, renamed)).connections, pasted !== "");
+    } else {
       const { added, connections } = await addLinc(pasted, name.trim());
       onAdded(added, connections);
     }
