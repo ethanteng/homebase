@@ -71,12 +71,16 @@ const Heading = ({ plain, children }: { plain?: boolean; children: ReactNode }) 
 const monthDay = (day: Date) =>
   day.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(day.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
 const asOf = (old: string) => `As of ${monthDay(new Date(old))}`;
+const cachedNote = (cachedAt?: string | null) => cachedAt
+  ? `Refresh failed · Last read ${new Date(cachedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+  : null;
 
 const listed = (words: string[]) => new Intl.ListFormat(undefined, { type: "conjunction" }).format(words);
 
 /** Under net worth: what has to be known to read it rightly, or else how far it's come. */
-function underneath(said: LincSummary, covered: boolean): string {
+function underneath(said: LincSummary, covered: boolean, cachedAt?: string | null): string {
   const notes = [
+    cachedNote(cachedAt),
     said.leavesOut.length > 0 && `Leaves out ${listed(said.leavesOut)}`,
     said.missing && "May be missing accounts",
     said.old && asOf(said.old),
@@ -123,7 +127,7 @@ function NetWorth({ size, facts, heading }: WidgetProps & { heading: string }) {
         {other}
       </div>
     );
-  const words = underneath(said, covered);
+  const words = underneath(said, covered, answer?.cachedAt);
   const length = said.netWorth === null ? 1 : money(said.netWorth, said.currency, { covered }).length;
   return (
     <div className={`home-card home-linc ${size}`}>
@@ -161,11 +165,12 @@ export const LincWidget = (props: WidgetProps) => <NetWorth {...props} heading="
 export const NetWorthWidget = (props: WidgetProps) => <NetWorth {...props} heading="Net worth" />;
 
 /** A list from Ask Linc on a card like Uncloud's own. */
-function MoneyList({ size, userId, name, note, other, children }: {
+function MoneyList({ size, userId, name, note, status, other, children }: {
   size: string;
   userId: string;
   name: string;
   note: string | null;
+  status: string | null;
   /** What there is instead of the list. */
   other: ReactNode;
   children: ReactNode;
@@ -177,6 +182,7 @@ function MoneyList({ size, userId, name, note, other, children }: {
         {!other && note && <span className="home-more">{note}</span>}
         {!other && <Cover userId={userId} />}
       </div>
+      {status && <p className="linc-list-status">{status}</p>}
       {other ? <div className="linc-instead">{other}</div> : <ul>{children}</ul>}
     </div>
   );
@@ -202,12 +208,16 @@ export function AccountsWidget({ size, facts }: WidgetProps) {
   const covered = useCovered(facts.userId);
   const accounts = [...(answer?.said?.accounts ?? [])].sort((one, other) => (other.balance ?? -Infinity) - (one.balance ?? -Infinity) || 0);
   const shown = accounts.slice(0, size === "large" ? 5 : 2);
+  const count = answer?.said?.accountCount ?? accounts.length;
+  const { missing = false, old = null } = answer?.said ?? {};
+  const status = [cachedNote(answer?.cachedAt), missing && "May be missing accounts", old && asOf(old)].filter(Boolean).join(" · ");
   const nothing = "No accounts in Ask Linc yet";
   return (
     <MoneyList
       size={size} userId={facts.userId} name="Accounts"
-      note={accounts.length > shown.length ? `${accounts.length - shown.length} more` : null}
-      other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (accounts.length === 0 ? <p>{nothing}</p> : null)}
+      note={count > shown.length ? `${count - shown.length} more` : null}
+      status={status || null}
+      other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (accounts.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
     >
       {shown.map((each, index) => (
         <MoneyRow
@@ -230,11 +240,13 @@ export function TransactionsWidget({ size, facts }: WidgetProps) {
   const nothing = "No transactions in Ask Linc yet";
   const now = today();
   const { old = null, missing = false } = answer?.said ?? {};
+  const status = [cachedNote(answer?.cachedAt), missing && "Some may be missing", old && asOf(old)].filter(Boolean).join(" · ");
   return (
     <MoneyList
       size={size} userId={facts.userId} name="Transactions"
-      note={missing ? "Some may be missing" : old && asOf(old)}
-      other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (transactions.length === 0 ? <p>{nothing}</p> : null)}
+      note={null}
+      status={status || null}
+      other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (transactions.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
     >
       {transactions.slice(0, size === "large" ? 5 : 2).map((each, index) => {
         const away = daysBetween(now, each.day);

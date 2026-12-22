@@ -19,7 +19,7 @@ let on: { mail: boolean; calendar: boolean; chat: boolean };
 let sent: { method: string; path: string; body: unknown; as: string | null }[];
 let refuse: ((method: string, path: string) => Response | Promise<Response> | null) | null;
 /** What Ask Linc has, once they've connected it. */
-let linc: { state: string; said: object | null } | null;
+let linc: { state: string; said: object | null; cachedAt?: string } | null;
 let todos: object[];
 let events: object[];
 let mail: object[];
@@ -536,6 +536,40 @@ describe("Ask Linc", () => {
     expect(transactions.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
       "Green Hill MarketYesterday · Groceries−$84.12", "PaycheckDec 11 · Income+$3,120.00", "TransactionDec 10—",
     ]);
+  });
+
+  it("counts accounts omitted by the server's list limit", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-accounts")];
+    linc = { state: "ready", said: { ...WORTH, accountCount: 201 } };
+    await open();
+    expect(await card("Accounts").findByText("196 more")).toBeInTheDocument();
+  });
+
+  it("labels cached financial data in all widgets when refreshing failed", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-net-worth", "medium"), on("linc-accounts"), on("linc-transactions")];
+    const cachedAt = "2026-12-14T17:00:00Z";
+    linc = { state: "ready", said: WORTH, cachedAt };
+    refuse = (_, path) => path === "/home/linc/transactions"
+      ? json({ state: "ready", cachedAt, said: { old: null, missing: false, transactions: BOUGHT } }) : null;
+    await open();
+    expect(await widgets().findAllByText(/Refresh failed · Last read/)).toHaveLength(3);
+    expect(widgets().queryByText("Up $6,240 in 30 days")).toBeNull();
+  });
+
+  it("reports missing balances and transactions without claiming the lists are empty", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-net-worth", "medium"), on("linc-accounts"), on("linc-transactions")];
+    linc = { state: "ready", said: { ...WORTH, netWorth: null, accounts: [], missing: true } };
+    refuse = (_, path) => path === "/home/linc/transactions"
+      ? json({ state: "ready", said: { old: null, missing: true, transactions: [] } }) : null;
+    await open();
+    expect(await card("Accounts").findByText("Couldn’t be read just now.")).toBeInTheDocument();
+    expect(await card("Transactions").findByText("Couldn’t be read just now.")).toBeInTheDocument();
+    expect(await card("Net worth").findByText("May be missing accounts")).toBeInTheDocument();
+    expect(widgets().queryByText("No accounts in Ask Linc yet")).toBeNull();
+    expect(widgets().queryByText("No transactions in Ask Linc yet")).toBeNull();
   });
 
   it("covers every amount at once, and keeps them covered", async () => {

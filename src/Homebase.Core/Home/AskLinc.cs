@@ -54,7 +54,7 @@ public static class LincState
 /// <param name="Reconnect">Whether a bank has to be connected again in Ask Linc.</param>
 /// <param name="Change">How far net worth has come in the last 30 days, where the days can be compared.</param>
 public sealed record LincSummary(string Currency, double? NetWorth, IReadOnlyList<string> LeavesOut, double? Cash, double? Investments, double? Debt,
-    double? HomeValue, DateTimeOffset? Old, bool Missing, bool Reconnect, LincChange? Change, IReadOnlyList<LincPoint> Points, IReadOnlyList<LincAccount> Accounts);
+    double? HomeValue, DateTimeOffset? Old, bool Missing, bool Reconnect, LincChange? Change, IReadOnlyList<LincPoint> Points, IReadOnlyList<LincAccount> Accounts, int AccountCount);
 
 public sealed record LincChange(double Amount, int Days);
 
@@ -68,7 +68,7 @@ public sealed record LincTransactions(DateTimeOffset? Old, bool Missing, IReadOn
 /// <param name="Amount">Above zero for money that came in, below for what went out.</param>
 public sealed record LincTransaction(string Id, string Day, string? Name, double? Amount, string? Currency, string? Category);
 
-public sealed record LincAnswer<T>(string State, T? Said = null) where T : class;
+public sealed record LincAnswer<T>(string State, T? Said = null, DateTimeOffset? CachedAt = null) where T : class;
 
 /// <summary>
 /// Somebody's money, from their own Ask Linc account (docs/home.md, Ask Linc). They give this Uncloud a key that can only
@@ -84,7 +84,14 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
     private const int Days = 30, MostTransactions = 10, MostAccounts = 200, MostText = 200;
 
     private readonly HttpClient _client = Client(options);
-    private readonly ConcurrentDictionary<string, Kept> _kept = new();
+    private readonly ConcurrentDictionary<string, Connection> _connections = new();
+
+    // Serialize changes to the saved key and its cache, but never hold the lock during a provider request.
+    private sealed class Connection
+    {
+        public long Revision;
+        public Kept? Kept;
+    }
 
     /// <summary>What's been said to one key. Another key starts again, so nothing said to one is shown for the next.</summary>
     private sealed class Kept(string key)
@@ -137,19 +144,32 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
     {
         var key = typed?.Trim() ?? "";
         if (!Key().IsMatch(key)) throw new LibraryException("That isn’t an Ask Linc key. They start with “linc_”.", "invalid");
+        var connection = _connections.GetOrAdd(userId, _ => new Connection());
+        long revision;
+        lock (connection) revision = ++connection.Revision;
         var kept = new Kept(key);
         var answer = await SayAsync(kept.Summary, () => SummaryAsync(key), cancellationToken);
         if (answer.State == LincState.Refused) throw new LibraryException("Ask Linc didn’t accept that key.", "invalid");
         if (answer.State == LincState.Unverified) throw new LibraryException("Verify your email address in Ask Linc first.", "invalid");
         // Whoever closed the page while it was being asked didn't change their mind about it.
-        connectors.Save(userId, ProviderName, key, null);
-        _kept[userId] = kept;
+        lock (connection)
+        {
+            if (connection.Revision != revision)
+                throw new LibraryException("The Ask Linc connection changed while this key was being checked. Try again.", "conflict");
+            connectors.Save(userId, ProviderName, key, null);
+            connection.Kept = kept;
+        }
     }
 
     public void Disconnect(string userId)
     {
-        connectors.Clear(userId, ProviderName);
-        _kept.TryRemove(userId, out _);
+        var connection = _connections.GetOrAdd(userId, _ => new Connection());
+        lock (connection)
+        {
+            connectors.Clear(userId, ProviderName);
+            connection.Revision++;
+            connection.Kept = null;
+        }
     }
 
     public Task<LincAnswer<LincSummary>> SummaryAsync(string userId, CancellationToken cancellationToken) =>
@@ -160,12 +180,15 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
 
     private Kept? Of(string userId)
     {
-        if (connectors.LoadSecret(userId, ProviderName) is not { } key)
+        var connection = _connections.GetOrAdd(userId, _ => new Connection());
+        lock (connection)
         {
-            _kept.TryRemove(userId, out _);
-            return null;
+            if (connectors.LoadSecret(userId, ProviderName) is not { } key)
+                return connection.Kept = null;
+            if (connection.Kept?.Key != key)
+                connection.Kept = new Kept(key);
+            return connection.Kept;
         }
-        return _kept.AddOrUpdate(userId, _ => new Kept(key), (_, kept) => kept.Key == key ? kept : new Kept(key));
     }
 
     /// <summary>Several widgets at once are one request, which whoever asked first going away doesn't stop.</summary>
@@ -194,6 +217,10 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
                 {
                     log.LogWarning("Ask Linc couldn’t be read: {Reason}", error.Message);
                     said.Next = now + AfterFailing;
+                    // A failed refresh cannot establish that an account is empty or unavailable for a particular reason.
+                    said.Answer = said.Answer is { State: LincState.Ready } last
+                        ? last with { CachedAt = said.Fetched }
+                        : null;
                 }
             }
             if (said.Answer is null || now - said.Fetched > TooOld) throw new LibraryException("Ask Linc can’t be reached right now.", "unavailable");
@@ -237,16 +264,16 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
         var from = options.Clock.GetUtcNow().UtcDateTime.AddDays(-Days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         using var now = await GetAsync(key, "/api/v1/summary");
         var root = now.RootElement;
-        var accounts = List(root, "accounts").Take(MostAccounts).Select(account => new LincAccount(
+        var accounts = List(root, "accounts").Select(account => new LincAccount(
             Text(account, "id") ?? "", Text(account, "name"), Text(account, "institution"), Text(account, "group") ?? "other", Number(account, "balance"),
             Text(account, "currency"), account.TryGetProperty("isStale", out var stale) && stale.ValueKind == JsonValueKind.True ? Time(account, "asOf") : null)).ToList();
         var netWorth = Number(root, "netWorth");
-        if (netWorth is null && accounts.Count == 0) throw new NotReady(LincState.Empty);
+        var (old, missing) = Age(root);
+        if (netWorth is null && accounts.Count == 0 && !missing && old is null) throw new NotReady(LincState.Empty);
 
         var currency = Text(root, "currency") ?? "USD";
         var leavesOut = LeavesOut(root);
         var homeValue = Number(root, "homeValue");
-        var (old, missing) = Age(root);
         var points = new List<LincPoint>();
         // What it was before is worth having without, so a history that can't be read doesn't take the rest with it.
         if (netWorth is { } worth)
@@ -255,6 +282,10 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
             {
                 using var history = await GetAsync(key, $"/api/v1/history?from={from}");
                 points = Comparable(history.RootElement, currency, leavesOut, homeValue is not null);
+            }
+            catch (NotReady answer) when (answer.State == LincState.Empty)
+            {
+                // No history yet says nothing about the current balances.
             }
             catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException or IOException or KeyNotFoundException or InvalidOperationException)
             {
@@ -273,7 +304,8 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
         if (!missing && points.Count > 1 && netWorth is { } latest)
             change = new LincChange(latest - points[0].NetWorth, DayOf(points[^1].Day).DayNumber - DayOf(points[0].Day).DayNumber);
         return new LincSummary(currency, netWorth, leavesOut, Number(root, "cash"), Number(root, "investments"), Number(root, "debt"), homeValue,
-            old, missing, List(root, "warnings").Any(warning => Text(warning, "code") == "reconnect-required"), change, points, accounts);
+            old, missing, List(root, "warnings").Any(warning => Text(warning, "code") == "reconnect-required"), change, points,
+            [.. accounts.OrderByDescending(account => account.Balance).Take(MostAccounts)], accounts.Count);
     }
 
     private async Task<LincTransactions> TransactionsAsync(string key)

@@ -42,6 +42,7 @@ public sealed class AskLincTests : IDisposable
         public List<(string Path, string? Key)> Asked { get; } = [];
         public HashSet<string> Keys { get; } = [Good, Other];
         public Func<string, (HttpStatusCode, string)?>? Instead { get; set; }
+        public Func<string, string?, Task>? Before { get; set; }
         public Dictionary<string, object?> Summary { get; } = new()
         {
             ["currency"] = "USD", ["status"] = "current", ["asOf"] = "2026-12-22T12:00:00.000Z", ["oldestSourceAsOf"] = "2026-12-17T12:00:00.000Z",
@@ -65,13 +66,14 @@ public sealed class AskLincTests : IDisposable
         public static object Point(string date, double? netWorth, string? status = "current", string[]? leavesOut = null, double? homeValue = null, string currency = "USD") =>
             new { date, currency, status, netWorth, netWorthLeavesOut = leavesOut ?? [], homeValue };
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var key = request.Headers.Authorization is { Scheme: "Bearer" } said ? said.Parameter : null;
             var path = request.RequestUri!.PathAndQuery;
             Asked.Add((path, key));
             Assert.Equal("linc.test", request.RequestUri.Host);
             Assert.Equal("Uncloud/1.0 https://www.uncloud.life", request.Headers.UserAgent.ToString());
+            if (Before is not null) await Before(path, key);
             var (status, body) = Instead?.Invoke(path) ?? (key is null || !Keys.Contains(key)
                 ? (HttpStatusCode.Unauthorized, """{"error":"A valid API key is required."}""")
                 : (HttpStatusCode.OK, JsonSerializer.Serialize(path.Split('?')[0] switch
@@ -80,7 +82,7 @@ public sealed class AskLincTests : IDisposable
                     "/api/v1/history" => new { points = Points },
                     _ => (object)new { status = Summary["status"], oldestSourceAsOf = Summary["oldestSourceAsOf"], transactions = Transactions }
                 })));
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
 
@@ -208,16 +210,20 @@ public sealed class AskLincTests : IDisposable
         await linc.SummaryAsync("u", default);
         _linc.Instead = _ => (HttpStatusCode.TooManyRequests, """{"error":"Too many requests"}""");
         _clock.Now = Now.AddMinutes(30);
-        Assert.Equal(LincState.Ready, (await linc.SummaryAsync("u", default)).State);
+        var cached = await linc.SummaryAsync("u", default);
+        Assert.Equal(LincState.Ready, cached.State);
+        Assert.Equal(Now, cached.CachedAt);
         var asked = _linc.Asked.Count;
-        await linc.SummaryAsync("u", default);
+        Assert.Equal(Now, (await linc.SummaryAsync("u", default)).CachedAt);
         Assert.Equal(asked, _linc.Asked.Count);
         _clock.Now = Now.AddMinutes(61);
         Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => linc.SummaryAsync("u", default))).Code);
 
         _linc.Instead = null;
         _clock.Now = Now.AddMinutes(70);
-        Assert.Equal(LincState.Ready, (await linc.SummaryAsync("u", default)).State);
+        var recovered = await linc.SummaryAsync("u", default);
+        Assert.Equal(LincState.Ready, recovered.State);
+        Assert.Null(recovered.CachedAt);
         // Something on the way that refuses it isn't Ask Linc refusing the key.
         _linc.Instead = _ => (HttpStatusCode.Unauthorized, "<html>Blocked</html>");
         _clock.Now = Now.AddMinutes(80);
@@ -226,6 +232,46 @@ public sealed class AskLincTests : IDisposable
         _linc.Keys.Clear();
         _clock.Now = Now.AddMinutes(90);
         Assert.Equal((LincState.Refused, null), (await linc.SummaryAsync("u", default)) is var answer ? (answer.State, answer.Said) : default);
+    }
+
+    [Fact]
+    public async Task A_failed_refresh_does_not_claim_the_account_is_still_empty()
+    {
+        using var linc = Alone();
+        _linc.Instead = _ => (HttpStatusCode.NotFound, """{"error":"No data yet.","code":"NO_DATA"}""");
+        Assert.Equal(LincState.Empty, (await linc.SummaryAsync("u", default)).State);
+        _clock.Now = Now.AddMinutes(2);
+        _linc.Instead = _ => (HttpStatusCode.BadGateway, "{}");
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => linc.SummaryAsync("u", default))).Code);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_older_connection_cannot_overwrite_a_later_change(bool disconnect)
+    {
+        using var linc = Alone();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _linc.Before = (path, key) =>
+        {
+            if (path != "/api/v1/summary" || key != Other) return Task.CompletedTask;
+            started.SetResult();
+            return release.Task;
+        };
+        var pending = linc.ConnectAsync("u", Other, default);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            if (disconnect) linc.Disconnect("u");
+            else await linc.ConnectAsync("u", Good, default);
+        }
+        finally { release.SetResult(); }
+        Assert.Equal("conflict", (await Assert.ThrowsAsync<LibraryException>(() => pending)).Code);
+        Assert.Equal(!disconnect, linc.Connected("u"));
+        _clock.Now = Now.AddMinutes(6);
+        Assert.Equal(disconnect ? LincState.Unset : LincState.Ready, (await linc.SummaryAsync("u", default)).State);
+        if (!disconnect) Assert.Equal(Good, _linc.Asked[^1].Key);
     }
 
     [Fact]
@@ -286,10 +332,43 @@ public sealed class AskLincTests : IDisposable
         Assert.Equal(missing, said.Change is null);
     }
 
-    [Fact]
-    public async Task A_history_that_cannot_be_read_leaves_the_rest()
+    [Theory]
+    [InlineData("current", LincState.Empty)]
+    [InlineData("partial", LincState.Ready)]
+    [InlineData("unavailable", LincState.Ready)]
+    public async Task No_balances_are_only_empty_when_the_data_is_available(string status, string state)
     {
-        _linc.Instead = path => path.StartsWith("/api/v1/history") ? (HttpStatusCode.InternalServerError, "{}") : null;
+        _linc.Summary["status"] = status;
+        _linc.Summary["netWorth"] = null;
+        _linc.Summary["accounts"] = Array.Empty<object>();
+        using var linc = Alone();
+        var answer = await linc.SummaryAsync("u", default);
+        Assert.Equal(state, answer.State);
+        if (state == LincState.Ready)
+        {
+            Assert.True(answer.Said!.Missing);
+            Assert.Null(answer.Said.NetWorth);
+            Assert.Empty(answer.Said.Accounts);
+        }
+    }
+
+    [Fact]
+    public async Task The_largest_accounts_are_kept_and_the_full_count_is_reported()
+    {
+        _linc.Summary["accounts"] = Enumerable.Range(0, 201).Select(balance => new { id = balance.ToString(), balance }).ToArray();
+        var said = await SaidAsync();
+        Assert.Equal(201, said.AccountCount);
+        Assert.Equal(200, said.Accounts.Count);
+        Assert.Equal(200, said.Accounts[0].Balance);
+        Assert.Equal(1, said.Accounts[^1].Balance);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, "{}")]
+    [InlineData(HttpStatusCode.NotFound, """{"error":"No history yet.","code":"NO_DATA"}""")]
+    public async Task A_history_that_cannot_be_read_leaves_the_rest(HttpStatusCode status, string body)
+    {
+        _linc.Instead = path => path.StartsWith("/api/v1/history") ? (status, body) : null;
         var said = await SaidAsync();
         Assert.Equal((1500.5, null), (said.NetWorth, said.Change));
         Assert.Empty(said.Points);

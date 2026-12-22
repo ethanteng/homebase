@@ -20,6 +20,8 @@ export interface LincSummary {
   change: { amount: number; days: number } | null;
   points: { day: string; netWorth: number }[];
   accounts: LincAccount[];
+  /** Total accounts in the provider response, including those omitted from the displayed list. */
+  accountCount?: number;
 }
 
 export interface LincAccount {
@@ -52,6 +54,8 @@ export interface LincTransaction {
 export interface LincAnswer<T> {
   state: "unset" | "refused" | "unverified" | "empty" | "ready";
   said: T | null;
+  /** The last successful read, when the most recent refresh failed. */
+  cachedAt?: string | null;
 }
 
 // Asked for as whoever's page it is, for the host to refuse if somebody else is signed in by then.

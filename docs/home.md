@@ -154,7 +154,7 @@ The key can only read, but anybody who has it can read all of that person's fina
 - Disconnecting forgets the key here. It still works until it's revoked in Ask Linc.
 
 What Ask Linc says is kept in the host's memory for five minutes, and shared by a person's widgets. If it can't be reached,
-what it last said stands for up to an hour. Nobody's Ask Linc is asked unless one of their widgets is being looked at,
+what it last said stands for up to an hour, with the failed refresh and last successful read shown. Nobody's Ask Linc is asked unless one of their widgets is being looked at,
 and asking doesn't make it look at the banks again.
 
 What's shown is only what Ask Linc knows:
@@ -183,7 +183,7 @@ computer.
 | `GET /api/home/weather?place=` | The forecast for the place with that `id`: now, today's high and low, the next hours and the next days. |
 | `PUT /api/home/linc` | `{ key }`, kept once Ask Linc has taken it. |
 | `DELETE /api/home/linc` | Forgets the key. |
-| `GET /api/home/linc` | `{ state, said }`. `state` is `ready`, `empty`, `unset`, `refused` or `unverified`. `said`, when it's `ready`, has net worth, what it's made of, the last 30 days and the accounts. |
+| `GET /api/home/linc` | `{ state, said, cachedAt }`. `state` is `ready`, `empty`, `unset`, `refused` or `unverified`. `said`, when it's `ready`, has net worth, what it's made of, the last 30 days, up to 200 accounts (largest first), and their total count. `cachedAt` gives the last successful read after a failed refresh. |
 | `GET /api/home/linc/transactions` | The same, with the ten newest transactions. |
 
 New mail uses `GET /api/mail/conversations?mailbox=inbox&unread=true`, which was added for it.
