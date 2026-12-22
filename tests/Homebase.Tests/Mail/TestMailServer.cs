@@ -70,6 +70,11 @@ public sealed class TestMailServer : IAsyncDisposable
 
     /// <summary>When set, a command already read waits here before it is answered.</summary>
     public Task? HoldCommands { get; set; }
+    /// <summary>
+    /// When set, called with a folder's name as a client opens it, before it's answered: for mail that arrives part way
+    /// through a look, after some folders have been read and before others.
+    /// </summary>
+    public Action<string>? Opening { get; set; }
     /// <summary>When set, LOGIN is answered NO with this, whatever the password: how providers refuse for a reason.</summary>
     public string? ImapRefusal { get; set; }
     /// <summary>When set, AUTH is answered 535 with this, whatever the password.</summary>
@@ -838,6 +843,7 @@ public sealed class TestMailServer : IAsyncDisposable
         private async Task SelectAsync(string tag, string command, List<object> arguments, CancellationToken stop)
         {
             string reply;
+            if (arguments.FirstOrDefault() is string name) server.Opening?.Invoke(name);
             lock (server._lock)
             {
                 var folder = server.Lookup(arguments.FirstOrDefault() as string ?? "");
