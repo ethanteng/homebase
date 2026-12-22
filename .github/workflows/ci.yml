@@ -110,6 +110,24 @@ jobs:
             half: 2
 
     steps:
+      # GitHub's Macs start with the newest Xcode 26 there is. Namespace's have it too but start with an
+      # older one, so the newest release with the same first number is picked there, for every Mac job.
+      - &xcode
+        name: Use the newest Xcode
+        if: runner.os == 'macOS' && runner.environment != 'github-hosted'
+        run: |
+          major="$(xcodebuild -version | sed -nE '1s/^Xcode ([0-9]+).*/\1/p')"
+          # Only the versions, so that betas are left out and 26.10 comes after 26.9.
+          newest="$(printf '%s\n' /Applications/Xcode_*.app |
+            sed -nE "s#^/Applications/Xcode_($major(\.[0-9]+)*)\.app\$#\1#p" | sort -V | tail -1)"
+          if [[ -z "$newest" ]]; then
+            echo "::warning::No released Xcode $major in /Applications, so this uses the one it came with."
+            exit 0
+          fi
+          export DEVELOPER_DIR="/Applications/Xcode_$newest.app/Contents/Developer"
+          xcodebuild -version
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-dotnet@v6
@@ -163,6 +181,8 @@ jobs:
     runs-on: &mac ${{ (github.event_name == 'push' && github.run_attempt > 1 || contains(github.event.pull_request.labels.*.name, 'namespace')) && vars.MAC_FALLBACK || 'macos-latest' }}
     timeout-minutes: 30
     steps:
+      - *xcode
+
       - uses: actions/checkout@v4
 
       # Whichever iPhone and iPad this Xcode has the newest iOS for, rather than names that change
@@ -235,6 +255,8 @@ jobs:
       matrix:
         runtime: [osx-arm64, osx-x64]
     steps:
+      - *xcode
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -431,6 +453,8 @@ jobs:
     runs-on: *mac
     timeout-minutes: 45
     steps:
+      - *xcode
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v7
