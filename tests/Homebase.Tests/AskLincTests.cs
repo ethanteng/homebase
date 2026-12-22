@@ -261,6 +261,39 @@ public sealed class AskLincTests : IDisposable
     }
 
     [Fact]
+    public async Task Connections_with_unreadable_secrets_can_be_replaced_or_removed()
+    {
+        await using var app = Host();
+        var owner = await app.SignUpAsync();
+        var other = await app.AddUserAsync(owner, "sam");
+        var at = await ConnectedAsync(owner, Good, "Personal");
+        var me = (await owner.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("user").GetProperty("id").GetString()!;
+        void Damage()
+        {
+            using var connection = app.Services.GetRequiredService<ControlDatabase>().Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE connectors SET secret = X'00' WHERE user_id = $user AND provider = $provider";
+            command.Parameters.AddWithValue("$user", me);
+            command.Parameters.AddWithValue("$provider", $"asklinc:{at.Split('/')[^1]}");
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+
+        Damage();
+        Assert.Equal("unset", State(await ReadAsync(owner, at)));
+        await other.DeleteAsync(at);
+        Assert.Equal(["Personal"], await NamesAsync(owner));
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync(at, new { key = Other })).StatusCode);
+        Assert.Equal("ready", State(await ReadAsync(owner, at)));
+        Assert.Equal(["Personal"], await NamesAsync(owner));
+
+        Damage();
+        Assert.Equal(HttpStatusCode.OK, (await owner.DeleteAsync(at)).StatusCode);
+        Assert.Empty(await NamesAsync(owner));
+        Assert.Equal("unset", State(await ReadAsync(owner, at)));
+        await ConnectedAsync(owner, Other);
+    }
+
+    [Fact]
     public async Task The_one_from_when_there_could_only_be_one_stays_what_its_widgets_are_for()
     {
         await using var app = Host();

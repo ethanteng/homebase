@@ -178,10 +178,15 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
     public async Task ChangeAsync(string userId, string id, string? typed, string? name, CancellationToken cancellationToken)
     {
         var called = Called(name);
-        if (!Has(userId, id)) throw Gone();
-        var connection = _connections.GetOrAdd((userId, id), _ => new Connection());
+        Connection connection;
         long revision;
-        lock (_changing) revision = ++connection.Revision;
+        lock (_changing)
+        {
+            // A stored connection can need a replacement key even when its sealed secret can't be opened.
+            if (!Connections(userId).Any(each => each.Id == id)) throw Gone();
+            connection = _connections.GetOrAdd((userId, id), _ => new Connection());
+            revision = ++connection.Revision;
+        }
         var kept = string.IsNullOrWhiteSpace(typed) ? null : await TryAsync(typed, cancellationToken);
         lock (_changing)
         {
@@ -201,7 +206,6 @@ public sealed partial class AskLincService(AskLincOptions options, ConnectorStor
 
     public void Disconnect(string userId, string id)
     {
-        if (!Has(userId, id)) return;
         lock (_changing)
         {
             connectors.Clear(userId, Provider(id));
