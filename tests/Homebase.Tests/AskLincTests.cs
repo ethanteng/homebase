@@ -6,6 +6,7 @@ using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Home;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Homebase.Tests;
@@ -16,7 +17,7 @@ namespace Homebase.Tests;
 /// </summary>
 public sealed class AskLincTests : IDisposable
 {
-    private const string Good = "linc_0123456789abcdef", Other = "linc_fedcba9876543210";
+    private const string Good = "linc_0123456789abcdef", Other = "linc_fedcba9876543210", First = AskLincService.First;
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 17, 41, 0, TimeSpan.Zero);
 
     private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-linc-").FullName;
@@ -90,9 +91,21 @@ public sealed class AskLincTests : IDisposable
 
     private TestHost Host() => new(Path.Combine(_temporary, "Config"), linc: Options);
 
-    private static Task<HttpResponseMessage> ConnectAsync(HttpClient client, string? key) => client.PutAsJsonAsync("/api/home/linc", new { key });
+    private static Task<HttpResponseMessage> ConnectAsync(HttpClient client, string? key, string? name = null) =>
+        client.PostAsJsonAsync("/api/home/linc", new { key, name });
 
-    private static async Task<JsonElement> ReadAsync(HttpClient client, string path = "/api/home/linc")
+    /// <summary>Connects one, and says where it's read.</summary>
+    private static async Task<string> ConnectedAsync(HttpClient client, string key, string? name = null)
+    {
+        var response = await ConnectAsync(client, key, name);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return $"/api/home/linc/{(await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("added").GetString()}";
+    }
+
+    private static async Task<string[]> NamesAsync(HttpClient client) =>
+        [.. (await client.GetFromJsonAsync<JsonElement>("/api/home")).GetProperty("linc").GetProperty("connections").EnumerateArray().Select(each => each.GetProperty("name").GetString()!)];
+
+    private static async Task<JsonElement> ReadAsync(HttpClient client, string path)
     {
         var response = await client.GetAsync(path);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
@@ -103,7 +116,7 @@ public sealed class AskLincTests : IDisposable
     private static string? State(JsonElement answer) => answer.GetProperty("state").GetString();
 
     /// <summary>What's said to somebody connected, without a host around it.</summary>
-    private async Task<LincSummary> SaidAsync() => (await Alone().SummaryAsync("u", default)).Said!;
+    private async Task<LincSummary> SaidAsync() => (await Alone().SummaryAsync("u", First, default)).Said!;
 
     private AskLincService Alone()
     {
@@ -122,28 +135,33 @@ public sealed class AskLincTests : IDisposable
     [Fact]
     public async Task Each_person_connects_their_own_and_the_key_is_never_said_again()
     {
+        string at;
         await using (var app = Host())
         {
             var owner = await app.SignUpAsync();
             var sam = await app.AddUserAsync(owner, "sam");
-            Assert.Equal("unset", State(await ReadAsync(owner)));
-            Assert.Equal("unset", State(await ReadAsync(owner, "/api/home/linc/transactions")));
+            Assert.Equal("unset", State(await ReadAsync(owner, "/api/home/linc/first")));
+            Assert.Equal("unset", State(await ReadAsync(owner, "/api/home/linc/first/transactions")));
             Assert.Empty(_linc.Asked);
 
             var connected = await ConnectAsync(owner, $" {Good}\n");
             Assert.Equal(HttpStatusCode.OK, connected.StatusCode);
-            var said = await ReadAsync(owner);
+            at = $"/api/home/linc/{(await connected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("added").GetString()}";
+            var said = await ReadAsync(owner, at);
             Assert.Equal("ready", State(said));
             Assert.Equal(1500.5, said.GetProperty("said").GetProperty("netWorth").GetDouble());
             Assert.All(_linc.Asked, asked => Assert.Equal(Good, asked.Key));
             var home = await owner.GetStringAsync("/api/home");
-            Assert.True(JsonDocument.Parse(home).RootElement.GetProperty("linc").GetProperty("connected").GetBoolean());
+            Assert.Equal(["Ask Linc"], await NamesAsync(owner));
             Assert.All(new[] { home, said.GetRawText(), await connected.Content.ReadAsStringAsync() }, each => Assert.DoesNotContain(Good, each));
 
             // An administrator's is no more anybody else's than theirs is the administrator's.
-            Assert.Equal("unset", State(await ReadAsync(sam)));
-            Assert.False((await sam.GetFromJsonAsync<JsonElement>("/api/home")).GetProperty("linc").GetProperty("connected").GetBoolean());
-            foreach (var path in new[] { "/api/home/linc", "/api/home/linc/transactions" })
+            Assert.Equal("unset", State(await ReadAsync(sam, at)));
+            Assert.Empty(await NamesAsync(sam));
+            Assert.Equal(HttpStatusCode.NotFound, (await sam.PutAsJsonAsync(at, new { name = "Mine" })).StatusCode);
+            await sam.DeleteAsync(at);
+            Assert.Equal("ready", State(await ReadAsync(owner, at)));
+            foreach (var path in new[] { at, $"{at}/transactions" })
                 Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync(path)).StatusCode);
         }
         SqliteConnection.ClearAllPools();
@@ -154,9 +172,9 @@ public sealed class AskLincTests : IDisposable
         // It's still theirs when Uncloud starts again, until they take it away.
         await using var again = Host();
         var back = await again.SignInAsync("owner");
-        Assert.Equal("ready", State(await ReadAsync(back)));
-        Assert.Equal(HttpStatusCode.OK, (await back.DeleteAsync("/api/home/linc")).StatusCode);
-        Assert.Equal("unset", State(await ReadAsync(back)));
+        Assert.Equal("ready", State(await ReadAsync(back, at)));
+        Assert.Equal(HttpStatusCode.OK, (await back.DeleteAsync(at)).StatusCode);
+        Assert.Equal("unset", State(await ReadAsync(back, at)));
     }
 
     [Fact]
@@ -169,37 +187,105 @@ public sealed class AskLincTests : IDisposable
             Assert.Equal(HttpStatusCode.BadRequest, (await ConnectAsync(owner, key)).StatusCode);
         Assert.Empty(_linc.Asked);
 
-        await ConnectAsync(owner, Good);
-        var refused = await ConnectAsync(owner, "linc_notarealkeyatall");
-        // Not 401, which would say they're signed out of Uncloud.
-        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Contains("didn’t accept", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
-        Assert.Equal("ready", State(await ReadAsync(owner)));
-
-        _linc.Instead = _ => (HttpStatusCode.BadGateway, "<html>");
-        Assert.Equal(HttpStatusCode.Conflict, (await ConnectAsync(owner, Other)).StatusCode);
-        Assert.Equal("ready", State(await ReadAsync(owner)));
-
-        _linc.Instead = _ => (HttpStatusCode.Forbidden, """{"error":"Verify your email."}""");
-        Assert.Equal(HttpStatusCode.BadRequest, (await ConnectAsync(owner, Other)).StatusCode);
+        var at = await ConnectedAsync(owner, Good, "Personal");
+        // The same whether it's another or in place of the last.
+        foreach (var connect in new Func<string, Task<HttpResponseMessage>>[] { key => ConnectAsync(owner, key), key => owner.PutAsJsonAsync(at, new { key, name = "Changed" }) })
+        {
+            var refused = await connect("linc_notarealkeyatall");
+            // Not 401, which would say they're signed out of Uncloud.
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains("didn’t accept", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+            _linc.Instead = _ => (HttpStatusCode.BadGateway, "<html>");
+            Assert.Equal(HttpStatusCode.Conflict, (await connect(Other)).StatusCode);
+            _linc.Instead = _ => (HttpStatusCode.Forbidden, """{"error":"Verify your email."}""");
+            Assert.Equal(HttpStatusCode.BadRequest, (await connect(Other)).StatusCode);
+            _linc.Instead = null;
+        }
+        Assert.Equal(["Personal"], await NamesAsync(owner));
+        Assert.Equal("ready", State(await ReadAsync(owner, at)));
         // Nothing in Ask Linc yet is nothing wrong with the key.
         _linc.Instead = _ => (HttpStatusCode.NotFound, """{"error":"No data yet.","code":"NO_DATA"}""");
-        Assert.Equal(HttpStatusCode.OK, (await ConnectAsync(owner, Other)).StatusCode);
-        Assert.Equal("empty", State(await ReadAsync(owner)));
+        Assert.Equal("empty", State(await ReadAsync(owner, await ConnectedAsync(owner, Other))));
+    }
+
+    [Fact]
+    public async Task Somebody_can_connect_several_and_each_widget_is_for_one()
+    {
+        await using var app = Host();
+        var owner = await app.SignUpAsync();
+        var personal = await ConnectedAsync(owner, Good);
+        _linc.Summary["netWorth"] = 7;
+        var business = await ConnectedAsync(owner, Other, " Business ");
+        Assert.Equal(["Ask Linc", "Business"], await NamesAsync(owner));
+        double Worth(JsonElement answer) => answer.GetProperty("said").GetProperty("netWorth").GetDouble();
+        Assert.Equal((1500.5, 7), (Worth(await ReadAsync(owner, personal)), Worth(await ReadAsync(owner, business))));
+
+        string Id(string at) => at.Split('/')[^1];
+        var arranged = await owner.PutAsJsonAsync("/api/home", new { widgets = new object[]
+        {
+            new { kind = "linc-net-worth", size = "small", linc = Id(personal) }, new { kind = "linc-net-worth", size = "small", linc = Id(business) }, new { kind = "linc", size = "large" }
+        } });
+        Assert.Equal([Id(personal), Id(business), null], (await arranged.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("widgets").EnumerateArray().Select(each => each.GetProperty("linc").GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/home", new { widgets = new[] { new { kind = "linc", size = "large", linc = "../x" } } })).StatusCode);
+
+        // The same one twice would only be the same money twice.
+        var twice = await ConnectAsync(owner, Good, "Again");
+        Assert.Contains("“Ask Linc”", (await twice.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(business, new { key = Good })).StatusCode);
+
+        // A name's changed without asking Ask Linc, and a key can stay the same.
+        var asked = _linc.Asked.Count;
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync(personal, new { key = "", name = "Personal" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync(personal, new { name = new string('a', 41) })).StatusCode);
+        Assert.Equal(asked, _linc.Asked.Count);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync(personal, new { key = Good })).StatusCode);
+        // Which comes first doesn't change with it.
+        Assert.Equal(["Personal", "Business"], await NamesAsync(owner));
+
+        await owner.DeleteAsync(personal);
+        Assert.Equal(("unset", "ready"), (State(await ReadAsync(owner, personal)), State(await ReadAsync(owner, business))));
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PutAsJsonAsync(personal, new { key = Good })).StatusCode);
+        Assert.Equal(["Business"], await NamesAsync(owner));
+        // Without a name of their own, they're told apart by a number.
+        await ConnectedAsync(owner, Good);
+        _linc.Keys.Add("linc_athirdkeyofmine");
+        await ConnectedAsync(owner, "linc_athirdkeyofmine");
+        Assert.Equal(["Business", "Ask Linc", "Ask Linc 2"], await NamesAsync(owner));
+    }
+
+    [Fact]
+    public async Task The_one_from_when_there_could_only_be_one_stays_what_its_widgets_are_for()
+    {
+        await using var app = Host();
+        var owner = await app.SignUpAsync();
+        var me = (await owner.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("user").GetProperty("id").GetString()!;
+        app.Services.GetRequiredService<ConnectorStore>().Save(me, AskLincService.ProviderName, Good, null);
+        await owner.PutAsJsonAsync("/api/home", new { widgets = new[] { new { kind = "linc-accounts", size = "large" }, new { kind = "date", size = "small" } } });
+        async Task<string?[]> ForAsync() =>
+            [.. (await owner.GetFromJsonAsync<JsonElement>("/api/home")).GetProperty("widgets").EnumerateArray().Select(each => each.GetProperty("linc").GetString())];
+        Assert.Equal(new string?[] { First, null }, await ForAsync());
+        Assert.Equal("ready", State(await ReadAsync(owner, "/api/home/linc/first")));
+        await ConnectedAsync(owner, Other, "Business");
+        Assert.Equal(["Ask Linc", "Business"], await NamesAsync(owner));
+
+        // Once it's gone they're for nothing, rather than for somebody else's money.
+        await owner.DeleteAsync("/api/home/linc/first");
+        Assert.Equal(new string?[] { null, null }, await ForAsync());
+        Assert.Equal(["Business"], await NamesAsync(owner));
     }
 
     [Fact]
     public async Task Several_widgets_are_one_request_every_few_minutes()
     {
         using var linc = Alone();
-        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => linc.SummaryAsync("u", default)));
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => linc.SummaryAsync("u", First, default)));
         _clock.Now = Now.AddMinutes(4);
-        await linc.SummaryAsync("u", default);
+        await linc.SummaryAsync("u", First, default);
         Assert.Equal(["/api/v1/summary", "/api/v1/history?from=2026-11-22"], _linc.Asked.Select(asked => asked.Path));
         _clock.Now = Now.AddMinutes(6);
-        await linc.SummaryAsync("u", default);
+        await linc.SummaryAsync("u", First, default);
         Assert.Equal(4, _linc.Asked.Count);
-        await linc.TransactionsAsync("u", default);
+        await linc.TransactionsAsync("u", First, default);
         Assert.Equal("/api/v1/transactions?limit=10", _linc.Asked[^1].Path);
     }
 
@@ -207,31 +293,31 @@ public sealed class AskLincTests : IDisposable
     public async Task What_it_last_said_stands_for_a_while_when_it_cannot_be_reached_but_not_once_the_key_is_refused()
     {
         using var linc = Alone();
-        await linc.SummaryAsync("u", default);
+        await linc.SummaryAsync("u", First, default);
         _linc.Instead = _ => (HttpStatusCode.TooManyRequests, """{"error":"Too many requests"}""");
         _clock.Now = Now.AddMinutes(30);
-        var cached = await linc.SummaryAsync("u", default);
+        var cached = await linc.SummaryAsync("u", First, default);
         Assert.Equal(LincState.Ready, cached.State);
         Assert.Equal(Now, cached.CachedAt);
         var asked = _linc.Asked.Count;
-        Assert.Equal(Now, (await linc.SummaryAsync("u", default)).CachedAt);
+        Assert.Equal(Now, (await linc.SummaryAsync("u", First, default)).CachedAt);
         Assert.Equal(asked, _linc.Asked.Count);
         _clock.Now = Now.AddMinutes(61);
-        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => linc.SummaryAsync("u", default))).Code);
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => linc.SummaryAsync("u", First, default))).Code);
 
         _linc.Instead = null;
         _clock.Now = Now.AddMinutes(70);
-        var recovered = await linc.SummaryAsync("u", default);
+        var recovered = await linc.SummaryAsync("u", First, default);
         Assert.Equal(LincState.Ready, recovered.State);
         Assert.Null(recovered.CachedAt);
         // Something on the way that refuses it isn't Ask Linc refusing the key.
         _linc.Instead = _ => (HttpStatusCode.Unauthorized, "<html>Blocked</html>");
         _clock.Now = Now.AddMinutes(80);
-        Assert.Equal(LincState.Ready, (await linc.SummaryAsync("u", default)).State);
+        Assert.Equal(LincState.Ready, (await linc.SummaryAsync("u", First, default)).State);
         _linc.Instead = null;
         _linc.Keys.Clear();
         _clock.Now = Now.AddMinutes(90);
-        Assert.Equal((LincState.Refused, null), (await linc.SummaryAsync("u", default)) is var answer ? (answer.State, answer.Said) : default);
+        Assert.Equal((LincState.Refused, null), (await linc.SummaryAsync("u", First, default)) is var answer ? (answer.State, answer.Said) : default);
     }
 
     [Fact]
@@ -239,10 +325,10 @@ public sealed class AskLincTests : IDisposable
     {
         using var linc = Alone();
         _linc.Instead = _ => (HttpStatusCode.NotFound, """{"error":"No data yet.","code":"NO_DATA"}""");
-        Assert.Equal(LincState.Empty, (await linc.SummaryAsync("u", default)).State);
+        Assert.Equal(LincState.Empty, (await linc.SummaryAsync("u", First, default)).State);
         _clock.Now = Now.AddMinutes(2);
         _linc.Instead = _ => (HttpStatusCode.BadGateway, "{}");
-        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => linc.SummaryAsync("u", default))).Code);
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => linc.SummaryAsync("u", First, default))).Code);
     }
 
     [Theory]
@@ -259,18 +345,18 @@ public sealed class AskLincTests : IDisposable
             started.SetResult();
             return release.Task;
         };
-        var pending = linc.ConnectAsync("u", Other, default);
+        var pending = linc.ChangeAsync("u", First, Other, null, default);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
-            if (disconnect) linc.Disconnect("u");
-            else await linc.ConnectAsync("u", Good, default);
+            if (disconnect) linc.Disconnect("u", First);
+            else await linc.ChangeAsync("u", First, Good, null, default);
         }
         finally { release.SetResult(); }
         Assert.Equal("conflict", (await Assert.ThrowsAsync<LibraryException>(() => pending)).Code);
-        Assert.Equal(!disconnect, linc.Connected("u"));
+        Assert.Equal(disconnect ? 0 : 1, linc.Connections("u").Count);
         _clock.Now = Now.AddMinutes(6);
-        Assert.Equal(disconnect ? LincState.Unset : LincState.Ready, (await linc.SummaryAsync("u", default)).State);
+        Assert.Equal(disconnect ? LincState.Unset : LincState.Ready, (await linc.SummaryAsync("u", First, default)).State);
         if (!disconnect) Assert.Equal(Good, _linc.Asked[^1].Key);
     }
 
@@ -279,11 +365,11 @@ public sealed class AskLincTests : IDisposable
     {
         await using var app = Host();
         var owner = await app.SignUpAsync();
-        await ConnectAsync(owner, Good);
-        await ReadAsync(owner);
+        var at = await ConnectedAsync(owner, Good);
+        await ReadAsync(owner, at);
         _linc.Summary["netWorth"] = 7;
-        await ConnectAsync(owner, Other);
-        Assert.Equal(7, (await ReadAsync(owner)).GetProperty("said").GetProperty("netWorth").GetDouble());
+        await owner.PutAsJsonAsync(at, new { key = Other });
+        Assert.Equal(7, (await ReadAsync(owner, at)).GetProperty("said").GetProperty("netWorth").GetDouble());
         Assert.Equal(Other, _linc.Asked[^1].Key);
     }
 
@@ -342,7 +428,7 @@ public sealed class AskLincTests : IDisposable
         _linc.Summary["netWorth"] = null;
         _linc.Summary["accounts"] = Array.Empty<object>();
         using var linc = Alone();
-        var answer = await linc.SummaryAsync("u", default);
+        var answer = await linc.SummaryAsync("u", First, default);
         Assert.Equal(state, answer.State);
         if (state == LincState.Ready)
         {
@@ -378,7 +464,7 @@ public sealed class AskLincTests : IDisposable
     public async Task Transactions_have_a_name_and_which_way_the_money_went()
     {
         using var linc = Alone();
-        var said = (await linc.TransactionsAsync("u", default)).Said!;
+        var said = (await linc.TransactionsAsync("u", First, default)).Said!;
         Assert.Equal(
             [new LincTransaction("1", "2026-12-21", "Green Hill Market", -84.12, "USD", "Groceries"), new LincTransaction("2", "2026-12-19", "Transfer", null, "USD", null)],
             said.Transactions);

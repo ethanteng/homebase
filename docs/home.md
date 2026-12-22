@@ -27,7 +27,7 @@ The host keeps what's on each person's Home, and asks for the weather and what's
 | **Whose it is** | Each person arranges their own. Nobody else sees or sets it. |
 | **How they're put out** | A grid of squares, with small, medium and large widgets. |
 | **Changing it** | **Edit**, then drag widgets about, in from the side or off to it. **Done** puts the page back to use. |
-| **How many** | As many of each as somebody likes, such as the weather in two cities. |
+| **How many** | As many of each as somebody likes, such as the weather in two cities or net worth from two Ask Linc accounts. |
 | **Which there are** | Uncloud's own, for now. |
 
 ## Widgets
@@ -42,7 +42,7 @@ The host keeps what's on each person's Home, and asks for the weather and what's
 | `events` | Events today | M, L | people with Calendar on |
 | `mail` | New mail | M, L | people with Mail on |
 | `chat` | New messages | M, L | people with Chat on |
-| `linc` | Ask Linc | L | everybody, with [their own key](#ask-linc) |
+| `linc` | Ask Linc | L | everybody, with [their own keys](#ask-linc) |
 | `linc-net-worth` | Net worth | S, M | the same |
 | `linc-accounts` | Accounts | M, L | the same |
 | `linc-transactions` | Transactions | M, L | the same |
@@ -66,7 +66,7 @@ own card, and the others carry on.
 
 Until somebody changes theirs, Home has one of everything they have, put out so there are no gaps. Ask Linc's
 aren't among them, as they show nothing until they're connected. What they
-keep is only ever a list of kinds and sizes, in order, with a place for those that are for one. There can be
+keep is only ever a list of kinds and sizes, in order, with a place or an Ask Linc account for those that are for one. There can be
 several of a kind, 60 widgets in all. A kind the web app doesn't know, or that's for
 something switched off for them, isn't shown, but stays in their list for when it can be.
 
@@ -91,7 +91,7 @@ What's in a card fits itself to the card's width rather than the window's.
 - With the keyboard, the arrow keys move the widget that's focused and Delete takes it off. Where it went is
   said to a screen reader. A widget at the side is added at the end by a click or Enter.
 - The side has every kind, whether or not it's on Home already. Several of a kind are told apart to a screen
-  reader by their city, or by a number.
+  reader by their city or their Ask Linc account, or by a number.
 - A widget that can be for a city has a button for choosing one. A weather widget that isn't for one yet asks
   as soon as it's clicked.
 - Every change is kept as it's made. They're sent one at a time, with only the latest of those that come
@@ -140,11 +140,23 @@ A place that's on somebody's Home is kept there whole, so it stays if a later li
 
 ## Ask Linc
 
-[Ask Linc](https://asklinc.com) keeps track of somebody's money. Each person connects their own account to their own
+[Ask Linc](https://asklinc.com) keeps track of somebody's money. Each person connects their own accounts to their own
 Home: they make an API key in Ask Linc, under **Profile > Account Settings > API Keys**, click **Connect** on
-one of the widgets and paste it. While editing, the key button on any of them changes the key or disconnects it.
+one of the widgets and paste it.
 
-The key can only read, but anybody who has it can read all of that person's finances, so:
+Somebody can connect up to 20, such as one for themselves and one for a business, and each widget is for one of them.
+While editing, the key button on a widget chooses which, connects another, and changes one's name or key or disconnects it.
+
+- A widget that's added is for the first account until another's chosen for it.
+- Once there are two, each widget says which it's for under its name. Before that there's nothing to tell apart.
+- An account that's just been connected is for the widget it was connected from, and for any others that have none.
+- When one's disconnected, its widgets ask to be connected. They never change to another account by themselves.
+- The same key can't be connected twice. Two keys to the same Ask Linc account can, as Ask Linc doesn't say whose a key is.
+
+There could only be one at first. That one has the id `first`, and widgets put out then, which don't say what they're for,
+are for it for as long as it's connected.
+
+A key can only read, but anybody who has it can read all of that account's finances, so:
 
 - The host keeps it sealed under the host key, as it does the tokens for Dropbox, bound to the person it's for. It's never
   sent back to a browser, and nobody else in the household, an administrator included, sees what's read with it.
@@ -153,7 +165,7 @@ The key can only read, but anybody who has it can read all of that person's fina
 - A new key is tried before it's kept. One that's refused leaves the last as it was.
 - Disconnecting forgets the key here. It still works until it's revoked in Ask Linc.
 
-What Ask Linc says is kept in the host's memory for five minutes, and shared by a person's widgets. If it can't be reached,
+What Ask Linc says is kept in the host's memory for five minutes, and shared by a person's widgets for the same account. If it can't be reached,
 what it last said stands for up to an hour, with the failed refresh and last successful read shown. Nobody's Ask Linc is asked unless one of their widgets is being looked at,
 and asking doesn't make it look at the banks again.
 
@@ -176,15 +188,16 @@ computer.
 
 | | |
 | --- | --- |
-| `GET /api/home` | `{ widgets, weather, linc }`. `widgets` is `[{ kind, size, place }]`, or `null` until they've changed it. `weather` is `{ available, fahrenheit }`. `linc` is `{ connected }`. |
-| `PUT /api/home` | `{ widgets }`, all of them in order, 60 at most, each with its place's `id` if it has one. |
+| `GET /api/home` | `{ widgets, weather, linc }`. `widgets` is `[{ kind, size, place, linc }]`, or `null` until they've changed it. `weather` is `{ available, fahrenheit }`. `linc` is `{ connections: [{ id, name }] }`, the first connected first. |
+| `PUT /api/home` | `{ widgets }`, all of them in order, 60 at most, each with the `id` of its place and of its Ask Linc account, if it has one. |
 | `GET /api/home/places?q=` | Places whose names start with what's typed, biggest first. "Portland, Me" narrows it. |
 | `PUT /api/home/weather` | `{ fahrenheit }`, or `null` for what's usual where they are. |
 | `GET /api/home/weather?place=` | The forecast for the place with that `id`: now, today's high and low, the next hours and the next days. |
-| `PUT /api/home/linc` | `{ key }`, kept once Ask Linc has taken it. |
-| `DELETE /api/home/linc` | Forgets the key. |
-| `GET /api/home/linc` | `{ state, said, cachedAt }`. `state` is `ready`, `empty`, `unset`, `refused` or `unverified`. `said`, when it's `ready`, has net worth, what it's made of, the last 30 days, up to 200 accounts (largest first), and their total count. `cachedAt` gives the last successful read after a failed refresh. |
-| `GET /api/home/linc/transactions` | The same, with the ten newest transactions. |
+| `POST /api/home/linc` | `{ key, name }`, kept once Ask Linc has taken the key. Gives the new one's `id` as `added`, and all of the `connections`. |
+| `PUT /api/home/linc/{id}` | `{ key, name }`. Whichever's empty stays as it was. |
+| `DELETE /api/home/linc/{id}` | Forgets the key. |
+| `GET /api/home/linc/{id}` | `{ state, said, cachedAt }`. `state` is `ready`, `empty`, `unset`, `refused` or `unverified`. `said`, when it's `ready`, has net worth, what it's made of, the last 30 days, up to 200 accounts (largest first), and their total count. `cachedAt` gives the last successful read after a failed refresh. |
+| `GET /api/home/linc/{id}/transactions` | The same, with the ten newest transactions. |
 
 New mail uses `GET /api/mail/conversations?mailbox=inbox&unread=true`, which was added for it.
 

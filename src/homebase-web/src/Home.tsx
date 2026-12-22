@@ -7,6 +7,7 @@ import type { HomeState, PlacedWidget, WidgetSize } from "./homeApi";
 import { homeDraft, saveHome, subscribeHome } from "./homeSaves";
 import HomePlaceSheet from "./HomePlace";
 import HomeLincSheet from "./HomeLincSheet";
+import type { LincConnection } from "./lincApi";
 import { GAP, moveTo, pixels, place, ROW, styles, usual, WIDE } from "./homeLayout";
 import { WIDGETS } from "./HomeWidgets";
 import type { HomeFacts } from "./HomeWidgets";
@@ -20,7 +21,7 @@ const SIZES: readonly [WidgetSize, string, string][] = [
 const byKind = new Map(WIDGETS.map((widget) => [widget.kind, widget]));
 
 /** What each widget is told that Home itself doesn't say. */
-type Given = Omit<HomeFacts, "weather" | "lincChanged" | "onConnectLinc">;
+type Given = Omit<HomeFacts, "weather" | "lincs" | "lincChanged">;
 
 interface Props extends Given {
   mail: boolean;
@@ -82,7 +83,7 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
       }}
       facts={given}
       onWeather={(weather) => setHome((current) => current && { ...current, weather })}
-      onLinc={(connected) => setHome((current) => current && { ...current, linc: { connected } })}
+      onLinc={(connections) => setHome((current) => current && { ...current, linc: { connections } })}
     />
   );
 }
@@ -99,7 +100,7 @@ function Widgets({
   has: (kind: string) => boolean;
   facts: Given;
   onWeather: (weather: HomeState["weather"]) => void;
-  onLinc: (connected: boolean) => void;
+  onLinc: (connections: LincConnection[]) => void;
 }) {
   const [kept, setKept] = useState(home.widgets);
   // Those they've put here that can't be shown (Mail's, say, while it's off for them) keep their place for when they can.
@@ -110,11 +111,14 @@ function Widgets({
   const [editing, setEditing] = useState(false);
   // The one a place is being chosen for.
   const [choosing, setChoosing] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  // The one an Ask Linc is being chosen for.
+  const [connecting, setConnecting] = useState<{ id: string; again: boolean } | null>(null);
   const [lincChanged, setLincChanged] = useState(0);
+  const lincs = home.linc.connections;
+  const isLinc = ({ kind }: PlacedWidget) => !!byKind.get(kind)?.linc;
   const draft = useSyncExternalStore(subscribeHome, () => homeDraft(given.userId));
   const [said, setSaid] = useState("");
-  const facts: HomeFacts = { ...given, weather: home.weather, lincChanged, onConnectLinc: () => setConnecting(true) };
+  const facts: HomeFacts = { ...given, weather: home.weather, lincs, lincChanged };
   const { onSignedOut } = given;
 
   const save = (next: PlacedWidget[]) =>
@@ -160,14 +164,18 @@ function Widgets({
     goTo.current = null;
   });
 
-  // Each by its name and its place, and those that are still alike by the number in their id.
-  const plainly = ({ kind, place }: PlacedWidget) => [byKind.get(kind)!.name, place?.name].filter(Boolean).join(", ");
+  // Each by its name and what it's for, and those that are still alike by the number in their id.
+  const plainly = ({ kind, place, linc }: PlacedWidget) =>
+    [byKind.get(kind)!.name, place?.name, lincs.length > 1 && lincs.find((each) => each.id === linc)?.name].filter(Boolean).join(", ");
   const nameOf = (one: PlacedWidget) => {
     const name = plainly(one);
     const alike = items.some((each) => each.id !== one.id && plainly(each) === name);
     return alike && one.id !== one.kind ? `${name} ${one.id.slice(one.kind.length + 1)}` : name;
   };
-  const fresh = (kind: string): PlacedWidget => ({ id: newId(kind, all), kind, size: byKind.get(kind)!.sizes[0], place: null });
+  const fresh = (kind: string): PlacedWidget => {
+    const { sizes, linc } = byKind.get(kind)!;
+    return { id: newId(kind, all), kind, size: sizes[0], place: null, linc: (linc && lincs[0]?.id) || null };
+  };
   const add = (kind: string) => {
     if (wasDragged()) return;
     const added = fresh(kind);
@@ -182,6 +190,7 @@ function Widgets({
   };
   const alter = (id: string, how: Partial<PlacedWidget>) => change(items.map((each) => (each.id === id ? { ...each, ...how } : each)));
   const chosen = items.find((each) => each.id === choosing);
+  const asking = items.find((each) => each.id === connecting?.id);
   const press = (event: KeyPress, one: PlacedWidget) => {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
@@ -242,7 +251,10 @@ function Widgets({
                 style={up ? { left: held.left, top: held.top, width: across, height: down } : styles(spot, columns)}
               >
                 <div className="home-show" inert={editing}>
-                  <widget.Show size={shown} place={one.place} facts={facts} onChoosePlace={() => setChoosing(id)} />
+                  <widget.Show
+                    size={shown} place={one.place} linc={one.linc} facts={facts}
+                    onChoosePlace={() => setChoosing(id)} onChooseLinc={(again) => setConnecting({ id, again })}
+                  />
                 </div>
                 {editing && (
                   <>
@@ -256,7 +268,7 @@ function Widgets({
                       // There's nothing else to do with it until it's for somewhere, or has somewhere to read.
                       onClick={
                         widget.place === "must" && !one.place ? () => !wasDragged() && setChoosing(id)
-                          : widget.linc && !home.linc.connected ? () => !wasDragged() && setConnecting(true) : undefined
+                          : widget.linc && !lincs.some((each) => each.id === one.linc) ? () => !wasDragged() && setConnecting({ id, again: false }) : undefined
                       }
                     />
                     <button type="button" className="home-remove" aria-label={`Remove ${name}`} onClick={() => remove(one)}>
@@ -270,7 +282,7 @@ function Widgets({
                           </button>
                         )}
                         {widget.linc && (
-                          <button type="button" aria-label={`Ask Linc key for ${name}`} title="Ask Linc key" onClick={() => setConnecting(true)}>
+                          <button type="button" aria-label={`Ask Linc account for ${name}`} title="Ask Linc account" onClick={() => setConnecting({ id, again: false })}>
                             <KeyRound size={16} aria-hidden="true" />
                           </button>
                         )}
@@ -302,7 +314,10 @@ function Widgets({
               <li key={widget.kind} className="home-offer">
                 <div className={`home-preview ${widget.sizes[0]}`} inert aria-hidden="true">
                   <div>
-                    <widget.Show size={widget.sizes[0]} place={null} facts={facts} onChoosePlace={() => {}} />
+                    <widget.Show
+                      size={widget.sizes[0]} place={null} linc={(widget.linc && lincs[0]?.id) || null} facts={facts}
+                      onChoosePlace={() => {}} onChooseLinc={() => {}}
+                    />
                   </div>
                 </div>
                 <span>{widget.name}</span>
@@ -327,14 +342,24 @@ function Widgets({
         onClose={() => setChoosing(null)}
         onSignedOut={onSignedOut}
       />
-      {connecting && (
+      {asking && (
         <HomeLincSheet
-          connected={home.linc.connected}
-          onChanged={(connected) => {
-            onLinc(connected);
+          connections={lincs}
+          chosen={asking.linc}
+          again={!!connecting?.again}
+          onChoose={(linc) => alter(asking.id, { linc })}
+          onAdded={(linc, connections) => {
+            onLinc(connections);
             setLincChanged((times) => times + 1);
+            // Those with nothing to show have this too, so that connecting the first is enough for all of them.
+            change(items.map((each) =>
+              each.id === asking.id || (isLinc(each) && !lincs.some(({ id }) => id === each.linc)) ? { ...each, linc } : each));
           }}
-          onClose={() => setConnecting(false)}
+          onChanged={(connections, read) => {
+            onLinc(connections);
+            if (read) setLincChanged((times) => times + 1);
+          }}
+          onClose={() => setConnecting(null)}
           onSignedOut={onSignedOut}
         />
       )}
