@@ -40,7 +40,7 @@ export default function HomeLincSheet({
   };
 
   return (
-    <Sheet title={connected ? "Ask Linc" : "Connect Ask Linc"} onClose={onClose}>
+    <Sheet title={connected ? "Ask Linc" : "Connect Ask Linc"} busy={saving} onClose={onClose}>
       <form
         className="home-place-sheet linc-form"
         onSubmit={(event: FormEvent) => {
@@ -52,7 +52,7 @@ export default function HomeLincSheet({
         {/* Not a password of theirs, which a browser would otherwise offer to fill in. */}
         <input
           ref={field} id={id} type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} data-1p-ignore data-lpignore="true"
-          value={key} onChange={(event) => setKey(event.target.value)} aria-describedby={problem ? `${id}-problem` : undefined}
+          value={key} readOnly={saving} onChange={(event) => setKey(event.target.value)} aria-describedby={problem ? `${id}-problem` : undefined}
         />
         {problem && <p role="alert" id={`${id}-problem`} className="home-problem">{problem}</p>}
         <p className="linc-get">
@@ -60,7 +60,7 @@ export default function HomeLincSheet({
         </p>
         <div className="linc-actions">
           {connected && <button type="button" className="button secondary" disabled={saving} onClick={() => void change(false)}>Disconnect</button>}
-          <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="button secondary" disabled={saving} onClick={onClose}>Cancel</button>
           <button type="submit" className="button primary" disabled={saving || !key.trim()}>{saving ? "Connecting…" : "Connect"}</button>
         </div>
       </form>

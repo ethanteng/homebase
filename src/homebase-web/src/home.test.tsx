@@ -482,6 +482,36 @@ describe("Ask Linc", () => {
     expect(widgets().queryByText("$412,860")).toBeNull();
   });
 
+  it("keeps the key it's trying in front of them until Ask Linc has answered", async () => {
+    home.widgets = [on("linc-net-worth", "small")];
+    await open();
+    fireEvent.click(await widgets().findByRole("button", { name: "Connect" }));
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Connect Ask Linc" });
+    const sheet = within(dialog);
+    let answer = (_: Response) => {};
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/home/linc" && init?.method === "PUT" ? new Promise<Response>((resolve) => { answer = resolve; }) : serve(input, init));
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_once" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+
+    expect(sheet.getByRole("button", { name: "Connecting…" })).toBeDisabled();
+    expect(sheet.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(sheet.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(sheet.getByLabelText("API key")).toHaveAttribute("readonly");
+    // Escape asks, and in Chrome a second one doesn't.
+    expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+    dialog.close();
+    fireEvent(dialog, new Event("close"));
+    expect(screen.getByRole("dialog", { name: "Connect Ask Linc" })).toBe(dialog);
+    expect(dialog.open).toBe(true);
+
+    await act(async () => answer(json({ detail: "Ask Linc can’t be reached right now." }, 409)));
+    expect(await sheet.findByText("Ask Linc can’t be reached right now.")).toBeInTheDocument();
+    expect(sheet.getByLabelText("API key")).toHaveValue("linc_once");
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("has net worth, how far it's come and what it's made of", async () => {
     home.linc.connected = true;
     home.widgets = [on("linc"), on("linc-net-worth", "small")];
