@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
 import type { Place, PlacedWidget } from "./homeApi";
 import { moveTo, place, usual } from "./homeLayout";
@@ -554,8 +554,32 @@ describe("Ask Linc", () => {
     refuse = (_, path) => path === "/home/linc/transactions"
       ? json({ state: "ready", cachedAt, said: { old: null, missing: false, transactions: BOUGHT } }) : null;
     await open();
-    expect(await widgets().findAllByText(/Refresh failed · Last read/)).toHaveLength(3);
+    expect(await widgets().findAllByText(/^Not refreshed since \d/)).toHaveLength(3);
     expect(widgets().queryByText("Up $6,240 in 30 days")).toBeNull();
+  });
+
+  it("gives a line about a list the room of one of its rows", async () => {
+    home.linc.connected = true;
+    home.widgets = [on("linc-accounts", "medium"), on("linc-transactions", "medium")];
+    linc = { state: "ready", said: { ...WORTH, old: "2026-12-09T20:00:00Z" } };
+    let said: object = { state: "ready", said: { old: "2026-12-09T20:00:00Z", missing: false, transactions: BOUGHT } };
+    refuse = (_, path) => path === "/home/linc/transactions" ? json(said) : null;
+    await open();
+    // Only old, which fits beside the heading, or on the row it's about.
+    expect(await card("Transactions").findByText("As of Dec 9")).toHaveClass("home-more");
+    expect(card("Transactions").getAllByRole("listitem")).toHaveLength(2);
+    expect(card("Accounts").getAllByRole("listitem")).toHaveLength(2);
+    expect(card("Accounts").queryByText("As of Dec 9")).toBeNull();
+    cleanup();
+
+    const cachedAt = "2026-12-14T17:00:00Z";
+    linc = { ...linc, state: "ready", cachedAt };
+    said = { ...said, cachedAt };
+    await open();
+    expect(await card("Transactions").findByText("Not refreshed since 9:00 AM · As of Dec 9")).toHaveClass("linc-list-status");
+    expect(card("Transactions").getAllByRole("listitem")).toHaveLength(1);
+    expect(card("Accounts").getAllByRole("listitem")).toHaveLength(1);
+    expect(card("Accounts").getByText("6 more")).toBeInTheDocument();
   });
 
   it("reports missing balances and transactions without claiming the lists are empty", async () => {

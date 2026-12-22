@@ -12595,10 +12595,6 @@ label.app-row {
   font-size: 13px;
   line-height: 1.3;
 }
-.linc-list-status + ul {
-  min-height: 0;
-  overflow-y: auto;
-}
 .linc-connect button {
   min-height: 44px;
   padding: 8px 18px;

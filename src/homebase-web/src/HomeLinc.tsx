@@ -71,8 +71,9 @@ const Heading = ({ plain, children }: { plain?: boolean; children: ReactNode }) 
 const monthDay = (day: Date) =>
   day.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(day.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
 const asOf = (old: string) => `As of ${monthDay(new Date(old))}`;
+/** When it was last read, where it couldn't be since. That's never more than an hour ago. */
 const cachedNote = (cachedAt?: string | null) => cachedAt
-  ? `Refresh failed · Last read ${new Date(cachedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+  ? `Not refreshed since ${new Date(cachedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
   : null;
 
 const listed = (words: string[]) => new Intl.ListFormat(undefined, { type: "conjunction" }).format(words);
@@ -164,12 +165,16 @@ export const LincWidget = (props: WidgetProps) => <NetWorth {...props} heading="
 
 export const NetWorthWidget = (props: WidgetProps) => <NetWorth {...props} heading="Net worth" />;
 
+/** How many rows there's room for, which is one fewer under a line about them. */
+const rows = (size: string, status: string | null) => (size === "large" ? 5 : 2) - (status ? 1 : 0);
+
 /** A list from Ask Linc on a card like Uncloud's own. */
 function MoneyList({ size, userId, name, note, status, other, children }: {
   size: string;
   userId: string;
   name: string;
   note: string | null;
+  /** What has to be known to read them rightly, on a line of its own. */
   status: string | null;
   /** What there is instead of the list. */
   other: ReactNode;
@@ -207,16 +212,17 @@ export function AccountsWidget({ size, facts }: WidgetProps) {
   const { answer, failed } = useLinc(facts, readLinc);
   const covered = useCovered(facts.userId);
   const accounts = [...(answer?.said?.accounts ?? [])].sort((one, other) => (other.balance ?? -Infinity) - (one.balance ?? -Infinity) || 0);
-  const shown = accounts.slice(0, size === "large" ? 5 : 2);
+  const { missing = false } = answer?.said ?? {};
+  // One that's old says so on its own row.
+  const status = [cachedNote(answer?.cachedAt), missing && accounts.length > 0 && "May be missing accounts"].filter(Boolean).join(" · ") || null;
+  const shown = accounts.slice(0, rows(size, status));
   const count = answer?.said?.accountCount ?? accounts.length;
-  const { missing = false, old = null } = answer?.said ?? {};
-  const status = [cachedNote(answer?.cachedAt), missing && "May be missing accounts", old && asOf(old)].filter(Boolean).join(" · ");
   const nothing = "No accounts in Ask Linc yet";
   return (
     <MoneyList
       size={size} userId={facts.userId} name="Accounts"
       note={count > shown.length ? `${count - shown.length} more` : null}
-      status={status || null}
+      status={status}
       other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (accounts.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
     >
       {shown.map((each, index) => (
@@ -240,15 +246,19 @@ export function TransactionsWidget({ size, facts }: WidgetProps) {
   const nothing = "No transactions in Ask Linc yet";
   const now = today();
   const { old = null, missing = false } = answer?.said ?? {};
-  const status = [cachedNote(answer?.cachedAt), missing && "Some may be missing", old && asOf(old)].filter(Boolean).join(" · ");
+  const cached = cachedNote(answer?.cachedAt);
+  const about = [missing && transactions.length > 0 && "Some may be missing", old && asOf(old)].filter(Boolean);
+  // There's room for one of those beside the heading.
+  const note = !cached && about.length === 1 ? about[0] || null : null;
+  const status = note ? null : [cached, ...about].filter(Boolean).join(" · ") || null;
   return (
     <MoneyList
       size={size} userId={facts.userId} name="Transactions"
-      note={null}
-      status={status || null}
+      note={note}
+      status={status}
       other={instead(answer, failed, nothing, facts.onConnectLinc) ?? (transactions.length === 0 ? <p>{missing ? CANT : nothing}</p> : null)}
     >
-      {transactions.slice(0, size === "large" ? 5 : 2).map((each, index) => {
+      {transactions.slice(0, rows(size, status)).map((each, index) => {
         const away = daysBetween(now, each.day);
         return (
           <MoneyRow
