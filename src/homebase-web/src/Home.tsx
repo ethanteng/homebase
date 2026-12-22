@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent as KeyPress } from "react";
 import { LoaderCircle, MapPin, Minus, TriangleAlert } from "lucide-react";
 import { SignedOutError } from "./api";
 import { readHome } from "./homeApi";
-import type { HomeState, PlacedWidget, WidgetSize } from "./homeApi";
-import { homeSaved, saveHome } from "./homeSaves";
+import type { HomeState, PlacedWidget, WeatherPlace, WidgetSize } from "./homeApi";
+import { homeDraft, saveHome, subscribeHome } from "./homeSaves";
 import HomeWeatherSheet from "./HomeWeather";
 import { GAP, moveTo, pixels, place, ROW, styles, usual, WIDE } from "./homeLayout";
 import { WIDGETS } from "./HomeWidgets";
@@ -18,7 +18,7 @@ const SIZES: readonly [WidgetSize, string, string][] = [
 ];
 const byKind = new Map(WIDGETS.map((widget) => [widget.kind, widget]));
 
-interface Props extends Omit<HomeFacts, "weather" | "onChooseWeather"> {
+interface Props extends Omit<HomeFacts, "weather" | "onChooseWeather" | "onWeatherPlace"> {
   mail: boolean;
   calendar: boolean;
   chat: boolean;
@@ -35,10 +35,13 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
   const [tries, setTries] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    // Changes made here a moment ago are there once they're kept.
-    void homeSaved(3000).then(() => readHome(controller.signal)).then(
+    // The read may start before the last save commits and finish after it. Keep that arrangement either way.
+    const draft = homeDraft(given.userId);
+    void readHome(controller.signal).then(
       (state) => {
-        setHome(state);
+        if (controller.signal.aborted) return;
+        const latest = homeDraft(given.userId) ?? draft;
+        setHome(latest ? { ...state, widgets: latest.widgets } : state);
         setFailed("");
       },
       (failure: unknown) => {
@@ -48,7 +51,7 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
       },
     );
     return () => controller.abort();
-  }, [tries, onSignedOut]);
+  }, [tries, onSignedOut, given.userId]);
 
   if (!home)
     return failed ? (
@@ -75,6 +78,9 @@ export default function Home({ mail, calendar, chat, ...given }: Props) {
       }}
       facts={given}
       onWeather={(weather) => setHome((current) => current && { ...current, weather })}
+      onWeatherPlace={(expected, place) => setHome((current) =>
+        current?.weather.place?.id === expected ? { ...current, weather: { ...current.weather, place } } : current,
+      )}
     />
   );
 }
@@ -84,12 +90,14 @@ function Widgets({
   has,
   facts: given,
   onWeather,
+  onWeatherPlace,
 }: {
   home: HomeState;
   /** Whether there's a widget of a kind, and it's any use to them. */
   has: (kind: string) => boolean;
-  facts: Omit<HomeFacts, "weather" | "onChooseWeather">;
+  facts: Omit<HomeFacts, "weather" | "onChooseWeather" | "onWeatherPlace">;
   onWeather: (weather: HomeState["weather"]) => void;
+  onWeatherPlace: (expected: number, place: WeatherPlace) => void;
 }) {
   const [kept, setKept] = useState(home.widgets);
   // Those they've put here that can't be shown (Mail's, say, while it's off for them) keep their place for when they can.
@@ -99,16 +107,13 @@ function Widgets({
 
   const [editing, setEditing] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [problem, setProblem] = useState("");
+  const draft = useSyncExternalStore(subscribeHome, () => homeDraft(given.userId));
   const [said, setSaid] = useState("");
-  const facts: HomeFacts = { ...given, weather: home.weather, onChooseWeather: () => setChoosing(true) };
+  const facts: HomeFacts = { ...given, weather: home.weather, onChooseWeather: () => setChoosing(true), onWeatherPlace };
   const { onSignedOut } = given;
 
   const save = (next: PlacedWidget[]) =>
-    saveHome(given.userId, [...next, ...all.filter((each) => !has(each.kind))], (failure) => {
-      if (failure instanceof SignedOutError) onSignedOut();
-      else setProblem(failure ? "Your changes to Home couldn’t be saved." : "");
-    });
+    saveHome(given.userId, [...next, ...all.filter((each) => !has(each.kind))], onSignedOut);
   const change = (next: PlacedWidget[]) => {
     setItems(next);
     save(next);
@@ -194,10 +199,10 @@ function Widgets({
             {editing ? "Done" : "Edit"}
           </button>
         </div>
-        {problem && (
+        {draft?.failed && (
           <div className="edit-notice failed" role="alert">
             <TriangleAlert size={16} />
-            <span>{problem}</span>
+            <span>Your changes to Home couldn’t be saved.</span>
             <button type="button" className="button secondary" onClick={() => void save(items)}>Try again</button>
           </div>
         )}
@@ -289,9 +294,7 @@ function Widgets({
           {offered.length === 0 && <p>All on Home</p>}
         </aside>
       )}
-      {choosing && (
-        <HomeWeatherSheet weather={home.weather} onChosen={onWeather} onClose={() => setChoosing(false)} onSignedOut={onSignedOut} />
-      )}
+      <HomeWeatherSheet open={choosing} weather={home.weather} onChosen={onWeather} onClose={() => setChoosing(false)} onSignedOut={onSignedOut} />
     </div>
   );
 }

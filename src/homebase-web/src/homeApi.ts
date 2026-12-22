@@ -33,6 +33,8 @@ export interface HomeState {
 
 /** Temperatures are in Celsius. Hours and days are the place's own. */
 export interface Forecast {
+  /** The place actually used by the host for this forecast. */
+  place: WeatherPlace;
   temperature: number;
   /** MET Norway's name for it, such as partlycloudy_day. */
   symbol: string | null;
@@ -59,4 +61,9 @@ export const findPlaces = async (typed: string, signal?: AbortSignal) =>
 export const chooseWeather = (choice: { place?: number; fahrenheit?: boolean }) =>
   ownApi<HomeState>("/home/weather", { method: "PUT", body: JSON.stringify(choice) });
 
-export const readForecast = (signal?: AbortSignal) => api<Forecast>("/home/weather", { signal });
+export async function readForecast(signal?: AbortSignal): Promise<Forecast> {
+  const forecast = await api<Forecast>("/home/weather", { signal });
+  // A forecast without a place can't safely be attributed to the browser's last choice.
+  if (!forecast.place) throw new Error("The weather’s place couldn’t be read.");
+  return forecast;
+}

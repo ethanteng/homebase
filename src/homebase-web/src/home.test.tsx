@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
-import type { PlacedWidget } from "./homeApi";
+import type { PlacedWidget, WeatherPlace } from "./homeApi";
 import { moveTo, place, usual } from "./homeLayout";
 import { inFahrenheit, weatherLook } from "./HomeWidgets";
+import { unsavedWork } from "./unsaved";
 
 /**
  * Home (docs/home.md), as a person and the host meet it: what's on it to begin with and what each widget says, choosing
  * and moving them, and what's kept of that.
  */
 
-type Kept = { widgets: PlacedWidget[] | null; weather: { available: boolean; place: object | null; fahrenheit: boolean | null } };
+type Kept = { widgets: PlacedWidget[] | null; weather: { available: boolean; place: WeatherPlace | null; fahrenheit: boolean | null } };
 let home: Kept;
 let on: { mail: boolean; calendar: boolean; chat: boolean };
 let sent: { method: string; path: string; body: unknown; as: string | null }[];
@@ -59,7 +60,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     return json(home);
   }
   if (path === "/home/weather") {
-    if (method !== "PUT") return json(FORECAST);
+    if (method !== "PUT") return json({ ...FORECAST, place: home.weather.place });
     const choice = body as { place?: number; fahrenheit?: boolean };
     if (choice.place) home.weather.place = MAINE;
     if (choice.fahrenheit !== undefined) home.weather.fahrenheit = choice.fahrenheit;
@@ -83,6 +84,11 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
       { id: 2, account: "a", name: "Work", color: "orange", shown: false, canEdit: true },
     ] }]);
   if (path.startsWith("/calendar/events?")) return json({ cursor: 1, truncated: false, events });
+  if (path.startsWith("/calendar/events/")) {
+    const id = decodeURIComponent(path.split("?")[0].split("/").at(-1)!);
+    const found = events.find((each) => (each as { id: string }).id === id);
+    return found ? json({ ...found, notes: null, guests: [], link: null }) : json({ detail: "Event not found." }, 404);
+  }
   if (path.startsWith("/mail/mailboxes")) return json({ cursor: 1, together: [{ id: "inbox", role: "inbox", unread: mail.length }], accounts: [] });
   if (path.startsWith("/mail/conversations?")) return json({ cursor: 1, conversations: mail, next: null });
   if (path === "/chat")
@@ -125,6 +131,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", serve);
 });
 afterEach(() => {
+  unsavedWork.abandon();
+  unsavedWork.signedInAs(null);
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
@@ -318,6 +326,69 @@ describe("the weather", () => {
     expect(await widgets().findByText("20°")).toBeInTheDocument();
   });
 
+  it("uses the actual forecast's place when it changes in another browser", async () => {
+    home.weather.place = MAINE;
+    await open();
+    expect(await widgets().findByText("68°")).toBeInTheDocument();
+    expect(widgets().getByText("Portland")).toBeInTheDocument();
+
+    home.weather.place = { id: 8, name: "Tokyo", region: null, country: "JP" };
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await widgets().findByText("Tokyo")).toBeInTheDocument();
+    expect(widgets().queryByText("Portland")).toBeNull();
+    expect(await widgets().findByText("68°")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(widgets().getByRole("button", { name: "Choose a place" }));
+    expect(within(screen.getByRole("dialog")).getByLabelText("City or town")).toHaveAttribute("placeholder", "Tokyo");
+  });
+
+  it("stops showing an earlier forecast and empty widgets after a failed refresh", async () => {
+    home.weather.place = MAINE;
+    await open();
+    expect(await widgets().findByText("68°")).toBeInTheDocument();
+    expect(await widgets().findByText("No new mail")).toBeInTheDocument();
+    expect(await widgets().findByText("No new messages")).toBeInTheDocument();
+    expect(await widgets().findByText("Nothing on today")).toBeInTheDocument();
+    refuse = (_, path) => path === "/home/weather" || path === "/chat" || path.startsWith("/mail/conversations?") || path.startsWith("/calendar/events?")
+      ? json({ detail: "Unavailable" }, 503) : null;
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(widgets().getAllByText("Couldn’t be read just now.")).toHaveLength(4));
+    expect(widgets().queryByText("68°")).toBeNull();
+    expect(widgets().queryByText("No new mail")).toBeNull();
+    expect(widgets().queryByText("No new messages")).toBeNull();
+    expect(widgets().queryByText("Nothing on today")).toBeNull();
+
+    refuse = null;
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await widgets().findByText("68°")).toBeInTheDocument();
+    expect(await widgets().findByText("No new mail")).toBeInTheDocument();
+    expect(await widgets().findByText("No new messages")).toBeInTheDocument();
+    expect(await widgets().findByText("Nothing on today")).toBeInTheDocument();
+  });
+
+  it("waits for a weather choice to be saved before accepting another", async () => {
+    home.weather.place = MAINE;
+    await edit();
+    fireEvent.click(widgets().getByRole("button", { name: "Choose a place" }));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText("City or town"), { target: { value: "Port" } });
+    const city = await sheet.findByRole("button", { name: /Portland/ });
+    let answer!: () => void;
+    refuse = (method, path) => method === "PUT" && path === "/home/weather"
+      ? new Promise((resolve) => (answer = () => { home.weather.fahrenheit = false; resolve(json(home)); })) : null;
+    fireEvent.click(sheet.getByRole("button", { name: "°C" }));
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(city).toBeDisabled();
+    expect(sheet.getByRole("button", { name: "°F" })).toBeDisabled();
+    fireEvent.click(sheet.getByRole("button", { name: "Close" }));
+    fireEvent.click(widgets().getByRole("button", { name: "Choose a place" }));
+    const reopened = within(screen.getByRole("dialog"));
+    expect(reopened.getByRole("button", { name: "°F" })).toBeDisabled();
+    await act(async () => answer());
+    await waitFor(() => expect(reopened.getByRole("button", { name: "°F" })).toBeEnabled());
+    expect(await widgets().findByText("20°")).toBeInTheDocument();
+  });
+
   it("is said in words, by day and by night", () => {
     const words = (symbol: string | null) => weatherLook(symbol).words;
     expect(words("clearsky_day")).toBe("Sunny");
@@ -394,10 +465,67 @@ describe("editing", () => {
     refuse = (method, path) => (method === "PUT" && path === "/home" ? json({ detail: "No." }, 503) : null);
     fireEvent.click(screen.getByRole("button", { name: "Add Clock" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your changes to Home couldn’t be saved.");
+    expect(await unsavedWork.finish()).toBe(false);
+    expect(unsavedWork.onlyHere()).toBe(true);
+
+    // It stays unsaved, with the proposed arrangement, even while another page is open.
+    fireEvent.click(screen.getByRole("button", { name: "My files" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Widgets on Home" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your changes to Home couldn’t be saved.");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Move Clock" })).toBeInTheDocument();
     refuse = null;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(kept()).toEqual(["date small", "clock small"]));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps a pending arrangement when Home is reopened before the save finishes", async () => {
+    home.widgets = [{ kind: "date", size: "small" }];
+    await edit();
+    let answer: (() => void) | undefined;
+    refuse = (method, path) => {
+      if (method !== "PUT" || path !== "/home" || answer) return null;
+      const { widgets } = sent.at(-1)!.body as { widgets: PlacedWidget[] };
+      return new Promise((resolve) => (answer = () => { home.widgets = widgets; resolve(json(home)); }));
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Add Clock" }));
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(kept()).toEqual(["date small"]);
+    fireEvent.click(screen.getByRole("button", { name: "My files" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Widgets on Home" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Move Clock" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add New mail" }));
+    await act(async () => answer!());
+    await waitFor(() => expect(kept()).toEqual(["date small", "clock small", "mail medium"]));
+    expect(await unsavedWork.finish()).toBe(true);
+  });
+
+  it("retains the newest queued change if the save ahead of it fails", async () => {
+    home.widgets = [{ kind: "date", size: "small" }];
+    await edit();
+    let fail!: () => void;
+    refuse = (method, path) => method === "PUT" && path === "/home"
+      ? new Promise((resolve) => (fail = () => resolve(json({ detail: "Unavailable" }, 503)))) : null;
+    fireEvent.click(screen.getByRole("button", { name: "Add Clock" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add New mail" }));
+    await waitFor(() => expect(fail).toBeDefined());
+    await act(async () => fail());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your changes to Home couldn’t be saved.");
+    expect(await unsavedWork.finish()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "My files" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Widgets on Home" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Move Clock" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move New mail" })).toBeInTheDocument();
+    refuse = null;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(kept()).toEqual(["date small", "clock small", "mail medium"]));
+    expect(await unsavedWork.finish()).toBe(true);
   });
 
   it("sends changes one at a time, ending on the last", async () => {

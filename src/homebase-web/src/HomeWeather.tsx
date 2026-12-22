@@ -15,11 +15,13 @@ const countryName = (code: string) => {
 
 /** Where the weather on Home is for, and what it's read in (docs/home.md, Weather). */
 export default function HomeWeatherSheet({
+  open,
   weather,
   onChosen,
   onClose,
   onSignedOut,
 }: {
+  open: boolean;
   weather: HomeWeather;
   onChosen: (weather: HomeWeather) => void;
   onClose: () => void;
@@ -29,13 +31,22 @@ export default function HomeWeatherSheet({
   const [typed, setTyped] = useState("");
   const [found, setFound] = useState<{ typed: string; places: WeatherPlace[] } | null>(null);
   const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
+  const choosing = useRef(false);
   const looking = typed.trim();
   // Once the dialog's open, which moves the keyboard to its first button.
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => {
+    if (open) field.current?.focus();
+    else {
+      setTyped("");
+      setFound(null);
+      setProblem("");
+    }
+  }, [open]);
 
   useEffect(() => {
-    if (looking.length < 2) return setFound(null);
+    if (!open || looking.length < 2) return setFound(null);
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       findPlaces(looking, controller.signal).then(
@@ -55,9 +66,12 @@ export default function HomeWeatherSheet({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [looking, onSignedOut]);
+  }, [open, looking, onSignedOut]);
 
   const choose = async (choice: { place?: number; fahrenheit?: boolean }) => {
+    if (choosing.current) return;
+    choosing.current = true;
+    setSaving(true);
     try {
       onChosen((await chooseWeather(choice)).weather);
       setProblem("");
@@ -65,9 +79,13 @@ export default function HomeWeatherSheet({
     } catch (failure) {
       if (failure instanceof SignedOutError) onSignedOut();
       else setProblem(failure instanceof Error ? failure.message : "Uncloud didn’t answer.");
+    } finally {
+      choosing.current = false;
+      setSaving(false);
     }
   };
 
+  if (!open) return null;
   const warm = inFahrenheit(weather.fahrenheit);
   return (
     <Sheet title="Weather" onClose={onClose}>
@@ -90,7 +108,7 @@ export default function HomeWeatherSheet({
           <ul>
             {found.places.map((place) => (
               <li key={place.id}>
-                <button type="button" onClick={() => void choose({ place: place.id })}>
+                <button type="button" disabled={saving} onClick={() => void choose({ place: place.id })}>
                   <strong>{place.name}</strong>
                   <span>{[place.region, countryName(place.country)].filter(Boolean).join(", ")}</span>
                 </button>
@@ -99,8 +117,8 @@ export default function HomeWeatherSheet({
           </ul>
         )}
         <div className="home-degrees" role="group" aria-label="Temperature">
-          <button type="button" aria-pressed={warm} onClick={() => void choose({ fahrenheit: true })}>°F</button>
-          <button type="button" aria-pressed={!warm} onClick={() => void choose({ fahrenheit: false })}>°C</button>
+          <button type="button" disabled={saving} aria-pressed={warm} onClick={() => void choose({ fahrenheit: true })}>°F</button>
+          <button type="button" disabled={saving} aria-pressed={!warm} onClick={() => void choose({ fahrenheit: false })}>°C</button>
         </div>
         <p className="home-credit">
           Weather from <a href="https://www.met.no/en" target="_blank" rel="noreferrer">MET Norway</a>, places from{" "}

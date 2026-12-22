@@ -15,7 +15,7 @@ import type { ChatMessage, ChatOverview } from "./chatApi";
 import { mentionsAsNames } from "./chatText";
 import { dayName, overdue, timeName } from "./days";
 import { readForecast } from "./homeApi";
-import type { Forecast, HomeWeather, WidgetSize } from "./homeApi";
+import type { Forecast, HomeWeather, WeatherPlace, WidgetSize } from "./homeApi";
 import { shortDate, unreadConversations } from "./mailApi";
 import type { MailConversationSummary } from "./mailApi";
 import { canChange } from "./todosApi";
@@ -37,6 +37,7 @@ export interface HomeFacts {
   onOpenChat: (conversation: string | null) => void;
   /** Where the weather is for, and what it's read in. */
   onChooseWeather: () => void;
+  onWeatherPlace: (expected: number, place: WeatherPlace) => void;
 }
 
 export interface WidgetProps {
@@ -84,7 +85,7 @@ const MINUTE = 60_000;
 
 /**
  * Something read from the host: now, whenever `again` changes, when the page is looked at again, and every so often while
- * it's in sight. What was read stays while the host can't be reached.
+ * it's in sight. What was read stays during refresh, but a failed refresh makes it unavailable.
  */
 function useRead<T>(read: (signal: AbortSignal) => Promise<T>, again: unknown, every: number, onSignedOut: () => void) {
   const [answer, setAnswer] = useState<T | null>(null);
@@ -105,7 +106,10 @@ function useRead<T>(read: (signal: AbortSignal) => Promise<T>, again: unknown, e
       } catch (failure) {
         if (signal.aborted) return;
         if (failure instanceof SignedOutError) latest.current.onSignedOut();
-        else setFailed(true);
+        else {
+          setAnswer(null);
+          setFailed(true);
+        }
       }
     };
     void ask();
@@ -250,8 +254,13 @@ export function inFahrenheit(chosen: boolean | null, language = navigator.langua
 
 function WeatherWidget({ size, facts }: WidgetProps) {
   const { place: chosen, fahrenheit } = facts.weather;
-  const { answer, failed } = useRead<{ place: number; forecast: Forecast } | null>(
-    async (signal) => (chosen ? { place: chosen.id, forecast: await readForecast(signal) } : null),
+  const { answer, failed } = useRead<Forecast | null>(
+    async (signal) => {
+      if (!chosen) return null;
+      const forecast = await readForecast(signal);
+      if (!signal.aborted && forecast.place.id !== chosen.id) facts.onWeatherPlace(chosen.id, forecast.place);
+      return forecast;
+    },
     chosen?.id, 10 * MINUTE, facts.onSignedOut,
   );
   if (!chosen)
@@ -264,7 +273,7 @@ function WeatherWidget({ size, facts }: WidgetProps) {
       </div>
     );
   // The last place's isn't this one's.
-  const forecast = answer?.place === chosen.id ? answer.forecast : null;
+  const forecast = answer?.place.id === chosen.id ? answer : null;
   const warm = inFahrenheit(fahrenheit);
   const degrees = (celsius: number) => `${Math.round(warm ? (celsius * 9) / 5 + 32 : celsius) || 0}°`;
   const head = (
@@ -445,7 +454,7 @@ function MailWidget({ size, facts }: WidgetProps) {
     <Listed
       Icon={Mail}
       name="New mail"
-      count={none ? 0 : facts.mailUnread}
+      count={failed ? null : none ? 0 : facts.mailUnread}
       size={size}
       empty={answer ? (none ? "No new mail" : null) : failed ? CANT : ""}
       onOpen={() => facts.onOpenMail(null)}
