@@ -21,6 +21,8 @@ public sealed record HomeWeather(bool? Fahrenheit = null);
 /// </summary>
 public sealed partial class HomePages(ControlDatabase database)
 {
+    private readonly Lock _arranging = new();
+
     private const string WidgetsKey = "home_widgets", WeatherKey = "home_weather";
 
     /// <summary>Many more than anybody has, so that what's kept is never without end.</summary>
@@ -38,13 +40,19 @@ public sealed partial class HomePages(ControlDatabase database)
     /// <summary>The widgets on somebody's Home, in order, or null until they've changed what's on it to begin with.</summary>
     public IReadOnlyList<HomeWidget>? Widgets(string userId) => Read<List<HomeWidget>>(userId, WidgetsKey);
 
-    public void Arrange(string userId, IReadOnlyList<HomeWidget?>? widgets)
+    public void Arrange(string userId, IReadOnlyList<HomeWidget?>? widgets, bool supportsLincAccounts)
     {
         if (widgets is null || widgets.Count > MostWidgets
             || widgets.Any(widget => widget?.Kind is null || !Kind().IsMatch(widget.Kind) || !Sizes.Contains(widget.Size)
                 || widget.Linc is { } linc && !Linc().IsMatch(linc)))
             throw new LibraryException("That isn’t a Home that can be kept.", "invalid");
-        Write(userId, WidgetsKey, widgets);
+        lock (_arranging)
+        {
+            // A tab opened before account assignments existed cannot round-trip them, even for unrelated layout edits.
+            if (!supportsLincAccounts && Widgets(userId)?.Any(widget => widget.Linc is not null) == true)
+                throw new LibraryException("Reload Home before arranging widgets with Ask Linc accounts.", "conflict");
+            Write(userId, WidgetsKey, widgets);
+        }
     }
 
     public HomeWeather Weather(string userId) => Read<HomeWeather>(userId, WeatherKey) ?? new HomeWeather();

@@ -16,7 +16,7 @@ internal static class HomeEndpoints
         app.MapPut("/api/home", (ArrangeHome request, CurrentUser user, HomePages home, Places places, AskLincService linc) =>
         {
             home.Arrange(user.Id, request.Widgets?.Select(widget => widget is null ? null
-                : new HomeWidget(widget.Kind!, widget.Size!, widget.Place is { } id ? Where(id, user, home, places) : null, widget.Linc)).ToList());
+                : new HomeWidget(widget.Kind!, widget.Size!, widget.Place is { } id ? Where(id, user, home, places) : null, widget.Linc)).ToList(), request.SupportsLincAccounts);
             return Results.Ok(Say(user, home, places, linc));
         });
 
@@ -91,7 +91,7 @@ internal static class HomeEndpoints
     private static object Say(Place place) => new { place.Id, place.Name, place.Region, place.Country, place.Zone };
 }
 
-public sealed record ArrangeHome(IReadOnlyList<ArrangeWidget?>? Widgets = null);
+public sealed record ArrangeHome(IReadOnlyList<ArrangeWidget?>? Widgets = null, bool SupportsLincAccounts = false);
 
 /// <param name="Place">The number of the city it's for, if it's for one.</param>
 /// <param name="Linc">Which of their Ask Lincs it's for, if it's for one.</param>

@@ -221,12 +221,19 @@ public sealed class AskLincTests : IDisposable
         Assert.Equal((1500.5, 7), (Worth(await ReadAsync(owner, personal)), Worth(await ReadAsync(owner, business))));
 
         string Id(string at) => at.Split('/')[^1];
-        var arranged = await owner.PutAsJsonAsync("/api/home", new { widgets = new object[]
+        var arranged = await owner.PutAsJsonAsync("/api/home", new { supportsLincAccounts = true, widgets = new object[]
         {
             new { kind = "linc-net-worth", size = "small", linc = Id(personal) }, new { kind = "linc-net-worth", size = "small", linc = Id(business) }, new { kind = "linc", size = "large" }
         } });
         Assert.Equal([Id(personal), Id(business), null], (await arranged.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("widgets").EnumerateArray().Select(each => each.GetProperty("linc").GetString()));
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/home", new { widgets = new[] { new { kind = "linc", size = "large", linc = "../x" } } })).StatusCode);
+
+        // A pre-upgrade tab cannot erase account assignments by resizing or removing widgets.
+        foreach (var stale in new object[][] { [new { kind = "linc-net-worth", size = "large" }], [] })
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync("/api/home", new { widgets = stale })).StatusCode);
+        Assert.Equal([Id(personal), Id(business), null], (await owner.GetFromJsonAsync<JsonElement>("/api/home")).GetProperty("widgets").EnumerateArray().Select(each => each.GetProperty("linc").GetString()));
+        // A current tab can deliberately remove them.
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync("/api/home", new { supportsLincAccounts = true, widgets = Array.Empty<object>() })).StatusCode);
 
         // The same one twice would only be the same money twice.
         var twice = await ConnectAsync(owner, Good, "Again");

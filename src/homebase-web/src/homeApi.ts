@@ -75,7 +75,7 @@ export async function readHome(signal?: AbortSignal): Promise<HomeState> {
 export const arrangeHome = (widgets: readonly PlacedWidget[], account: string) =>
   ownApi<unknown>("/home", {
     method: "PUT",
-    body: JSON.stringify({ widgets: widgets.map(({ kind, size, place, linc }) => ({ kind, size, place: place?.id ?? null, linc })) }),
+    body: JSON.stringify({ supportsLincAccounts: true, widgets: widgets.map(({ kind, size, place, linc }) => ({ kind, size, place: place?.id ?? null, linc })) }),
     headers: { "X-Homebase-User": account },
   });
 
