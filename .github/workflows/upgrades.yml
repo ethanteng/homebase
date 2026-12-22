@@ -41,7 +41,7 @@ jobs:
           go-version-file: tools/uncloud-tunnel/go.mod
           cache-dependency-path: tools/uncloud-tunnel/go.sum
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
