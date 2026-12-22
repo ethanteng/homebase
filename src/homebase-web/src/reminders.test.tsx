@@ -140,7 +140,7 @@ describe("a reminder that has come", () => {
     const shown = within(await card());
     expect(shown.getByText("8:30 AM, in 30 minutes")).toBeInTheDocument();
     expect(shown.getByText("300 Grove St")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "My files" })[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(shown.getByRole("button", { name: "Dismiss" }));
     // The one before it goes with it.
     noCard();
@@ -173,7 +173,7 @@ describe("a reminder that has come", () => {
   it("doesn't reopen another person's reminder after the page starts again", async () => {
     window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "other", view: "calendar", reminder: dentist() }));
     await open();
-    expect(screen.getAllByRole("button", { name: "My files" })[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.sessionStorage.getItem("uncloud.place")).toBeNull();
   });

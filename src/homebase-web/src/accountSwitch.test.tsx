@@ -83,6 +83,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("somebody else signing in on the same browser", () => {
   it("sees nothing of what the last person brought in", async () => {
     render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "My files" }));
     expect(await screen.findByText(/Added 1 file from From UncloudHost\.rtf/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /^Account:/ }));
@@ -95,6 +96,7 @@ describe("somebody else signing in on the same browser", () => {
       screen.getByRole("button", { name: /Sign in/ }).click();
     });
 
+    fireEvent.click(await screen.findByRole("button", { name: "My files" }));
     await screen.findByText("Nothing here yet");
     fireEvent.click(await screen.findByRole("button", { name: /^Account:/ }));
     expect(screen.getByText("@ethan")).toBeInTheDocument();

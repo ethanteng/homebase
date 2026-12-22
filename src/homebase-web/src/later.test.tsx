@@ -290,7 +290,7 @@ describe("once it has started again", () => {
     view.unmount();
     window.sessionStorage.setItem("uncloud.place", JSON.stringify({ user: "somebody else", view: "todos" }));
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "My files", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Home", level: 1 })).toBeInTheDocument();
   });
 
   it("opens a file in the folder it's in, whichever was open when it was found", async () => {

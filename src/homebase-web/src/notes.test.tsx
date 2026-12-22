@@ -282,7 +282,7 @@ describe("Notes", () => {
     render(<App />);
     const main = await screen.findByRole("navigation", { name: "Main" });
     const names = within(main).getAllByRole("button").map((button) => button.textContent);
-    expect(names.slice(0, 6)).toEqual(["My files", "Favorites", "Shared with me", "Shared links", "Computers", "Notes"]);
+    expect(names.slice(0, 7)).toEqual(["Home", "My files", "Favorites", "Shared with me", "Shared links", "Computers", "Notes"]);
   });
 
   it("offers a new note, or Evernote's and Notion's, before there are any", async () => {

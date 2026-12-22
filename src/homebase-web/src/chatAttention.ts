@@ -23,11 +23,15 @@ function pause(ms: number, signal: AbortSignal) {
  *
  * Not asked for while Chat is open (`listen` false): Chat counts the same thing from what it shows,
  * and hands it over with the setter this gives back, so the two never disagree.
+ *
+ * @param onRead Each time it has been read, for whatever else shows what's new (Home).
  */
-export function useChatAttention(who: string | null, listen: boolean, onSignedOut: () => void) {
+export function useChatAttention(who: string | null, listen: boolean, onSignedOut: () => void, onRead?: () => void) {
   const [count, setCount] = useState<number | null>(null);
   const signedOut = useRef(onSignedOut);
   signedOut.current = onSignedOut;
+  const heard = useRef(onRead);
+  heard.current = onRead;
 
   // Somebody else's count is never shown, even for the moment before theirs arrives.
   useEffect(() => setCount(null), [who]);
@@ -38,7 +42,10 @@ export function useChatAttention(who: string | null, listen: boolean, onSignedOu
     const { signal } = controller;
     const read = async () => {
       const overview = await api<ChatOverview>("/chat", { signal });
-      if (!signal.aborted) setCount(needsAttention(overview));
+      if (!signal.aborted) {
+        setCount(needsAttention(overview));
+        heard.current?.();
+      }
       return overview.cursor;
     };
     void (async () => {

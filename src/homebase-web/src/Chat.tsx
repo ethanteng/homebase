@@ -49,6 +49,9 @@ interface Props {
    * and nothing else, so nothing here offers to make, find or write to anything beyond them.
    */
   guest?: boolean;
+  /** A conversation to open, from Home, until it has been. */
+  opening?: string | null;
+  onOpened?: () => void;
 }
 
 /**
@@ -56,7 +59,7 @@ interface Props {
  * one open on the right, as Mail has its list beside what's open. One request waits for changes at
  * a time, and what it says changed is read again.
  */
-export default function Chat({ onSignedOut, onAttention, guest = false }: Props) {
+export default function Chat({ onSignedOut, onAttention, guest = false, opening = null, onOpened }: Props) {
   const [overview, setOverview] = useState<ChatOverview | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -195,6 +198,15 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
     setThreadsShown(false);
     setReading(true);
   }
+
+  useEffect(() => {
+    if (opening === null) return;
+    setThread(null);
+    setOpenId(opening);
+    setThreadsShown(false);
+    setReading(true);
+    onOpened?.();
+  }, [opening, onOpened]);
 
   const read = useCallback((id: string, to: number) => {
     setOverview((current) =>

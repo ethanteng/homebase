@@ -197,6 +197,36 @@ public sealed class MailReadingTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Only_what_is_unread_there_can_be_asked_for_by_the_newest_of_it()
+    {
+        var store = Store();
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(Account, [("INBOX", MailRoles.Inbox), ("Archive", MailRoles.Archive)]);
+            index.Record(Account, "INBOX", 1, Details(1, "old@elsewhere.test", subject: "Old and new", received: Monday));
+            index.Record(Account, "INBOX", 1, Details(2, "read@elsewhere.test", subject: "Read", received: Monday.AddHours(3), flags: MessageFlags.Seen));
+            index.Record(Account, "INBOX", 1, Details(3, "new@elsewhere.test", subject: "New", received: Monday.AddHours(1)));
+            // Answered since, but what's unread in it is from before the other.
+            index.Record(Account, "INBOX", 1, Details(4, "answer@elsewhere.test", inReplyTo: "old@elsewhere.test", subject: "Re: Old and new",
+                received: Monday.AddHours(2), flags: MessageFlags.Seen));
+            index.Record(Account, "Archive", 1, Details(1, "away@elsewhere.test", subject: "Put away", received: Monday.AddHours(4)));
+        }
+        var reader = new MailReader(store);
+        string[] Unread(string? before, int limit, out string? next)
+        {
+            var page = reader.Conversations("inbox", null, before, limit, unread: true);
+            next = page.Next;
+            Assert.All(page.Conversations, conversation => Assert.True(conversation.Unread));
+            return [.. page.Conversations.Select(conversation => conversation.Subject!)];
+        }
+        Assert.Equal(3, reader.Conversations("inbox", null, null, 10).Conversations.Count);
+        Assert.Equal(2, Unread(null, 10, out _).Length);
+        Assert.Equal("New", Assert.Single(Unread(null, 1, out var rest)));
+        Assert.Contains("ld and new", Assert.Single(Unread(rest, 1, out rest)));
+        Assert.Null(rest);
+    }
+
+    [Fact]
     public void Only_what_really_changed_is_counted_as_changed()
     {
         var store = Store();
