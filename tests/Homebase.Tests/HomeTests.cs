@@ -212,6 +212,8 @@ public sealed class HomeTests : IDisposable
 
         // 17:41 UTC is 9:41 in Oregon.
         var weather = await owner.GetFromJsonAsync<JsonElement>("/api/home/weather");
+        Assert.Equal(5746545, weather.GetProperty("place").GetProperty("id").GetInt32());
+        Assert.Equal("Oregon", weather.GetProperty("place").GetProperty("region").GetString());
         Assert.Equal(8.5, weather.GetProperty("temperature").GetDouble());
         Assert.Equal("partlycloudy_day", weather.GetProperty("symbol").GetString());
         Assert.Equal([10, 11, 12], weather.GetProperty("hours").EnumerateArray().Take(3).Select(hour => hour.GetProperty("hour").GetInt32()));
@@ -222,6 +224,27 @@ public sealed class HomeTests : IDisposable
         var asked = Assert.Single(_norway.Asked);
         Assert.Equal("https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=45.52&lon=-122.68", asked.RequestUri!.ToString());
         Assert.Equal("Uncloud/1.0 https://www.uncloud.life", asked.Headers.UserAgent.ToString());
+    }
+
+    [Fact]
+    public async Task Independent_weather_choices_can_be_kept_at_the_same_time()
+    {
+        await using var app = Host();
+        var owner = await app.SignUpAsync();
+        await ReadAsync(await owner.PutAsJsonAsync("/api/home/weather", new { place = 5746545, fahrenheit = true }));
+        for (var i = 0; i < 8; i++)
+        {
+            var place = i % 2 == 0 ? 4975802 : 5746545;
+            var fahrenheit = i % 2 != 0;
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var city = Task.Run(async () => { await start.Task; return await owner.PutAsJsonAsync("/api/home/weather", new { place }); });
+            var units = Task.Run(async () => { await start.Task; return await owner.PutAsJsonAsync("/api/home/weather", new { fahrenheit }); });
+            start.SetResult();
+            foreach (var response in await Task.WhenAll(city, units)) await ReadAsync(response);
+            var kept = (await owner.GetFromJsonAsync<JsonElement>("/api/home")).GetProperty("weather");
+            Assert.Equal(place, kept.GetProperty("place").GetProperty("id").GetInt32());
+            Assert.Equal(fahrenheit, kept.GetProperty("fahrenheit").GetBoolean());
+        }
     }
 
     [Fact]

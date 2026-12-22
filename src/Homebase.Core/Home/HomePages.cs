@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Homebase.Core.Accounts;
+using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core.Home;
 
@@ -44,12 +45,26 @@ public sealed partial class HomePages(ControlDatabase database)
 
     public HomeWeather Weather(string userId) => Read<HomeWeather>(userId, WeatherKey) ?? new HomeWeather();
 
-    public void SetWeather(string userId, HomeWeather weather) => Write(userId, WeatherKey, weather);
+    public void SetWeather(string userId, Place? place, bool? fahrenheit)
+    {
+        using var connection = database.Open();
+        // A city and its units can be chosen independently, even from two browsers at once.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var weather = Read<HomeWeather>(connection, userId, WeatherKey, transaction) ?? new HomeWeather();
+        Write(connection, userId, WeatherKey, new HomeWeather(place ?? weather.Place, fahrenheit ?? weather.Fahrenheit), transaction);
+        transaction.Commit();
+    }
 
     private T? Read<T>(string userId, string key) where T : class
     {
         using var connection = database.Open();
+        return Read<T>(connection, userId, key);
+    }
+
+    private static T? Read<T>(SqliteConnection connection, string userId, string key, SqliteTransaction? transaction = null) where T : class
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT value FROM user_settings WHERE user_id = $user AND key = $key";
         command.Parameters.AddWithValue("$user", userId);
         command.Parameters.AddWithValue("$key", key);
@@ -62,7 +77,13 @@ public sealed partial class HomePages(ControlDatabase database)
     private void Write<T>(string userId, string key, T value)
     {
         using var connection = database.Open();
+        Write(connection, userId, key, value);
+    }
+
+    private static void Write<T>(SqliteConnection connection, string userId, string key, T value, SqliteTransaction? transaction = null)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO user_settings(user_id, key, value) VALUES ($user, $key, $value)
             ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value

@@ -124,7 +124,7 @@ chooses.
 | `PUT /api/home` | `{ widgets }`, all of them in order. Each kind once, 60 at most. |
 | `GET /api/home/places?q=` | Places whose names start with what's typed, biggest first. "Portland, Me" narrows it. |
 | `PUT /api/home/weather` | `{ place?, fahrenheit? }`, with the place's `id`. What isn't said stays. |
-| `GET /api/home/weather` | The forecast for their place: now, today's high and low, the next hours and the next days. |
+| `GET /api/home/weather` | The forecast with the `place` it is for: now, today's high and low, the next hours and the next days. |
 
 New mail uses `GET /api/mail/conversations?mailbox=inbox&unread=true`, which was added for it.
 
