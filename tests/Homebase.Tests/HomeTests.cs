@@ -143,7 +143,8 @@ public sealed class HomeTests : IDisposable
             new { widgets = new object?[] { null } },
             new { widgets = new[] { new { kind = "date", size = "huge" } } },
             new { widgets = new[] { new { kind = "<b>", size = "small" } } },
-            new { widgets = new[] { new { kind = "date", size = "small" }, new { kind = "date", size = "medium" } } },
+            new { widgets = new[] { new { kind = "date" } } },
+            new { widgets = new[] { new { kind = "weather", size = "small", place = 99 } } },
             new { widgets = Enumerable.Range(0, HomePages.MostWidgets + 1).Select(number => new { kind = $"w{number}", size = "small" }) },
         ];
         foreach (var home in wrong) Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/home", home)).StatusCode);
@@ -151,6 +152,46 @@ public sealed class HomeTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync("/api/home")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync("/api/home/weather")).StatusCode);
+    }
+
+    [Fact]
+    public async Task There_can_be_several_of_a_widget_each_for_its_own_place()
+    {
+        await using var app = Host();
+        var owner = await app.SignUpAsync();
+        const int paris = 2968815, oregon = 5746545;
+        var arranged = new object[]
+        {
+            new { kind = "weather", size = "medium", place = oregon }, new { kind = "weather", size = "small", place = paris },
+            new { kind = "clock", size = "small", place = paris }, new { kind = "clock", size = "small" },
+        };
+        string[] kept = ["weather Portland America/Los_Angeles", "weather Paris Europe/Paris", "clock Paris Europe/Paris", "clock  "];
+        Assert.Equal(kept, Said(await ReadAsync(await ArrangeAsync(owner, arranged))));
+        Assert.Equal(kept, Said(await owner.GetFromJsonAsync<JsonElement>("/api/home")));
+
+        // A forecast each, whichever is asked for.
+        await owner.GetFromJsonAsync<JsonElement>($"/api/home/weather?place={oregon}");
+        await owner.GetFromJsonAsync<JsonElement>($"/api/home/weather?place={paris}");
+        Assert.Equal(["?lat=45.52&lon=-122.68", "?lat=48.85&lon=2.35"], _norway.Asked.Select(asked => asked.RequestUri!.Query));
+
+        static string[] Said(JsonElement home) => [.. home.GetProperty("widgets").EnumerateArray().Select(widget =>
+            widget.GetProperty("place") is { ValueKind: JsonValueKind.Object } place
+                ? $"{widget.GetProperty("kind").GetString()} {place.GetProperty("name").GetString()} {place.GetProperty("zone").GetString()}"
+                : $"{widget.GetProperty("kind").GetString()}  ")];
+    }
+
+    [Fact]
+    public async Task A_place_that_has_left_the_list_stays_on_the_Home_it_is_on()
+    {
+        const int paris = 2968815;
+        await using (var before = Host())
+            await ReadAsync(await ArrangeAsync(await before.SignUpAsync(), new { kind = "clock", size = "small", place = paris }));
+
+        await using var app = Host(new Places(() => null));
+        var owner = await app.SignInAsync("owner");
+        var kept = await ReadAsync(await ArrangeAsync(owner, new { kind = "date", size = "small" }, new { kind = "clock", size = "small", place = paris }));
+        Assert.Equal("Paris", kept.GetProperty("widgets")[1].GetProperty("place").GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await ArrangeAsync(owner, new { kind = "clock", size = "small", place = 5746545 })).StatusCode);
     }
 
     [Theory]
@@ -198,22 +239,11 @@ public sealed class HomeTests : IDisposable
         await using var app = Host();
         var owner = await app.SignUpAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/api/home/weather")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/home/weather", new { place = 99 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync("/api/home/weather?place=99")).StatusCode);
         Assert.Empty(_norway.Asked);
 
-        var chosen = (await ReadAsync(await owner.PutAsJsonAsync("/api/home/weather", new { place = 5746545 }))).GetProperty("weather");
-        Assert.True(chosen.GetProperty("available").GetBoolean());
-        Assert.Equal("Oregon", chosen.GetProperty("place").GetProperty("region").GetString());
-        Assert.Equal(JsonValueKind.Null, chosen.GetProperty("fahrenheit").ValueKind);
-        // Choosing what it's read in leaves where it's for as it was.
-        chosen = (await ReadAsync(await owner.PutAsJsonAsync("/api/home/weather", new { fahrenheit = true }))).GetProperty("weather");
-        Assert.True(chosen.GetProperty("fahrenheit").GetBoolean());
-        Assert.Equal("Portland", chosen.GetProperty("place").GetProperty("name").GetString());
-
         // 17:41 UTC is 9:41 in Oregon.
-        var weather = await owner.GetFromJsonAsync<JsonElement>("/api/home/weather");
-        Assert.Equal(5746545, weather.GetProperty("place").GetProperty("id").GetInt32());
-        Assert.Equal("Oregon", weather.GetProperty("place").GetProperty("region").GetString());
+        var weather = await owner.GetFromJsonAsync<JsonElement>("/api/home/weather?place=5746545");
         Assert.Equal(8.5, weather.GetProperty("temperature").GetDouble());
         Assert.Equal("partlycloudy_day", weather.GetProperty("symbol").GetString());
         Assert.Equal([10, 11, 12], weather.GetProperty("hours").EnumerateArray().Take(3).Select(hour => hour.GetProperty("hour").GetInt32()));
@@ -227,24 +257,16 @@ public sealed class HomeTests : IDisposable
     }
 
     [Fact]
-    public async Task Independent_weather_choices_can_be_kept_at_the_same_time()
+    public async Task What_the_weather_is_read_in_is_each_persons_own()
     {
         await using var app = Host();
         var owner = await app.SignUpAsync();
-        await ReadAsync(await owner.PutAsJsonAsync("/api/home/weather", new { place = 5746545, fahrenheit = true }));
-        for (var i = 0; i < 8; i++)
-        {
-            var place = i % 2 == 0 ? 4975802 : 5746545;
-            var fahrenheit = i % 2 != 0;
-            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var city = Task.Run(async () => { await start.Task; return await owner.PutAsJsonAsync("/api/home/weather", new { place }); });
-            var units = Task.Run(async () => { await start.Task; return await owner.PutAsJsonAsync("/api/home/weather", new { fahrenheit }); });
-            start.SetResult();
-            foreach (var response in await Task.WhenAll(city, units)) await ReadAsync(response);
-            var kept = (await owner.GetFromJsonAsync<JsonElement>("/api/home")).GetProperty("weather");
-            Assert.Equal(place, kept.GetProperty("place").GetProperty("id").GetInt32());
-            Assert.Equal(fahrenheit, kept.GetProperty("fahrenheit").GetBoolean());
-        }
+        var other = await app.AddUserAsync(owner, "sam");
+        Assert.True(Said(await ReadAsync(await owner.PutAsJsonAsync("/api/home/weather", new { fahrenheit = true }))).GetBoolean());
+        Assert.True(Said(await owner.GetFromJsonAsync<JsonElement>("/api/home")).GetBoolean());
+        Assert.Equal(JsonValueKind.Null, Said(await other.GetFromJsonAsync<JsonElement>("/api/home")).ValueKind);
+
+        static JsonElement Said(JsonElement home) => home.GetProperty("weather").GetProperty("fahrenheit");
     }
 
     [Fact]

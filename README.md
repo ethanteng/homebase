@@ -275,6 +275,9 @@ yours alone.
 For the weather, click **Choose a place** and type your city, or the nearest one. The forecast comes from
 [MET Norway](https://www.met.no/en).
 
+You can add a widget more than once, such as the weather or a clock for two cities. While editing, the pin on each
+one sets its city.
+
 The iPhone app doesn't have Home yet.
 
 ### Your files

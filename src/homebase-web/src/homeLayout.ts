@@ -17,11 +17,11 @@ export interface Spot {
 }
 
 /** Where each widget goes: in order, each in the first gap it fits, so nothing's left open that something could fill. */
-export function place(widgets: readonly PlacedWidget[], columns: number): { spots: Map<string, Spot>; rows: number } {
+export function place(widgets: readonly Pick<PlacedWidget, "id" | "size">[], columns: number): { spots: Map<string, Spot>; rows: number } {
   const taken = new Set<number>();
   const spots = new Map<string, Spot>();
   let rows = 0;
-  for (const { kind, size } of widgets) {
+  for (const { id, size } of widgets) {
     const [across, down] = SPAN[size];
     for (let at = 0; ; at++) {
       const row = Math.floor(at / columns);
@@ -30,7 +30,7 @@ export function place(widgets: readonly PlacedWidget[], columns: number): { spot
       const squares = Array.from({ length: across * down }, (_, index) => (row + Math.floor(index / across)) * columns + column + (index % across));
       if (squares.some((square) => taken.has(square))) continue;
       for (const square of squares) taken.add(square);
-      spots.set(kind, { row, column, across, down });
+      spots.set(id, { row, column, across, down });
       rows = Math.max(rows, row + down);
       break;
     }
@@ -57,8 +57,8 @@ export function styles(spot: Spot, columns: number) {
 }
 
 /** One of them put where another is. */
-export function moveTo(widgets: readonly PlacedWidget[], kind: string, to: number): PlacedWidget[] {
-  const moved = widgets.find((each) => each.kind === kind);
+export function moveTo(widgets: readonly PlacedWidget[], id: string, to: number): PlacedWidget[] {
+  const moved = widgets.find((each) => each.id === id);
   if (!moved) return [...widgets];
   const rest = widgets.filter((each) => each !== moved);
   rest.splice(Math.max(0, Math.min(rest.length, to)), 0, moved);
@@ -67,7 +67,7 @@ export function moveTo(widgets: readonly PlacedWidget[], kind: string, to: numbe
 
 /** What's on Home until somebody changes it: everything they have, fitted together without a gap where it can be. */
 export function usual(has: (kind: string) => boolean): PlacedWidget[] {
-  const everything: PlacedWidget[] = [
+  const everything: Pick<PlacedWidget, "kind" | "size">[] = [
     { kind: "date", size: "small" },
     { kind: "clock", size: "small" },
     { kind: "todos", size: "large" },
@@ -76,5 +76,5 @@ export function usual(has: (kind: string) => boolean): PlacedWidget[] {
     { kind: "mail", size: "large" },
     { kind: "chat", size: has("weather") && has("events") ? "medium" : "large" },
   ];
-  return everything.filter((each) => has(each.kind));
+  return everything.filter((each) => has(each.kind)).map((each) => ({ ...each, id: each.kind, place: null }));
 }

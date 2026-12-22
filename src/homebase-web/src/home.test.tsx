@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
-import type { PlacedWidget, WeatherPlace } from "./homeApi";
+import type { Place, PlacedWidget } from "./homeApi";
 import { moveTo, place, usual } from "./homeLayout";
-import { inFahrenheit, weatherLook } from "./HomeWidgets";
+import { inFahrenheit, timeIn, weatherLook } from "./HomeWidgets";
 import { unsavedWork } from "./unsaved";
 
 /**
@@ -11,7 +11,8 @@ import { unsavedWork } from "./unsaved";
  * and moving them, and what's kept of that.
  */
 
-type Kept = { widgets: PlacedWidget[] | null; weather: { available: boolean; place: WeatherPlace | null; fahrenheit: boolean | null } };
+type Said = { kind: string; size: string; place?: Place | null };
+type Kept = { widgets: Said[] | null; weather: { available: boolean; fahrenheit: boolean | null } };
 let home: Kept;
 let on: { mail: boolean; calendar: boolean; chat: boolean };
 let sent: { method: string; path: string; body: unknown; as: string | null }[];
@@ -25,7 +26,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 const ME = { id: "u", username: "ada", displayName: "Ada", isAdmin: false, createdAt: "2026-01-01T00:00:00Z", disabledAt: null };
-const MAINE = { id: 7, name: "Portland", region: "Maine", country: "US" };
+const MAINE = { id: 7, name: "Portland", region: "Maine", country: "US", zone: "America/New_York" };
+const TOKYO = { id: 8, name: "Tokyo", region: null, country: "JP", zone: "Asia/Tokyo" };
 const FORECAST = {
   temperature: 20, symbol: "partlycloudy_day", high: 25, low: 10,
   hours: [15, 16, 17, 18, 19, 20].map((hour) => ({ hour, temperature: hour, symbol: "rain" })),
@@ -43,6 +45,10 @@ const message = (id: number, from: string, subject: string) => ({
   id, subject, from: [from], latest: "2026-12-14T17:00:00Z", messages: 1, unread: 1, starred: false, attachments: false, accounts: ["m1"], snippet: "",
 });
 
+/** What was sent, as the host keeps it. */
+const arranged = (body: unknown) => (body as { widgets: { kind: string; size: string; place: number | null }[] }).widgets
+  .map(({ place, ...each }) => ({ ...each, place: [MAINE, TOKYO].find(({ id }) => id === place) ?? null }));
+
 async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const path = String(input).replace(/^\/api/, "");
   const method = init?.method ?? "GET";
@@ -56,17 +62,15 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (path.startsWith("/imports/job")) return json({ job: null });
   if (path === "/uploads") return json([]);
   if (path === "/home") {
-    if (method === "PUT") home.widgets = (body as { widgets: PlacedWidget[] }).widgets;
+    if (method === "PUT") home.widgets = arranged(body);
     return json(home);
   }
-  if (path === "/home/weather") {
-    if (method !== "PUT") return json({ ...FORECAST, place: home.weather.place });
-    const choice = body as { place?: number; fahrenheit?: boolean };
-    if (choice.place) home.weather.place = MAINE;
-    if (choice.fahrenheit !== undefined) home.weather.fahrenheit = choice.fahrenheit;
+  if (path.startsWith("/home/weather")) {
+    if (method !== "PUT") return json({ ...FORECAST, temperature: path.endsWith("=8") ? 5 : 20 });
+    home.weather.fahrenheit = (body as { fahrenheit: boolean }).fahrenheit;
     return json(home);
   }
-  if (path.startsWith("/home/places")) return json({ places: path.includes("Port") ? [MAINE] : [] });
+  if (path.startsWith("/home/places")) return json({ places: path.includes("Port") ? [MAINE] : path.includes("Tok") ? [TOKYO] : [] });
   if (path.startsWith("/notes/todos")) {
     if (method === "PATCH") {
       todos = todos.map((each) => ({ ...each, done: (each as { id: string }).id === (body as { id: string }).id ? true : (each as { done: boolean }).done }));
@@ -104,7 +108,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
 const widgets = () => within(screen.getByRole("list", { name: "Widgets on Home" }));
 const card = (name: RegExp | string) => within(widgets().getByRole("heading", { name }).closest(".home-card") as HTMLElement);
 /** What's on Home in the order it's kept in, which is where it's drawn. */
-const kept = () => home.widgets?.map(({ kind, size }) => `${kind} ${size}`);
+const kept = () => home.widgets?.map(({ kind, size, place }) => [kind, size, place?.name].filter(Boolean).join(" "));
 
 async function open() {
   window.history.replaceState(null, "", "/");
@@ -120,7 +124,7 @@ beforeEach(() => {
   vi.stubEnv("TZ", "America/Los_Angeles");
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-14T18:12:00Z") });
   window.localStorage.clear();
-  home = { widgets: null, weather: { available: true, place: null, fahrenheit: null } };
+  home = { widgets: null, weather: { available: true, fahrenheit: null } };
   on = { mail: true, calendar: true, chat: true };
   sent = [];
   refuse = null;
@@ -153,7 +157,7 @@ describe("the grid", () => {
       date: { row: 0, column: 0 }, clock: { row: 0, column: 1 }, todos: { row: 0, column: 2 }, weather: { row: 1, column: 0 },
     });
     // A small one later on goes back to a gap a wide one left.
-    const { spots, rows } = place([{ kind: "a", size: "small" }, { kind: "b", size: "large" }, { kind: "c", size: "small" }], 2);
+    const { spots, rows } = place([{ id: "a", size: "small" }, { id: "b", size: "large" }, { id: "c", size: "small" }], 2);
     expect(spots.get("b")).toMatchObject({ row: 1, column: 0 });
     expect(spots.get("c")).toMatchObject({ row: 0, column: 1 });
     expect(rows).toBe(3);
@@ -189,7 +193,7 @@ describe("Home", () => {
     await edit();
     expect(widgets().getAllByRole("heading", { hidden: true }).map((each) => each.textContent)).toEqual(["To-dos today"]);
     const side = within(screen.getByRole("complementary", { name: "Widgets to add" }));
-    expect(side.getAllByRole("button").map((each) => each.getAttribute("aria-label"))).toEqual(["Add Digital clock"]);
+    expect(side.getAllByRole("button").map((each) => each.getAttribute("aria-label"))).toEqual(["Add Date", "Add Clock", "Add Digital clock", "Add To-dos today"]);
     expect(sent.filter((each) => /^\/(mail|calendar|chat)\/?/.test(each.path))).toEqual([]);
   });
 
@@ -318,38 +322,46 @@ describe("the weather", () => {
     expect(widgets().getByText("Partly cloudy")).toBeInTheDocument();
     expect(widgets().getAllByRole("img", { name: "Rain" })).toHaveLength(4);
     expect(widgets().getByRole("link", { name: "MET Norway" })).toBeInTheDocument();
-    expect(sent.find((each) => each.method === "PUT")).toMatchObject({ path: "/home/weather", body: { place: 7 } });
+    expect(sent.find((each) => each.method === "PUT")).toMatchObject({ path: "/home" });
+    await waitFor(() => expect(kept()).toContain("weather medium Portland"));
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.click(widgets().getByRole("button", { name: "Choose a place" }));
+    fireEvent.click(widgets().getByRole("button", { name: "Choose a place for Weather, Portland" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "°C" }));
     expect(await widgets().findByText("20°")).toBeInTheDocument();
   });
 
-  it("uses the actual forecast's place when it changes in another browser", async () => {
-    home.weather.place = MAINE;
-    await open();
-    expect(await widgets().findByText("68°")).toBeInTheDocument();
-    expect(widgets().getByText("Portland")).toBeInTheDocument();
+  it("is for as many places as somebody likes, each with its own forecast", async () => {
+    home.widgets = [{ kind: "weather", size: "small", place: MAINE }];
+    await edit();
+    fireEvent.click(screen.getByRole("button", { name: "Add Weather" }));
+    expect(screen.getByRole("button", { name: "Move Weather" })).toHaveFocus();
+    // Until it's for somewhere, a click anywhere on it says where.
+    fireEvent.click(screen.getByRole("button", { name: "Move Weather" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Weather" }));
+    fireEvent.change(sheet.getByLabelText("City or town"), { target: { value: "Tok" } });
+    fireEvent.click(await sheet.findByRole("button", { name: /Tokyo.*Japan/ }));
+    await waitFor(() => expect(kept()).toEqual(["weather small Portland", "weather medium Tokyo"]));
+    expect(await card("TokyoMET Norway").findByText("41°")).toBeInTheDocument();
+    expect(await card("PortlandMET Norway").findByText("68°")).toBeInTheDocument();
+    expect(sent.filter((each) => each.path.startsWith("/home/weather")).map((each) => each.path)).toEqual(["/home/weather?place=7", "/home/weather?place=8"]);
 
-    home.weather.place = { id: 8, name: "Tokyo", region: null, country: "JP" };
-    fireEvent(document, new Event("visibilitychange"));
-    expect(await widgets().findByText("Tokyo")).toBeInTheDocument();
-    expect(widgets().queryByText("Portland")).toBeNull();
-    expect(await widgets().findByText("68°")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.click(widgets().getByRole("button", { name: "Choose a place" }));
+    // What it's read in is the same in both.
+    fireEvent.click(screen.getByRole("button", { name: "Choose a place for Weather, Tokyo" }));
     expect(within(screen.getByRole("dialog")).getByLabelText("City or town")).toHaveAttribute("placeholder", "Tokyo");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "°C" }));
+    expect(await widgets().findByText("5°")).toBeInTheDocument();
+    expect(widgets().getByText("20°")).toBeInTheDocument();
   });
 
   it("stops showing an earlier forecast and empty widgets after a failed refresh", async () => {
-    home.weather.place = MAINE;
+    home.widgets = [...usual((kind) => kind !== "weather"), { kind: "weather", size: "medium", place: MAINE }];
     await open();
     expect(await widgets().findByText("68°")).toBeInTheDocument();
     expect(await widgets().findByText("No new mail")).toBeInTheDocument();
     expect(await widgets().findByText("No new messages")).toBeInTheDocument();
     expect(await widgets().findByText("Nothing on today")).toBeInTheDocument();
-    refuse = (_, path) => path === "/home/weather" || path === "/chat" || path.startsWith("/mail/conversations?") || path.startsWith("/calendar/events?")
+    refuse = (_, path) => path.startsWith("/home/weather") || path === "/chat" || path.startsWith("/mail/conversations?") || path.startsWith("/calendar/events?")
       ? json({ detail: "Unavailable" }, 503) : null;
     fireEvent(document, new Event("visibilitychange"));
     await waitFor(() => expect(widgets().getAllByText("Couldn’t be read just now.")).toHaveLength(4));
@@ -366,23 +378,22 @@ describe("the weather", () => {
     expect(await widgets().findByText("Nothing on today")).toBeInTheDocument();
   });
 
-  it("waits for a weather choice to be saved before accepting another", async () => {
-    home.weather.place = MAINE;
+  it("waits for what it's read in to be kept before that's changed again", async () => {
+    home.widgets = [{ kind: "weather", size: "medium", place: MAINE }];
     await edit();
-    fireEvent.click(widgets().getByRole("button", { name: "Choose a place" }));
-    const sheet = within(screen.getByRole("dialog"));
-    fireEvent.change(sheet.getByLabelText("City or town"), { target: { value: "Port" } });
-    const city = await sheet.findByRole("button", { name: /Portland/ });
+    const choosing = () => {
+      fireEvent.click(widgets().getByRole("button", { name: "Choose a place for Weather, Portland" }));
+      return within(screen.getByRole("dialog"));
+    };
+    const sheet = choosing();
     let answer!: () => void;
     refuse = (method, path) => method === "PUT" && path === "/home/weather"
       ? new Promise((resolve) => (answer = () => { home.weather.fahrenheit = false; resolve(json(home)); })) : null;
     fireEvent.click(sheet.getByRole("button", { name: "°C" }));
     await waitFor(() => expect(answer).toBeDefined());
-    expect(city).toBeDisabled();
     expect(sheet.getByRole("button", { name: "°F" })).toBeDisabled();
     fireEvent.click(sheet.getByRole("button", { name: "Close" }));
-    fireEvent.click(widgets().getByRole("button", { name: "Choose a place" }));
-    const reopened = within(screen.getByRole("dialog"));
+    const reopened = choosing();
     expect(reopened.getByRole("button", { name: "°F" })).toBeDisabled();
     await act(async () => answer());
     await waitFor(() => expect(reopened.getByRole("button", { name: "°F" })).toBeEnabled());
@@ -409,6 +420,50 @@ describe("the weather", () => {
   });
 });
 
+describe("the clocks", () => {
+  it("can each be for a city, with its name and the day there when it's another", async () => {
+    vi.setSystemTime(new Date("2026-12-14T18:12:00Z"));
+    home.widgets = [{ kind: "clock", size: "small" }, { kind: "clock", size: "small", place: TOKYO }, { kind: "digital", size: "small", place: MAINE }];
+    await edit();
+    const shown = (name: string) => screen.getByRole("button", { name }).closest("li")!;
+    const face = (name: string) => within(shown(name)).getByRole("img", { hidden: true }).getAttribute("aria-label");
+    expect(face("Move Clock")).toBe("10:12 AM");
+    expect(face("Move Clock, Tokyo")).toBe("3:12 AM");
+    expect(shown("Move Clock, Tokyo")).toHaveTextContent("TokyoTomorrow");
+    expect(shown("Move Digital clock, Portland")).toHaveTextContent("1:12 PMPortland");
+    expect(shown("Move Digital clock, Portland")).not.toHaveTextContent("Tomorrow");
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose a place for Clock" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Clock" }));
+    expect(sheet.queryByRole("group", { name: "Temperature" })).toBeNull();
+    expect(sheet.queryByRole("button", { name: "Use my own time" })).toBeNull();
+    fireEvent.change(sheet.getByLabelText("City or town"), { target: { value: "Port" } });
+    fireEvent.click(await sheet.findByRole("button", { name: /Portland/ }));
+    await waitFor(() => expect(kept()![0]).toBe("clock small Portland"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose a place for Clock, Tokyo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use my own time" }));
+    await waitFor(() => expect(kept()).toEqual(["clock small Portland", "clock small", "digital small Portland"]));
+    // Being for a place doesn't ask for its weather.
+    expect(sent.some((each) => each.path.startsWith("/home/weather"))).toBe(false);
+  });
+
+  it("keep each zone's own time, and say when it isn't known", () => {
+    const at = (zone: string, now: string) => {
+      const there = timeIn(zone, new Date(now));
+      return there && [there.time.getHours(), there.time.getMinutes(), there.day];
+    };
+    expect(at("Asia/Kolkata", "2026-12-14T18:12:00Z")).toEqual([23, 42, null]);
+    expect(at("Europe/London", "2026-12-15T07:30:00Z")).toEqual([7, 30, "Tomorrow"]);
+    expect(at("Pacific/Honolulu", "2026-12-15T09:30:00Z")).toEqual([23, 30, "Yesterday"]);
+    expect(at("Asia/Tokyo", "2026-12-14T15:00:00Z")).toEqual([0, 0, "Tomorrow"]);
+    // The hour that isn't there when the clocks go forward here is there elsewhere.
+    expect(at("America/New_York", "2026-03-08T07:30:00Z")).toEqual([3, 30, "Tomorrow"]);
+    expect(at("Europe/London", "2026-03-08T02:30:00Z")).toEqual([2, 30, "Tomorrow"]);
+    expect(at("Nowhere/Yet", "2026-12-14T18:12:00Z")).toBeNull();
+  });
+});
+
 describe("editing", () => {
   it("adds, sizes and takes off, and keeps each as it's done", async () => {
     home.widgets = [{ kind: "date", size: "small" }, { kind: "todos", size: "medium" }];
@@ -416,7 +471,8 @@ describe("editing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add New mail" }));
     await waitFor(() => expect(kept()).toEqual(["date small", "todos medium", "mail medium"]));
     expect(screen.getByRole("button", { name: "Move New mail" })).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Add New mail" })).toBeNull();
+    // There can be another.
+    expect(screen.getByRole("button", { name: "Add New mail" })).toBeInTheDocument();
 
     fireEvent.click(within(screen.getByRole("group", { name: "Size of New mail" })).getByRole("button", { name: "Large" }));
     await waitFor(() => expect(kept()!.at(-1)).toBe("mail large"));
@@ -430,6 +486,32 @@ describe("editing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("button", { name: "Remove New mail" })).toBeNull();
     expect(screen.queryByRole("complementary", { name: "Widgets to add" })).toBeNull();
+  });
+
+  it("has as many of one as somebody likes, each moved, sized and taken off by itself", async () => {
+    home.widgets = [{ kind: "todos", size: "medium" }];
+    await edit();
+    fireEvent.click(screen.getByRole("button", { name: "Add To-dos today" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Date" }));
+    await waitFor(() => expect(kept()).toEqual(["todos medium", "todos medium", "date small"]));
+    fireEvent.click(within(screen.getByRole("group", { name: "Size of To-dos today 2" })).getByRole("button", { name: "Large" }));
+    await waitFor(() => expect(kept()).toEqual(["todos medium", "todos large", "date small"]));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Move To-dos today 2" }), { key: "ArrowRight" });
+    await waitFor(() => expect(kept()).toEqual(["todos medium", "date small", "todos large"]));
+    expect(screen.getByText("To-dos today 2, 3 of 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove To-dos today" }));
+    await waitFor(() => expect(kept()).toEqual(["date small", "todos large"]));
+  });
+
+  it("stops at as many as the host keeps, until one's taken off", async () => {
+    home.widgets = Array.from({ length: 60 }, () => ({ kind: "date", size: "small" }));
+    await edit();
+    expect(screen.getByText("Home is full")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Date" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Date 7" }));
+    expect(screen.queryByText("Home is full")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add Date" })).toHaveFocus();
+    await waitFor(() => expect(kept()).toHaveLength(59));
   });
 
   it("can take everything off", async () => {
@@ -487,7 +569,7 @@ describe("editing", () => {
     let answer: (() => void) | undefined;
     refuse = (method, path) => {
       if (method !== "PUT" || path !== "/home" || answer) return null;
-      const { widgets } = sent.at(-1)!.body as { widgets: PlacedWidget[] };
+      const widgets = arranged(sent.at(-1)!.body);
       return new Promise((resolve) => (answer = () => { home.widgets = widgets; resolve(json(home)); }));
     };
     fireEvent.click(screen.getByRole("button", { name: "Add Clock" }));
@@ -669,6 +751,14 @@ describe("dragging", () => {
     drop();
     fireEvent.click(document.body);
     await waitFor(() => expect(kept()).toEqual(["mail medium", "date small", "clock small", "todos medium"]));
+  });
+
+  it("brings in another of one that's there already", async () => {
+    await edit();
+    drag("Add Clock", [900, 100], [880, 100], [90, 80]);
+    expect(screen.getByRole("button", { name: "Move Clock 2" }).closest("li")).toHaveClass("held");
+    drop();
+    await waitFor(() => expect(kept()).toEqual(["clock small", "date small", "clock small", "todos medium"]));
   });
 
   it("takes one off that's let go of over the side", async () => {

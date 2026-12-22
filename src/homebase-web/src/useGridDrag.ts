@@ -13,7 +13,7 @@ const SPEED = 12;
 const SETTLE = 240;
 
 interface Hold {
-  kind: string;
+  id: string;
   pointer: number;
   /** Where on it it's held. */
   dx: number;
@@ -35,7 +35,7 @@ interface Hold {
 }
 
 export interface Held {
-  kind: string;
+  id: string;
   left: number;
   top: number;
   /** Over the side, where letting go takes it off Home. */
@@ -85,10 +85,10 @@ export function useGridDrag({
     if (!h.out) {
       const now = latest.current.items;
       const { spots, rows } = place(now, columns);
-      const under = now.find(({ kind }) => {
-        const { left, top, width, height } = pixels(spots.get(kind)!, columns, box.width);
+      const under = now.find(({ id }) => {
+        const { left, top, width, height } = pixels(spots.get(id)!, columns, box.width);
         return x >= left && x <= left + width && y >= top && y <= top + height;
-      })?.kind;
+      })?.id;
       // Under all of them is last.
       const below = y > pixels({ row: rows, column: 0, across: 1, down: 1 }, columns, box.width).top;
       const over = below ? "" : under;
@@ -96,16 +96,16 @@ export function useGridDrag({
       // rest would change places back and forth at the least movement.
       const square = `${Math.floor((x * columns) / (box.width + GAP))} ${Math.floor(y / (ROW + GAP))}`;
       if (square === h.square && !below) h.over = null;
-      else if (over === h.kind) h.over = null;
+      else if (over === h.id) h.over = null;
       else if (over !== undefined && over !== h.over) {
         h.over = over;
         h.square = square;
-        const next = moveTo(h.first, h.kind, over === "" ? h.first.length : h.first.findIndex((each) => each.kind === over));
+        const next = moveTo(h.first, h.id, over === "" ? h.first.length : h.first.findIndex((each) => each.id === over));
         latest.current.items = next;
         setItems(next);
       }
     }
-    setHeld({ kind: h.kind, left: x - h.dx, top: y - h.dy, out: h.out });
+    setHeld({ id: h.id, left: x - h.dx, top: y - h.dy, out: h.out });
   }, [grid, side]);
 
   const finish = useCallback((put: boolean) => {
@@ -118,7 +118,7 @@ export function useGridDrag({
     dragged.current = true;
     window.setTimeout(() => (dragged.current = false), 0);
     const { items, setItems, onDrop } = latest.current;
-    const next = !put ? h.before : h.out ? items.filter((each) => each.kind !== h.kind) : [...items];
+    const next = !put ? h.before : h.out ? items.filter((each) => each.id !== h.id) : [...items];
     latest.current.items = next;
     setHeld(null);
     setItems(next);
@@ -141,7 +141,7 @@ export function useGridDrag({
         if (far < FAR) return;
         h.moved = true;
         window.clearTimeout(thawing.current);
-        setFrozen(h.first.map((each) => each.kind));
+        setFrozen(h.first.map((each) => each.id));
         if (h.first.length !== h.before.length) {
           latest.current.items = h.first;
           latest.current.setItems(h.first);
@@ -196,11 +196,11 @@ export function useGridDrag({
     if (event.button !== 0 || hold.current || !grid.current) return;
     const box = grid.current.getBoundingClientRect();
     const { items, columns } = latest.current;
-    const spot = place(items, columns).spots.get(widget.kind);
+    const spot = place(items, columns).spots.get(widget.id);
     const from = spot && pixels(spot, columns, box.width);
     const quick = event.pointerType !== "touch";
     const h: Hold = {
-      kind: widget.kind,
+      id: widget.id,
       pointer: event.pointerId,
       dx: from ? event.clientX - box.left - from.left : 60,
       dy: from ? event.clientY - box.top - from.top : 40,

@@ -25,6 +25,7 @@ The host keeps what's on each person's Home and asks for the weather
 | **Whose it is** | Each person arranges their own. Nobody else sees or sets it. |
 | **How they're put out** | A grid of squares, with small, medium and large widgets. |
 | **Changing it** | **Edit**, then drag widgets about, in from the side or off to it. **Done** puts the page back to use. |
+| **How many** | As many of each as somebody likes, such as the weather in two cities. |
 | **Which there are** | Uncloud's own, for now. |
 
 ## Widgets
@@ -40,6 +41,9 @@ The host keeps what's on each person's Home and asks for the weather
 | `mail` | New mail | M, L | people with Mail on |
 | `chat` | New messages | M, L | people with Chat on |
 
+- **Clock** and **Digital clock** have the time where the browser is, or in a city that's chosen for them. Then
+  they say which, and **Tomorrow** or **Yesterday** when it's another day there. The host gives the city's time
+  zone and the browser works out the time, so one that doesn't know the zone says so rather than show a wrong time.
 - **To-dos today** has what To-dos has under Today, late ones first, and can tick them. It shares To-dos'
   own store, so a tick made on one is there on the other.
 - **Events today** has what's left of today in the calendars that are shown: whole days, then the rest by
@@ -52,11 +56,12 @@ number changes, when the window's looked at again, and every so often. One that 
 own card, and the others carry on.
 
 Until somebody changes theirs, Home has one of everything they have, put out so there are no gaps. What they
-keep is only ever a list of kinds and sizes, in order. A kind the web app doesn't know, or that's for
+keep is only ever a list of kinds and sizes, in order, with a place for those that are for one. There can be
+several of a kind, 60 widgets in all. A kind the web app doesn't know, or that's for
 something switched off for them, isn't shown, but stays in their list for when it can be.
 
 A new kind is an entry in `WIDGETS` in `HomeWidgets.tsx`: its name, its sizes, what somebody has to have for
-it, and what draws it. The host takes any well-made name, so it doesn't need changing.
+it, whether it can be for a city, and what draws it. The host takes any well-made name, so it doesn't need changing.
 
 ## The grid
 
@@ -75,13 +80,18 @@ What's in a card fits itself to the card's width rather than the window's.
 - Let go over the side, a widget comes off Home. Escape puts everything back.
 - With the keyboard, the arrow keys move the widget that's focused and Delete takes it off. Where it went is
   said to a screen reader. A widget at the side is added at the end by a click or Enter.
+- The side has every kind, whether or not it's on Home already. Several of a kind are told apart to a screen
+  reader by their city, or by a number.
+- A widget that can be for a city has a button for choosing one. A weather widget that isn't for one yet asks
+  as soon as it's clicked.
 - Every change is kept as it's made. They're sent one at a time, with only the latest of those that come
   meanwhile, so the last one is always what's kept. Each is sent as whoever made it. Signing out waits for them,
   and drops any that can't be sent, so they're never the next person's.
 
 ## Weather
 
-Somebody types a city or town and picks it from a list. The host has the list, so nothing that's typed leaves
+Each weather widget is for its own place. Somebody types a city or town and picks it from a list, which is how a
+clock's is chosen too. The host has the list, so nothing that's typed leaves
 it, and no browser says where it is.
 
 The host asks [MET Norway](https://api.met.no/) for the forecast, which covers the whole world. The weather
@@ -114,17 +124,19 @@ node scripts/places.mjs cities15000.txt admin1CodesASCII.txt
 Both are free to use with credit, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Temperatures are kept in Celsius and shown in Fahrenheit where the browser's region uses it, until somebody
-chooses.
+chooses. That's one choice for all of somebody's weather widgets.
+
+A place that's on somebody's Home is kept there whole, so it stays if a later list leaves it out.
 
 ## The API
 
 | | |
 | --- | --- |
-| `GET /api/home` | `{ widgets, weather }`. `widgets` is `[{ kind, size }]`, or `null` until they've changed it. `weather` is `{ available, place, fahrenheit }`. |
-| `PUT /api/home` | `{ widgets }`, all of them in order. Each kind once, 60 at most. |
+| `GET /api/home` | `{ widgets, weather }`. `widgets` is `[{ kind, size, place }]`, or `null` until they've changed it. `weather` is `{ available, fahrenheit }`. |
+| `PUT /api/home` | `{ widgets }`, all of them in order, 60 at most, each with its place's `id` if it has one. |
 | `GET /api/home/places?q=` | Places whose names start with what's typed, biggest first. "Portland, Me" narrows it. |
-| `PUT /api/home/weather` | `{ place?, fahrenheit? }`, with the place's `id`. What isn't said stays. |
-| `GET /api/home/weather` | The forecast with the `place` it is for: now, today's high and low, the next hours and the next days. |
+| `PUT /api/home/weather` | `{ fahrenheit }`, or `null` for what's usual where they are. |
+| `GET /api/home/weather?place=` | The forecast for the place with that `id`: now, today's high and low, the next hours and the next days. |
 
 New mail uses `GET /api/mail/conversations?mailbox=inbox&unread=true`, which was added for it.
 

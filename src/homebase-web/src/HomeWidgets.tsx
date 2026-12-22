@@ -15,7 +15,7 @@ import type { ChatMessage, ChatOverview } from "./chatApi";
 import { mentionsAsNames } from "./chatText";
 import { dayName, overdue, timeName } from "./days";
 import { readForecast } from "./homeApi";
-import type { Forecast, HomeWeather, WeatherPlace, WidgetSize } from "./homeApi";
+import type { Forecast, HomeWeather, Place, WidgetSize } from "./homeApi";
 import { shortDate, unreadConversations } from "./mailApi";
 import type { MailConversationSummary } from "./mailApi";
 import { canChange } from "./todosApi";
@@ -35,14 +35,14 @@ export interface HomeFacts {
   onOpenCalendar: (event: CalendarEvent | null) => void;
   onOpenMail: (conversation: number | null) => void;
   onOpenChat: (conversation: string | null) => void;
-  /** Where the weather is for, and what it's read in. */
-  onChooseWeather: () => void;
-  onWeatherPlace: (expected: number, place: WeatherPlace) => void;
 }
 
 export interface WidgetProps {
   size: WidgetSize;
+  /** The city it's for, where one's been chosen. */
+  place: Place | null;
   facts: HomeFacts;
+  onChoosePlace: () => void;
 }
 
 /** A kind of widget: Uncloud's own, for now (docs/home.md, Widgets). */
@@ -53,6 +53,8 @@ export interface Widget {
   sizes: readonly WidgetSize[];
   /** What somebody has to have for it to be any use to them. */
   needs?: "mail" | "calendar" | "chat" | "weather";
+  /** Whether it can be for a city, or has nothing to show until it is. */
+  place?: "can" | "must";
   Show: ComponentType<WidgetProps>;
 }
 
@@ -176,17 +178,57 @@ function DateWidget() {
   );
 }
 
+/** The time on the clocks of a city, as a date here with that time, and which day it is there if it isn't today. */
+export function timeIn(zone: string, now: Date): { time: Date; day: "Yesterday" | "Tomorrow" | null } | null {
+  let parts: Record<string, number>;
+  try {
+    const said = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+    }).formatToParts(now);
+    parts = Object.fromEntries(said.map((part) => [part.type, Number(part.value)]));
+  } catch {
+    // A zone newer than this browser.
+    return null;
+  }
+  const there = Date.UTC(parts.year, parts.month - 1, parts.day);
+  const here = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return {
+    // A day the clocks don't change here, so that every hour there is one here too.
+    time: new Date(2026, 0, 1, parts.hour, parts.minute, parts.second),
+    day: there < here ? "Yesterday" : there > here ? "Tomorrow" : null,
+  };
+}
+
+/** Under a clock that's for a city: which, and the day there when it's another. */
+function ClockPlace({ place, day }: { place: Place; day: string | null }) {
+  return (
+    <div className="home-clock-place">
+      <strong>{place.name}</strong>
+      {day && <span>{day}</span>}
+    </div>
+  );
+}
+
 const TICKS = Array.from({ length: 12 }, (_, index) => index);
 
-function ClockWidget() {
-  const now = useNow(1000);
+const UnknownTime = ({ place }: { place: Place }) => (
+  <div className="home-card home-clock unknown">
+    <ClockPlace place={place} day="This browser doesn’t know the time there." />
+  </div>
+);
+
+function ClockWidget({ place }: WidgetProps) {
+  const here = useNow(1000);
+  const there = place && timeIn(place.zone, here);
+  if (place && !there) return <UnknownTime place={place} />;
+  const now = there ? there.time : here;
   const seconds = now.getSeconds();
   const minutes = now.getMinutes() + seconds / 60;
   const hand = (degrees: number, length: number, className: string) => (
     <line x1="69" y1="69" x2="69" y2={69 - length} transform={`rotate(${degrees} 69 69)`} className={className} />
   );
   return (
-    <div className="home-card home-clock">
+    <div className={`home-card home-clock${place ? " placed" : ""}`}>
       <svg viewBox="0 0 138 138" role="img" aria-label={timeWords(now)}>
         <circle cx="69" cy="69" r="67" className="face" />
         {TICKS.map((tick) => (
@@ -202,12 +244,16 @@ function ClockWidget() {
         {hand(seconds * 6, 52, "second")}
         <circle cx="69" cy="69" r="4" className="pin" />
       </svg>
+      {place && <ClockPlace place={place} day={there!.day} />}
     </div>
   );
 }
 
-function DigitalWidget() {
-  const now = useNow(MINUTE);
+function DigitalWidget({ place }: WidgetProps) {
+  const here = useNow(MINUTE);
+  const there = place && timeIn(place.zone, here);
+  if (place && !there) return <UnknownTime place={place} />;
+  const now = there ? there.time : here;
   const parts = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).formatToParts(now);
   const half = parts.find((part) => part.type === "dayPeriod")?.value;
   const time = parts.filter((part) => part.type !== "dayPeriod").map((part) => part.value).join("").trim();
@@ -217,6 +263,7 @@ function DigitalWidget() {
         {time}
         {half && <small> {half}</small>}
       </span>
+      {place && <ClockPlace place={place} day={there!.day} />}
     </div>
   );
 }
@@ -252,33 +299,27 @@ export function inFahrenheit(chosen: boolean | null, language = navigator.langua
   }
 }
 
-function WeatherWidget({ size, facts }: WidgetProps) {
-  const { place: chosen, fahrenheit } = facts.weather;
-  const { answer, failed } = useRead<Forecast | null>(
-    async (signal) => {
-      if (!chosen) return null;
-      const forecast = await readForecast(signal);
-      if (!signal.aborted && forecast.place.id !== chosen.id) facts.onWeatherPlace(chosen.id, forecast.place);
-      return forecast;
-    },
-    chosen?.id, 10 * MINUTE, facts.onSignedOut,
+function WeatherWidget({ size, place, facts, onChoosePlace }: WidgetProps) {
+  const { answer, failed } = useRead<{ place: number; forecast: Forecast } | null>(
+    async (signal) => (place ? { place: place.id, forecast: await readForecast(place.id, signal) } : null),
+    place?.id, 10 * MINUTE, facts.onSignedOut,
   );
-  if (!chosen)
+  if (!place)
     return (
       <div className={`home-card home-weather ${size} unset`}>
-        <button type="button" className="home-choose" onClick={facts.onChooseWeather}>
+        <button type="button" className="home-choose" onClick={onChoosePlace}>
           <MapPin size={18} aria-hidden="true" />
           Choose a place
         </button>
       </div>
     );
   // The last place's isn't this one's.
-  const forecast = answer?.place.id === chosen.id ? answer : null;
-  const warm = inFahrenheit(fahrenheit);
+  const forecast = answer?.place === place.id ? answer.forecast : null;
+  const warm = inFahrenheit(facts.weather.fahrenheit);
   const degrees = (celsius: number) => `${Math.round(warm ? (celsius * 9) / 5 + 32 : celsius) || 0}°`;
   const head = (
     <h2>
-      <span>{chosen.name}</span>
+      <span>{place.name}</span>
       <a href="https://www.met.no/en" target="_blank" rel="noreferrer" title="Data from MET Norway">MET Norway</a>
     </h2>
   );
@@ -540,9 +581,9 @@ function ChatWidget({ size, facts }: WidgetProps) {
 /** Every widget there is, in the order they're offered. */
 export const WIDGETS: readonly Widget[] = [
   { kind: "date", name: "Date", sizes: ["small"], Show: DateWidget },
-  { kind: "clock", name: "Clock", sizes: ["small"], Show: ClockWidget },
-  { kind: "digital", name: "Digital clock", sizes: ["small"], Show: DigitalWidget },
-  { kind: "weather", name: "Weather", sizes: ["medium", "small", "large"], needs: "weather", Show: WeatherWidget },
+  { kind: "clock", name: "Clock", sizes: ["small"], place: "can", Show: ClockWidget },
+  { kind: "digital", name: "Digital clock", sizes: ["small"], place: "can", Show: DigitalWidget },
+  { kind: "weather", name: "Weather", sizes: ["medium", "small", "large"], needs: "weather", place: "must", Show: WeatherWidget },
   { kind: "todos", name: "To-dos today", sizes: ["medium", "large"], Show: TodosWidget },
   { kind: "events", name: "Events today", sizes: ["medium", "large"], needs: "calendar", Show: EventsWidget },
   { kind: "mail", name: "New mail", sizes: ["medium", "large"], needs: "mail", Show: MailWidget },

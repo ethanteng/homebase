@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { SignedOutError } from "./api";
-import { chooseWeather, findPlaces } from "./homeApi";
-import type { HomeWeather, WeatherPlace } from "./homeApi";
+import { findPlaces, readWeatherIn } from "./homeApi";
+import type { HomeWeather, Place } from "./homeApi";
 import { inFahrenheit } from "./HomeWidgets";
 import Sheet from "./Sheet";
 
@@ -13,40 +13,44 @@ const countryName = (code: string) => {
   }
 };
 
-/** Where the weather on Home is for, and what it's read in (docs/home.md, Weather). */
-export default function HomeWeatherSheet({
+/** Which city a widget on Home is for, and what the weather's read in (docs/home.md, Weather). */
+export default function HomePlaceSheet({
   open,
   weather,
-  onChosen,
+  onPlace,
+  onWeather,
   onClose,
   onSignedOut,
 }: {
-  open: boolean;
+  /** The widget it's for, while it's open. */
+  open: { kind: string; name: string; place: Place | null } | null;
   weather: HomeWeather;
-  onChosen: (weather: HomeWeather) => void;
+  /** The city chosen, or null for wherever they are. */
+  onPlace: (place: Place | null) => void;
+  onWeather: (weather: HomeWeather) => void;
   onClose: () => void;
   onSignedOut: () => void;
 }) {
   const id = useId();
   const [typed, setTyped] = useState("");
-  const [found, setFound] = useState<{ typed: string; places: WeatherPlace[] } | null>(null);
+  const [found, setFound] = useState<{ typed: string; places: Place[] } | null>(null);
   const [problem, setProblem] = useState("");
   const [saving, setSaving] = useState(false);
-  const choosing = useRef(false);
+  const opened = open !== null;
   const looking = typed.trim();
   // Once the dialog's open, which moves the keyboard to its first button.
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (open) field.current?.focus();
+    if (opened) field.current?.focus();
     else {
       setTyped("");
       setFound(null);
       setProblem("");
     }
-  }, [open]);
+  }, [opened]);
 
   useEffect(() => {
-    if (!open || looking.length < 2) return setFound(null);
+    if (!opened || looking.length < 2) return setFound(null);
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       findPlaces(looking, controller.signal).then(
@@ -66,30 +70,31 @@ export default function HomeWeatherSheet({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, looking, onSignedOut]);
+  }, [opened, looking, onSignedOut]);
 
-  const choose = async (choice: { place?: number; fahrenheit?: boolean }) => {
-    if (choosing.current) return;
-    choosing.current = true;
+  const choose = (place: Place | null) => {
+    onPlace(place);
+    onClose();
+  };
+  const readIn = async (fahrenheit: boolean) => {
     setSaving(true);
     try {
-      onChosen((await chooseWeather(choice)).weather);
+      onWeather(await readWeatherIn(fahrenheit));
       setProblem("");
-      if (choice.place !== undefined) onClose();
     } catch (failure) {
       if (failure instanceof SignedOutError) onSignedOut();
       else setProblem(failure instanceof Error ? failure.message : "Uncloud didn’t answer.");
     } finally {
-      choosing.current = false;
       setSaving(false);
     }
   };
 
   if (!open) return null;
+  const forWeather = open.kind === "weather";
   const warm = inFahrenheit(weather.fahrenheit);
   return (
-    <Sheet title="Weather" onClose={onClose}>
-      <div className="home-weather-sheet">
+    <Sheet title={open.name} onClose={onClose}>
+      <div className="home-place-sheet">
         <label htmlFor={id}>City or town</label>
         <input
           ref={field}
@@ -97,7 +102,7 @@ export default function HomeWeatherSheet({
           type="search"
           autoComplete="off"
           value={typed}
-          placeholder={weather.place?.name}
+          placeholder={open.place?.name}
           onChange={(event) => setTyped(event.target.value)}
         />
         {problem && <p role="alert" className="home-problem">{problem}</p>}
@@ -108,7 +113,7 @@ export default function HomeWeatherSheet({
           <ul>
             {found.places.map((place) => (
               <li key={place.id}>
-                <button type="button" disabled={saving} onClick={() => void choose({ place: place.id })}>
+                <button type="button" onClick={() => choose(place)}>
                   <strong>{place.name}</strong>
                   <span>{[place.region, countryName(place.country)].filter(Boolean).join(", ")}</span>
                 </button>
@@ -116,13 +121,19 @@ export default function HomeWeatherSheet({
             ))}
           </ul>
         )}
-        <div className="home-degrees" role="group" aria-label="Temperature">
-          <button type="button" disabled={saving} aria-pressed={warm} onClick={() => void choose({ fahrenheit: true })}>°F</button>
-          <button type="button" disabled={saving} aria-pressed={!warm} onClick={() => void choose({ fahrenheit: false })}>°C</button>
-        </div>
+        {forWeather && (
+          <div className="home-degrees" role="group" aria-label="Temperature">
+            <button type="button" disabled={saving} aria-pressed={warm} onClick={() => void readIn(true)}>°F</button>
+            <button type="button" disabled={saving} aria-pressed={!warm} onClick={() => void readIn(false)}>°C</button>
+          </div>
+        )}
+        {!forWeather && open.place && (
+          <button type="button" className="button secondary home-here" onClick={() => choose(null)}>Use my own time</button>
+        )}
         <p className="home-credit">
-          Weather from <a href="https://www.met.no/en" target="_blank" rel="noreferrer">MET Norway</a>, places from{" "}
-          <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>, both{" "}
+          {forWeather && <>Weather from <a href="https://www.met.no/en" target="_blank" rel="noreferrer">MET Norway</a>, </>}
+          {forWeather ? "places" : "Places"} from{" "}
+          <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>, {forWeather && "both "}
           <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
         </p>
       </div>
