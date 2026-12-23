@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// its extension.
 enum FileKind {
     static func symbol(for entry: LibraryEntry) -> String {
+        if entry.driveConnected != nil { return "externaldrive" }
         if entry.isDirectory { return "folder.fill" }
         guard !entry.fileExtension.isEmpty, let type = UTType(filenameExtension: entry.fileExtension) else { return "doc" }
         if type.conforms(to: .image) { return "photo" }

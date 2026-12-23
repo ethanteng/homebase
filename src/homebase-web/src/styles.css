@@ -984,6 +984,28 @@ tbody tr.selected {
   font-size: 13px;
   color: var(--muted);
 }
+/* How it is with something in the list, under its name: on its way to the other drive, or on one that isn't connected. */
+.found-name .row-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--accent-text);
+}
+.found-name .row-status.warn {
+  color: var(--warn);
+}
+.row-status svg {
+  flex-shrink: 0;
+}
+tr.away .file-name,
+tr.away .file-icon.directory {
+  color: var(--muted);
+}
+tr.away .file-name {
+  cursor: default;
+  opacity: 1;
+}
 .file-icon {
   width: 34px;
   height: 36px;
@@ -2703,6 +2725,34 @@ tbody tr.selected {
 .storage-card.level-critical .storage-warning {
   color: var(--danger-text);
 }
+/* Two drives, each a line of its own. */
+.storage-drive {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.storage-drive + .storage-drive {
+  margin-top: 8px;
+}
+.storage-drive-name {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+  font-size: 15px;
+}
+.storage-drive-name strong {
+  overflow-wrap: anywhere;
+}
+.storage-drive-name > span {
+  color: var(--muted);
+}
+.storage-drive.level-low .storage-warning {
+  color: var(--warn);
+}
+.storage-drive.level-critical .storage-warning {
+  color: var(--danger-text);
+}
 .storage-pill {
   display: inline-flex;
   align-items: center;
@@ -3622,6 +3672,11 @@ tbody tr.drop-target,
   margin: 0;
 }
 /* How much of the room Uncloud may use is taken. */
+.setting-place {
+  display: block;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
 .space-meter {
   display: block;
   height: 10px;

@@ -19,6 +19,8 @@ public enum SetupStart
     /// <summary>Moving a host that runs as the person signed in here into an account of its own.</summary>
     KeepPrivate,
     UseAnotherFolder,
+    /// <summary>Adding a drive for everybody to keep files on, besides where they are.</summary>
+    AddDrive,
     TurnOff,
     /// <summary>Bringing Uncloud itself up to date with an app that was updated.</summary>
     Update,
@@ -65,6 +67,7 @@ public sealed class SetupWindow : Window
         if (start is SetupStart.Disconnect) ShowDisconnect();
         else if (start is SetupStart.KeepPrivate) ShowKeepPrivate();
         else if (start is SetupStart.UseAnotherFolder) ShowAnotherFolder();
+        else if (start is SetupStart.AddDrive) ShowAddDrive();
         else if (start is SetupStart.TurnOff) ShowTurnOff();
         else if (start is SetupStart.Update) ShowUpdate();
         else if (start is SetupStart.KeepAwake) ShowKeepAwake();
@@ -754,6 +757,98 @@ public sealed class SetupWindow : Window
         };
         _body.Children.Add(_problem);
         _body.Children.Add(Footer("Needs your Mac password", choose));
+    }
+
+    /// <summary>
+    /// Adds a drive for everybody to keep files on. It's looked for again while this is open, so one connected now turns up.
+    /// </summary>
+    /// <param name="chosen">The one picked before, when this is shown again.</param>
+    private async void ShowAddDrive(string? chosen = null)
+    {
+        const string heading = "Add a drive";
+        Reset(heading, "Everyone gets a folder for it in My files. Nothing already here moves.");
+        var stop = Begin();
+        var list = new StackPanel { Spacing = 10 };
+        var keep = Quiet("Keep it connected. What’s on it can’t be opened without it.");
+        var cancel = new Button { Content = "Cancel" };
+        cancel.Click += (_, _) => Close();
+        var add = new Button { Content = "Add Drive", Background = Accent, Foreground = Brushes.White };
+        var adding = false;
+        add.Click += async (_, _) =>
+        {
+            if (chosen is not { } drive) return;
+            adding = true;
+            list.IsEnabled = false;
+            _problem.IsVisible = false;
+            await AdministerAsync(heading, add, "Adding…",
+                (inTerminal, waiting) => _controller.AddDriveAsync(drive, waiting, inTerminal),
+                again: () => ShowAddDrive(drive),
+                done: () =>
+                {
+                    Reset($"{Path.GetFileName(drive)} is ready", "It’s in everyone’s My files.");
+                    Done();
+                },
+                cancel);
+            adding = false;
+            list.IsEnabled = true;
+        };
+        _body.Children.Add(list);
+        _body.Children.Add(keep);
+        _body.Children.Add(_problem);
+        _body.Children.Add(Footer("Needs your Mac password", cancel, add));
+
+        // What's free changes all the time, and the list only when that's said differently.
+        static string Free(AttachedDrive drive) => $"{Homebase.Core.Storage.Describe(drive.FreeBytes)} free";
+        IReadOnlyList<(string, string, string)>? shown = null;
+        void Show(IReadOnlyList<AttachedDrive> drives)
+        {
+            var now = drives.Select(drive => (drive.Name, drive.Path, Free(drive))).ToArray();
+            if (shown is not null && shown.SequenceEqual(now)) return;
+            shown = now;
+            if (drives.All(drive => drive.Path != chosen)) chosen = drives.FirstOrDefault()?.Path;
+            list.Children.Clear();
+            if (drives.Count == 0) list.Children.Add(Waiting("Connect a drive to this Mac."));
+            foreach (var drive in drives)
+            {
+                var room = new TextBlock { Text = Free(drive), Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(room, Dock.Right);
+                var pick = new RadioButton
+                {
+                    GroupName = "drive",
+                    IsChecked = drive.Path == chosen,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Content = new DockPanel
+                    {
+                        LastChildFill = true,
+                        Children = { room, new TextBlock { Text = drive.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis } }
+                    }
+                };
+                pick.IsCheckedChanged += (_, _) => { if (pick.IsChecked == true) chosen = drive.Path; };
+                list.Children.Add(new Border
+                {
+                    BorderBrush = new SolidColorBrush(Color.Parse("#40808080")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(14, 10),
+                    Child = pick
+                });
+            }
+            keep.IsVisible = drives.Count > 0;
+            if (!adding) add.IsEnabled = drives.Count > 0;
+        }
+
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var drives = await Task.Run(AttachedDrives.List, stop);
+                if (stop.IsCancellationRequested) return;
+                if (!adding) Show(drives);
+                await Task.Delay(Poll, stop);
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>

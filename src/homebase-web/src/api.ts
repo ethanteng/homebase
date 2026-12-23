@@ -144,6 +144,8 @@ export interface LibraryEntry {
   leaves?: boolean;
   /// Whether only whoever's it is can move, rename or delete it, whatever you can do with what's in it.
   stays?: boolean;
+  /// For the folder that's the added drive, whether that's connected. Nothing for anything else.
+  driveConnected?: boolean | null;
 }
 /// What a folder holds, however deep: its bytes and how many files.
 export interface FolderSize {
@@ -159,6 +161,8 @@ export interface DirectoryListing {
   owner?: { id: string; name: string } | null;
   access?: ShareAccess | null;
   isNew?: boolean;
+  /// What the added drive's folder is called, when these are your own files and there is one.
+  drive?: string | null;
   entries: LibraryEntry[];
   skippedCount: number;
   indexedAt: string;
@@ -193,6 +197,20 @@ export type EditAction = "copy" | "move" | "rename" | "delete" | "folder";
 export interface EditedEntry {
   from: string;
   to: string;
+}
+/// Something on its way to the other drive, which goes on by itself. It stays where it was until all of it has moved.
+export interface FileMove {
+  id: string;
+  paths: string[];
+  destination: string;
+  /// What the folder it's going to is called.
+  to: string;
+  done: number;
+  total: number;
+  /// Why it stopped, once it has.
+  error: string | null;
+  /// Whether all of it is there now, which is said for a few minutes.
+  finished?: boolean;
 }
 /// What of an upload is already where it's going, each file by its path in the upload. A file not
 /// named in any of these is new there.
@@ -236,6 +254,9 @@ export interface StorageReport {
   usedBytes: number;
   // The allotment, rather than the drive, is what is running out.
   capped?: boolean;
+  // What that drive is called, and the one that was added, by the name of its folder in My files. Nothing when there's one drive.
+  name?: string | null;
+  drive?: { name: string; connected: boolean; freeBytes: number | null; totalBytes: number | null; usedBytes: number | null } | null;
 }
 
 /// How much of the drive Uncloud may fill. A percent is of what's free plus what Uncloud holds.
@@ -255,6 +276,9 @@ export interface HostStorage {
   freeBytes: number | null;
   totalBytes: number | null;
   capped: boolean;
+  // What the drive everybody's files are on is called, and the one that was added. Nothing when there's one drive.
+  name?: string | null;
+  added?: { name: string; path: string; connected: boolean; freeBytes: number | null; totalBytes: number | null; usedBytes: number | null } | null;
 }
 
 /// Something that could stop the host staying on for everybody, as the host Mac's own settings say.
@@ -425,6 +449,8 @@ export interface BackupFolderListing {
     isDirectory: boolean;
     size: number | null;
     modifiedAt: string;
+    /// Whether it's the added drive's folder, which is always there: only what's in it can be restored.
+    isDrive?: boolean;
   }[];
 }
 

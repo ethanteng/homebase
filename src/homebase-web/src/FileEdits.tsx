@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import type { SyntheticEvent } from "react";
-import { ChevronRight, Folder, RefreshCw, Users, X } from "lucide-react";
-import { api } from "./api";
+import { ChevronRight, Folder, HardDrive, RefreshCw, Users, X } from "lucide-react";
+import { api, formatSize } from "./api";
 import type {
   DirectoryListing,
   EditAction,
   EditedEntry,
+  FileMove,
   LibraryEntry,
 } from "./api";
+import { onComputers } from "./moves";
 import { isShared } from "./notesApi";
-import { crumbsOf, mayTake } from "./sharedFiles";
+import { crumbsOf, isOnDrive, mayTake } from "./sharedFiles";
 import { Whose } from "./Whose";
 
 export interface Edit {
@@ -17,6 +19,8 @@ export interface Edit {
   entries: LibraryEntry[];
   /** The name a new folder starts with, ready to type over. */
   name?: string;
+  /** What is removed from somebody's computers by moving to this folder on the added drive, which is all that's left to ask about. */
+  leaving?: { entries: LibraryEntry[]; to: string };
 }
 
 interface Props {
@@ -27,6 +31,12 @@ interface Props {
   onClose: () => void;
   /** Called once the change is made, with a sentence saying what happened. */
   onDone: (summary: string) => void;
+  /** What the added drive's folder is called, if there is one. */
+  drive?: string | null;
+  /** How much of it there is, for asking before it's moved off anybody's computers. */
+  sizeOf?: (entry: LibraryEntry) => number | null;
+  /** Called instead of onDone once a move to the other drive has begun, which takes as long as there's a lot of it. */
+  onMoving?: (move: FileMove) => void;
   /** Whether any of it, or anything inside it, is shared by link or with people here. Deleting ends that. */
   shared?: boolean;
 }
@@ -67,7 +77,7 @@ export function summarize(edit: Edit, destination: string, items: EditedEntry[])
  * Copying or moving files somewhere else in My files, renaming one, deleting them, or making a new
  * folder: one dialog for each.
  */
-export default function EditDialog({ edit, from, onClose, onDone, shared = false }: Props) {
+export default function EditDialog({ edit, from, onClose, onDone, onMoving, drive: knownDrive = null, sizeOf, shared = false }: Props) {
   const [element, setElement] = useState<HTMLDialogElement | null>(null);
   const [folder, setFolder] = useState(from);
   const [folders, setFolders] = useState<LibraryEntry[] | null>(null);
@@ -78,8 +88,13 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [named, setNamed] = useState<Edit | null>(null);
+  // What would be removed from this person's computers, once they've been asked whether to.
+  const [leaves, setLeaves] = useState<Edit["leaving"] | null>(null);
+  // What the added drive's folder is called, which the page may not know yet and the folders to choose from say.
+  const [listedDrive, setListedDrive] = useState<string | null>(null);
+  const drive = knownDrive ?? listedDrive;
   const [nameField, setNameField] = useState<HTMLInputElement | null>(null);
-  const choosing = edit?.action === "copy" || edit?.action === "move";
+  const choosing = (edit?.action === "copy" || edit?.action === "move") && !leaves;
   // Renaming and making a folder are both a name typed into one field.
   const naming = edit?.action === "rename" || edit?.action === "folder";
 
@@ -89,6 +104,7 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
   if (edit !== named) {
     setNamed(edit);
     setName(edit?.name ?? edit?.entries[0]?.name ?? "");
+    setLeaves(edit?.leaving ?? null);
   }
 
   // Every edit starts afresh, looking at the folder its files are in.
@@ -121,7 +137,7 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
     setOwner(null);
     setError("");
     // Only folders that something can be put in.
-    const within = (entries: LibraryEntry[]) => entries.filter((entry) => entry.isDirectory && mayTake(entry));
+    const within = (entries: LibraryEntry[]) => entries.filter((entry) => entry.isDirectory && mayTake(entry) && entry.driveConnected !== false);
     const shared = () =>
       api<Pick<DirectoryListing, "entries">>("/files/shared", { signal: controller.signal }).then((listing) => within(listing.entries));
     if (folder === "")
@@ -132,7 +148,9 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
     (folder === SHARED
       ? shared()
       : api<DirectoryListing>(`/files?${new URLSearchParams({ path: folder })}`, { signal: controller.signal }).then((listing) => {
-          if (!controller.signal.aborted) setOwner(listing.owner ?? null);
+          if (controller.signal.aborted) return [];
+          setOwner(listing.owner ?? null);
+          if (listing.drive) setListedDrive(listing.drive);
           return within(listing.entries);
         })
     )
@@ -178,16 +196,25 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
         return;
       }
       const paths = edit.entries.map((entry) => entry.path);
-      const result = await api<{ items?: EditedEntry[] }>(
+      const destination = leaves?.to ?? folder;
+      if (edit.action === "move" && !leaves && isOnDrive(destination, drive)) {
+        const entries = await onComputers(edit.entries, drive);
+        if (entries.length > 0) {
+          setLeaves({ entries, to: destination });
+          return;
+        }
+      }
+      const result = await api<{ items?: EditedEntry[]; moving?: FileMove }>(
         `/files/${edit.action}`,
         {
           method: "POST",
           body: JSON.stringify(
-            edit.action === "delete" ? { paths } : { paths, destination: folder },
+            edit.action === "delete" ? { paths } : { paths, destination, ...(edit.action === "move" && drive && onMoving && { background: true }) },
           ),
         },
       );
-      onDone(summarize(edit, folder, result.items ?? []));
+      if (result.moving && onMoving) onMoving(result.moving);
+      else onDone(summarize(edit, destination, result.items ?? []));
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -216,6 +243,10 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
     (name.trim() === "" || (edit?.action === "rename" && name.trim() === edit.entries[0].name));
   const folderCount = edit?.entries.filter((entry) => entry.isDirectory).length ?? 0;
   const theirs = edit?.entries.some((entry) => entry.owner) ?? false;
+  // What's on the added drive is on nobody's computers.
+  const synced = edit?.entries.some((entry) => !isOnDrive(entry.path, drive)) ?? false;
+  const sizes = leaves && edit ? edit.entries.map((entry) => sizeOf?.(entry) ?? null) : [];
+  const size = sizes.length > 0 && sizes.every((one) => one !== null) ? sizes.reduce<number>((sum, one) => sum + one!, 0) : null;
   // From one person's files to another's, what's moved is copied, and whoever had it has the original in Trash.
   const leaving = edit?.action === "move" && folder !== SHARED ? edit.entries.filter((entry) => entry.owner?.id !== owner?.id) : [];
 
@@ -232,7 +263,9 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
           <div className="dialog-header">
             <div>
               <h2 id="edit-title">
-                {edit.action === "delete"
+                {leaves
+                  ? `Move to ${nameOf(leaves.to)}?`
+                  : edit.action === "delete"
                   ? `Delete ${describe(edit.entries)}?`
                   : edit.action === "rename"
                     ? `Rename ${describe(edit.entries)}`
@@ -250,7 +283,14 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
               <X size={20} />
             </button>
           </div>
-          {edit.action === "delete" ? (
+          {leaves ? (
+            <div className="edit-body">
+              <p>
+                {leaves.entries.length === 1 ? describe(leaves.entries) : `These ${leaves.entries.length} items`} will be removed from your synced computers. You can still open{" "}
+                {leaves.entries.length === 1 ? "it" : "them"} on the web and your iPhone.
+              </p>
+            </div>
+          ) : edit.action === "delete" ? (
             <div className="edit-body">
               <p>
                 {one
@@ -262,7 +302,7 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
                     : `These ${edit.entries.length} files will move to ${trashOf(edit.entries)}.`}{" "}
                 {theirs ? `Only its owner can restore ${one ? "it" : "them"}.` : `You can restore ${one ? "it" : "them"} for 30 days.`}
               </p>
-              {!theirs && (
+              {!theirs && synced && (
                 <p className="field-help">
                   Also removed from your synced computers. Restoring puts {one ? "it" : "them"} back
                   there too.
@@ -362,12 +402,16 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
                           }
                           onClick={() => setFolder(entry.path)}
                         >
-                          <Folder
-                            size={18}
-                            strokeWidth={1.6}
-                            fill="currentColor"
-                            fillOpacity={0.14}
-                          />
+                          {entry.driveConnected != null ? (
+                            <HardDrive size={18} strokeWidth={1.6} />
+                          ) : (
+                            <Folder
+                              size={18}
+                              strokeWidth={1.6}
+                              fill="currentColor"
+                              fillOpacity={0.14}
+                            />
+                          )}
                           <span>{entry.name}</span>
                           {folder === SHARED && entry.owner && <Whose owner={entry.owner} />}
                           <ChevronRight size={15} />
@@ -407,11 +451,17 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
               className={`button ${edit.action === "delete" ? "danger" : "primary"}`}
               onClick={() => void submit()}
               disabled={
-                busy || alreadyThere || unnamed || (choosing && (folders === null || folder === SHARED))
+                busy || (alreadyThere && !leaves) || unnamed || (choosing && (folders === null || folder === SHARED))
               }
             >
               {busy && <RefreshCw className="spin" size={15} />}
-              {edit.action === "delete"
+              {leaves
+                ? busy
+                  ? "Moving…"
+                  : size !== null
+                    ? `Move ${formatSize(size)}`
+                    : "Move"
+                : edit.action === "delete"
                 ? busy
                   ? "Deleting…"
                   : "Delete"

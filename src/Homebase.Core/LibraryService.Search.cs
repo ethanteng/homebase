@@ -53,7 +53,7 @@ public sealed partial class LibraryService
                     if (!Holds(entry.Name, words) || may?.Invoke(Relative(entry.FullName)) == false) continue;
                     if (found.Count == SearchLimit) return new SearchResults(Relative(fullPath), found, Complete: false);
                     found.Add(new(entry.Name, Relative(entry.FullName), isDirectory,
-                        isDirectory ? null : ((FileInfo)entry).Length, entry.LastWriteTimeUtc));
+                        isDirectory ? null : ((FileInfo)entry).Length, entry.LastWriteTimeUtc) { DriveConnected = DriveFolders.Listed(entry)?.Connected });
                 }
                 // Gone, or out of reach, between being listed and being looked at, or a name that isn't
                 // text: as if it weren't there.

@@ -108,6 +108,17 @@ public sealed class ImportPlaces(
         return List().FirstOrDefault(place => Nested(Safe(place.Path), resolved));
     }
 
+    private List<string> DriveNames()
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT name FROM drive_folders";
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read()) names.Add(reader.GetString(0));
+        return names;
+    }
+
     /// <summary>
     /// Adds a folder for <paramref name="ownerId"/> alone. Adding the same folder again hands back
     /// the one already there, so choosing a folder twice is never an error to explain.
@@ -127,6 +138,8 @@ public sealed class ImportPlaces(
         // folders both called "Photos" is an ordinary thing to have, so the second is numbered.
         var taken = own.Concat(VisibleTo(ownerId))
             .Select(place => ImportPlace.FolderName(place.Name))
+            // Nor what the added drive's folder is called, which is another drive than what's brought in goes to.
+            .Concat(DriveNames())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var unique = label;
         for (var number = 2; taken.Contains(ImportPlace.FolderName(unique)); number++)

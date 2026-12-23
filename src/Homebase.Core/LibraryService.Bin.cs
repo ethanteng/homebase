@@ -8,7 +8,7 @@ namespace Homebase.Core;
 /// The bin. Deleting moves things here rather than removing them, so a mistake — or a deletion that
 /// reached a synced laptop too — can be put back for <see cref="KeepDeletedFor"/>.
 ///
-/// It lives in the account's own <c>.homebase</c> folder: on the same drive, so going in and coming
+/// It lives in the account's own <c>.homebase</c> folder, of which there's another on a drive that was added: on the same drive, so going in and coming
 /// out are renames however large the folder; never shown, copied or synced, since everything under
 /// <c>.homebase</c> is kept out of all three; and counted as this account's, because until it goes
 /// for good it still takes up room. Each thing deleted gets a folder of its own named by an id,
@@ -35,10 +35,9 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var bin = BinFolder();
-            Purge(bin);
-            var entries = Records(bin)
-                .Where(entry => Held(bin, entry.Id, entry.Record) is not null)
+            var bins = Bins();
+            foreach (var bin in bins) Purge(bin);
+            var entries = bins.SelectMany(bin => Records(bin).Where(entry => Held(bin, entry.Id, entry.Record) is not null))
                 .Select(entry => new BinEntry(entry.Id, Path.GetFileName(entry.Record.Path), entry.Record.Path,
                     entry.Record.IsDirectory, entry.Record.Size, entry.Record.DeletedAt, entry.Record.DeletedAt + KeepDeletedFor))
                 .OrderByDescending(entry => entry.DeletedAt)
@@ -57,14 +56,13 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var bin = BinFolder();
-            var chosen = Chosen(bin, ids)
-                .Select(entry => (entry.Id, entry.Record, entry.Item, Folder: Path.GetDirectoryName(PathPolicy.Resolve(Root, entry.Record.Path))!))
+            var chosen = Chosen(ids)
+                .Select(entry => (entry.Bin, entry.Id, entry.Record, entry.Item, Folder: Path.GetDirectoryName(PathPolicy.Resolve(Root, entry.Record.Path))!))
                 .ToArray();
             foreach (var entry in chosen) AwayFromImport([], entry.Folder, "put back");
 
             var restored = new List<EditedEntry>();
-            foreach (var (id, record, item, folder) in chosen)
+            foreach (var (bin, id, record, item, folder) in chosen)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 for (var above = folder; above.Length > Root.Length; above = Path.GetDirectoryName(above)!)
@@ -73,7 +71,21 @@ public sealed partial class LibraryService
                             $"“{Path.GetFileName(item)}” was in a folder called “{Path.GetFileName(above)}”, and there’s a file "
                             + "by that name there now. Move or rename the file, then try again.", "conflict");
                 Directory.CreateDirectory(folder);
-                var name = Place(item, folder, Path.GetFileName(item), record.IsDirectory, copy: false);
+                string name;
+                if (DriveFolders.Together(item, folder)) name = Place(item, folder, Path.GetFileName(item), record.IsDirectory, copy: false);
+                else
+                {
+                    // Deleted from a folder that had the added drive's name before there was one.
+                    var over = new Item(record.Path, item, record.IsDirectory);
+                    RequireMoveSpace(Everything(over, cancellationToken), folder);
+                    var copy = Carry(over, folder, progress: null, cancellationToken);
+                    try
+                    {
+                        name = Place(copy.At, folder, over.Name, over.IsDirectory, copy: false);
+                        if (over.IsDirectory) KeepFolders(item, Path.Combine(folder, name), copy.What);
+                    }
+                    finally { Drop(copy); }
+                }
                 Discard(bin, id);
                 restored.Add(new EditedEntry(record.Path, Join(folder, name)));
             }
@@ -88,9 +100,8 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var bin = BinFolder();
-            var chosen = Chosen(bin, ids);
-            foreach (var entry in chosen) Discard(bin, entry.Id);
+            var chosen = Chosen(ids);
+            foreach (var entry in chosen) Discard(entry.Bin, entry.Id);
             return chosen.Count;
         }
         finally { _edits.Release(); }
@@ -102,19 +113,25 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var bin = BinFolder();
-            var count = Records(bin).Count(entry => Held(bin, entry.Id, entry.Record) is not null);
-            // A recursive delete removes a link it meets rather than following it.
-            Directory.Delete(bin, recursive: true);
-            Directory.CreateDirectory(bin);
+            var count = 0;
+            foreach (var bin in Bins())
+            {
+                count += Records(bin).Count(entry => Held(bin, entry.Id, entry.Record) is not null);
+                // A recursive delete removes a link it meets rather than following it.
+                Directory.Delete(bin, recursive: true);
+                Directory.CreateDirectory(bin);
+            }
             return count;
         }
         finally { _edits.Release(); }
     }
 
-    private string BinFolder()
+    /// <summary>The bin of every drive there is now. What was deleted from one that isn't connected is still in its own, for when it is.</summary>
+    private IReadOnlyList<string> Bins() => Drives().Select(BinFolder).ToArray();
+
+    private string BinFolder(DriveFolder? drive)
     {
-        var bin = Path.Combine(Path.GetDirectoryName(PathPolicy.PrepareMetadata(Root))!, "bin");
+        var bin = Path.Combine(Work(drive), "bin");
         PathPolicy.RejectLink(bin);
         Directory.CreateDirectory(bin);
         return bin;
@@ -163,8 +180,9 @@ public sealed partial class LibraryService
     }
 
     /// <summary>Everything in the bin with a record that reads. Anything else is left for emptying.</summary>
-    private static IEnumerable<(string Id, Deleted Record)> Records(string bin)
+    private IEnumerable<(string Id, Deleted Record)> Records(string bin)
     {
+        var drive = DriveOf(bin);
         foreach (var file in Directory.EnumerateFiles(bin, "*.json"))
         {
             var id = Path.GetFileNameWithoutExtension(file);
@@ -172,7 +190,10 @@ public sealed partial class LibraryService
             Deleted? record;
             try { record = JsonSerializer.Deserialize<Deleted>(File.ReadAllText(file), RecordFormat); }
             catch (JsonException) { continue; }
-            if (record is { Path.Length: > 0 }) yield return (id, record);
+            if (record is not { Path.Length: > 0 }) continue;
+            // What's on the added drive goes back there, whatever it was called in this person's files at the time.
+            if (drive is not null && record.Path.IndexOf('/') is > 0 and var slash) record = record with { Path = drive.Name + record.Path[slash..] };
+            yield return (id, record);
         }
     }
 
@@ -185,13 +206,14 @@ public sealed partial class LibraryService
     }
 
     /// <summary>What a request names in the bin. An id is only ever matched, never used as a path.</summary>
-    private static IReadOnlyList<(string Id, Deleted Record, string Item)> Chosen(string bin, IReadOnlyList<string>? ids)
+    private IReadOnlyList<(string Bin, string Id, Deleted Record, string Item)> Chosen(IReadOnlyList<string>? ids)
     {
         if (ids is null || ids.Count == 0) throw new LibraryException("Choose at least one thing in Trash.");
-        var records = Records(bin).ToDictionary(entry => entry.Id, entry => entry.Record);
+        var records = Bins().SelectMany(bin => Records(bin).Select(entry => (Bin: bin, entry.Id, entry.Record)))
+            .DistinctBy(entry => entry.Id).ToDictionary(entry => entry.Id);
         return ids.Distinct().Select(id =>
-            BinId().IsMatch(id) && records.TryGetValue(id, out var record) && Held(bin, id, record) is { } item
-                ? (id, record, item)
+            BinId().IsMatch(id) && records.TryGetValue(id, out var one) && Held(one.Bin, id, one.Record) is { } item
+                ? (one.Bin, id, one.Record, item)
                 : throw new LibraryException("That’s no longer in Trash. Refresh and try again.", "not_found"))
             .ToArray();
     }

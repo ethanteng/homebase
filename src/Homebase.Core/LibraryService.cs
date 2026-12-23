@@ -40,10 +40,15 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         index.Initialize(root);
         // Both are tidied again whenever they are next used, so a folder that won't answer now is no
         // reason to refuse to open the library.
-        try { Purge(BinFolder()); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
-        try { PurgeUploads(UploadsFolder()); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
+        foreach (var drive in Drives())
+        {
+            try { Purge(BinFolder(drive)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
+            try { PurgeUploads(UploadsFolder(drive)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
+            try { ClearLeftBehind(drive); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
+        }
     }
 
     public async Task<DirectoryListing> BrowseAsync(string? relativePath, CancellationToken cancellationToken)
@@ -63,6 +68,12 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
                 if (entry.Name.StartsWith('.')) continue;
                 try
                 {
+                    // There whether or not its drive is, so that it can say it isn't.
+                    if (normalized.Length == 0 && DriveFolders.Listed(entry) is { } drive)
+                    {
+                        entries.Add(new(entry.Name, entry.Name, true, null, entry.LastWriteTimeUtc) { DriveConnected = drive.Connected });
+                        continue;
+                    }
                     if (entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) { skipped++; continue; }
                     var isDirectory = entry.Attributes.HasFlag(FileAttributes.Directory);
                     var path = normalized.Length == 0 ? entry.Name : $"{normalized}/{entry.Name}";
@@ -72,7 +83,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             }
             var listing = new DirectoryListing(normalized,
                 entries.OrderByDescending(entry => entry.IsDirectory).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
-                skipped, DateTimeOffset.UtcNow);
+                skipped, DateTimeOffset.UtcNow) { Drive = DriveFolders.At(root)?.Name };
             index.ReplaceDirectory(root, listing, cancellationToken);
             return listing;
         }
@@ -133,16 +144,15 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         {
             var folder = Folder(destination);
             var items = CopyItems(from, paths, folder);
-            RequireCopySpace(items.Sum(item => Measure(item, cancellationToken).Bytes));
+            RequireCopySpace(items.Sum(item => Measure(item, cancellationToken).Bytes), destination);
 
-            var metadata = Path.GetDirectoryName(PathPolicy.PrepareMetadata(root))!;
             var copied = new List<EditedEntry>();
             foreach (var item in items)
             {
                 // Built out of sight in Uncloud's own folder and moved into place whole, so a copy
                 // that fails or is abandoned partway never leaves half a folder behind. It is on the
-                // same drive, so the final move is a rename.
-                var temporary = Path.Combine(metadata, $"copy.{Guid.NewGuid():N}.tmp");
+                // drive it's going to, so the final move is a rename.
+                var temporary = Temporary(folder, "copy");
                 PathPolicy.RejectLink(temporary);
                 try
                 {
@@ -174,13 +184,14 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         return items;
     }
 
-    internal void RequireCopySpace(long needed)
+    internal void RequireCopySpace(long needed, string? destination)
     {
-        var free = Space(root)?.FreeBytes;
+        var drive = DriveOf(Folder(destination));
+        var free = SpaceOn(drive)?.FreeBytes;
         if (!Storage.Fits(needed, free))
             throw new LibraryException(
                 $"This would copy {Storage.Describe(needed)} and only {Storage.Describe(free!.Value)} is free on "
-                + "your Uncloud drive. Make some room, or copy less at once.", "unavailable");
+                + $"{Called(drive)}. Make some room, or copy less at once.", "unavailable");
     }
 
     /// <summary>
@@ -195,9 +206,14 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     /// Told of each item the moment it has moved, so that whatever follows it — a shared link — keeps
     /// up even when a later item in the same move fails and nothing is returned.
     /// </param>
-    public async Task<IReadOnlyList<EditedEntry>> MoveAsync(
+    /// <param name="carried">Copies made ahead of what goes to another drive (<see cref="CarryAsync"/>).</param>
+    public Task<IReadOnlyList<EditedEntry>> MoveAsync(
         IReadOnlyList<string>? paths, string? destination, IReadOnlyCollection<string> synced, CancellationToken cancellationToken,
-        Action<EditedEntry>? moved = null)
+        Action<EditedEntry>? moved = null) => MoveAsync(paths, destination, synced, carried: null, cancellationToken, moved);
+
+    internal async Task<IReadOnlyList<EditedEntry>> MoveAsync(
+        IReadOnlyList<string>? paths, string? destination, IReadOnlyCollection<string> synced, Carried? carried, CancellationToken cancellationToken,
+        Action<EditedEntry>? moved)
     {
         await _edits.WaitAsync(cancellationToken);
         try
@@ -210,7 +226,9 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (Path.GetDirectoryName(item.FullPath) == folder) continue;
-                var name = Place(item.FullPath, folder, item.Name, item.IsDirectory, copy: false);
+                var name = DriveFolders.Together(item.FullPath, folder)
+                    ? Place(item.FullPath, folder, item.Name, item.IsDirectory, copy: false)
+                    : MoveOver(item, folder, carried, cancellationToken);
                 var entry = new EditedEntry(item.Relative, Join(folder, name));
                 done.Add(entry);
                 moved?.Invoke(entry);
@@ -229,6 +247,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         AwayFromImport(items, folder, "moved");
         foreach (var item in items)
         {
+            KeepDrive(item, "moved");
             if (item.IsDirectory && (folder == item.FullPath || folder.StartsWith(item.FullPath + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
                 throw new LibraryException($"“{item.Name}” can’t be moved into itself.");
             KeepSynced(item, synced, "moved");
@@ -252,6 +271,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             var newName = NewName(name);
             if (newName == item.Name) return new EditedEntry(item.Relative, item.Relative);
             AwayFromImport([item], null, "renamed");
+            KeepDrive(item, "renamed");
             KeepSynced(item, synced, "renamed");
             var folder = Path.GetDirectoryName(item.FullPath)!;
             var to = Path.Combine(folder, newName);
@@ -321,12 +341,12 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         ICollection<string>? kept)
     {
         var items = DeleteItems(paths, synced);
-        var bin = BinFolder();
-        Purge(bin);
+        // Each goes in the bin of the drive it's on, which is a rename however large it is.
+        foreach (var drive in items.Select(item => DriveOf(item.FullPath)).Distinct()) Purge(BinFolder(drive));
         foreach (var item in items)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var id = ToBin(bin, item);
+            var id = ToBin(BinFolder(DriveOf(item.FullPath)), item);
             kept?.Add(id);
             deleted?.Invoke(item.Relative);
         }
@@ -340,7 +360,11 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     {
         var items = Items(paths);
         AwayFromImport(items, null, "deleted");
-        foreach (var item in items) KeepSynced(item, synced, "deleted");
+        foreach (var item in items)
+        {
+            KeepDrive(item, "deleted");
+            KeepSynced(item, synced, "deleted");
+        }
         return items;
     }
 
@@ -480,7 +504,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
     /// the limit gives up the end of its stem to make room, never part of a character, so keeping
     /// both still works; an extension too long to keep counts as part of the stem.
     /// </summary>
-    private static string Fit(string stem, string suffix, string extension)
+    internal static string Fit(string stem, string suffix, string extension)
     {
         var room = MaxNameBytes - Encoding.UTF8.GetByteCount(suffix + extension);
         if (room < 1)
@@ -519,7 +543,10 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
 
     /// <summary>What browsing would leave out of a folder, and so what copying it leaves behind.</summary>
     private static bool Unseen(FileSystemInfo entry) =>
-        entry.Name.StartsWith('.') || entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        entry.Name.StartsWith('.') || (entry.LinkTarget is not null && DriveFolders.Listed(entry) is { } drive ? !drive.Connected : IsOther(entry));
+
+    private static bool IsOther(FileSystemInfo entry) =>
+        entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
 
     /// <summary>
     /// What a file or folder in My files holds, counted as browsing and copying see it: hidden

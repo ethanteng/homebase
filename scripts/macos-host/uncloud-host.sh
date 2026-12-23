@@ -21,6 +21,10 @@
 #   uncloud-host.sh prepare --folder <folder>
 #       Opens a folder or drive to Uncloud's account, so it can be chosen in Settings. Prints the
 #       folder to choose, which is <folder>/Uncloud unless <folder> is empty or already Uncloud's.
+#   uncloud-host.sh add-drive --folder <drive>
+#       Opens a drive to Uncloud's account and has Uncloud, which must be running, use it beside where
+#       everyone's files are: everybody gets a folder for it in My files. If Uncloud can't, the drive
+#       is left as it was.
 #   uncloud-host.sh uninstall
 #       Stops the service and takes it out, and lets the Mac sleep again. Everybody's files and the
 #       accounts stay where they are, still locked to Uncloud's account; installing again picks
@@ -574,11 +578,18 @@ migrate() {
 
 # Anything that stops installing part way puts it all back.
 finished=false
+drive_changing=false
 on_exit() {
   local status=$?
   if ((status != 0)) && $changing && ! $finished; then undo || true; fi
+  if ((status != 0)) && $drive_changing; then undo_drive || true; fi
 }
 trap on_exit EXIT
+# Stopped by somebody, or by the window it's in being closed, is part way too. Left to itself bash
+# goes with nothing to say that it was.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # --- The service ---------------------------------------------------------------------------------
 
@@ -898,6 +909,121 @@ prepare() {
   printf '%s\n' "$target"
 }
 
+# What the drive was like before this opened it to Uncloud, for putting back if Uncloud can't use it.
+drive_target=""
+drive_made=false
+drive_owner=""
+drive_mode=""
+drive_lists=()
+drive_volume=""
+
+# As Uncloud's account, which its folder belongs to: root following a link left in there would write
+# wherever that led.
+as_account() { sudo -u "$account" "$@"; }
+
+undo_drive() {
+  local entry private=false
+  as_account /bin/rm -f "$host/add-drive.new" "$host/add-drive" "$host/add-drive.answer" || true
+  if [[ -n "$drive_target" && -d "$drive_target" && ! -L "$drive_target" ]]; then
+    if $drive_made; then
+      rmdir "$drive_target" 2>/dev/null || { private=true; echo "Uncloud left its folder, “$drive_target”, on the drive." >&2; }
+    # With anything of Uncloud's in it, it's Uncloud's after all, and stays private.
+    elif ! is_empty "$drive_target"; then
+      private=true
+    elif [[ -n "$drive_owner" ]]; then
+      if [[ -f "$drive_target/.DS_Store" && ! -L "$drive_target/.DS_Store" ]]; then chown -h "$drive_owner" "$drive_target/.DS_Store" || true; fi
+      chown -h "$drive_owner" "$drive_target" || true
+      chmod -h "$drive_mode" "$drive_target" || true
+      if ((${#drive_lists[@]})); then
+        for entry in "${drive_lists[@]}"; do chmod +a# "${entry%%"$sep"*}" "${entry#*"$sep"}" "$drive_target" || true; done
+      fi
+    fi
+  fi
+  # Whose anything is only counts on a drive while it's told to, so that stays with what has to be private.
+  if [[ -n "$drive_volume" ]] && ! $private; then diskutil disableOwnership "$drive_volume" >/dev/null 2>&1 || true; fi
+}
+
+# The disk something is on: volumes that share their room are on the same one, whatever else tells them apart.
+disk_of() { stat -f %Sd "$1" | sed -E 's/^(disk[0-9]+).*/\1/'; }
+
+add_drive() {
+  local chosen device volume root_now id answer said line waited unanswered
+  [[ -n "$folder" ]] || fail "Say which drive: --folder."
+  set_up_already
+  [[ "$folder" != *$'\n'* ]] || fail "Uncloud can’t use a drive with a line break in its name. Rename it in Finder first."
+  curl -fsS -m 5 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1 || fail "Uncloud isn’t running. Start it, then try again."
+  chosen="$folder"
+  while [[ "$chosen" == */ && "$chosen" != / ]]; do chosen="${chosen%/}"; done
+  [[ -d "$chosen" && ! -L "$chosen" ]] || fail "“$chosen” isn’t connected to this Mac."
+  if [[ -n "$(as_account /usr/bin/sqlite3 -readonly "$host/homebase.db" "SELECT value FROM host_settings WHERE key = 'added_drive'" 2>/dev/null || true)" ]]; then
+    fail "This Uncloud already has another drive."
+  fi
+  root_now="$(as_account /usr/bin/sqlite3 -readonly "$host/homebase.db" "SELECT value FROM host_settings WHERE key = 'root_path'")" ||
+    fail "Uncloud’s settings couldn’t be read, so nothing was changed. Try again in a minute."
+  [[ -n "$root_now" && -d "$root_now" ]] || fail "The drive everyone’s files are on isn’t connected. Connect it, then try again."
+  if [[ "$(disk_of "$root_now")" == "$(disk_of "$chosen")" ]]; then
+    fail "Everyone’s files are on that drive already. Choose a different one."
+  fi
+  # Another volume on the disk macOS is on, such as Recovery, has no room of its own.
+  if [[ "$(disk_of /)" == "$(disk_of "$chosen")" ]]; then
+    fail "That’s part of this Mac’s own drive. Choose a different one."
+  fi
+
+  # From here on, anything that fails is undone.
+  drive_changing=true
+  device="$(stat -f %Sd "$chosen")"
+  volume="$(value "$device" VolumeName)"
+  if [[ "$(value "$device" GlobalPermissionsEnabled)" == false ]]; then drive_volume="$(value "$device" MountPoint)"; fi
+  # In a subshell, which this doesn't stop with unless told to.
+  line="$(target_in "$chosen")" || exit 1
+  if [[ -e "$line" ]]; then
+    is_empty "$line" || fail "There are already files from an Uncloud in “$line”. Rename that folder, then try again."
+    drive_owner="$(stat -f %u:%g "$line")"
+    drive_mode="$(stat -f %Mp%Lp "$line")"
+    while IFS= read -r said; do
+      if [[ "$said" =~ ^\ *([0-9]+):\ (.*)$ ]]; then drive_lists+=("${BASH_REMATCH[1]}$sep${BASH_REMATCH[2]/ inherited / }"); fi
+    done < <(ls -led "$line")
+    drive_target="$line"
+  else
+    mkdir "$line"
+    drive_made=true
+    drive_target="$line"
+  fi
+  protect "$drive_target"
+
+  id="$(uuidgen)"
+  as_account /bin/rm -f "$host/add-drive.answer"
+  printf '%s\n%s\n%s\n' "$id" "$drive_target" "${volume:-$(basename "$chosen")}" | as_account /usr/bin/tee "$host/add-drive.new" >/dev/null
+  # From when it's asked for until it's known how that went, this isn't stopped: Uncloud may be giving
+  # the drive to everybody.
+  trap '' HUP INT TERM
+  as_account /bin/mv "$host/add-drive.new" "$host/add-drive"
+  unanswered=0
+  for ((waited = 0; ; waited++)); do
+    answer="$(as_account /bin/cat "$host/add-drive.answer" 2>/dev/null || true)"
+    if [[ "$(sed -n 1p <<<"$answer")" == "$id" ]]; then break; fi
+    # Taken back only while Uncloud hasn't begun. Once it has, how that goes is waited for: undoing
+    # this under it would take the drive away from everybody it has just been given to.
+    if ((waited >= 60)) && as_account /bin/mv "$host/add-drive" "$host/add-drive.new" 2>/dev/null; then
+      fail "Uncloud didn’t answer, so the drive wasn’t added. Try again in a minute."
+    fi
+    # Done with and nothing said, such as with no room left to say it in. What Uncloud has as its drive says.
+    if as_account /bin/test -e "$host/add-drive" || as_account /bin/test -e "$host/add-drive.working"; then unanswered=0
+    elif ((++unanswered >= 5)); then
+      said="$(as_account /usr/bin/sqlite3 -readonly "$host/homebase.db" "SELECT json_extract(value, '$.Folder') FROM host_settings WHERE key = 'added_drive'" 2>/dev/null || true)"
+      if [[ "$said" == "$drive_target" ]]; then answer="$id"$'\n'added; else answer="$id"$'\n'refused; fi
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$(sed -n 2p <<<"$answer")" != added ]]; then
+    said="$(sed -n 3p <<<"$answer")"
+    fail "${said:-Uncloud couldn’t use that drive.}"
+  fi
+  drive_changing=false
+  as_account /bin/rm -f "$host/add-drive.answer" || true
+}
+
 uninstall() {
   stop_service
   rm -f "$plist" "$rotation"
@@ -907,8 +1033,9 @@ uninstall() {
 case "$verb" in
   install) install ;;
   prepare) prepare ;;
+  add-drive) add_drive ;;
   keep-awake) set_up_already; keep_awake ;;
   let-sleep) let_sleep ;;
   uninstall) uninstall ;;
-  *) fail "Say what to do: install, prepare, keep-awake, let-sleep or uninstall." ;;
+  *) fail "Say what to do: install, prepare, add-drive, keep-awake, let-sleep or uninstall." ;;
 esac

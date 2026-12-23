@@ -562,6 +562,39 @@ process serves everybody and can read every account's folder. Whether the operat
 *people signed in at the host* out of those folders depends on which account that process runs as;
 see [Keeping the host private](#keeping-the-host-private).
 
+### An added drive
+
+A second drive gives everybody one more folder in My files, named after it, and leaves everything else where it is. At
+the Mac, **Add a Drive…** in the menu bar runs `uncloud-host.sh add-drive --folder <drive>`, which makes an `Uncloud`
+folder on it that's only the host's, then leaves a request (`add-drive`) in the preference directory. The server takes
+it up, and says how it went in `add-drive.answer`; if it's refused, or never taken up, the script puts everything back.
+The drive has to be on another disk than everyone's files and than macOS, and there can be one.
+
+| What | Where |
+| --- | --- |
+| What's on it for each account | `<drive>/Uncloud/users/<id>/…`, with a `.homebase/bin/` of its own |
+| What says it's that drive | `<drive>/Uncloud/.homebase/drive-<drive id>` |
+| How it's reached | `users/<id>/<drive name>`, a link to the account's folder on it |
+| Which drive, and what each account's folder is called | `added_drive` in `host_settings`, and `drive_folders`, in the control database |
+
+- **The link is the only one that's followed.** Paths still refuse links at every step; this one is let through because
+  the control database says it's there and where it leads. The folder itself can't be renamed, moved or deleted.
+- **Without its marker the drive isn't there**, whatever is at its place, and nothing is read from or made there. My
+  files shows the folder with "Drive not connected". It's back as soon as the drive is, without a restart.
+- **It isn't synced.** The folder is in each account's `.stignore` before the link is made, so computers never hear of
+  it. Moving something in removes it from them; the web asks first.
+- **Moving between the drives copies.** The copy is made out of sight on the other drive, then what changed meanwhile
+  is copied again, it's written out to the disk, put in place, and only then does the original go. If the original
+  changed at the very last, it stays in Trash. The web sends `background: true` with `POST /api/files/move` and follows it
+  at `GET /api/files/moves`, which says for a few minutes that it's `finished`; `DELETE /api/files/moves/{id}` stops it. A move that's cut off, by Uncloud stopping or the
+  drive going, has changed nothing.
+- **Each drive has its own Trash and its own free space.** The storage limit is about the main drive.
+- **Mail, chat, calendars, notes made in Notes, the camera roll and what's imported** stay on the main drive.
+- **Backups take it too**, see [the host's part](backup.md#the-host). For your own copy, include it beside the host's
+  folder: most tools copy the link and not what it leads to.
+
+There's no way yet to take a drive out again, or put another in its place.
+
 ### Keeping the host private
 
 A host set up with the Mac app runs Uncloud as `_uncloud`, a hidden role account (an ID in

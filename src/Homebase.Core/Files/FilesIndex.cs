@@ -110,6 +110,8 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
         var added = new List<(string Path, long Size, long Changed)>();
         var changed = new List<(long Id, long Size, long Changed)>();
         var there = new HashSet<string>(StringComparer.Ordinal);
+        var drive = DriveFolders.At(library.Root);
+        var away = drive?.Connected == false;
         foreach (var file in library.Files(cancellationToken))
         {
             if (!reader.Reads(file.Path)) continue;
@@ -122,7 +124,9 @@ internal sealed class FilesIndex(LibraryService library, FileReader reader) : ID
         }
         // A drive unplugged partway looks like everything having been deleted.
         library.FullPath("");
-        var gone = known.Values.Where(file => !there.Contains(file.Path)).ToList();
+        away |= drive?.Connected == false;
+        // And what's on the added one hasn't gone because that isn't connected.
+        var gone = known.Values.Where(file => !there.Contains(file.Path) && !(away && drive!.HoldsRelative(file.Path))).ToList();
         if (added.Count + changed.Count + gone.Count == 0) return;
 
         using var transaction = connection.BeginTransaction();

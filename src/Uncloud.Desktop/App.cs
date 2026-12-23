@@ -207,6 +207,8 @@ public sealed class App : Application
                 // changes them, in Settings.
                 menu.Add(Item("Access From Anywhere…", () => Open(new Uri(DesktopController.HostAddress, "/?settings").ToString())));
                 menu.Add(Item("Use Another Folder…", () => ShowSetup(null, SetupStart.UseAnotherFolder)));
+                // The Uncloud that's running has to be one that knows of drives.
+                menu.Add(Item("Add a Drive…", () => ShowSetup(null, _controller.NeedsUpdate ? SetupStart.Update : SetupStart.AddDrive)));
                 // Ticked while it does; either way, changing it asks for an administrator's password.
                 var awake = new NativeMenuItem("Keep This Mac Awake")
                 {

@@ -171,6 +171,13 @@ describe("what needs attention", () => {
     ]);
   });
 
+  it("says when the added drive isn't connected", () => {
+    const added = { name: "Family Drive", path: "/Volumes/Family Drive/Uncloud", connected: false, freeBytes: null, totalBytes: null, usedBytes: null };
+    const storage = { allotment: null, driveFreeBytes: 1, driveTotalBytes: 2, uncloudBytes: 1, freeBytes: 1, totalBytes: 2, capped: false, name: "Built-in drive", added };
+    expect(attentionOf({ ...empty, storage }).map((item) => [item.title, item.section])).toEqual([["“Family Drive” isn’t connected", "storage"]]);
+    expect(attentionOf({ ...empty, storage: { ...storage, added: { ...added, connected: true } } })).toEqual([]);
+  });
+
   it("says Passwords needs Access from anywhere, and a backup, when it has neither", () => {
     const items = attentionOf({
       ...empty,

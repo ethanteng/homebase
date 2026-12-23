@@ -64,8 +64,13 @@ public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
     public var isNew: Bool?
     /// Whether it's the very thing that's shared, rather than something in it.
     public let leaves: Bool?
+    /// Whether the drive that was added to Uncloud is there, when this is the folder it is in My files; nil for anything else.
+    public let driveConnected: Bool?
 
     public var id: String { path }
+
+    /// Whether this is on a drive that isn't there, so there's nothing to open.
+    public var isAway: Bool { driveConnected == false }
 
     /// Whether the person can have it, rather than only look at it.
     public var canDownload: Bool { owner == nil || access == SharedLink.Access.edit.rawValue }
@@ -77,7 +82,7 @@ public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public init(name: String, path: String, isDirectory: Bool, size: Int64?, modifiedAt: Date, favorite: Bool? = nil, preview: String? = nil,
-                owner: NoteOwner? = nil, access: String? = nil, isNew: Bool? = nil, leaves: Bool? = nil) {
+                owner: NoteOwner? = nil, access: String? = nil, isNew: Bool? = nil, leaves: Bool? = nil, driveConnected: Bool? = nil) {
         self.name = name
         self.path = path
         self.isDirectory = isDirectory
@@ -89,6 +94,7 @@ public struct LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
         self.access = access
         self.isNew = isNew
         self.leaves = leaves
+        self.driveConnected = driveConnected
     }
 }
 

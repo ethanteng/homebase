@@ -651,6 +651,8 @@ public sealed class HostInstallTests : IAsyncDisposable
             return Task.CompletedTask;
         }
 
+        public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool inTerminal = false) => Task.CompletedTask;
+
         public Task<string> PrepareAsync(string folder, CancellationToken cancellationToken, bool inTerminal = false)
         {
             LastInTerminal = inTerminal;

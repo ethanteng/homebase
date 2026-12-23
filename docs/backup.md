@@ -348,6 +348,12 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   for a host that has one ([`vault.md`](vault.md)): its database copied the same way, its key and
   its attachments, staged with the host. Not `.homebase/index.db`, `.homebase/files.db` or `.homebase/previews/`, which
   are rebuilt, or `.homebase/uploads/`, or the vault's icon cache.
+- **An added drive** ([`technical.md`](technical.md#an-added-drive)) is in the same backup. A backup made while it's
+  away says so, counts as partial, and is tagged `drive-away`: such backups are thinned by themselves, so however many
+  there are they never push out one that has the drive in it. One where the drive goes partway, back by the end or not, is
+  made again without it, before anything older is thinned. Restoring puts things back on the drive; while it's away they
+  come back to "<drive name> from backup" on the main drive instead. A rebuild doesn't need the drive: what was on it becomes an ordinary folder of the same name on the
+  new computer's own, which needs room for it, and syncs from then on like any other.
 - **Pruning, lightly and seldom.** Under object lock every object a prune rewrites leaves its old
   copy behind, locked and billed. restic's default of tolerating 5% unused space keeps rewrites
   rare. Forcing them (`--max-unused 0`) turned 181 MB of a 235 MB backup into old versions.

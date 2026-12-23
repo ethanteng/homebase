@@ -55,6 +55,16 @@ struct DecodingTests {
         #expect(listing.entries[1].fileExtension == "txt")
     }
 
+    @Test func readsWhetherTheAddedDriveIsThereFromItsFolderAlone() throws {
+        let row = { (more: String) in
+            try JSONDecoder.uncloud().decode(LibraryEntry.self, from: Data(#"{"name":"Family Drive","path":"Family Drive","isDirectory":true,"size":null,"modifiedAt":"2026-12-22T10:00:00+00:00"\#(more)}"#.utf8))
+        }
+        #expect(try row(#","driveConnected":true"#).driveConnected == true)
+        #expect(try !row(#","driveConnected":true"#).isAway)
+        #expect(try row(#","driveConnected":false"#).isAway)
+        #expect(try row("").driveConnected == nil && !row("").isAway)
+    }
+
     @Test func readsASessionWithNobodySignedIn() throws {
         let json = #"{"setupNeeded":false,"hostConfigured":true,"user":null}"#
         let state = try JSONDecoder.uncloud().decode(SessionState.self, from: Data(json.utf8))

@@ -52,7 +52,10 @@ public sealed record BackupStatus
 }
 
 /// <summary>One snapshot in the backup.</summary>
-public sealed record BackupSnapshot(string Id, DateTimeOffset Time, IReadOnlyList<string> Paths);
+public sealed record BackupSnapshot(string Id, DateTimeOffset Time, IReadOnlyList<string> Paths, IReadOnlyList<string>? Tags = null)
+{
+    internal bool Has(string tag) => Tags?.Contains(tag) == true;
+}
 
 /// <summary>How much is kept, how often it's tidied, and how long each step may take.</summary>
 public sealed record BackupPolicy
@@ -66,6 +69,8 @@ public sealed record BackupPolicy
     /// (5%) is left alone rather than forcing rewrites.
     /// </summary>
     public TimeSpan PruneEvery { get; init; } = TimeSpan.FromDays(7);
+    /// <summary>How often the added drive is looked for while it's being backed up. One that's pulled out and put back is away for longer.</summary>
+    public TimeSpan DriveLooks { get; init; } = TimeSpan.FromMilliseconds(500);
     /// <summary>Opening the repository, unlocking it, making it. Short, so a store that keeps restic retrying is noticed.</summary>
     public TimeSpan OpenLimit { get; init; } = TimeSpan.FromMinutes(2);
     /// <summary>A first backup of a big library over a slow connection takes hours; restic carries on from where a stopped one got to.</summary>
@@ -268,7 +273,8 @@ public sealed partial class BackupService
             .Select(snapshot => new BackupSnapshot(
                 snapshot.GetProperty("id").GetString()!,
                 snapshot.GetProperty("time").GetDateTimeOffset(),
-                snapshot.GetProperty("paths").EnumerateArray().Select(path => path.GetString()!).ToArray()))
+                snapshot.GetProperty("paths").EnumerateArray().Select(path => path.GetString()!).ToArray(),
+                snapshot.TryGetProperty("tags", out var tags) ? tags.EnumerateArray().Select(tag => tag.GetString()!).ToArray() : null))
             .OrderBy(snapshot => snapshot.Time)
             .ToArray();
     }
@@ -384,8 +390,8 @@ public sealed partial class BackupService
                 RememberRepository(restic.Repository);
                 return WithoutCompleteIn(status, Fingerprint(restic.Repository)!) with { LastOutcome = BackupOutcome.Failed, Message = Missing };
             }
-            var made = await restic.RunAsync(["init"], _policy.OpenLimit, cancellationToken);
-            if (!made.Succeeded) return Failure(status, made, "make the backup", _policy.OpenLimit);
+            var begun = await restic.RunAsync(["init"], _policy.OpenLimit, cancellationToken);
+            if (!begun.Succeeded) return Failure(status, begun, "make the backup", _policy.OpenLimit);
             _logger.LogInformation("Made a new backup repository at {Repository}", restic.Repository);
         }
         else if (!opened.Succeeded)
@@ -394,6 +400,49 @@ public sealed partial class BackupService
         }
         RememberRepository(restic.Repository);
 
+        // The added drive, which nobody may be able to read tonight. What's on it is then left out, and said to be, rather
+        // than an empty place where it was being backed up as if everything had been deleted.
+        if (Drive?.Current is not { } drive) return await TidiedAsync(await BackUpAsync(restic, root, status, null, withDrive: false, cancellationToken));
+        if (!drive.Connected) return await TidiedAsync(await BackUpAsync(restic, root, status, drive, withDrive: false, cancellationToken));
+        BackupStatus made;
+        bool stayed;
+        await using (var watch = new DriveWatch(drive, _policy.DriveLooks))
+        {
+            made = await BackUpAsync(restic, root, status, drive, withDrive: true, cancellationToken);
+            stayed = await watch.StayedAsync();
+        }
+        if (stayed || !Made(made)) return await TidiedAsync(made);
+        // It went while it was being read, so the backup has some of what's on it and not the rest. That isn't one to keep.
+        _logger.LogWarning("The added drive went away during the backup, so it's made again without it");
+        if (made.Snapshot is { } broken)
+        {
+            await _maintenance.WaitAsync(cancellationToken);
+            try
+            {
+                var forgotten = await restic.RunAsync(["forget", broken], _policy.ForgetLimit, cancellationToken);
+                if (!forgotten.Succeeded) return Failure(status, forgotten, "take back a backup the drive went away from", _policy.ForgetLimit);
+            }
+            finally { _maintenance.Release(); }
+        }
+        return await TidiedAsync(await BackUpAsync(restic, root, status, drive, withDrive: false, cancellationToken));
+
+        // Only once it's known that the backup is one to keep: until then it would count as the day's, and a good one from
+        // earlier that day would be forgotten for it.
+        async Task<BackupStatus> TidiedAsync(BackupStatus backedUp)
+        {
+            if (!Made(backedUp)) return backedUp;
+            await _maintenance.WaitAsync(cancellationToken);
+            try { return await TidyAsync(restic, backedUp, backedUp.LastSucceeded!.Value, cancellationToken); }
+            finally { _maintenance.Release(); }
+        }
+    }
+
+    private static bool Made(BackupStatus status) => status.LastOutcome is BackupOutcome.Succeeded or BackupOutcome.Partial;
+
+    /// <summary>Makes one backup, and leaves older ones as they are.</summary>
+    private async Task<BackupStatus> BackUpAsync(
+        Restic restic, string root, BackupStatus status, DriveRecord? drive, bool withDrive, CancellationToken cancellationToken)
+    {
         var host = StageHost();
         var now = _time.GetUtcNow();
         List<string> arguments =
@@ -410,6 +459,8 @@ public sealed partial class BackupService
             "--exclude", $"**/.homebase/{ExportSource.UnpackedDirectory}",
             // What's being restored from a backup into somebody's folder, on its way into place.
             "--exclude", "**/.homebase/restoring",
+            // A copy on its way to the other drive, whose original is still where it was.
+            "--exclude", "**/.homebase/move.*.tmp",
             // The mail index is rebuilt from the messages beside it (docs/mail.md); a message still arriving is
             // downloaded again.
             "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}", "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}-*",
@@ -435,9 +486,25 @@ public sealed partial class BackupService
         }
         var users = Path.Combine(root, UserPaths.UsersDirectory);
         var calendarsMissed = StageCalendars(users, host);
-        if (Directory.Exists(users)) arguments.Add(users);
-        if (hasChat) arguments.Add(chat);
-        arguments.Add(host);
+        List<string> places = [];
+        var hasUsers = Directory.Exists(users);
+        if (hasUsers) places.Add(users);
+        else arguments.AddRange(["--tag", FilesAwayTag]);
+        if (hasChat) places.Add(chat);
+        places.Add(host);
+        if (drive is not null)
+        {
+            var names = Drive!.Names();
+            StageDrive(drive, names, host);
+            // What leads there isn't what's there, which is backed up from where it is and comes back as a folder.
+            foreach (var (person, name) in names)
+                if (Path.Combine(users, person, name) is var link && new FileInfo(link).LinkTarget is not null)
+                    arguments.AddRange(["--exclude", Pattern(link)]);
+            if (withDrive && hasUsers) places.Add(drive.Users);
+            else arguments.AddRange(["--tag", DriveAwayTag]);
+            if (await ParentAsync(restic, places, cancellationToken) is { } parent) arguments.AddRange(["--parent", parent]);
+        }
+        arguments.AddRange(places);
         var backup = await restic.RunAsync(arguments, _policy.BackupLimit, cancellationToken);
         // restic's 3 means it made a snapshot but couldn't read everything.
         if (!backup.Succeeded && backup.ExitCode != 3) return Failure(status, backup, "back up", _policy.BackupLimit);
@@ -445,15 +512,19 @@ public sealed partial class BackupService
         var summary = Summary(backup);
         var unread = backup.Output.Count(line => line.Contains("\"message_type\":\"error\"", StringComparison.Ordinal));
         var missed = unread + calendarsMissed;
-        var partial = backup.ExitCode == 3 || calendarsMissed > 0;
+        var unreadable = backup.ExitCode == 3 || calendarsMissed > 0;
+        var away = drive is not null && !withDrive;
+        var partial = unreadable || away;
         status = status with
         {
             LastOutcome = partial ? BackupOutcome.Partial : BackupOutcome.Succeeded,
             LastComplete = partial ? status.LastComplete : now,
             CompleteIn = partial ? status.CompleteIn : Fingerprint(restic.Repository),
-            Message = partial
-                ? $"Backed up, but {missed} {(missed == 1 ? "file" : "files")} couldn't be read and aren't in it. Uncloud's log says which."
-                : null,
+            Message = Join(
+                away ? $"“{drive!.Name}” wasn’t connected, so what’s on it isn’t in this backup. Backups made of it before are kept." : null,
+                unreadable
+                    ? $"Backed up, but {missed} {(missed == 1 ? "file" : "files")} couldn't be read and aren't in it. Uncloud's log says which."
+                    : null),
             LastSucceeded = now,
             Snapshot = Text(summary, "snapshot_id"),
             FilesNew = Number(summary, "files_new"),
@@ -465,10 +536,7 @@ public sealed partial class BackupService
         if (unread > 0)
             foreach (var line in backup.Output.Where(line => line.Contains("\"message_type\":\"error\"", StringComparison.Ordinal)))
                 _logger.LogWarning("restic couldn't read: {Line}", line);
-
-        await _maintenance.WaitAsync(cancellationToken);
-        try { return await TidyAsync(restic, status, now, cancellationToken); }
-        finally { _maintenance.Release(); }
+        return status;
     }
 
     /// <summary>
@@ -481,8 +549,12 @@ public sealed partial class BackupService
         [
             "forget", "--host", HostName, "--tag", Tag,
             "--keep-daily", $"{_policy.KeepDaily}", "--keep-weekly", $"{_policy.KeepWeekly}",
-            "--keep-monthly", $"{_policy.KeepMonthly}"
+            "--keep-monthly", $"{_policy.KeepMonthly}",
+            // restic counts backups of different places apart, which would leave the last from before a drive was added kept
+            // for good. With a drive, the whole ones are counted together, and the ones it was away from apart from those.
+            .. Drive?.Current is null ? Array.Empty<string>() : ["--group-by", "host,tags"]
         ], _policy.ForgetLimit, cancellationToken);
+        if (forget.Succeeded && Drive?.Current is not null && await ForgetPartialAsync(restic, now, cancellationToken) is { } partial) forget = partial;
         if (!forget.Succeeded)
             return status with { Message = Join(status.Message, $"Older backups weren't tidied away: {Explain(forget, "tidy older backups", _policy.ForgetLimit)}") };
 
@@ -689,7 +761,7 @@ public sealed partial class BackupService
     private static string Describe(TimeSpan limit) =>
         limit.TotalHours >= 1 ? $"{limit.TotalHours:0.#} hours" : limit.TotalMinutes >= 1 ? $"{limit.TotalMinutes:0.#} minutes" : $"{limit.TotalSeconds:0.#} seconds";
 
-    private static string? Join(string? first, string second) => first is null ? second : $"{first} {second}";
+    private static string? Join(string? first, string? second) => first is null ? second : second is null ? first : $"{first} {second}";
 
     private static JsonElement? Summary(ResticResult result)
     {

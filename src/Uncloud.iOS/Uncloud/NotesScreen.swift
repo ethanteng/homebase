@@ -312,6 +312,8 @@ extension Note {
 extension ShapeStyle where Self == Color {
     /// The colour of a star.
     static var favorite: Color { Color(red: 0.91, green: 0.66, blue: 0) }
+    /// Something that's wrong, said in words small enough that orange itself would be hard to read on white.
+    static var warning: Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemOrange : UIColor(red: 0.54, green: 0.29, blue: 0, alpha: 1) }) }
 }
 
 private struct NoteRow: View {

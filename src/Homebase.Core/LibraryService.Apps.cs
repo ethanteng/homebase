@@ -28,11 +28,11 @@ public sealed partial class LibraryService
     /// <param name="keep">Whether the version before is kept, given what the page is. It isn't when that's already been done.</param>
     internal async Task<WrittenPage> WriteBodyAsync(
         string path, Func<string, string> write, Func<string, Func<string, string?>, bool> keep, CancellationToken cancellationToken) =>
-        await WriteVersionAsync(path, (page, bin) =>
+        await WriteVersionAsync(path, page =>
         {
             if (NoteMarkdown.Body(page.Html) is not { } body)
                 throw new LibraryException("Only notes made or changed in Uncloud can be changed.", "forbidden");
-            return (TaskLines.Settle(write(body), today: null), null, keep(page.Html, kept => KeptPage(bin, kept)));
+            return (TaskLines.Settle(write(body), today: null), null, keep(page.Html, KeptPage));
         }, cancellationToken);
 
     /// <summary>
@@ -42,11 +42,11 @@ public sealed partial class LibraryService
     /// <param name="kept">The version's name in the bin.</param>
     /// <param name="left">What the page says if nobody has changed it since (<see cref="Says"/>).</param>
     internal async Task<WrittenPage> SwapVersionAsync(string path, string kept, string left, CancellationToken cancellationToken) =>
-        await WriteVersionAsync(path, (page, bin) =>
+        await WriteVersionAsync(path, page =>
         {
             if (Says(page.Html) != left)
                 throw new LibraryException("This note has been changed since, so that can’t be undone here. How it was before is in Trash.", "stale");
-            var (_, record, item) = Chosen(bin, [kept])[0];
+            var (_, _, record, item) = Chosen([kept])[0];
             var before = PageSource.Read(File.ReadAllBytes(item)).Html;
             // It may have had another name, and then so did the folder its pictures are in.
             var (was, now) = (Path.GetFileNameWithoutExtension(record.Path), Path.GetFileNameWithoutExtension(path));
@@ -90,9 +90,9 @@ public sealed partial class LibraryService
     internal bool HasRoomFor(long bytes) => Space(root) is not { } report || report.FreeBytes > bytes + (1L << 30);
 
     /// <summary>A page that's in the bin, while the edits lock is held, or null when it isn't available.</summary>
-    private static string? KeptPage(string bin, string kept)
+    private string? KeptPage(string kept)
     {
-        try { return PageSource.Read(File.ReadAllBytes(Chosen(bin, [kept])[0].Item)).Html; }
+        try { return PageSource.Read(File.ReadAllBytes(Chosen([kept])[0].Item)).Html; }
         catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException) { return null; }
     }
 
@@ -105,28 +105,28 @@ public sealed partial class LibraryService
 
     /// <param name="write">The page's new body, what in the bin to let go of now that it's back, and whether to keep the version there is.</param>
     private async Task<WrittenPage> WriteVersionAsync(
-        string path, Func<PageRead, string, (string Body, string? Used, bool Keep)> write, CancellationToken cancellationToken)
+        string path, Func<PageRead, (string Body, string? Used, bool Keep)> write, CancellationToken cancellationToken)
     {
         await _edits.WaitAsync(cancellationToken);
         string? temporary = null;
         try
         {
-            temporary = Temporary();
             var fullPath = PathPolicy.Resolve(root, path);
+            temporary = Temporary(fullPath, "page");
             for (var attempt = 1; ; attempt++)
             {
                 if (!File.Exists(fullPath)) throw new LibraryException("This note is no longer here.", "not_found");
                 var item = new Item(Relative(fullPath), fullPath, IsDirectory: false);
                 AwayFromImport([item], null, "changed");
                 var before = PageSource.Read(await ReadPage(fullPath, cancellationToken));
-                var bin = BinFolder();
+                var bin = BinFolder(DriveOf(fullPath));
                 Purge(bin);
-                var (body, used, keep) = write(before, bin);
+                var (body, used, keep) = write(before);
                 if (body == NoteMarkdown.Body(before.Html)) return new WrittenPage(before.Html, null);
 
                 var page = PageDocument.Write(body, before.Html, item.Name, Clock.GetUtcNow());
                 var bytes = Openable(page);
-                NeedRoomFor(bytes.LongLength + (keep ? new FileInfo(fullPath).Length : 0), "delete something you don’t need");
+                NeedRoomFor(bytes.LongLength + (keep ? new FileInfo(fullPath).Length : 0), "delete something you don’t need", fullPath);
                 var trail = Trail(item.Relative, before.Tag);
                 string? kept = null;
                 if (await ReplaceAsync(temporary, fullPath, bytes, before.Tag, () =>
@@ -135,7 +135,7 @@ public sealed partial class LibraryService
                     }, cancellationToken))
                 {
                     trail.Saved(PageSource.Tag(bytes), null, 0, "", Clock.GetUtcNow(), kept: true);
-                    if (used is not null) Discard(bin, used);
+                    if (used is not null) foreach (var one in Chosen([used])) Discard(one.Bin, one.Id);
                     return new WrittenPage(page, kept);
                 }
                 // Changed while it was being written, by a computer it syncs with: worked out again from that.

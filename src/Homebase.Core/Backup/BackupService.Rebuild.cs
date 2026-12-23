@@ -143,23 +143,26 @@ public sealed partial class BackupService
         BackupSnapshot chosen;
         string host, target;
         string? users, chat;
+        DriveToRebuild? drive;
+        string? driveTarget = null;
         // Held from choosing the backup until it's restored, as a restore is: tidying the backup
         // meanwhile could take away what's being read.
         await _maintenance.WaitAsync(cancellationToken);
         try
         {
-            var ours = (await SnapshotsAsync(restic, cancellationToken))
+            var all = await SnapshotsAsync(restic, cancellationToken);
+            var ours = all
                 .Where(known => known.Id == snapshot || (snapshot.Length >= 8 && known.Id.StartsWith(snapshot, StringComparison.Ordinal)))
                 .ToList();
             if (ours.Count != 1) throw new LibraryException("That isn’t one of this Uncloud’s backups.", "not_found");
             chosen = ours[0];
             // Where the host's own things were staged when this backup was made (StageHost).
-            host = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path =>
-                    Path.GetFileName(path) == "host" && Path.GetFileName(Path.GetDirectoryName(path)) == "backup")
+            host = HostIn(chosen)
                 ?? throw new LibraryException(
                     "This backup is from before Uncloud included accounts in its backups, so it can’t rebuild this Uncloud. "
                     + "Restore what you need from Backups instead.", "not_found");
-            users = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path => Path.GetFileName(path) == UserPaths.UsersDirectory);
+            drive = await DriveToRebuildAsync(restic, ours: all, chosen, cancellationToken);
+            users = MainUsersIn(chosen, drive?.Drive);
             chat = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path => Path.GetFileName(path) == Chat.ChatStore.DirectoryName);
 
             var measured = await restic.RunAsync(["--no-lock", "stats", "--json", "--mode", "restore-size", chosen.Id], _policy.ForgetLimit, cancellationToken);
@@ -167,20 +170,22 @@ public sealed partial class BackupService
             // What came back from another backup is no use to this one; what came back from this one, on
             // a go that didn't finish, is where this one carries on from.
             target = Path.Combine(staging, chosen.Id);
+            // What was on the drive is in the same backup, unless it was away that night.
+            var elsewhere = drive is not null && drive.Snapshot.Id != chosen.Id ? drive : null;
+            driveTarget = drive is null ? null : Path.Combine(staging, drive.Snapshot.Id);
             if (Directory.Exists(staging))
-                foreach (var other in Directory.EnumerateFileSystemEntries(staging).Where(entry => entry != target).ToList())
+                foreach (var other in Directory.EnumerateFileSystemEntries(staging).Where(entry => entry != target && entry != driveTarget).ToList())
                 {
                     if (Directory.Exists(other)) Clear(other);
                     else File.Delete(other);
                 }
             using (var stats = JsonDocument.Parse(string.Join('\n', measured.Output)))
             {
-                var bytes = stats.RootElement.GetProperty("total_size").GetInt64();
-                var files = stats.RootElement.GetProperty("total_file_count").GetInt64();
+                var bytes = stats.RootElement.GetProperty("total_size").GetInt64() + (elsewhere?.Bytes ?? 0);
+                var files = stats.RootElement.GetProperty("total_file_count").GetInt64() + (elsewhere?.Files ?? 0);
                 Report(rebuild => rebuild with { Snapshot = chosen.Id, SnapshotTime = chosen.Time, Files = files, Bytes = bytes });
-                var back = Directory.Exists(target)
-                    ? new DirectoryInfo(target).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).Sum(file => file.Length)
-                    : 0;
+                var back = new[] { target, driveTarget }.Distinct().Where(Directory.Exists).Sum(folder => new DirectoryInfo(folder!)
+                    .EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).Sum(file => file.Length));
                 var free = Storage.For(root)?.FreeBytes;
                 if (!Storage.Fits(Math.Max(0, bytes - back), free))
                     throw new LibraryException(
@@ -189,7 +194,7 @@ public sealed partial class BackupService
                         "insufficient_storage");
             }
 
-            foreach (var folder in new[] { staging, target })
+            foreach (var folder in elsewhere is null ? [staging, target] : new[] { staging, target, driveTarget! })
             {
                 Directory.CreateDirectory(folder);
                 if (!OperatingSystem.IsWindows())
@@ -198,8 +203,17 @@ public sealed partial class BackupService
             // A file already back as it is in the backup, by its size and time, isn't fetched again.
             var restored = await restic.RunAsync(
                 ["--no-lock", "restore", "--json", "--overwrite", "if-changed", chosen.Id, "--target", target],
-                _policy.RebuildLimit, cancellationToken, Progress);
+                _policy.RebuildLimit, cancellationToken, line => Progress(line));
             if (!restored.Succeeded) throw Unreadable(restored, "restore from the backup", _policy.RebuildLimit);
+            if (elsewhere is not null)
+            {
+                var (files, bytes) = (LastRebuild.FilesRestored ?? 0, LastRebuild.BytesRestored ?? 0);
+                restored = await restic.RunAsync(
+                    ["--no-lock", "restore", "--json", "--overwrite", "if-changed", elsewhere.Snapshot.Id, "--target", driveTarget!,
+                        "--include", Pattern(elsewhere.Drive.Users)],
+                    _policy.RebuildLimit, cancellationToken, line => Progress(line, files, bytes));
+                if (!restored.Succeeded) throw Unreadable(restored, "restore from the backup", _policy.RebuildLimit);
+            }
         }
         finally
         {
@@ -237,10 +251,12 @@ public sealed partial class BackupService
             // each is paired again with this one. Codes made there for pairing go with them.
             // Apps that read mail are connected again too: each has had a new key since the backup, and one somebody took
             // off after it must not come back (docs/connected-apps.md, Keys).
-            command.CommandText = "DELETE FROM sync_folders; DELETE FROM sync_devices; DELETE FROM pairing_codes; DELETE FROM connected_apps;";
+            command.CommandText = "DELETE FROM sync_folders; DELETE FROM sync_devices; DELETE FROM pairing_codes; DELETE FROM connected_apps; DELETE FROM drive_folders;";
             command.ExecuteNonQuery();
         }
         rebuilt.SetSetting(HostService.RootKey, root);
+        // The lost host's other drive isn't this one's. What was on it is among everybody's files here.
+        rebuilt.RemoveSetting(AddedDrive.SettingKey);
         rebuilt.SetSetting(HostRebuild.RebuiltKey, JsonSerializer.Serialize(new HostRebuild.Rebuilt(_time.GetUtcNow(), chosen.Time, chosen.Id)));
 
         var restoredUsers = users is null ? null : Restored(target, users);
@@ -264,6 +280,7 @@ public sealed partial class BackupService
             }
         }
         restoredUsers = PutBackCalendars(Path.Combine(stagedHost, CalendarsFolder), restoredUsers, target);
+        if (drive is not null) restoredUsers = PutBackDrive(drive.Drive, Restored(driveTarget!, drive.Drive.Users), restoredUsers, target);
         HostRebuild.MarkReady(_configDirectory, new PendingRebuild(
             root, restoredUsers is not null && Directory.Exists(restoredUsers) ? restoredUsers : null, staging,
             HostRebuild.AsideStamp(_configDirectory, root, _time.GetUtcNow()), "ready",
@@ -297,7 +314,7 @@ public sealed partial class BackupService
     }
 
     /// <summary>How far restic has got restoring, as it says.</summary>
-    private void Progress(string line)
+    private void Progress(string line, long files = 0, long bytes = 0)
     {
         try
         {
@@ -306,8 +323,8 @@ public sealed partial class BackupService
             long? Number(string name) => root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : null;
             Report(rebuild => rebuild with
             {
-                FilesRestored = Number("files_restored") ?? rebuild.FilesRestored,
-                BytesRestored = Number("bytes_restored") ?? rebuild.BytesRestored
+                FilesRestored = files + Number("files_restored") ?? rebuild.FilesRestored,
+                BytesRestored = bytes + Number("bytes_restored") ?? rebuild.BytesRestored
             });
         }
         catch (JsonException)

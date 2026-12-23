@@ -1,8 +1,16 @@
 namespace Homebase.Core;
 
 public sealed record LibraryState(string? RootPath, string? Name);
-public sealed record LibraryEntry(string Name, string Path, bool IsDirectory, long? Size, DateTimeOffset ModifiedAt);
-public sealed record DirectoryListing(string Path, IReadOnlyList<LibraryEntry> Entries, int SkippedCount, DateTimeOffset IndexedAt);
+public sealed record LibraryEntry(string Name, string Path, bool IsDirectory, long? Size, DateTimeOffset ModifiedAt)
+{
+    /// <summary>When this is the person's folder on the added drive: whether that drive is connected. Null for anything else.</summary>
+    public bool? DriveConnected { get; init; }
+}
+public sealed record DirectoryListing(string Path, IReadOnlyList<LibraryEntry> Entries, int SkippedCount, DateTimeOffset IndexedAt)
+{
+    /// <summary>What the added drive's folder is called at the top of these files, when there is one.</summary>
+    public string? Drive { get; init; }
+}
 /// <summary>What a search of a folder and the folders under it found.</summary>
 /// <param name="Path">The folder searched.</param>
 /// <param name="Complete">False when there was more than <see cref="LibraryService.SearchLimit"/> to show, and the rest were left out.</param>

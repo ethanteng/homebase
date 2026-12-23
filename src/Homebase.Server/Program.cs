@@ -122,6 +122,7 @@ builder.Services.AddSingleton<FileFavorites>();
 builder.Services.AddSingleton<FileShares>();
 builder.Services.AddSingleton<FileFollowers>();
 builder.Services.AddSingleton<PeopleFiles>();
+builder.Services.AddSingleton<FileMoves>();
 builder.Services.AddSingleton<ConnectorStore>();
 // Mail (docs/mail.md): each person's own mail accounts. Mail servers this computer runs itself are refused unless
 // their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
@@ -249,6 +250,8 @@ builder.Services.AddSingleton(provider => new HostService(
 {
     OwnAccount = OwnAccount(provider)
 });
+// A second drive, with a folder on it for everybody (docs/technical.md, An added drive).
+builder.Services.AddSingleton<AddedDrive>();
 builder.Services.AddSingleton<MetadataIndex>();
 builder.Services.AddSingleton<ImportLog>();
 builder.Services.AddSingleton<IFolderPicker>(provider => new NativeFolderPicker(onScreen: !OwnAccount(provider)));
@@ -328,10 +331,14 @@ builder.Services.AddSingleton(provider =>
         Restic.Binary(configuration["Homebase:Backup:Restic"], AppContext.BaseDirectory),
         new BackupPolicy(), provider.GetRequiredService<ILogger<BackupService>>())
     {
-        ChatDeletions = provider.GetRequiredService<Homebase.Core.Chat.ChatDeletions>()
+        ChatDeletions = provider.GetRequiredService<Homebase.Core.Chat.ChatDeletions>(),
+        Drive = provider.GetRequiredService<AddedDrive>()
     };
 });
 builder.Services.AddHostedService<BackupHost>();
+builder.Services.AddHostedService(provider => new DriveRequests(
+    provider.GetRequiredService<AddedDrive>(), provider.GetRequiredService<BackupService>(),
+    ConfigDirectory(provider, defaultConfig), provider.GetRequiredService<ILogger<DriveRequests>>()));
 builder.Services.AddSingleton<SyncOwnership>();
 builder.Services.AddSingleton<SyncService>();
 builder.Services.AddSingleton<PairingCodes>();
@@ -351,6 +358,8 @@ try
         app.Services.GetRequiredService<SecretProtector>().Reread();
 }
 catch { StopTunnel(); throw; }
+// Whose folder on the added drive is whose, before anything looks in anybody's files or syncs them.
+app.Services.GetRequiredService<AddedDrive>().OpenAll();
 // Run by the menu-bar app, which holds the other end of standard input and never writes to it.
 // When the app goes — quit, crash, force-quit — that end closes, and this stops with it instead of
 // holding the port against the next copy of the app, which would then fail to start beside it.
@@ -911,6 +920,7 @@ app.MapGet("/api/library", (CurrentUser user, UserWorkspaces workspaces, HostSer
 
 app.MapGet("/api/storage", (CurrentUser user, UserWorkspaces workspaces, HostService host, UsageService usage, StorageAllotment allotment) =>
 {
+    var root = workspaces.For(user.Account).Root;
     // Free space is the volume's, or the share of it an administrator has allotted Uncloud, and
     // either way it is shared — that is the arrangement. What is this account's alone is how much
     // of it they are using.
@@ -919,12 +929,26 @@ app.MapGet("/api/storage", (CurrentUser user, UserWorkspaces workspaces, HostSer
     {
         freeBytes = report?.FreeBytes,
         totalBytes = report?.TotalBytes,
-        usedBytes = usage.UsedBytes(workspaces.For(user.Account).Root),
+        usedBytes = usage.UsedBytes(root),
         // Whether the allotment, rather than the drive, is what is running out: what an
         // administrator does about it differs.
-        capped = report?.Capped ?? false
+        capped = report?.Capped ?? false,
+        // The added drive, by what its folder is called in this person's files. Its room is its own.
+        drive = DriveFolders.At(root) is { } drive ? OnDrive(drive, usage) : null,
+        // Which drive the rest is about, once there's another to tell it from.
+        name = DriveFolders.At(root) is null ? null : Storage.NameOf(root)
     });
 });
+
+static object OnDrive(DriveFolder drive, UsageService usage)
+{
+    var room = drive.Connected ? Storage.For(drive.Target) : null;
+    return new
+    {
+        drive.Name, connected = room is not null, freeBytes = room?.FreeBytes, totalBytes = room?.TotalBytes,
+        usedBytes = room is null ? (long?)null : usage.UsedBytes(drive.Target)
+    };
+}
 
 // My files, and what people here share with each other from it (docs/technical.md, Sharing with people here). Everything here
 // works from the session's account: what's somebody else's is reached only by an address PersonFiles gave, which any of these
@@ -945,7 +969,7 @@ static object Listed(PersonFile file)
         : new
         {
             entry.Name, entry.Path, entry.IsDirectory, entry.Size, entry.ModifiedAt, preview, favorite = file.Favorite,
-            people = file.With.Count > 0 ? file.With : null
+            people = file.With.Count > 0 ? file.With : null, entry.DriveConnected
         };
 }
 
@@ -962,6 +986,8 @@ app.MapGet("/api/files", async (string? path, CurrentUser user, PeopleFiles peop
         access = place.IsOwn ? null : ShareAccessNames.Name(place.Access),
         // Whether what it's in has been shared since they last looked, which they're doing now.
         isNew = place.Share is { Seen: false },
+        // What the added drive's folder is called, wherever in their files this is.
+        drive = place.IsOwn ? listing.Drive : null,
         entries = files.Select(Listed),
         listing.SkippedCount,
         listing.IndexedAt
@@ -977,8 +1003,12 @@ app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, Peop
 
 // Your favorites, wherever each is: in My files, and, for an app that says it knows what they are, in what's shared with you.
 // One with nothing there any more, taken away from a computer that syncs it, say, is left out, and is one again if it comes back.
-app.MapGet("/api/files/favorites", async (bool? people, CurrentUser user, PeopleFiles everybody, CancellationToken cancellationToken) =>
-    Results.Ok(new { entries = (await everybody.For(user.Account).FavoritesAsync(people == true, cancellationToken)).Select(Listed) }));
+app.MapGet("/api/files/favorites", async (bool? people, CurrentUser user, PeopleFiles everybody, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+    Results.Ok(new
+    {
+        entries = (await everybody.For(user.Account).FavoritesAsync(people == true, cancellationToken)).Select(Listed),
+        drive = DriveFolders.At(workspaces.For(user.Account).Root)?.Name
+    }));
 
 app.MapPost("/api/files/favorite", async (string? path, FavoriteFile request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
 {
@@ -1167,8 +1197,22 @@ app.MapPost("/api/files/page/copy", async (string path, SavePage request, Curren
 app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
     Results.Ok(new { items = await people.For(user.Account).CopyAsync(request.Paths, request.Destination, cancellationToken) }));
 
-app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
-    Results.Ok(new { items = await people.For(user.Account).MoveAsync(request.Paths, request.Destination, cancellationToken) }));
+app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, PeopleFiles people, FileMoves moves, CancellationToken cancellationToken) =>
+{
+    var person = people.For(user.Account);
+    // To another drive it's copied, which can take hours: whoever knows how to follow that is told it's begun instead.
+    return request is { Background: true, Paths: { } paths } && person.Crosses(paths, request.Destination)
+        ? Results.Ok(new { items = Array.Empty<EditedEntry>(), moving = moves.Start(user.Account, paths, request.Destination) })
+        : Results.Ok(new { items = await person.MoveAsync(request.Paths, request.Destination, cancellationToken) });
+});
+
+// What's moving to another drive, and how far it's got, for as long as it takes. Stopping one leaves it where it was.
+app.MapGet("/api/files/moves", (CurrentUser user, FileMoves moves) => Results.Ok(new { moves = moves.List(user.Id) }));
+app.MapDelete("/api/files/moves/{id}", async (string id, CurrentUser user, FileMoves moves) =>
+{
+    await moves.StopAsync(user.Id, id);
+    return Results.Ok(new { moves = moves.List(user.Id) });
+});
 
 app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, PeopleFiles people, CancellationToken cancellationToken) =>
     Results.Ok(await people.For(user.Account).RenameAsync(request.Path, request.Name, cancellationToken)));
@@ -1731,18 +1775,27 @@ app.MapPost("/api/backups/{id}/restore", async (string id, RestoreFromBackup req
 {
     var workspace = workspaces.For(user.Account);
     var library = workspace.Library;
-    var arriving = library.RestoreFolder();
+    // Each arrives on the drive it goes back to, and nothing is put in place until all of it is here.
+    var arriving = new List<string>();
     try
     {
-        var restored = await backups.RestoreForAsync(id, user.Id, request.Paths, arriving, library.NeedRoomForRestore, cancellationToken);
+        var restored = new List<RestoredItem>();
+        foreach (var there in (request.Paths ?? []).GroupBy(library.RestoresOnDrive).DefaultIfEmpty())
+        {
+            var on = there is { Key: true } ? there.First() : "";
+            arriving.Add(library.RestoreFolder(on));
+            restored.AddRange(await backups.RestoreForAsync(
+                id, user.Id, there?.ToArray(), arriving[^1], bytes => library.NeedRoomForRestore(bytes, on), cancellationToken));
+        }
         return Results.Ok(new { items = await library.PutBackFromBackupAsync(restored, cancellationToken) });
     }
     finally
     {
+        foreach (var folder in arriving)
         // Best effort. Once the restore has finished, a failure here must not replace that
         // success: the person would try again and get a second copy. If the restore failed,
         // this still leaves that failure as the answer.
-        try { LibraryService.ForgetRestoreFolder(arriving); }
+        try { LibraryService.ForgetRestoreFolder(folder); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
         {
             app.Logger.LogWarning(error, "Couldn’t remove the folder a restore arrived in");
@@ -1758,18 +1811,39 @@ app.MapPost("/api/backups/{id}/restore-all", async (string id, RestoreAllFromBac
 {
     var workspace = workspaces.For(user.Account);
     var library = workspace.Library;
-    var arriving = library.RestoreFolder();
+    var arriving = new List<string>();
     try
     {
-        RestoreAllPlan? plan = null;
-        var restored = await backups.RestoreAllForAsync(id, user.Id, request.Path, arriving,
-            (folder, found) => (plan = library.PlanRestoreAll(folder, found)).Paths, library.NeedRoomForRestore, cancellationToken);
-        return Results.Ok(await library.MergeFromBackupAsync(plan!.Folder, restored, plan.Unchanged, cancellationToken));
+        // All of somebody's files are on both drives, and each part comes back on its own.
+        List<string?> parts = [request.Path];
+        if (string.IsNullOrEmpty(request.Path?.Trim('/')) && await backups.DriveInAsync(id, user.Id, cancellationToken) is { } drive) parts.Add(drive);
+        var restored = new List<(RestoreAllPlan Plan, string? Folder)>();
+        foreach (var part in parts)
+        {
+            RestoreAllPlan? plan = null;
+            var on = part ?? "";
+            arriving.Add(library.RestoreFolder(on));
+            var folder = await backups.RestoreAllForAsync(id, user.Id, part, arriving[^1],
+                (folder, found) => (plan = library.PlanRestoreAll(folder, found)).Paths, bytes => library.NeedRoomForRestore(bytes, on), cancellationToken);
+            restored.Add((plan!, folder));
+        }
+        RestoredAll? all = null;
+        foreach (var (plan, folder) in restored)
+        {
+            var one = await library.MergeFromBackupAsync(plan.Folder, folder, plan.Unchanged, cancellationToken);
+            all = all is null ? one : all with
+            {
+                Back = all.Back + one.Back, Beside = all.Beside + one.Beside, Unchanged = all.Unchanged + one.Unchanged,
+                EmptyFolders = all.EmptyFolders + one.EmptyFolders
+            };
+        }
+        return Results.Ok(all);
     }
     finally
     {
         // Best effort, as for a restore of a few things.
-        try { LibraryService.ForgetRestoreFolder(arriving); }
+        foreach (var folder in arriving)
+        try { LibraryService.ForgetRestoreFolder(folder); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
         {
             app.Logger.LogWarning(error, "Couldn’t remove the folder a restore arrived in");
@@ -2076,7 +2150,7 @@ object Reachability(RemoteAccess access)
 app.MapGet("/api/host", (HostService host, IFolderPicker picker) =>
     Results.Ok(new { rootPath = host.RootPath, canPickFolder = picker.IsSupported }));
 
-app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService host, UsageService usage, ImportPlaces places, SyncService sync, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, CancellationToken cancellationToken) =>
+app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService host, AddedDrive drive, UsageService usage, ImportPlaces places, SyncService sync, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, CancellationToken cancellationToken) =>
 {
     // Refused here rather than left to break later: a folder somebody on this host reads from
     // cannot also be where everybody's files live, or bringing files in would read across accounts.
@@ -2088,8 +2162,10 @@ app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService
                   + $"Choose a different folder, or remove “{clash.Name}” from Add files first."
                 : "Somebody here already adds files from a folder that contains this one or is inside it. Choose a different folder.",
             "conflict");
+    drive.RequireApart(request.Path);
     var root = host.SelectRoot(request.Path);
     usage.Invalidate(root);
+    drive.OpenAll();
     // Synced folders follow the host's folder. If Syncthing isn't up, this happens when it is;
     // if it refuses, the folder has still moved, and the next start tries again.
     try { await sync.ReconcileAsync(cancellationToken); }
@@ -2115,15 +2191,15 @@ app.MapGet("/api/host/power", async (IConfiguration configuration) =>
 
 // How much of the drive Uncloud may fill: all of it, a set amount, or a share. Shown with what the
 // drive and Uncloud hold now, so whoever sets it can see what each choice comes to.
-app.MapGet("/api/host/storage", (HostService host, StorageAllotment allotment) =>
-    Results.Ok(HostStorage(host.RequireRoot(), allotment)));
+app.MapGet("/api/host/storage", (HostService host, StorageAllotment allotment, AddedDrive drive, UsageService usage) =>
+    Results.Ok(HostStorage(host.RequireRoot(), allotment, drive.Current, usage)));
 
-app.MapPut("/api/host/storage", async (SetAllotment request, HostService host, StorageAllotment allotment, SyncService sync, CancellationToken cancellationToken) =>
+app.MapPut("/api/host/storage", async (SetAllotment request, HostService host, StorageAllotment allotment, AddedDrive drive, UsageService usage, SyncService sync, CancellationToken cancellationToken) =>
 {
     var root = host.RequireRoot();
     allotment.Set(Allotment.From(request.Bytes, request.Percent));
     await HoldSyncToAllotment(sync, cancellationToken);
-    return Results.Ok(HostStorage(root, allotment));
+    return Results.Ok(HostStorage(root, allotment, drive.Current, usage));
 });
 
 // What computers send is held to the allotment too. Syncthing being down doesn't undo saving one:
@@ -2134,8 +2210,9 @@ async Task HoldSyncToAllotment(SyncService sync, CancellationToken cancellationT
     catch (LibraryException error) { app.Logger.LogWarning(error, "Couldn’t tell Syncthing how much of the drive to leave free"); }
 }
 
-static object HostStorage(string root, StorageAllotment allotment)
+static object HostStorage(string root, StorageAllotment allotment, DriveRecord? added, UsageService usage)
 {
+    var addedRoom = added?.Space;
     var drive = allotment.Drive(root);
     var room = allotment.Space(root);
     return new
@@ -2147,7 +2224,13 @@ static object HostStorage(string root, StorageAllotment allotment)
         // What everybody here is shown, and what every write is checked against.
         freeBytes = room?.FreeBytes,
         totalBytes = room?.TotalBytes,
-        capped = room?.Capped ?? false
+        capped = room?.Capped ?? false,
+        added = added is null ? null : new
+        {
+            added.Name, path = added.Folder, connected = addedRoom is not null, freeBytes = addedRoom?.FreeBytes, totalBytes = addedRoom?.TotalBytes,
+            usedBytes = addedRoom is null ? (long?)null : usage.UsedBytes(added.Folder)
+        },
+        name = added is null ? null : Storage.NameOf(root)
     };
 }
 
@@ -2423,7 +2506,11 @@ app.MapGet("/api/users", async (UserStore users, HostService host, UsageService 
     long? Used(string id)
     {
         if (root is null) return null;
-        try { return usage.UsedBytes(UserPaths.RootFor(root, id)); }
+        try
+        {
+            var theirs = UserPaths.RootFor(root, id);
+            return usage.UsedBytes(theirs) + (DriveFolders.At(theirs) is { Connected: true } drive ? usage.UsedBytes(drive.Target) : 0);
+        }
         catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException)
         {
             // A drive that isn't plugged in is no reason to be unable to manage accounts.
@@ -2573,7 +2660,7 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
     return Results.Ok(Describe(users.Find(id)!));
 });
 
-app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, Homebase.Core.Calendar.OwnGuests guests, CancellationToken cancellationToken) =>
+app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, Homebase.Core.Calendar.OwnGuests guests, AddedDrive added, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is not { } leaving) throw new LibraryException("There’s no such account.", "not_found");
     // The last administrator can't be deleted. Said before anything else, so a no doesn't start
@@ -2618,7 +2705,9 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     var folder = host.RootPath is { } root
         ? Path.Combine(root, UserPaths.UsersDirectory, id)
         : null;
-    return Results.Ok(new { deleted = true, filesRemainAt = folder });
+    // And what they had on the added drive, which the folder only leads to.
+    var onDrive = added.Current is { } drive ? Path.Combine(drive.Users, id) : null;
+    return Results.Ok(new { deleted = true, filesRemainAt = folder, alsoAt = onDrive is not null && (!added.Current!.Connected || Directory.Exists(onDrive)) ? onDrive : null });
 });
 
 // Each account's own computers, and the folders it keeps the same on them. Nothing here takes a
@@ -2747,7 +2836,8 @@ finally
 
 public sealed record SelectRoot(string Path);
 /// <param name="Destination">The folder to copy or move into; unused by a delete. Empty is the top of My files.</param>
-public sealed record EditFiles(IReadOnlyList<string>? Paths, string? Destination);
+/// <param name="Background">Whether a move that takes a while may be answered before it's done, for <c>/api/files/moves</c> to follow.</param>
+public sealed record EditFiles(IReadOnlyList<string>? Paths, string? Destination, bool Background = false);
 public sealed record RenameFile(string? Path, string? Name);
 /// <param name="Path">The folder to make the new one in. Empty is the top of My files.</param>
 public sealed record NewFolder(string? Path, string? Name);

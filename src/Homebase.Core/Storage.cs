@@ -26,6 +26,11 @@ public static class Storage
         }
     }
 
+    /// <summary>What the drive a folder is on is called, as people know it: its own name for one that was connected.</summary>
+    public static string NameOf(string path) =>
+        !OperatingSystem.IsMacOS() ? "Main drive"
+        : path.StartsWith("/Volumes/", StringComparison.Ordinal) && path.Split('/', 4) is [_, _, { Length: > 0 } name, ..] ? name : "Built-in drive";
+
     /// <summary>
     /// The most room to leave alone on the drive. Filling a disk to the last byte breaks far more
     /// than whatever filled it — the metadata index lives on the same disk and needs somewhere to write.

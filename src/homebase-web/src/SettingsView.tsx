@@ -144,7 +144,15 @@ const UNDER_WAY_EVERY = 5000;
 /** What's wrong, most pressing first. Things that only need knowing about stay in their sections. */
 export function attentionOf(summary: Summary): Attention[] {
   const items: Attention[] = [];
-  const { backupAccount: account, backup, remote, vault, bridge, power } = summary;
+  const { storage, backupAccount: account, backup, remote, vault, bridge, power } = summary;
+  if (storage?.added && !storage.added.connected)
+    items.push({
+      key: "drive-away",
+      section: "storage",
+      title: `“${storage.added.name}” isn’t connected`,
+      detail: "Connect it to the Uncloud computer.",
+      action: "Open Storage",
+    });
   if (account?.joined && account.paused)
     items.push({
       key: "backup-paused",

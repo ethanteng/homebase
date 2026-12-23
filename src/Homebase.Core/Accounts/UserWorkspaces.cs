@@ -16,7 +16,8 @@ public sealed class UserWorkspaces(
     IDropboxApiFactory dropbox,
     ImportPlaces places,
     ILoggerFactory loggers,
-    StorageAllotment? allotment = null)
+    StorageAllotment? allotment = null,
+    AddedDrive? drive = null)
 {
     private readonly Dictionary<string, UserWorkspace> _workspaces = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
@@ -43,8 +44,15 @@ public sealed class UserWorkspaces(
                 _builtFor = root;
             }
             if (_workspaces.TryGetValue(userId, out var existing)) return existing;
+            var own = UserPaths.RootFor(root, userId);
+            // Their files are theirs to have whatever's wrong with the added drive, or with making its folder.
+            try { drive?.Open(userId, own); }
+            catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException)
+            {
+                loggers.CreateLogger<UserWorkspaces>().LogWarning(error, "Couldn’t open somebody’s folder on the added drive");
+            }
             var workspace = new UserWorkspace(
-                userId, UserPaths.RootFor(root, userId), index, log, dropbox.For(userId), places, loggers,
+                userId, own, index, log, dropbox.For(userId), places, loggers,
                 allotment is null ? null : allotment.Space);
             _workspaces[userId] = workspace;
             return workspace;

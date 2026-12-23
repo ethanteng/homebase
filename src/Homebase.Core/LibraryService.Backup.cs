@@ -24,10 +24,33 @@ public sealed record RestoredAll(string Folder, int Back, int Beside, int Unchan
 /// </summary>
 public sealed partial class LibraryService
 {
-    /// <summary>A folder of its own for one restore to arrive in.</summary>
-    public string RestoreFolder()
+    /// <summary>
+    /// Where something that was at a path in a backup comes back to: there, unless that's on the added drive and it isn't
+    /// connected. It may never be again, which is what a backup is for, so it comes back to a folder on the main drive.
+    /// </summary>
+    private string ComesBackTo(string path)
     {
-        var restoring = Path.Combine(Path.GetDirectoryName(PathPolicy.PrepareMetadata(root))!, "restoring");
+        if (DriveFolders.At(root) is not { Connected: false } drive || !drive.HoldsRelative(path)) return path;
+        var parts = path.Split('/', 2);
+        var instead = Fit(drive.Name, " from backup", "");
+        return parts.Length == 1 ? instead : $"{instead}/{parts[1]}";
+    }
+
+    /// <summary>The drive something restored to a path in My files goes on: null for the main one.</summary>
+    private DriveFolder? ComesBackOn(string path) =>
+        DriveFolders.At(root) is { Connected: true } drive && drive.HoldsRelative(path) ? drive : null;
+
+    /// <summary>
+    /// Whether something restored to a path in My files goes on the added drive. A folder of their own that had the drive's
+    /// name before there was one comes back beside it.
+    /// </summary>
+    public bool RestoresOnDrive(string path) => path.Trim('/').Contains('/') && ComesBackOn(path) is not null;
+
+    /// <summary>A folder of its own for one restore to arrive in.</summary>
+    /// <param name="on">Where in My files it's for, which says which drive it arrives on.</param>
+    public string RestoreFolder(string on = "")
+    {
+        var restoring = Path.Combine(Work(ComesBackOn(on)), "restoring");
         PathPolicy.RejectLink(restoring);
         var folder = Path.Combine(restoring, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -37,7 +60,14 @@ public sealed partial class LibraryService
     }
 
     /// <summary>Refuses a restore there isn't room for, before anything is fetched.</summary>
-    public void NeedRoomForRestore(long bytes) => NeedRoomFor(bytes, "restore less at once");
+    public void NeedRoomForRestore(long bytes, string on = "") => NeedRoomFor(bytes, "restore less at once", ComesBackOn(on)?.Target ?? root);
+
+    /// <summary>Refuses to put something in place from another drive than the one it arrived on: that came or went meanwhile.</summary>
+    private static void SameDrive(string arrived, string folder)
+    {
+        if (!DriveFolders.Together(arrived, folder))
+            throw new LibraryException("A drive was connected or disconnected while that was being restored. Try again.", "unavailable");
+    }
 
     /// <summary>Puts what was restored in place, and says where each went.</summary>
     public async Task<IReadOnlyList<EditedEntry>> PutBackFromBackupAsync(IReadOnlyList<RestoredItem> items, CancellationToken cancellationToken)
@@ -45,12 +75,13 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var placed = items.Select(item => (Item: item, Folder: Path.GetDirectoryName(PathPolicy.Resolve(root, item.Path))!)).ToArray();
+            var placed = items.Select(item => (Item: item, Folder: Path.GetDirectoryName(PathPolicy.Resolve(root, ComesBackTo(item.Path)))!)).ToArray();
             // Everything is looked at before anything is moved, so a restore either puts all of it
             // back or none of it, and trying again never makes a second copy of what came first.
             foreach (var (item, folder) in placed)
             {
                 AwayFromImport([], folder, "restored");
+                SameDrive(item.Restored, folder);
                 var name = Path.GetFileName(item.Path);
                 if (item.IsDirectory ? !Directory.Exists(item.Restored) : !File.Exists(item.Restored))
                     throw new LibraryException($"“{name}” couldn’t be restored from the backup. Try again in a minute.", "unavailable");
@@ -88,6 +119,8 @@ public sealed partial class LibraryService
     public RestoreAllPlan PlanRestoreAll(string folder, IReadOnlyList<BackedUpNode> nodes)
     {
         var children = nodes.ToLookup(node => ParentOf(node.Path), StringComparer.Ordinal);
+        // Where the folder comes back to, which everything in it goes by.
+        var top = ComesBackTo(folder);
         var paths = new List<string>();
 
         // How many files here are as they were, how many have to come back, and whether anything
@@ -98,7 +131,7 @@ public sealed partial class LibraryService
             var stays = false;
             foreach (var node in children[directory])
             {
-                var full = Path.Combine(root, node.Path);
+                var full = Path.Combine(root, top + node.Path[folder.Length..]);
                 if (isHere && NameOf(node.Path).StartsWith('.') && Taken(full))
                 {
                     stays = true;
@@ -175,7 +208,7 @@ public sealed partial class LibraryService
 
         var here = true;
         var at = root;
-        foreach (var part in folder.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in top.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             at = Path.Combine(at, part);
             here = here && IsFolder(at);
@@ -192,6 +225,7 @@ public sealed partial class LibraryService
     /// </summary>
     public async Task<RestoredAll> MergeFromBackupAsync(string folder, string? restored, int unchanged, CancellationToken cancellationToken)
     {
+        folder = ComesBackTo(folder);
         if (restored is null) return new RestoredAll(folder, 0, 0, unchanged, 0);
         await _edits.WaitAsync(cancellationToken);
         try
@@ -204,6 +238,7 @@ public sealed partial class LibraryService
                     + "Try again once that’s finished, or stop it.", "busy");
             if (!Directory.Exists(restored))
                 throw new LibraryException("Uncloud couldn’t restore that from the backup. Try again in a minute.", "unavailable");
+            SameDrive(restored, into);
             for (var above = into; above.Length > root.Length; above = Path.GetDirectoryName(above)!)
                 if (File.Exists(above))
                     throw new LibraryException(
@@ -223,7 +258,8 @@ public sealed partial class LibraryService
                     var hidden = name.StartsWith('.');
                     if (hidden && Taken(there)) continue;
                     var isDirectory = entry is DirectoryInfo && entry.LinkTarget is null;
-                    if (isDirectory && IsFolder(there))
+                    // One that had the added drive's name before there was one isn't what's on the drive.
+                    if (isDirectory && IsFolder(there) && DriveFolders.Together(entry.FullName, there))
                     {
                         Merge(entry.FullName, there);
                         continue;
@@ -267,8 +303,11 @@ public sealed partial class LibraryService
         }
     }
 
-    /// <summary>Whether there's a folder of its own at <paramref name="path"/>, not a link to one.</summary>
-    private static bool IsFolder(string path) => Directory.Exists(path) && !IsLink(path);
+    /// <summary>
+    /// Whether there's a folder of its own at <paramref name="path"/>, not a link to one, unless that's to the added drive.
+    /// </summary>
+    private static bool IsFolder(string path) =>
+        Directory.Exists(path) && (!IsLink(path) || DriveFolders.Of(path) is { Connected: true } drive && drive.Link == path && drive.IsAt(path));
 
     /// <summary>How many files are in a folder, at any depth, leaving out anything hidden, as My files does.</summary>
     private static int FilesIn(string folder)

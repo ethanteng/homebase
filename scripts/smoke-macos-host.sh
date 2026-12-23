@@ -310,6 +310,36 @@ upload "$diary" "Dear diary, on the drive"
 private "$target" "$diary"
 echo "A drive was opened to Uncloud, which keeps its files there, and nobody else can look."
 
+# --- Another drive, beside that one ----------------------------------------------------------------
+hdiutil create -size 64m -fs APFS -volname "Family Drive" "$work/family.dmg" >/dev/null
+hdiutil attach -nobrowse "$work/family.dmg" >/dev/null
+family="/Volumes/Family Drive"
+echo "Something of mine" >"$family/mine.txt"
+if refused="$(sudo /bin/bash "$script" add-drive --folder "$drive" 2>&1)"; then fail "The drive everyone's files are on was added beside itself."; fi
+grep -q "already" <<<"$refused" || fail "Refusing the drive everyone's files are on didn't say why: $refused"
+# Refused by Uncloud itself, once the drive has been opened to it: everything is put back.
+mkdir -p "$family/Uncloud"
+chmod 751 "$family/Uncloud"
+sudo -u "$account" mkdir "$base/Host/add-drive.working"
+if sudo /bin/bash "$script" add-drive --folder "$family/Uncloud" >/dev/null 2>&1; then fail "A drive was added that Uncloud never answered about."; fi
+sudo -u "$account" rmdir "$base/Host/add-drive.working"
+[[ "$(stat -f %Su:%Lp "$family/Uncloud")" == "$USER:751" && -z "$(ls -A "$family/Uncloud")" ]] ||
+  fail "A drive that wasn't added was changed: $(ls -lade "$family/Uncloud")"
+rmdir "$family/Uncloud"
+sudo /bin/bash "$script" add-drive --folder "$family"
+[[ "$(stat -f %Su "$family/mine.txt")" == "$USER" ]] || fail "What was already on the drive changed hands."
+api GET "/api/files?path=" | grep -q '"name":"Family Drive"' || fail "The drive added isn't in My files: $(api GET "/api/files?path=")"
+api POST /api/files/folder -d "$(body path "Family Drive" name "Films")" >/dev/null
+if ls "$family/Uncloud" >/dev/null 2>&1; then fail "$USER can list what's on the drive that was added."; fi
+sudo find "$family/Uncloud" -name Films | grep -q . || fail "A folder made on the drive isn't on it."
+if sudo /bin/bash "$script" add-drive --folder "$family" >/dev/null 2>&1; then fail "The drive was added twice."; fi
+hdiutil detach "$family" -force >/dev/null
+api GET "/api/files?path=" | grep -q '"driveConnected":false' || fail "With the drive away, nobody is told."
+[[ ! -e "$family" ]] || fail "Something was made where the drive was."
+hdiutil attach -nobrowse "$work/family.dmg" >/dev/null
+api GET "/api/files?path=Family%20Drive" | grep -q Films || fail "The drive didn't come back."
+echo "Another drive was added beside it, with a folder for everybody, and came back after it was away."
+
 # A folder whose access list lets everyone in, and passes that on to whatever is made inside it.
 shared="/Users/Shared/uncloud-smoke-shared"
 mkdir -p "$shared"
