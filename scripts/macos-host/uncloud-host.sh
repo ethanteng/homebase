@@ -921,6 +921,11 @@ drive_volume=""
 # wherever that led.
 as_account() { sudo -u "$account" "$@"; }
 
+# Something from Uncloud's settings, while it runs. Not with -readonly: Uncloud closes its settings after
+# each use, which takes away the files beside them that reading needs, and -readonly can't make those
+# again. As Uncloud's account, whatever is made is Uncloud's own.
+ask_settings() { as_account /usr/bin/sqlite3 -cmd '.timeout 5000' "$host/homebase.db" "$1"; }
+
 undo_drive() {
   local entry private=false
   as_account /bin/rm -f "$host/add-drive.new" "$host/add-drive" "$host/add-drive.answer" || true
@@ -946,7 +951,7 @@ undo_drive() {
 disk_of() { stat -f %Sd "$1" | sed -E 's/^(disk[0-9]+).*/\1/'; }
 
 add_drive() {
-  local chosen device volume root_now id answer said line waited unanswered
+  local chosen device volume added root_now id answer said line waited unanswered
   [[ -n "$folder" ]] || fail "Say which drive: --folder."
   set_up_already
   [[ "$folder" != *$'\n'* ]] || fail "Uncloud can’t use a drive with a line break in its name. Rename it in Finder first."
@@ -954,10 +959,10 @@ add_drive() {
   chosen="$folder"
   while [[ "$chosen" == */ && "$chosen" != / ]]; do chosen="${chosen%/}"; done
   [[ -d "$chosen" && ! -L "$chosen" ]] || fail "“$chosen” isn’t connected to this Mac."
-  if [[ -n "$(as_account /usr/bin/sqlite3 -readonly "$host/homebase.db" "SELECT value FROM host_settings WHERE key = 'added_drive'" 2>/dev/null || true)" ]]; then
-    fail "This Uncloud already has another drive."
-  fi
-  root_now="$(as_account /usr/bin/sqlite3 -readonly "$host/homebase.db" "SELECT value FROM host_settings WHERE key = 'root_path'")" ||
+  added="$(ask_settings "SELECT value FROM host_settings WHERE key = 'added_drive'")" ||
+    fail "Uncloud’s settings couldn’t be read, so nothing was changed. Try again in a minute."
+  [[ -z "$added" ]] || fail "This Uncloud already has another drive."
+  root_now="$(ask_settings "SELECT value FROM host_settings WHERE key = 'root_path'")" ||
     fail "Uncloud’s settings couldn’t be read, so nothing was changed. Try again in a minute."
   [[ -n "$root_now" && -d "$root_now" ]] || fail "The drive everyone’s files are on isn’t connected. Connect it, then try again."
   if [[ "$(disk_of "$root_now")" == "$(disk_of "$chosen")" ]]; then
@@ -1014,7 +1019,7 @@ add_drive() {
     # Done with and nothing said, such as with no room left to say it in. What Uncloud has as its drive says.
     if as_account /bin/test -e "$host/add-drive" || as_account /bin/test -e "$host/add-drive.working"; then unanswered=0
     elif ((++unanswered >= 5)); then
-      said="$(as_account /usr/bin/sqlite3 -readonly "$host/homebase.db" "SELECT json_extract(value, '$.Folder') FROM host_settings WHERE key = 'added_drive'" 2>/dev/null || true)"
+      said="$(ask_settings "SELECT json_extract(value, '$.Folder') FROM host_settings WHERE key = 'added_drive'" 2>/dev/null || true)"
       if [[ "$said" == "$drive_target" ]]; then answer="$id"$'\n'added; else answer="$id"$'\n'refused; fi
       break
     fi
