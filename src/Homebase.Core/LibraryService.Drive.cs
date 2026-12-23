@@ -197,6 +197,10 @@ public sealed partial class LibraryService
             var (from, to) = (Within(original, path), Within(copy.At, path));
             if (stamp.IsDirectory)
             {
+                // CreateDirectory also succeeds when another spelling names an existing
+                // directory on the destination volume. Never merge distinct source entries.
+                if (Taken(to))
+                    throw new LibraryException($"“{Path.GetFileName(from)}” has a name that conflicts on the destination drive.", "conflict");
                 Directory.CreateDirectory(to);
                 copy.What[path] = stamp;
                 continue;
@@ -273,19 +277,18 @@ public sealed partial class LibraryService
             string gone;
             try
             {
-                if (item.IsDirectory) KeepFolders(item.FullPath, placed, copy.What);
-                foreach (var (path, _) in copy.What.Where(one => one.Value.IsDirectory))
-                    Durable.Flush(path.Length == 0 ? placed : Path.Combine(placed, path), folder: true);
-                Durable.Flush(folder, folder: true);
-                Durable.Settle(folder);
+                SettleCopy(item, copy, placed, folder);
                 bin = BinFolder(DriveOf(item.FullPath));
                 gone = ToBin(bin, item);
             }
             catch
             {
                 // The original is still where it was, so it's the copy that goes.
-                if (item.IsDirectory) Directory.Move(placed, copy.At);
-                else File.Move(placed, copy.At);
+                if (DestinationPresent(item, placed))
+                {
+                    if (item.IsDirectory) Directory.Move(placed, copy.At);
+                    else File.Move(placed, copy.At);
+                }
                 throw;
             }
             // Out of anybody's reach now. If a computer that syncs it changed it in the moment before, it's kept in Trash.
@@ -293,13 +296,30 @@ public sealed partial class LibraryService
             {
                 var original = Path.Combine(bin, gone, item.Name);
                 var last = Stamps(original, item.IsDirectory, CancellationToken.None);
-                if (last.Count == copy.What.Count && last.All(one => copy.What.TryGetValue(one.Key, out var had) && had == one.Value)) Discard(bin, gone);
+                if (DestinationPresent(item, placed) && last.Count == copy.What.Count
+                    && last.All(one => copy.What.TryGetValue(one.Key, out var had) && had == one.Value))
+                    Discard(bin, gone);
             }
             // It's moved all the same, and what's left of the original goes from Trash in its time.
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             return name;
         }
         finally { Drop(copy); }
+    }
+
+    private bool DestinationPresent(Item item, string placed) =>
+        DriveOf(placed) is not { Connected: false }
+        && (item.IsDirectory ? Directory.Exists(placed) : File.Exists(placed));
+
+    private void SettleCopy(Item item, Copied copy, string placed, string folder)
+    {
+        if (item.IsDirectory) KeepFolders(item.FullPath, placed, copy.What);
+        foreach (var (path, _) in copy.What.Where(one => one.Value.IsDirectory))
+            Durable.Flush(path.Length == 0 ? placed : Path.Combine(placed, path), folder: true);
+        Durable.Flush(folder, folder: true);
+        Durable.Settle(folder);
+        if (!DestinationPresent(item, placed))
+            throw new LibraryException("The destination drive is unavailable. The original has been kept.", "unavailable");
     }
 
     /// <summary>Gives the folders in a copy the dates and permissions the originals have, now nothing more goes into them.</summary>

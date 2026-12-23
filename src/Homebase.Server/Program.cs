@@ -1827,17 +1827,8 @@ app.MapPost("/api/backups/{id}/restore-all", async (string id, RestoreAllFromBac
                 (folder, found) => (plan = library.PlanRestoreAll(folder, found)).Paths, bytes => library.NeedRoomForRestore(bytes, on), cancellationToken);
             restored.Add((plan!, folder));
         }
-        RestoredAll? all = null;
-        foreach (var (plan, folder) in restored)
-        {
-            var one = await library.MergeFromBackupAsync(plan.Folder, folder, plan.Unchanged, cancellationToken);
-            all = all is null ? one : all with
-            {
-                Back = all.Back + one.Back, Beside = all.Beside + one.Beside, Unchanged = all.Unchanged + one.Unchanged,
-                EmptyFolders = all.EmptyFolders + one.EmptyFolders
-            };
-        }
-        return Results.Ok(all);
+        return Results.Ok(await library.MergeFromBackupAsync(
+            restored.Select(part => (part.Plan.Folder, part.Folder, part.Plan.Unchanged)).ToArray(), cancellationToken));
     }
     finally
     {

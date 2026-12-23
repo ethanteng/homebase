@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Accounts;
+using Homebase.Core.Providers;
+using Homebase.Core.Sharing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests;
@@ -107,6 +109,117 @@ public sealed class DriveTests : IDisposable
     private static string[] Leftovers(World world) =>
         new[] { world.Root, world.There }.Select(folder => Path.Combine(folder, ".homebase")).Where(Directory.Exists)
             .SelectMany(folder => Directory.EnumerateFileSystemEntries(folder, "*.tmp")).ToArray();
+
+
+    [Fact]
+    public async Task An_untracked_destination_directory_cannot_merge_with_a_moved_directory()
+    {
+        using var world = await StartAsync();
+        await WriteAsync(world.Root, "Work/original.txt", "original");
+        var library = world.App.Services.GetRequiredService<UserWorkspaces>().For(Path.GetFileName(world.Root)).Library;
+        using var carried = await library.CarryAsync(["Work"], Name, [], null, CancellationToken.None);
+
+        // This is also what a second spelling of an already copied directory looks like
+        // on a destination volume that considers both spellings equal.
+        var staged = Assert.Single(Leftovers(world));
+        await WriteAsync(staged, "New/existing.txt", "existing");
+        await WriteAsync(world.Root, "Work/New/new.txt", "new");
+        var error = await Assert.ThrowsAsync<LibraryException>(() =>
+            library.MoveAsync(["Work"], Name, [], carried, CancellationToken.None, null));
+        Assert.Equal("conflict", error.Code);
+        Assert.Equal("new", File.ReadAllText(Path.Combine(world.Root, "Work/New/new.txt")));
+        Assert.False(Directory.Exists(Path.Combine(world.There, "Work")));
+    }
+
+    [Fact]
+    public void Missing_directory_cannot_pass_a_durability_check()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var missing = Path.Combine(_drive, "missing");
+        Assert.Throws<IOException>(() => Durable.Flush(missing, folder: true));
+        if (OperatingSystem.IsMacOS())
+            Assert.Throws<IOException>(() => Durable.Settle(missing));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_shared_cross_drive_move_checks_both_grants_again_after_copying(bool revokeSource)
+    {
+        using var world = await StartAsync();
+        using var recipient = await world.App.AddUserAsync(world.Client, "robin");
+        var recipientRoot = await TestHost.UserRootAsync(recipient);
+        var owner = Path.GetFileName(world.Root);
+        var person = Path.GetFileName(recipientRoot);
+        await WriteAsync(world.Root, "Source/one.txt", "one");
+        Directory.CreateDirectory(Path.Combine(world.There, "Destination"));
+        var shares = world.App.Services.GetRequiredService<FileShares>();
+        var source = shares.Share(owner, person, "Source", ShareAccess.Edit);
+        var destination = shares.Share(owner, person, $"{Name}/Destination", ShareAccess.Edit);
+        var files = world.App.Services.GetRequiredService<PeopleFiles>()
+            .For(world.App.Services.GetRequiredService<UserStore>().Find(person)!);
+        var followers = world.App.Services.GetRequiredService<FileFollowers>();
+        var turn = await followers.TurnAsync(owner, CancellationToken.None);
+        Task<IReadOnlyList<EditedEntry>> moving;
+        try
+        {
+            moving = files.MoveAsync([PersonFiles.Address(source, "Source/one.txt")],
+                PersonFiles.Address(destination, destination.Path), CancellationToken.None);
+            Assert.False(moving.IsCompleted);
+            shares.Share(owner, person, revokeSource ? source.Path : destination.Path, ShareAccess.View);
+        }
+        finally { turn.Dispose(); }
+        var error = await Assert.ThrowsAsync<LibraryException>(() => moving);
+        Assert.Equal("forbidden", error.Code);
+        Assert.Equal("one", File.ReadAllText(Path.Combine(world.Root, "Source/one.txt")));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(world.There, "Destination")));
+        Assert.Empty(Leftovers(world));
+    }
+
+    [Fact]
+    public async Task Added_drive_storage_cannot_be_an_import_place()
+    {
+        using var world = await StartAsync(add: false);
+        var owner = Path.GetFileName(world.Root);
+        var places = world.App.Services.GetRequiredService<ImportPlaces>();
+        var drive = world.App.Services.GetRequiredService<AddedDrive>();
+        var existing = places.Add(owner, Path.GetDirectoryName(_drive)!, "Volume");
+        Assert.Equal("conflict", Assert.Throws<LibraryException>(() => drive.Add(_drive, Name)).Code);
+        places.Remove(existing.Id, owner);
+        drive.Add(_drive, Name);
+        foreach (var path in new[] { Path.GetDirectoryName(_drive)!, _drive, world.There })
+            Assert.Equal("forbidden", Assert.Throws<LibraryException>(() => places.Add(owner, path)).Code);
+        var outside = Directory.CreateDirectory(Path.Combine(_temporary, "Outside")).FullName;
+        Assert.NotNull(places.Add(owner, outside));
+
+        // A place registered before this protection existed is refused on use as well.
+        var database = world.App.Services.GetRequiredService<ControlDatabase>();
+        var setting = database.Setting(AddedDrive.SettingKey)!;
+        database.RemoveSetting(AddedDrive.SettingKey);
+        var legacy = places.Add(owner, _drive, "Old place");
+        database.SetSetting(AddedDrive.SettingKey, setting);
+        Assert.Equal("forbidden", Assert.Throws<LibraryException>(() => places.Require(legacy.Id, owner)).Code);
+    }
+
+    [Fact]
+    public async Task Restore_all_checks_the_second_drive_before_merging_the_first()
+    {
+        using var world = await StartAsync();
+        var library = world.App.Services.GetRequiredService<UserWorkspaces>().For(Path.GetFileName(world.Root)).Library;
+        var main = library.RestoreFolder();
+        var second = library.RestoreFolder(Name);
+        await WriteAsync(main, "main.txt", "main");
+        await WriteAsync(second, "second.txt", "second");
+        Unplug();
+        try
+        {
+            await Assert.ThrowsAsync<LibraryException>(() => library.MergeFromBackupAsync(
+                [("", main, 0), (Name, second, 0)], CancellationToken.None));
+            Assert.False(File.Exists(Path.Combine(world.Root, "main.txt")));
+            Assert.True(File.Exists(Path.Combine(main, "main.txt")));
+        }
+        finally { PlugIn(); }
+    }
 
     [Fact]
     public async Task Everybody_gets_a_folder_for_it_and_nothing_else_moves()
@@ -516,12 +629,16 @@ public sealed class DriveTests : IDisposable
         Directory.Delete(Path.Combine(_drive, "users"), recursive: true);
 
         // Somebody's folder can't have one made in it: a link where the list of what isn't synced would go.
-        File.CreateSymbolicLink(Path.Combine(world.Root, ".stignore"), Path.Combine(_temporary, "nowhere"));
+        using var later = await world.App.AddUserAsync(world.Client, "zz-later");
+        var laterRoot = await TestHost.UserRootAsync(later);
+        File.CreateSymbolicLink(Path.Combine(laterRoot, ".stignore"), Path.Combine(_temporary, "nowhere"));
         Assert.Throws<LibraryException>(() => drives.Add(_drive, Name));
         Assert.Null(drives.Current);
         Assert.Empty(Directory.EnumerateFileSystemEntries(_drive));
         Assert.Empty(Names(await ListAsync(world.Client)));
-        File.Delete(Path.Combine(world.Root, ".stignore"));
+        File.Delete(Path.Combine(laterRoot, ".stignore"));
+        Assert.Null(DriveFolders.At(world.Root));
+        Assert.Null(DriveFolders.At(laterRoot));
 
         drives.Add(_drive, Name);
         Assert.Equal([Name], Names(await ListAsync(world.Client)));

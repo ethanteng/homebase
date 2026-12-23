@@ -543,6 +543,9 @@ public sealed class PersonFiles(
     {
         var to = At(destination, ShareAccess.Edit);
         var groups = ByOwner(paths, "move");
+        var addresses = paths?.Any(IsShared) == true
+            ? paths.ToLookup(path => At(path, ShareAccess.Edit).Owner.Id)
+            : null;
         // From here it would be deleted once it's copied, and what's synced is kept where it is.
         if (to.Owner.Id != me.Id)
             foreach (var path in groups.Where(group => group.From.IsOwn).SelectMany(group => group.Paths ?? []))
@@ -569,7 +572,7 @@ public sealed class PersonFiles(
         {
             if (from.Owner.Id == to.Owner.Id)
             {
-                done.AddRange((await MoveWithinAsync(from, its, to, progress, cancellationToken))
+                done.AddRange((await MoveWithinAsync(from, its, to, addresses?[from.Owner.Id].ToArray(), progress, cancellationToken))
                     .Select(one => new EditedEntry(AddressOf(from.Owner.Id, one.From) ?? NameOf(one.From), to.Known(one.To))));
                 continue;
             }
@@ -601,7 +604,8 @@ public sealed class PersonFiles(
     /// as it moves, so that a move that fails partway still takes along what did go.
     /// </summary>
     private async Task<IReadOnlyList<EditedEntry>> MoveWithinAsync(
-        FilePlace from, IReadOnlyList<string>? paths, FilePlace to, MoveProgress? progress, CancellationToken cancellationToken)
+        FilePlace from, IReadOnlyList<string>? paths, FilePlace to, IReadOnlyList<string>? addresses,
+        MoveProgress? progress, CancellationToken cancellationToken)
     {
         // Copied to the other drive before anything's held, since that can take hours and everything else goes on meanwhile.
         using var carried = await BusyAsync(from, () => from.Library.CarryAsync(paths, to.Path, Synced(from.Owner), progress, cancellationToken));
@@ -609,9 +613,33 @@ public sealed class PersonFiles(
         var moved = new List<EditedEntry>();
         try
         {
-            return await BusyAsync(from, () => from.Library.MoveAsync(paths, to.Path, Synced(from.Owner), carried, cancellationToken, moved.Add));
+            return await BusyAsync(from, () => from.Library.MoveAsync(paths, to.Path, Synced(from.Owner), carried, cancellationToken,
+                moved.Add, from.IsOwn && to.IsOwn ? null : Reauthorize));
         }
         finally { followers.Follow(from.Owner.Id, moved); }
+
+        IDisposable Reauthorize()
+        {
+            var placement = shares.PlacementTurn(from.Owner.Id);
+            try
+            {
+                _sharers = null;
+                var destination = At(to.Address, ShareAccess.Edit);
+                if (destination.Owner.Id != to.Owner.Id || destination.Path != to.Path)
+                    throw new LibraryException("The destination has moved. Choose where to move the files again.", "conflict");
+                var sources = (addresses ?? []).Select(address => At(address, ShareAccess.Edit)).ToArray();
+                foreach (var source in sources) MayTake(source, "move");
+                if (sources.Any(source => source.Owner.Id != from.Owner.Id)
+                    || !sources.Select(source => source.Path).SequenceEqual(paths ?? []))
+                    throw new LibraryException("The source has moved. Choose the files to move again.", "conflict");
+                return placement;
+            }
+            catch
+            {
+                placement.Dispose();
+                throw;
+            }
+        }
     }
 
     /// <summary>Gives a file or a folder a new name where it is, whosever it is.</summary>

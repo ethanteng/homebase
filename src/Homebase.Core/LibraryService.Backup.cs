@@ -223,12 +223,37 @@ public sealed partial class LibraryService
     /// made again if they've gone, and what's changed here since beside it under a name of its own.
     /// Nothing here is overwritten, and a folder that's here is filled in rather than copied.
     /// </summary>
-    public async Task<RestoredAll> MergeFromBackupAsync(string folder, string? restored, int unchanged, CancellationToken cancellationToken)
+    public Task<RestoredAll> MergeFromBackupAsync(string folder, string? restored, int unchanged, CancellationToken cancellationToken) =>
+        MergeFromBackupAsync([(folder, restored, unchanged)], cancellationToken);
+
+    /// <summary>Validates the complete set of staged restores before placing any of them, in one edit turn.</summary>
+    public async Task<RestoredAll> MergeFromBackupAsync(
+        IReadOnlyList<(string Folder, string? Restored, int Unchanged)> parts, CancellationToken cancellationToken)
     {
-        folder = ComesBackTo(folder);
-        if (restored is null) return new RestoredAll(folder, 0, 0, unchanged, 0);
         await _edits.WaitAsync(cancellationToken);
         try
+        {
+            var ready = parts.Select(part => (Folder: ComesBackTo(part.Folder), part.Restored, part.Unchanged)).ToArray();
+            var destinations = ready.Select(part => part.Restored is null ? null : Validate(part.Folder, part.Restored)).ToArray();
+            cancellationToken.ThrowIfCancellationRequested();
+            RestoredAll? all = null;
+            for (var index = 0; index < ready.Length; index++)
+            {
+                var (folder, restored, unchanged) = ready[index];
+                var one = restored is null
+                    ? new RestoredAll(folder, 0, 0, unchanged, 0)
+                    : MergeFromBackup(folder, restored, destinations[index]!, unchanged);
+                all = all is null ? one : all with
+                {
+                    Back = all.Back + one.Back, Beside = all.Beside + one.Beside, Unchanged = all.Unchanged + one.Unchanged,
+                    EmptyFolders = all.EmptyFolders + one.EmptyFolders
+                };
+            }
+            return all ?? new RestoredAll("", 0, 0, 0, 0);
+        }
+        finally { _edits.Release(); }
+
+        string Validate(string folder, string restored)
         {
             var into = PathPolicy.Resolve(root, folder);
             AwayFromImport([], into, "restored");
@@ -245,40 +270,44 @@ public sealed partial class LibraryService
                         $"There’s a file called “{Path.GetFileName(above)}” where a folder was. Move or rename the file, then try again.",
                         "conflict");
 
-            // Not abandoned partway. The slow work, fetching, is already done, and these are
-            // renames: stopping after the first would leave a partial restore.
-            Directory.CreateDirectory(into);
-            int back = 0, beside = 0, empty = 0;
-            void Merge(string from, string to)
-            {
-                foreach (var entry in new DirectoryInfo(from).EnumerateFileSystemInfos())
-                {
-                    var name = entry.Name;
-                    var there = Path.Combine(to, name);
-                    var hidden = name.StartsWith('.');
-                    if (hidden && Taken(there)) continue;
-                    var isDirectory = entry is DirectoryInfo && entry.LinkTarget is null;
-                    if (isDirectory && FillsIn(there))
-                    {
-                        Merge(entry.FullName, there);
-                        continue;
-                    }
-                    if (!isDirectory && entry.LinkTarget is null && AlreadyHere(there, ((FileInfo)entry).Length, entry.LastWriteTimeUtc))
-                    {
-                        if (!hidden) unchanged++;
-                        continue;
-                    }
-                    var counted = hidden || entry.LinkTarget is not null ? 0 : isDirectory ? FilesIn(entry.FullName) : 1;
-                    var placedAs = Place(entry.FullName, to, name, entry is DirectoryInfo, copy: false);
-                    if (isDirectory && !hidden && counted == 0) empty++;
-                    else if (placedAs == name) back += counted;
-                    else beside += counted;
-                }
-            }
-            Merge(restored, into);
-            return new RestoredAll(folder, back, beside, unchanged, empty);
+            return into;
         }
-        finally { _edits.Release(); }
+    }
+
+    private RestoredAll MergeFromBackup(string folder, string restored, string into, int unchanged)
+    {
+        // Not abandoned partway. The slow work, fetching, is already done, and these are
+        // renames: stopping after the first would leave a partial restore.
+        Directory.CreateDirectory(into);
+        int back = 0, beside = 0, empty = 0;
+        void Merge(string from, string to)
+        {
+            foreach (var entry in new DirectoryInfo(from).EnumerateFileSystemInfos())
+            {
+                var name = entry.Name;
+                var there = Path.Combine(to, name);
+                var hidden = name.StartsWith('.');
+                if (hidden && Taken(there)) continue;
+                var isDirectory = entry is DirectoryInfo && entry.LinkTarget is null;
+                if (isDirectory && FillsIn(there))
+                {
+                    Merge(entry.FullName, there);
+                    continue;
+                }
+                if (!isDirectory && entry.LinkTarget is null && AlreadyHere(there, ((FileInfo)entry).Length, entry.LastWriteTimeUtc))
+                {
+                    if (!hidden) unchanged++;
+                    continue;
+                }
+                var counted = hidden || entry.LinkTarget is not null ? 0 : isDirectory ? FilesIn(entry.FullName) : 1;
+                var placedAs = Place(entry.FullName, to, name, entry is DirectoryInfo, copy: false);
+                if (isDirectory && !hidden && counted == 0) empty++;
+                else if (placedAs == name) back += counted;
+                else beside += counted;
+            }
+        }
+        Merge(restored, into);
+        return new RestoredAll(folder, back, beside, unchanged, empty);
     }
 
     /// <summary>

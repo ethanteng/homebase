@@ -213,11 +213,12 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
 
     internal async Task<IReadOnlyList<EditedEntry>> MoveAsync(
         IReadOnlyList<string>? paths, string? destination, IReadOnlyCollection<string> synced, Carried? carried, CancellationToken cancellationToken,
-        Action<EditedEntry>? moved)
+        Action<EditedEntry>? moved, Func<IDisposable>? reauthorize = null)
     {
         await _edits.WaitAsync(cancellationToken);
         try
         {
+            using var authorization = reauthorize?.Invoke();
             var folder = Folder(destination);
             var items = MoveItems(paths, folder, synced);
 

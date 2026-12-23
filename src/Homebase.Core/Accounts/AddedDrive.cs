@@ -26,7 +26,7 @@ public sealed record DriveRecord(string Id, string Name, string Folder)
 /// files, called what the drive is, for what they choose to put there. That folder is a link to their own on the drive, which
 /// is recorded here and followed nowhere else (<see cref="DriveFolders"/>). It isn't synced to anybody's computers.
 /// </summary>
-public sealed class AddedDrive(ControlDatabase database, HostService host, UserStore users, ILogger<AddedDrive> logger)
+public sealed class AddedDrive(ControlDatabase database, HostService host, UserStore users, ImportPlaces places, ILogger<AddedDrive> logger)
 {
     internal const string SettingKey = "added_drive";
 
@@ -71,6 +71,7 @@ public sealed class AddedDrive(ControlDatabase database, HostService host, UserS
     /// </summary>
     public DriveRecord Add(string folder, string name)
     {
+        lock (database.ImportPlaces)
         lock (_lock)
         {
             if (Current is { } already)
@@ -80,6 +81,8 @@ public sealed class AddedDrive(ControlDatabase database, HostService host, UserS
             var at = PathPolicy.NormalizeRoot(folder);
             if (DriveFolder.Under(at, root) || DriveFolder.Under(root, at))
                 throw new LibraryException("That’s where everyone’s files are already. Choose a different drive.", "conflict");
+            if (places.Conflicting(at) is { } clash)
+                throw new LibraryException($"“{clash.Name}” is already a folder to bring files in from. Remove that place before adding this drive.", "conflict");
             var drive = new DriveRecord(Guid.NewGuid().ToString("N"), CleanName(name), at);
             PathPolicy.RejectLink(drive.Users);
             if (Directory.Exists(drive.Users) && Directory.EnumerateFileSystemEntries(drive.Users).Any())
@@ -88,32 +91,35 @@ public sealed class AddedDrive(ControlDatabase database, HostService host, UserS
             PathPolicy.RejectLink(own);
 
             var (madeOwn, madeUsers) = (!Directory.Exists(own), !Directory.Exists(drive.Users));
+            var prepared = new List<DriveFolder>();
             try
             {
                 DriveFolder.Make(own);
                 DriveFolder.Make(drive.Users);
                 File.WriteAllText(drive.Marker, "Uncloud knows this drive by this file.\n");
                 database.SetSetting(SettingKey, JsonSerializer.Serialize(drive));
+                foreach (var person in users.List())
+                    Prepare(drive, person.Id, UserPaths.RootFor(root, person.Id), prepared);
+                // No library can follow the links until all accounts have been prepared.
+                foreach (var theirs in prepared) DriveFolders.Know(theirs);
                 _current = drive;
-                foreach (var person in users.List()) Open(drive, person.Id, UserPaths.RootFor(root, person.Id));
                 return drive;
             }
             catch
             {
                 _current = null;
-                foreach (var person in users.List())
+                foreach (var theirs in prepared)
                 {
-                    if (DriveFolders.At(Path.Combine(root, UserPaths.UsersDirectory, person.Id)) is not { } theirs) continue;
                     DriveFolders.Forget(theirs.Root);
                     Undo(() => { if (theirs.IsAt(theirs.Link)) File.Delete(theirs.Link); });
                     Undo(() => SyncService.LetSync(theirs.Root, theirs.Name));
                     // There was nothing there before, so a go after this one isn't refused for what this one made.
-                    Undo(() => { if (Directory.Exists(theirs.Target)) Directory.Delete(theirs.Target, recursive: true); });
+                    Undo(() => { if (Directory.Exists(theirs.Target)) Directory.Delete(theirs.Target, recursive: false); });
                 }
                 Undo(ForgetNames);
                 Undo(() => database.RemoveSetting(SettingKey));
                 Undo(() => File.Delete(drive.Marker));
-                if (madeUsers) Undo(() => { if (Directory.Exists(drive.Users)) Directory.Delete(drive.Users, recursive: true); });
+                if (madeUsers) Undo(() => { if (Directory.Exists(drive.Users)) Directory.Delete(drive.Users, recursive: false); });
                 if (madeOwn) Undo(() => { if (Directory.Exists(own)) Directory.Delete(own, recursive: false); });
                 throw;
             }
@@ -165,7 +171,10 @@ public sealed class AddedDrive(ControlDatabase database, HostService host, UserS
             if (Current is { } drive) Open(drive, userId, root);
     }
 
-    private void Open(DriveRecord drive, string userId, string root)
+    private void Open(DriveRecord drive, string userId, string root) =>
+        DriveFolders.Know(Prepare(drive, userId, root));
+
+    private DriveFolder Prepare(DriveRecord drive, string userId, string root, List<DriveFolder>? prepared = null)
     {
         var target = Path.Combine(drive.Users, userId);
         var name = NameFor(userId);
@@ -179,11 +188,12 @@ public sealed class AddedDrive(ControlDatabase database, HostService host, UserS
             Name(userId, name);
         }
         var folder = new DriveFolder(root, name!, target, drive.Marker);
-        DriveFolders.Know(folder);
+        prepared?.Add(folder);
         // Before the link is there to be seen: a computer that syncs all of somebody's files is never to hear of it.
-        SyncService.GuardMetadata(root);
-        if (!there) Directory.CreateSymbolicLink(folder.Link, target);
+        SyncService.GuardMetadata(root, folder.Name);
         if (drive.Connected) folder.Require();
+        if (!there) Directory.CreateSymbolicLink(folder.Link, target);
+        return folder;
     }
 
     /// <summary>What the drive's folder is called in somebody's files: what the drive is, or that with a number when that's taken.</summary>

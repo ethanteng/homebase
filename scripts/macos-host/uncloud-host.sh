@@ -931,7 +931,6 @@ undo_drive() {
     elif ! is_empty "$drive_target"; then
       private=true
     elif [[ -n "$drive_owner" ]]; then
-      if [[ -f "$drive_target/.DS_Store" && ! -L "$drive_target/.DS_Store" ]]; then chown -h "$drive_owner" "$drive_target/.DS_Store" || true; fi
       chown -h "$drive_owner" "$drive_target" || true
       chmod -h "$drive_mode" "$drive_target" || true
       if ((${#drive_lists[@]})); then
@@ -989,7 +988,12 @@ add_drive() {
     drive_made=true
     drive_target="$line"
   fi
-  protect "$drive_target"
+  # The target is empty apart from a possible Finder .DS_Store. Leave existing
+  # entries' ownership and permissions alone; the private directory protects them.
+  check_protectable "$drive_target"
+  chown -h "$account:$account" "$drive_target"
+  chmod -N "$drive_target"
+  chmod -h 700 "$drive_target"
 
   id="$(uuidgen)"
   as_account /bin/rm -f "$host/add-drive.answer"

@@ -16,6 +16,9 @@ public sealed class ControlDatabase(string directory)
     /// <summary>Turns at changing who has what of each account's, which files and notes take together.</summary>
     internal Sharing.OwnerTurns Sharing { get; } = new();
 
+    // A new import place and a new storage drive must never claim overlapping folders concurrently.
+    internal Lock ImportPlaces { get; } = new();
+
     private readonly string _path = Path.Combine(directory, "homebase.db");
 
     /// <summary>

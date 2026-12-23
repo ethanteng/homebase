@@ -14,15 +14,12 @@ internal static class Durable
     {
         if (OperatingSystem.IsWindows()) return;
         var file = Open(path, 0);
-        if (file < 0)
-        {
-            if (folder) return;
-            throw Failed(path);
-        }
+        if (file < 0) throw Failed(path);
         try
         {
             // Not every kind of drive can do this for a folder, which then is written out with everything else.
-            if (Sync(file) != 0 && !folder) throw Failed(path);
+            if (Sync(file) != 0 && !(folder && Unsupported()))
+                throw Failed(path);
         }
         finally { _ = Close(file); }
     }
@@ -35,12 +32,24 @@ internal static class Durable
     {
         if (!OperatingSystem.IsMacOS()) return;
         var file = Open(path, 0);
-        if (file < 0) return;
-        try { _ = Control(file, FullSync); }
+        if (file < 0) throw Failed(path);
+        try
+        {
+            if (Control(file, FullSync) != 0 && !Unsupported())
+                throw Failed(path);
+        }
         finally { _ = Close(file); }
     }
 
     private const int FullSync = 51;
+
+    // EINVAL and ENOTSUP are used by filesystems that don't support directory sync.
+    // Other failures (including EIO and ENODEV) must stop the move.
+    private static bool Unsupported()
+    {
+        var error = Marshal.GetLastPInvokeError();
+        return error == 22 || error == (OperatingSystem.IsMacOS() ? 45 : 95);
+    }
 
     private static IOException Failed(string path)
     {

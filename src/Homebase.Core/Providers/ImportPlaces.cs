@@ -1,3 +1,4 @@
+using System.Text;
 using Homebase.Core.Accounts;
 using Microsoft.Data.Sqlite;
 
@@ -124,6 +125,11 @@ public sealed class ImportPlaces(
     /// the one already there, so choosing a folder twice is never an error to explain.
     /// </summary>
     public ImportPlace Add(string ownerId, string? path, string? name = null)
+    {
+        lock (database.ImportPlaces) return AddCore(ownerId, path, name);
+    }
+
+    private ImportPlace AddCore(string ownerId, string? path, string? name)
     {
         var resolved = Folders.Normalize(path ?? "");
         if (Refusal(resolved) is { } refusal) throw new LibraryException(refusal, "forbidden");
@@ -341,6 +347,12 @@ public sealed class ImportPlaces(
             if (!librarySettled || Nested(folder, library))
                 return "That folder contains everybody’s Uncloud files. Adding files from it would let anyone here read everybody else’s, so choose a folder outside it.";
         }
+        if (AddedDrive.Parse(database.Setting(AddedDrive.SettingKey)) is { } drive)
+        {
+            var library = Own(drive.Folder, out var librarySettled);
+            if (!librarySettled || Nested(folder, library))
+                return "That folder contains everybody’s Uncloud files on the added drive. Choose a folder outside it.";
+        }
         return null;
     }
 
@@ -349,13 +361,13 @@ public sealed class ImportPlaces(
         Same(first, second) || Inside(first, second) || Inside(second, first);
 
     private static bool Inside(string outer, string inner) =>
-        inner.StartsWith(
-            Path.TrimEndingDirectorySeparator(outer) + Path.DirectorySeparatorChar,
+        inner.Normalize(NormalizationForm.FormC).StartsWith(
+            Path.TrimEndingDirectorySeparator(outer).Normalize(NormalizationForm.FormC) + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase);
 
     // Case-insensitively, which is how macOS compares paths by default. Treating two spellings of
     // one folder as the same folder is the safe way to be wrong about a filesystem that doesn't.
     private static bool Same(string first, string second) =>
-        Path.TrimEndingDirectorySeparator(first)
-            .Equals(Path.TrimEndingDirectorySeparator(second), StringComparison.OrdinalIgnoreCase);
+        Path.TrimEndingDirectorySeparator(first).Normalize(NormalizationForm.FormC)
+            .Equals(Path.TrimEndingDirectorySeparator(second).Normalize(NormalizationForm.FormC), StringComparison.OrdinalIgnoreCase);
 }

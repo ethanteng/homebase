@@ -603,7 +603,7 @@ public sealed partial class SyncService(
     /// Keeps Uncloud's own metadata out of a synced folder, adding to whatever ignore rules are
     /// already there rather than replacing them.
     /// </summary>
-    public static void GuardMetadata(string folderPath)
+    public static void GuardMetadata(string folderPath, string? driveName = null)
     {
         var file = Path.Combine(folderPath, IgnoreFile);
         PathPolicy.RejectLink(file);
@@ -614,7 +614,8 @@ public sealed partial class SyncService(
         var missing = required.Where(pattern => !lines.Contains(pattern)).ToArray();
         // The folder on the added drive, at the top of somebody's files, is there for them and no computer of theirs. The
         // first rule that fits is the one Syncthing goes by, so nothing already in the file may come before it.
-        var apart = DriveFolders.At(folderPath) is { } drive ? Apart(drive.Name).Where(rule => !lines.Contains(rule)).ToArray() : [];
+        driveName ??= DriveFolders.At(folderPath)?.Name;
+        var apart = driveName is not null ? Apart(driveName).Where(rule => !lines.Contains(rule)).ToArray() : [];
         if (missing.Length == 0 && apart.Length == 0) return;
         if (lines.Count == 0) lines.Add("// Written by Uncloud. .homebase, .mail and .calendar are its own, and must never be synced.");
         lines.AddRange(missing);

@@ -82,7 +82,17 @@ public sealed partial class LibraryService
                     try
                     {
                         name = Place(copy.At, folder, over.Name, over.IsDirectory, copy: false);
-                        if (over.IsDirectory) KeepFolders(item, Path.Combine(folder, name), copy.What);
+                        var placed = Path.Combine(folder, name);
+                        try { SettleCopy(over, copy, placed, folder); }
+                        catch
+                        {
+                            if (DestinationPresent(over, placed))
+                            {
+                                if (over.IsDirectory) Directory.Move(placed, copy.At);
+                                else File.Move(placed, copy.At);
+                            }
+                            throw;
+                        }
                     }
                     finally { Drop(copy); }
                 }
