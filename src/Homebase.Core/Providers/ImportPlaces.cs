@@ -360,10 +360,12 @@ public sealed class ImportPlaces(
     private static bool Nested(string first, string second) =>
         Same(first, second) || Inside(first, second) || Inside(second, first);
 
-    private static bool Inside(string outer, string inner) =>
-        inner.Normalize(NormalizationForm.FormC).StartsWith(
-            Path.TrimEndingDirectorySeparator(outer).Normalize(NormalizationForm.FormC) + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase);
+    private static bool Inside(string outer, string inner)
+    {
+        var prefix = Path.TrimEndingDirectorySeparator(outer).Normalize(NormalizationForm.FormC);
+        if (!Path.EndsInDirectorySeparator(prefix)) prefix += Path.DirectorySeparatorChar;
+        return inner.Normalize(NormalizationForm.FormC).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
 
     // Case-insensitively, which is how macOS compares paths by default. Treating two spellings of
     // one folder as the same folder is the safe way to be wrong about a filesystem that doesn't.

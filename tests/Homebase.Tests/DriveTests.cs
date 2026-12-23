@@ -187,7 +187,7 @@ public sealed class DriveTests : IDisposable
         Assert.Equal("conflict", Assert.Throws<LibraryException>(() => drive.Add(_drive, Name)).Code);
         places.Remove(existing.Id, owner);
         drive.Add(_drive, Name);
-        foreach (var path in new[] { Path.GetDirectoryName(_drive)!, _drive, world.There })
+        foreach (var path in new[] { Path.GetPathRoot(_drive)!, Path.GetDirectoryName(_drive)!, _drive, world.There })
             Assert.Equal("forbidden", Assert.Throws<LibraryException>(() => places.Add(owner, path)).Code);
         var outside = Directory.CreateDirectory(Path.Combine(_temporary, "Outside")).FullName;
         Assert.NotNull(places.Add(owner, outside));
