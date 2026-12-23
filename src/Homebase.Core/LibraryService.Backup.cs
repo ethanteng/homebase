@@ -153,14 +153,14 @@ public sealed partial class LibraryService
                 }
                 // Something else has its name here, and a copy of it an earlier restore put beside
                 // that is still as the backup has it: it's here already.
-                if (isHere && Taken(full) && !IsFolder(full) && HeldBeside(node.Path, full))
+                if (isHere && Taken(full) && !FillsIn(full) && HeldBeside(node.Path, full))
                 {
                     kept += Shown(node.Path);
                     stays = true;
                     continue;
                 }
                 var start = paths.Count;
-                var inside = isHere && IsFolder(full);
+                var inside = isHere && FillsIn(full);
                 var (k, n, s) = Visit(node.Path, inside);
                 kept += k;
                 needed += n;
@@ -258,8 +258,7 @@ public sealed partial class LibraryService
                     var hidden = name.StartsWith('.');
                     if (hidden && Taken(there)) continue;
                     var isDirectory = entry is DirectoryInfo && entry.LinkTarget is null;
-                    // One that had the added drive's name before there was one isn't what's on the drive.
-                    if (isDirectory && IsFolder(there) && DriveFolders.Together(entry.FullName, there))
+                    if (isDirectory && FillsIn(there))
                     {
                         Merge(entry.FullName, there);
                         continue;
@@ -308,6 +307,12 @@ public sealed partial class LibraryService
     /// </summary>
     private static bool IsFolder(string path) =>
         Directory.Exists(path) && (!IsLink(path) || DriveFolders.Of(path) is { Connected: true } drive && drive.Link == path && drive.IsAt(path));
+
+    /// <summary>
+    /// Whether a folder in a backup is filled in at <paramref name="path"/>, rather than put beside what's there. One that had
+    /// the added drive's name before there was one isn't what's on the drive, which comes back on its own.
+    /// </summary>
+    private static bool FillsIn(string path) => IsFolder(path) && DriveFolders.Together(Path.GetDirectoryName(path)!, path);
 
     /// <summary>How many files are in a folder, at any depth, leaving out anything hidden, as My files does.</summary>
     private static int FilesIn(string folder)

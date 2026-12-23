@@ -280,6 +280,36 @@ public sealed class DriveTests : IDisposable
     }
 
     [Fact]
+    public async Task What_was_copied_ahead_goes_when_the_move_cannot_be_finished()
+    {
+        using var world = await StartAsync();
+        await WriteAsync(world.Root, "Work/one.txt", "one");
+        var library = world.App.Services.GetRequiredService<UserWorkspaces>().For(Path.GetFileName(world.Root)).Library;
+
+        var late = Path.Combine(world.Root, "Work", "late.txt");
+        using (var carried = await library.CarryAsync(["Work"], Name, [], null, CancellationToken.None))
+        {
+            await WriteAsync(world.Root, "Work/late.txt", "late");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(late, UnixFileMode.None);
+            await Assert.ThrowsAnyAsync<Exception>(() => library.MoveAsync(["Work"], Name, [], carried, CancellationToken.None, null));
+        }
+        Assert.Empty(Leftovers(world));
+        Assert.False(Path.Exists(Path.Combine(world.There, "Work")));
+        Assert.Equal("one", await File.ReadAllTextAsync(Path.Combine(world.Root, "Work", "one.txt")));
+
+        // One that has become something else since is copied afresh, and the copy of what it was goes too.
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(late, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        using (var carried = await library.CarryAsync(["Work"], Name, [], null, CancellationToken.None))
+        {
+            Directory.Delete(Path.Combine(world.Root, "Work"), recursive: true);
+            await WriteAsync(world.Root, "Work", "a file now");
+            await library.MoveAsync(["Work"], Name, [], carried, CancellationToken.None, null);
+        }
+        Assert.Equal("a file now", await File.ReadAllTextAsync(Path.Combine(world.There, "Work")));
+        Assert.Empty(Leftovers(world));
+    }
+
+    [Fact]
     public async Task A_long_move_is_followed_from_the_page()
     {
         using var world = await StartAsync();

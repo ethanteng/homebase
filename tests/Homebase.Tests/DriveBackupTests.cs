@@ -272,9 +272,39 @@ public sealed class DriveRetentionTests : DriveBackups
 
         await OkAsync(await client.PostAsJsonAsync($"/api/backups/{before}/restore", new { paths = new[] { Name } }));
         Assert.Equal("one", File.ReadAllText(Path.Combine(root, $"{Name} 2", "Films", "one.mov")));
-        await RestoreAllAsync(client, before);
-        Assert.Equal("one", File.ReadAllText(Path.Combine(root, $"{Name} 3", "Films", "one.mov")));
+        // Everything of it is there now, so there's nothing to put beside that.
+        Assert.Equal(1, (await RestoreAllAsync(client, before)).GetProperty("unchanged").GetInt32());
+        Assert.False(Path.Exists(Path.Combine(root, $"{Name} 3")));
         Assert.False(Path.Exists(Path.Combine(there, "Films")));
+    }
+
+    [Fact]
+    public async Task All_of_a_folder_that_had_its_name_comes_back_whatever_is_on_the_drive()
+    {
+        using var app = Host();
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, Directory.CreateDirectory(Path.Combine(_temporary, "host", "root")).FullName);
+        var root = await TestHost.UserRootAsync(client);
+        Write(root, $"{Name}/Films/one.mov", "one");
+        Write(root, $"{Name}/Films/two.mov", "two");
+        var before = (await BackUpAsync(app)).Snapshot!;
+        var there = Path.Combine(Drive, "users", Path.GetFileName(root));
+        var written = File.GetLastWriteTimeUtc(Path.Combine(root, Name, "Films", "one.mov"));
+        Directory.Delete(Path.Combine(root, Name), recursive: true);
+        app.Services.GetRequiredService<AddedDrive>().Add(Directory.CreateDirectory(Drive).FullName, Name);
+        // The very same file is on the drive as well.
+        Write(there, "Films/one.mov", "one");
+        File.SetLastWriteTimeUtc(Path.Combine(there, "Films", "one.mov"), written);
+
+        var all = await RestoreAllAsync(client, before);
+        var beside = Path.Combine(root, $"{Name} 2", "Films");
+        Assert.Equal(["one.mov", "two.mov"], Directory.EnumerateFiles(beside).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal((2, 0), (all.GetProperty("beside").GetInt32(), all.GetProperty("unchanged").GetInt32()));
+        Assert.Equal(["one.mov"], Directory.EnumerateFiles(Path.Combine(there, "Films")).Select(Path.GetFileName));
+
+        // It's all there now, so doing it again doesn't make another.
+        Assert.Equal(2, (await RestoreAllAsync(client, before)).GetProperty("unchanged").GetInt32());
+        Assert.False(Path.Exists(Path.Combine(root, $"{Name} 3")));
     }
 }
 

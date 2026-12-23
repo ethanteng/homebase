@@ -255,14 +255,18 @@ public sealed partial class LibraryService
     /// <summary>Moves one thing to the other drive, in the edits' turn, with the copy that was made of it ahead if there was one.</summary>
     private string MoveOver(Item item, string folder, Carried? carried, CancellationToken cancellationToken)
     {
-        if (carried?.Take(item.FullPath) is not { } copy || copy.IsDirectory != item.IsDirectory)
+        var ahead = carried?.Take(item.FullPath);
+        // A copy of what it was before it became something else.
+        if (ahead is not null && ahead.IsDirectory != item.IsDirectory)
         {
-            RequireMoveSpace(Everything(item, cancellationToken), folder);
-            copy = Carry(item, folder, progress: null, cancellationToken);
+            Drop(ahead);
+            ahead = null;
         }
-        else Renew(item.FullPath, copy, progress: null, cancellationToken);
+        if (ahead is null) RequireMoveSpace(Everything(item, cancellationToken), folder);
+        var copy = ahead ?? Carry(item, folder, progress: null, cancellationToken);
         try
         {
+            if (ahead is not null) Renew(item.FullPath, copy, progress: null, cancellationToken);
             var name = Place(copy.At, folder, item.Name, item.IsDirectory, copy: false);
             var placed = Path.Combine(folder, name);
             string bin;
