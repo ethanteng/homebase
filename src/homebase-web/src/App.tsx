@@ -1345,6 +1345,7 @@ export default function App() {
                 onOpened={opened}
                 onSeen={sawShared}
                 rootPath={library!.rootPath!}
+                drive={storage?.drive?.name}
                 path=""
                 revision={revision}
                 navigate={browse}
@@ -1360,6 +1361,7 @@ export default function App() {
                 onShowShared={() => show("sharedFiles")}
                 onSeen={sawShared}
                 rootPath={library!.rootPath!}
+                drive={storage?.drive?.name}
                 path={path}
                 revision={revision}
                 navigate={navigate}

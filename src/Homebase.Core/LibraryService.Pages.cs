@@ -79,8 +79,8 @@ public sealed partial class LibraryService
         try
         {
             // Inside the turn, so a drive that's gone since the page was opened gives the turn back.
-            temporary = Temporary();
             var fullPath = PathPolicy.Resolve(root, path);
+            temporary = Temporary(fullPath, "page");
             if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
             var item = new Item(Relative(fullPath), fullPath, IsDirectory: false);
             AwayFromImport([item], null, "changed");
@@ -108,13 +108,13 @@ public sealed partial class LibraryService
             var now = Clock.GetUtcNow();
             var bytes = Openable(PageDocument.Write(merged, before.Html, item.Name, now));
             var keepBefore = trail.Keeps(sitting, now);
-            var bin = keepBefore ? BinFolder() : null;
+            var bin = keepBefore ? BinFolder(DriveOf(fullPath)) : null;
             if (bin is not null)
             {
                 Purge(bin);
                 keepBefore = !BinnedLately(bin, item.Relative);
             }
-            NeedRoomFor(bytes.LongLength + (keepBefore ? new FileInfo(fullPath).Length : 0), "remove something from the page");
+            NeedRoomFor(bytes.LongLength + (keepBefore ? new FileInfo(fullPath).Length : 0), "remove something from the page", fullPath);
 
             if (!await ReplaceAsync(temporary, fullPath, bytes, before.Tag, () =>
                 {
@@ -190,7 +190,7 @@ public sealed partial class LibraryService
             var asked = (Relative(fullPath), shareId, sitting, contentTag);
             if (sitting is not null && _copies.TryGetValue(asked, out var kept) && File.Exists(PathPolicy.Resolve(root, kept)))
                 return new KeptCopy(kept, Made: false);
-            temporary = Temporary();
+            temporary = Temporary(fullPath, "page");
             if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
             var folder = Path.GetDirectoryName(fullPath)!;
             AwayFromImport([], folder, "added");
@@ -201,7 +201,7 @@ public sealed partial class LibraryService
 
             var name = Path.GetFileName(fullPath);
             var bytes = Openable(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow, copied: true));
-            NeedRoomFor(bytes.LongLength, "remove something from the page");
+            NeedRoomFor(bytes.LongLength, "remove something from the page", fullPath);
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, File.GetUnixFileMode(fullPath));
@@ -234,10 +234,6 @@ public sealed partial class LibraryService
             ? bytes
             : throw new LibraryException("This page is too long to save here.", "too_large");
     }
-
-    /// <summary>Where a page is written before it's put in place: out of sight, on the same drive.</summary>
-    private string Temporary() =>
-        Path.Combine(Path.GetDirectoryName(PathPolicy.PrepareMetadata(root))!, $"page.{Guid.NewGuid():N}.tmp");
 
     /// <summary>The bytes of a page, or a refusal when it's too long to be one Uncloud opens.</summary>
     private static async Task<byte[]> ReadPage(string fullPath, CancellationToken cancellationToken)

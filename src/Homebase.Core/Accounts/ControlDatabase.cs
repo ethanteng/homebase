@@ -16,6 +16,9 @@ public sealed class ControlDatabase(string directory)
     /// <summary>Turns at changing who has what of each account's, which files and notes take together.</summary>
     internal Sharing.OwnerTurns Sharing { get; } = new();
 
+    // A new import place and a new storage drive must never claim overlapping folders concurrently.
+    internal Lock ImportPlaces { get; } = new();
+
     private readonly string _path = Path.Combine(directory, "homebase.db");
 
     /// <summary>
@@ -433,7 +436,12 @@ public sealed class ControlDatabase(string directory)
                     left_as TEXT, diff TEXT, undone INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS ix_connected_app_changes_app ON connected_app_changes(app_id, at);
-                PRAGMA user_version = 23;
+                -- What each person's folder on the added drive is called in their files (AddedDrive). The drive itself is in host_settings.
+                CREATE TABLE IF NOT EXISTS drive_folders (
+                    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL
+                );
+                PRAGMA user_version = 24;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

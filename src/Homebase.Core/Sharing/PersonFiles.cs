@@ -518,7 +518,7 @@ public sealed class PersonFiles(
             long needed = 0;
             foreach (var (from, its) in groups)
                 Check(from, to, () => needed += to.Library.ValidateCopyFrom(from.Library, its, to.Path, cancellationToken));
-            to.Library.RequireCopySpace(needed);
+            to.Library.RequireCopySpace(needed, to.Path);
         }
         foreach (var (from, its) in groups)
             copied.AddRange(await CopyAsync(from, its, to, cancellationToken));
@@ -537,10 +537,15 @@ public sealed class PersonFiles(
     /// Moves files and folders into a folder, whosever each is. From one person's files to another's, they're copied there and
     /// the originals go to the Trash of whoever had them, so that nobody loses anything because somebody else moved it.
     /// </summary>
-    public async Task<IReadOnlyList<EditedEntry>> MoveAsync(IReadOnlyList<string>? paths, string? destination, CancellationToken cancellationToken)
+    /// <param name="progress">Told how far it's got, when it goes to another drive and so takes a while.</param>
+    public async Task<IReadOnlyList<EditedEntry>> MoveAsync(
+        IReadOnlyList<string>? paths, string? destination, CancellationToken cancellationToken, MoveProgress? progress = null)
     {
         var to = At(destination, ShareAccess.Edit);
         var groups = ByOwner(paths, "move");
+        var addresses = paths?.Any(IsShared) == true
+            ? paths.ToLookup(path => At(path, ShareAccess.Edit).Owner.Id)
+            : null;
         // From here it would be deleted once it's copied, and what's synced is kept where it is.
         if (to.Owner.Id != me.Id)
             foreach (var path in groups.Where(group => group.From.IsOwn).SelectMany(group => group.Paths ?? []))
@@ -560,14 +565,14 @@ public sealed class PersonFiles(
                     Check(from, to, () => needed += to.Library.ValidateCopyFrom(from.Library, its, to.Path, cancellationToken));
                 }
             }
-            to.Library.RequireCopySpace(needed);
+            to.Library.RequireCopySpace(needed, to.Path);
         }
         var done = new List<EditedEntry>();
         foreach (var (from, its) in groups)
         {
             if (from.Owner.Id == to.Owner.Id)
             {
-                done.AddRange((await MoveWithinAsync(from, its, to, cancellationToken))
+                done.AddRange((await MoveWithinAsync(from, its, to, addresses?[from.Owner.Id].ToArray(), progress, cancellationToken))
                     .Select(one => new EditedEntry(AddressOf(from.Owner.Id, one.From) ?? NameOf(one.From), to.Known(one.To))));
                 continue;
             }
@@ -583,18 +588,58 @@ public sealed class PersonFiles(
     }
 
     /// <summary>
+    /// Whether moving these there takes them from one drive to the other, and so as long as copying them does. It's refused
+    /// here for whatever it would be refused for at once.
+    /// </summary>
+    public bool Crosses(IReadOnlyList<string>? paths, string? destination)
+    {
+        var to = At(destination, ShareAccess.Edit);
+        var groups = ByOwner(paths, "move").Where(group => group.From.Owner.Id == to.Owner.Id && to.Library.Crosses(group.Paths, to.Path)).ToArray();
+        foreach (var (from, its) in groups) Check(from, to, () => from.Library.ValidateMove(its, to.Path, Synced(from.Owner)));
+        return groups.Length > 0;
+    }
+
+    /// <summary>
     /// A move in one person's files. Links to what's moved, comments on it and whoever it's shared with go with it, each item
     /// as it moves, so that a move that fails partway still takes along what did go.
     /// </summary>
-    private async Task<IReadOnlyList<EditedEntry>> MoveWithinAsync(FilePlace from, IReadOnlyList<string>? paths, FilePlace to, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<EditedEntry>> MoveWithinAsync(
+        FilePlace from, IReadOnlyList<string>? paths, FilePlace to, IReadOnlyList<string>? addresses,
+        MoveProgress? progress, CancellationToken cancellationToken)
     {
+        // Copied to the other drive before anything's held, since that can take hours and everything else goes on meanwhile.
+        using var carried = await BusyAsync(from, () => from.Library.CarryAsync(paths, to.Path, Synced(from.Owner), progress, cancellationToken));
         using var turn = await followers.TurnAsync(from.Owner.Id, cancellationToken);
         var moved = new List<EditedEntry>();
         try
         {
-            return await BusyAsync(from, () => from.Library.MoveAsync(paths, to.Path, Synced(from.Owner), cancellationToken, moved.Add));
+            return await BusyAsync(from, () => from.Library.MoveAsync(paths, to.Path, Synced(from.Owner), carried, cancellationToken,
+                moved.Add, from.IsOwn && to.IsOwn ? null : Reauthorize));
         }
         finally { followers.Follow(from.Owner.Id, moved); }
+
+        IDisposable Reauthorize()
+        {
+            var placement = shares.PlacementTurn(from.Owner.Id);
+            try
+            {
+                _sharers = null;
+                var destination = At(to.Address, ShareAccess.Edit);
+                if (destination.Owner.Id != to.Owner.Id || destination.Path != to.Path)
+                    throw new LibraryException("The destination has moved. Choose where to move the files again.", "conflict");
+                var sources = (addresses ?? []).Select(address => At(address, ShareAccess.Edit)).ToArray();
+                foreach (var source in sources) MayTake(source, "move");
+                if (sources.Any(source => source.Owner.Id != from.Owner.Id)
+                    || !sources.Select(source => source.Path).SequenceEqual(paths ?? []))
+                    throw new LibraryException("The source has moved. Choose the files to move again.", "conflict");
+                return placement;
+            }
+            catch
+            {
+                placement.Dispose();
+                throw;
+            }
+        }
     }
 
     /// <summary>Gives a file or a folder a new name where it is, whosever it is.</summary>

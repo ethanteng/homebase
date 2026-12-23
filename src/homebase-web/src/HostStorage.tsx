@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, LoaderCircle } from "lucide-react";
+import { Check, LoaderCircle, TriangleAlert } from "lucide-react";
 import { api, formatSize } from "./api";
 import type { HostStorage as Storage } from "./api";
 import { SettingRow } from "./Settings";
@@ -141,11 +141,16 @@ export default function HostStorage({ onSaved }: Props) {
       : formatSize(current.amount);
   // How full the space Uncloud may use is: the limit while it's what binds, else what the drive allows.
   const room = storage.capped && storage.totalBytes != null ? storage.totalBytes : possible;
-  const filled = room ? Math.min(100, Math.max(held > 0 ? 1 : 0, Math.round((held / room) * 100))) : null;
+  const fill = (used: number, of: number) => Math.min(100, Math.max(used > 0 ? 1 : 0, Math.round((used / of) * 100)));
+  const filled = room ? fill(held, room) : null;
+  const added = storage.added;
+  const addedHeld = added?.usedBytes ?? 0;
+  const addedRoom = added?.freeBytes == null ? null : addedHeld + added.freeBytes;
 
   return (
+    <>
     <SettingRow
-      label="Space"
+      label={(added && storage.name) || "Space"}
       value={
         <>
           {filled !== null && (
@@ -155,7 +160,7 @@ export default function HostStorage({ onSaved }: Props) {
           )}
           <span className="setting-strong">
             {formatSize(held)} used
-            {storage.driveFreeBytes != null && ` · ${formatSize(storage.driveFreeBytes)} free on the drive`}
+            {storage.driveFreeBytes != null && ` · ${formatSize(storage.driveFreeBytes)} free${added ? "" : " on the drive"}`}
           </span>
           <small className="setting-sub">Limit: {summary}</small>
         </>
@@ -283,5 +288,39 @@ export default function HostStorage({ onSaved }: Props) {
         </>
       )}
     </SettingRow>
+    {added && (
+      <SettingRow
+        label={
+          <>
+            {added.name}
+            <small className="setting-sub setting-place">{added.path}</small>
+          </>
+        }
+        value={
+          added.connected ? (
+            <>
+              {addedRoom !== null && (
+                <span className="space-meter" role="img" aria-label={`${formatSize(addedHeld)} used of ${formatSize(addedRoom)}`}>
+                  <span style={{ width: `${addedRoom ? fill(addedHeld, addedRoom) : 0}%` }} />
+                </span>
+              )}
+              <span className="setting-strong">
+                {formatSize(addedHeld)} used
+                {added.freeBytes != null && ` · ${formatSize(added.freeBytes)} free`}
+              </span>
+              <small className="setting-sub">Not synced to computers</small>
+            </>
+          ) : (
+            <>
+              <span className="setting-strong warn">
+                <TriangleAlert size={16} /> Not connected
+              </span>
+              <small className="setting-sub">Connect it to the Uncloud computer. Backups made so far are kept.</small>
+            </>
+          )
+        }
+      />
+    )}
+    </>
   );
 }

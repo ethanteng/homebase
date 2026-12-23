@@ -16,6 +16,7 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  HardDrive,
   Image,
   Link2,
   Lock,
@@ -38,6 +39,7 @@ import type {
   DirectoryListing,
   EditAction,
   EditedEntry,
+  FileMove,
   LibraryEntry,
   SearchResults,
   ShareList,
@@ -49,7 +51,8 @@ import { starsHeard, useStars } from "./stars";
 import { Viewer } from "./Preview";
 import { ownComments, personComments } from "./comments";
 import { isShared } from "./notesApi";
-import { crumbsOf, filePages, leaveSharedFile, mayMove, mayTake, readable, rootOf, sawSharedFile } from "./sharedFiles";
+import { called as calledAll, movingTo, onComputers, useMoves } from "./moves";
+import { crumbsOf, filePages, isOnDrive, leaveSharedFile, mayMove, mayTake, readable, rootOf, sawSharedFile } from "./sharedFiles";
 import ShareWith from "./ShareWith";
 import type { Shareable } from "./ShareWith";
 import { pickedFromDrop } from "./Uploads";
@@ -72,6 +75,8 @@ interface Props {
   onAdd?: () => void;
   /** After files were copied, moved or deleted, so everything showing them reads them again. */
   onChanged: () => void;
+  /** What the added drive's folder is called, if there is one and it's known yet. */
+  drive?: string | null;
   /** Whatever is on its way in, shown above the files it is on its way to. */
   status?: ReactNode;
   /**
@@ -120,6 +125,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
 });
 function FileIcon({ entry }: { entry: LibraryEntry }) {
+  if (entry.driveConnected != null) return <HardDrive size={21} strokeWidth={1.6} />;
   if (entry.isDirectory)
     return (
       <Folder
@@ -150,6 +156,7 @@ export default function FileBrowser({
   navigate,
   onAdd,
   onChanged,
+  drive: knownDrive = null,
   status,
   onDropFiles,
   isAdmin = false,
@@ -183,6 +190,14 @@ export default function FileBrowser({
   // Why files dropped here weren't taken, such as there being no room for them, or why rows
   // dragged onto a folder couldn't go there.
   const [problem, setProblem] = useState("");
+  // What's going to the other drive, which carries on whatever page is open. Once it's there, the list isn't as it was.
+  const { moves, follow, stop } = useMoves((arrived) => {
+    setChecked(new Set());
+    if (arrived.length > 0) setNotice(arrived.map((move) => `Moved ${calledAll(move.paths)} to ${move.to}.`).join(" "));
+    onChanged();
+  });
+  const failed = moves.find((move) => move.error);
+  const moveOf = (entry: LibraryEntry) => moves.find((move) => !move.error && move.paths.includes(entry.path));
   const { star, starred, version: starVersion, outstanding } = useStars(setProblem);
   // Files held over the list. Counted rather than tracked by where they went: entering a row is
   // also leaving the list, and not every browser says where a drag went when it left.
@@ -288,7 +303,7 @@ export default function FileBrowser({
         const listedAt = starVersion();
         const stillSending = outstanding();
         const result = favorites || sharedWithMe
-          ? await api<Pick<DirectoryListing, "entries">>(favorites ? "/files/favorites?people=true" : "/files/shared", { signal: controller.signal })
+          ? await api<Pick<DirectoryListing, "entries" | "drive">>(favorites ? "/files/favorites?people=true" : "/files/shared", { signal: controller.signal })
           : await api<DirectoryListing>(`/files?${new URLSearchParams({ path })}`, { signal: controller.signal });
         if (controller.signal.aborted) return;
         const listed: DirectoryListing = { path, skippedCount: 0, indexedAt: "", ...result };
@@ -390,9 +405,12 @@ export default function FileBrowser({
     };
   }, [term, path, rootPath, refresh, revision, starVersion]);
 
+  // By the name of its folder, which is at the top of My files.
+  const drive = knownDrive ?? listing?.drive ?? listing?.entries.find((entry) => entry.driveConnected != null)?.name ?? null;
   const folderSizes = useFolderSizes(
     (listing?.entries ?? [])
-      .filter((entry) => entry.isDirectory)
+      // Nothing can be said of what's on a drive that isn't there.
+      .filter((entry) => entry.isDirectory && entry.driveConnected !== false)
       .map((entry) => entry.path),
     (folder) => `/files/size?${new URLSearchParams({ path: folder })}`,
   );
@@ -450,6 +468,7 @@ export default function FileBrowser({
   // been measured, so the totals run upwards as sizes arrive, and say so until they're done.
   const total = { files: 0, bytes: 0, measuring: 0, unmeasured: 0 };
   for (const entry of listing?.entries ?? []) {
+    if (entry.driveConnected === false) continue;
     const size = entry.isDirectory
       ? folderSizes[entry.path]
       : { bytes: entry.size ?? 0, files: 1 };
@@ -494,7 +513,8 @@ export default function FileBrowser({
   const comments = !looking?.owner ? ownComments : looking.access === "view" ? undefined : personComments;
   // Whether files can be added to the folder that's open, and whether anything listed can be ticked to do something to it.
   const adding = !favorites && !sharedWithMe && mayTake(listing ?? {});
-  const tickable = (entry: LibraryEntry) => sharedWithMe || mayTake(entry);
+  const tickable = (entry: LibraryEntry) => entry.driveConnected !== false && (sharedWithMe || mayTake(entry));
+  const movable = (entry: LibraryEntry) => mayMove(entry) && !moveOf(entry);
   const ticking = entries.some(tickable);
   const allChosen = chosen.length > 0 && chosen.length === entries.filter(tickable).length;
   /** Where something search found is, from the folder searched; nothing when it's right here. A favorite's always said. */
@@ -579,9 +599,9 @@ export default function FileBrowser({
     const under = folderUnder(event);
     if (!under || under.path === path || !dragged?.length) return null;
     // What isn't theirs to take away is only copied, and nothing goes into a folder they can't change.
-    if (!copies(event) && !dragged.every(mayMove)) return null;
+    if (!copies(event) && !dragged.every(movable)) return null;
     const into = entries.find((entry) => entry.path === under.path);
-    if (into && !mayTake(into)) return null;
+    if (into && (!mayTake(into) || into.driveConnected === false)) return null;
     if (dragged.some((entry) => entry.path === under.path)) return null;
     if (copies(event)) return under;
     if (
@@ -626,15 +646,28 @@ export default function FileBrowser({
   }
   async function put(rows: LibraryEntry[], into: Target, copy: boolean) {
     const action = copy ? "copy" : "move";
+    if (!copy && isOnDrive(into.path, drive)) {
+      const leaving = await onComputers(rows, drive);
+      if (leaving.length > 0) {
+        setNotice("");
+        setProblem("");
+        setEdit({ action, entries: rows, leaving: { entries: leaving, to: into.path } });
+        return;
+      }
+    }
     setChecked(new Set());
     setNotice("");
     setProblem("");
     setMoving(`${copy ? "Copying" : "Moving"} ${describe(rows)} to ${into.name}…`);
     try {
-      const result = await api<{ items?: EditedEntry[] }>(`/files/${action}`, {
+      const result = await api<{ items?: EditedEntry[]; moving?: FileMove }>(`/files/${action}`, {
         method: "POST",
-        body: JSON.stringify({ paths: rows.map((row) => row.path), destination: into.path }),
+        body: JSON.stringify({ paths: rows.map((row) => row.path), destination: into.path, ...(!copy && drive && { background: true }) }),
       });
+      if (result.moving) {
+        follow(result.moving);
+        return;
+      }
       setNotice(summarize({ action, entries: rows }, into.path, result.items ?? []));
       onChanged();
     } catch (failure) {
@@ -700,6 +733,7 @@ export default function FileBrowser({
               Private
             </span>
           )}
+          {listing?.drive && listing.drive === path && <span className="private-chip">Not synced to computers</span>}
         </div>
         {adding && (
           <div className="heading-actions">
@@ -862,6 +896,21 @@ export default function FileBrowser({
             >
               <span>{chosen.length} selected</span>
               <div className="selection-actions">
+                {chosen.some(moveOf) && (
+                  <button
+                    className="row-action"
+                    onClick={() => {
+                      const ids = new Set(chosen.map((entry) => moveOf(entry)?.id).filter((id) => id !== undefined));
+                      setChecked(new Set());
+                      void Promise.all([...ids].map(stop)).catch((failure: unknown) =>
+                        setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t make that change."),
+                      );
+                    }}
+                  >
+                    <X size={15} />
+                    Stop moving
+                  </button>
+                )}
                 {chosen.every(mayTake) && (
                   <button
                     className="row-action"
@@ -871,7 +920,7 @@ export default function FileBrowser({
                     Copy to…
                   </button>
                 )}
-                {chosen.every(mayMove) && (
+                {chosen.every(movable) && (
                   <button
                     className="row-action"
                     onClick={() => start("move", chosen)}
@@ -893,7 +942,7 @@ export default function FileBrowser({
                   </button>
                 )}
                 {/* One name at a time: there is no one new name for several things. */}
-                {chosen.length === 1 && chosen.every(mayMove) && (
+                {chosen.length === 1 && chosen.every(movable) && (
                   <button
                     className="row-action"
                     onClick={() => start("rename", chosen)}
@@ -902,7 +951,7 @@ export default function FileBrowser({
                     Rename…
                   </button>
                 )}
-                {chosen.every(mayMove) && (
+                {chosen.every(movable) && (
                   <button
                     className="row-action danger"
                     onClick={() => start("delete", chosen)}
@@ -931,14 +980,17 @@ export default function FileBrowser({
               <RefreshCw size={16} className="spin" />
               <span>{moving}</span>
             </div>
-          ) : problem ? (
+          ) : problem || failed ? (
             <div className="edit-notice failed" role="alert">
               <TriangleAlert size={16} />
-              <span>{problem}</span>
+              <span>{problem || `Couldn’t move ${calledAll(failed!.paths)} to ${failed!.to}. ${failed!.error}`}</span>
               <button
                 className="icon-button"
                 aria-label="Dismiss"
-                onClick={() => setProblem("")}
+                onClick={() => {
+                  if (problem) setProblem("");
+                  else void stop(failed!.id).catch(() => {});
+                }}
               >
                 <X size={16} />
               </button>
@@ -1112,13 +1164,15 @@ export default function FileBrowser({
                     // Beside one's own, whose it is. On Shared with me that has a column, and is under the name only where
                     // there's no room for one; in a folder somebody shares it's said over them all.
                     const whose = favorites || sharedWithMe ? entry.owner : null;
+                    const away = entry.driveConnected === false;
+                    const onItsWay = moveOf(entry);
                     return (
                     <tr
                       key={entry.path}
                       data-path={entry.path}
-                      data-folder={entry.isDirectory ? entry.path : undefined}
+                      data-folder={entry.isDirectory && !away ? entry.path : undefined}
                       // Picked up to put in a folder here or above, as a Move to… or Copy to… would.
-                      draggable={!moving && !sharedWithMe && mayTake(entry)}
+                      draggable={!moving && !sharedWithMe && mayTake(entry) && entry.driveConnected == null && !onItsWay}
                       onDragStart={(event) => pickUp(event, entry)}
                       onDragEnd={letGo}
                       className={
@@ -1127,7 +1181,9 @@ export default function FileBrowser({
                           : selected?.path === entry.path ||
                               checked.has(entry.path)
                             ? "selected"
-                            : ""
+                            : away
+                              ? "away"
+                              : ""
                       }
                     >
                       <td>
@@ -1146,9 +1202,12 @@ export default function FileBrowser({
                           )}
                           <button
                             className="file-name"
+                            disabled={away}
                             aria-label={
                               entry.isDirectory
-                                ? `Open ${called}`
+                                ? away
+                                  ? `${called}, drive not connected`
+                                  : `Open ${called}${onItsWay ? `, ${movingTo(onItsWay)}` : ""}`
                                 : `Details for ${called}`
                             }
                             onClick={() =>
@@ -1163,7 +1222,19 @@ export default function FileBrowser({
                               <FileIcon entry={entry} />
                             </span>
                             {entry.isNew && <NewMark />}
-                            {where || whose ? (
+                            {away ? (
+                              <span className="found-name">
+                                <span>{entry.name}</span>
+                                <span className="row-status warn">
+                                  <TriangleAlert size={13} /> Drive not connected
+                                </span>
+                              </span>
+                            ) : onItsWay ? (
+                              <span className="found-name">
+                                <span>{entry.name}</span>
+                                <span className="row-status">{movingTo(onItsWay)}</span>
+                              </span>
+                            ) : where || whose ? (
                               <span className="found-name">
                                 <span>{entry.name}</span>
                                 <span className="found-where">
@@ -1197,15 +1268,15 @@ export default function FileBrowser({
                               </Link2>
                             )}
                           </button>
-                          <StarButton name={called} on={starred(entry, entriesStarVersion)} onStar={(on) => changeStar(entry.path, on)} />
+                          {!away && <StarButton name={called} on={starred(entry, entriesStarVersion)} onStar={(on) => changeStar(entry.path, on)} />}
                         </div>
                       </td>
                       {sharedWithMe && <td className="owner-cell">{entry.owner && <Whose owner={entry.owner} />}</td>}
                       <td className="date-cell">
-                        {dateFormat.format(new Date(entry.modifiedAt))}
+                        {!away && dateFormat.format(new Date(entry.modifiedAt))}
                       </td>
                       <td className="size-cell">
-                        {entry.isDirectory && measured(entry) === undefined ? (
+                        {away ? null : entry.isDirectory && measured(entry) === undefined ? (
                           <span className="measuring" title="Measuring…">
                             …
                           </span>
@@ -1214,7 +1285,7 @@ export default function FileBrowser({
                         )}
                       </td>
                       <td className="action-cell">
-                        {entry.isDirectory ? (
+                        {away ? null : entry.isDirectory ? (
                           <button
                             className="icon-button"
                             aria-label={`Browse ${called}`}
@@ -1338,7 +1409,7 @@ export default function FileBrowser({
                   Copy to…
                 </button>
               )}
-              {mayMove(selected) && (
+              {movable(selected) && (
                 <>
                   <button
                     className="row-action"
@@ -1404,6 +1475,14 @@ export default function FileBrowser({
       <EditDialog
         edit={edit}
         from={path}
+        drive={drive}
+        sizeOf={sizeOf}
+        onMoving={(move) => {
+          setEdit(null);
+          setChecked(new Set());
+          setNotice("");
+          follow(move);
+        }}
         shared={edit?.action === "delete" && sharesAny(edit.entries)}
         onClose={() => setEdit(null)}
         onDone={(summary) => {

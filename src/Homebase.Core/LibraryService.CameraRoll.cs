@@ -76,7 +76,7 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var uploads = UploadsFolder();
+            var uploads = UploadsFolder(null);
             PurgeUploads(uploads);
             var years = new Dictionary<string, YearFolder>(StringComparer.Ordinal);
             var answers = new List<PhotoArrival>();
@@ -100,7 +100,7 @@ public sealed partial class LibraryService
                 answers.Add(new PhotoArrival(photo.Id, false, arrived));
             }
             // Before anything's made ready, so that a drive with no room for them is said at once.
-            if (coming.Count > 0) NeedRoomFor(needed, "back up less");
+            if (coming.Count > 0) NeedRoomFor(needed, "back up less", root);
             foreach (var upload in coming)
             {
                 Directory.CreateDirectory(upload);
@@ -155,7 +155,7 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var uploads = UploadsFolder();
+            var uploads = UploadsFolder(null);
             var years = new Dictionary<string, YearFolder>(StringComparer.Ordinal);
             // Not given up partway, even if whoever asked has gone: each is a rename or two.
             return asked.Select(photo => new KeptPhoto(photo.Id, Keep(photo, Path.Combine(uploads, photo.Id), Year(years, photo)))).ToArray();
@@ -285,7 +285,7 @@ public sealed partial class LibraryService
     /// </summary>
     public string LibraryMark()
     {
-        var file = Path.Combine(UploadsFolder(), ".library");
+        var file = Path.Combine(UploadsFolder(null), ".library");
         PathPolicy.RejectLink(file);
         for (var attempt = 0; ; attempt++)
         {

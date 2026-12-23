@@ -48,7 +48,16 @@ public static class PathPolicy
         foreach (var part in relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             if (part is "." or ".." || part.StartsWith('.')) throw new LibraryException(hidden);
-            current = System.IO.Path.Combine(current, part);
+            var next = System.IO.Path.Combine(current, part);
+            // The one link Uncloud made itself, to somebody's folder on the added drive, and only at the top of their files.
+            // From here on it goes by its own name, however it was asked for.
+            if (current == root && DriveFolders.At(root) is { } drive && drive.Called(part) && drive.IsAt(next))
+            {
+                drive.Require();
+                current = drive.Link;
+                continue;
+            }
+            current = next;
             RejectLink(current);
         }
         return current;

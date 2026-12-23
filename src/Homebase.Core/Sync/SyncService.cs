@@ -167,6 +167,7 @@ public sealed partial class SyncService(
     {
         Require();
         var path = NormalizePath(relativePath);
+        NotOnDrive(userRoot, path);
         var fullPath = PathPolicy.Resolve(userRoot, path);
         if (!Directory.Exists(fullPath))
             throw new LibraryException("That folder isn’t in your Uncloud folder.", "not_found");
@@ -277,6 +278,7 @@ public sealed partial class SyncService(
             var path = NormalizePath(relativePath ?? offers[0].Label);
             if (path.Length == 0)
                 throw new LibraryException("Choose a folder inside your Uncloud folder to keep this in.", "unsupported");
+            NotOnDrive(userRoot, path);
             RejectOverlap(userId, path);
             var fullPath = PathPolicy.Resolve(userRoot, path);
             Directory.CreateDirectory(fullPath);
@@ -601,7 +603,7 @@ public sealed partial class SyncService(
     /// Keeps Uncloud's own metadata out of a synced folder, adding to whatever ignore rules are
     /// already there rather than replacing them.
     /// </summary>
-    public static void GuardMetadata(string folderPath)
+    public static void GuardMetadata(string folderPath, string? driveName = null)
     {
         var file = Path.Combine(folderPath, IgnoreFile);
         PathPolicy.RejectLink(file);
@@ -610,10 +612,42 @@ public sealed partial class SyncService(
         // .homebase: each is a live database, and a deletion on a computer would delete the copy here.
         string[] required = [".homebase", ".mail", ".calendar", "(?d).DS_Store"];
         var missing = required.Where(pattern => !lines.Contains(pattern)).ToArray();
-        if (missing.Length == 0) return;
+        // The folder on the added drive, at the top of somebody's files, is there for them and no computer of theirs. The
+        // first rule that fits is the one Syncthing goes by, so nothing already in the file may come before it.
+        driveName ??= DriveFolders.At(folderPath)?.Name;
+        var apart = driveName is not null ? Apart(driveName).Where(rule => !lines.Contains(rule)).ToArray() : [];
+        if (missing.Length == 0 && apart.Length == 0) return;
         if (lines.Count == 0) lines.Add("// Written by Uncloud. .homebase, .mail and .calendar are its own, and must never be synced.");
         lines.AddRange(missing);
+        lines.InsertRange(0, apart);
         File.WriteAllLines(file, lines);
+    }
+
+    /// <summary>Lets something at the top of a folder sync again that was kept out of it as the added drive's.</summary>
+    internal static void LetSync(string folderPath, string name)
+    {
+        var file = Path.Combine(folderPath, IgnoreFile);
+        PathPolicy.RejectLink(file);
+        if (!File.Exists(file)) return;
+        var lines = File.ReadAllLines(file);
+        var apart = Apart(name);
+        var kept = lines.Where(line => !apart.Contains(line)).ToArray();
+        if (kept.Length < lines.Length) File.WriteAllLines(file, kept);
+    }
+
+    /// <summary>
+    /// The rules that leave out one thing at the top of a synced folder, whatever is in its name. Some drives keep an accent
+    /// apart from its letter however the name was given, so a name with one is there both ways.
+    /// </summary>
+    private static string[] Apart(string name) =>
+        new[] { name, name.Normalize(NormalizationForm.FormC), name.Normalize(NormalizationForm.FormD) }.Distinct(StringComparer.Ordinal)
+            .Select(one => "/" + string.Concat(one.Select(letter => letter is '*' or '?' or '[' or ']' or '{' or '}' or '\\' ? $"\\{letter}" : letter.ToString())))
+            .ToArray();
+
+    private static void NotOnDrive(string userRoot, string path)
+    {
+        if (DriveFolders.At(userRoot) is { } drive && drive.HoldsRelative(path))
+            throw new LibraryException($"What’s in “{drive.Name}” isn’t synced to computers.", "unsupported");
     }
 
     /// <summary>

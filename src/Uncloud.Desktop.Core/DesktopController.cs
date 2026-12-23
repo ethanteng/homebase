@@ -367,6 +367,13 @@ public sealed class DesktopController(
         _install.PrepareAsync(folder, cancellationToken, inTerminal);
 
     /// <summary>
+    /// Adds a drive that's connected to this Mac, which asks for an administrator's password. Everybody gets a folder for it
+    /// in My files, and nothing that's here already moves.
+    /// </summary>
+    public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool inTerminal = false) =>
+        _install.AddDriveAsync(drive, cancellationToken, inTerminal);
+
+    /// <summary>
     /// Stops Uncloud on this Mac, which asks for an administrator's password. Everybody's files and
     /// accounts stay, still locked to Uncloud's account, and making this Mac the host again picks
     /// them up where they were.

@@ -5,7 +5,8 @@ using Microsoft.Extensions.Logging;
 namespace Homebase.Core.Backup;
 
 /// <summary>Something in one account's folder in a backup: its name, where it was, and what it was.</summary>
-public sealed record BackupEntry(string Name, string Path, bool IsDirectory, long? Size, DateTimeOffset ModifiedAt);
+/// <param name="IsDrive">Whether it was their folder on the added drive, which is restored from inside it.</param>
+public sealed record BackupEntry(string Name, string Path, bool IsDirectory, long? Size, DateTimeOffset ModifiedAt, bool IsDrive = false);
 
 /// <summary>One folder of one account's files, as a backup holds it.</summary>
 public sealed record BackupFolder(string Snapshot, DateTimeOffset Time, string Path, IReadOnlyList<BackupEntry> Entries);
@@ -36,21 +37,24 @@ public sealed partial class BackupService
     {
         var relative = Relative(path);
         var restic = Open();
-        var (chosen, account) = await AccountInAsync(restic, snapshot, userId, cancellationToken);
-        var folder = relative.Length == 0 ? account : $"{account}/{relative}";
-        var listed = await restic.RunAsync(["--no-lock", "ls", "--json", chosen.Id, folder], _policy.OpenLimit, cancellationToken);
+        var held = await AccountInAsync(restic, snapshot, userId, cancellationToken);
+        var chosen = held.Snapshot;
+        var folder = held.Full(relative);
+        // At the top, their folder on the added drive is asked for too: the backup has it somewhere else.
+        string[] asked = relative.Length == 0 && held.OnDrive is { } beside ? [folder, beside] : [folder];
+        var listed = await restic.RunAsync(["--no-lock", "ls", "--json", chosen.Id, .. asked], _policy.OpenLimit, cancellationToken);
         if (!listed.Succeeded) throw Unreadable(listed, "read what's in the backup", _policy.OpenLimit);
 
         var nodes = Nodes(listed.Output);
         if (!nodes.Any(node => node.Path == folder && node.IsDirectory))
             throw new LibraryException("That folder isn’t in this backup.", "not_found");
         var entries = nodes
-            .Where(node => System.IO.Path.GetDirectoryName(node.Path) == folder)
-            .Select(node => (Node: node, Name: System.IO.Path.GetFileName(node.Path)))
+            .Where(node => System.IO.Path.GetDirectoryName(node.Path) == folder || asked.Length > 1 && node.Path == held.OnDrive && node.IsDirectory)
+            .Select(node => (Node: node, Name: System.IO.Path.GetFileName(held.Relative(node.Path))))
             .Where(entry => !entry.Name.StartsWith('.'))
             .Select(entry => new BackupEntry(
                 entry.Name, relative.Length == 0 ? entry.Name : $"{relative}/{entry.Name}", entry.Node.IsDirectory,
-                entry.Node.IsDirectory ? null : entry.Node.Size, entry.Node.Modified))
+                entry.Node.IsDirectory ? null : entry.Node.Size, entry.Node.Modified, relative.Length == 0 && entry.Name == held.DriveName))
             .OrderByDescending(entry => entry.IsDirectory)
             .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -79,11 +83,14 @@ public sealed partial class BackupService
         await _maintenance.WaitAsync(cancellationToken);
         try
         {
-            var (chosen, account) = await AccountInAsync(restic, snapshot, userId, cancellationToken);
+            var held = await AccountInAsync(restic, snapshot, userId, cancellationToken);
+            var chosen = held.Snapshot;
+            if (relatives.Any(path => path == held.DriveName))
+                throw new LibraryException($"Open “{held.DriveName}” in the backup, then restore what’s in it.");
             var items = new List<RestoredItem>();
             foreach (var relative in relatives)
             {
-                var full = $"{account}/{relative}";
+                var full = held.Full(relative);
                 var listed = await restic.RunAsync(
                     ["--no-lock", "ls", "--json", chosen.Id, System.IO.Path.GetDirectoryName(full)!], _policy.OpenLimit, cancellationToken);
                 if (!listed.Succeeded) throw Unreadable(listed, "read what's in the backup", _policy.OpenLimit);
@@ -104,7 +111,7 @@ public sealed partial class BackupService
             List<string> arguments = ["--no-lock", "restore", chosen.Id, "--target", target];
             // Named on the command line, where restic reads a $ as itself, and escaped, since
             // each is a pattern there.
-            foreach (var relative in relatives) arguments.AddRange(["--include", Pattern($"{account}/{relative}")]);
+            foreach (var relative in relatives) arguments.AddRange(["--include", Pattern(held.Full(relative))]);
             var restored = await restic.RunAsync(arguments, _policy.RestoreLimit, cancellationToken);
             if (!restored.Succeeded) throw Unreadable(restored, "restore from the backup", _policy.RestoreLimit);
             return items;
@@ -118,7 +125,8 @@ public sealed partial class BackupService
     /// <summary>
     /// Restores what's needed of everything in one folder of an account's from a backup into
     /// <paramref name="target"/>, and says where that folder came back to there, or nothing if
-    /// nothing was needed. Everything in the folder in the backup, at any depth, but nothing hidden
+    /// nothing was needed. What was on the added drive is only in it when it's that folder that's asked for, or one in it.
+    /// Everything in the folder in the backup, at any depth, but nothing hidden
     /// directly in it (as the listing leaves out), goes to <paramref name="choose"/> with the folder
     /// as tidied, and it says what to fetch: a folder named comes back whole. Only that is measured for <paramref name="room"/>
     /// and fetched. Waits for any tidying of the backup, as every restore does.
@@ -135,8 +143,9 @@ public sealed partial class BackupService
             System.IO.Path.GetDirectoryName(target)!, $"{System.IO.Path.GetFileName(target)}.patterns");
         try
         {
-            var (chosen, account) = await AccountInAsync(restic, snapshot, userId, cancellationToken);
-            var folder = relative.Length == 0 ? account : $"{account}/{relative}";
+            var held = await AccountInAsync(restic, snapshot, userId, cancellationToken);
+            var chosen = held.Snapshot;
+            var folder = held.Full(relative);
             var listed = await restic.RunAsync(
                 ["--no-lock", "ls", "--json", "--recursive", chosen.Id, folder], _policy.ForgetLimit, cancellationToken);
             if (!listed.Succeeded) throw Unreadable(listed, "read what's in the backup", _policy.ForgetLimit);
@@ -145,10 +154,9 @@ public sealed partial class BackupService
                 throw new LibraryException("That folder isn’t in this backup.", "not_found");
 
             // Named from the account's folder, as the files are here.
-            var start = account.Length + 1;
             var inside = all
                 .Where(node => node.Path.StartsWith(folder + "/", StringComparison.Ordinal) && node.Path[folder.Length + 1] != '.')
-                .Select(node => new BackedUpNode(node.Path[start..], node.IsDirectory, node.Size, node.Modified))
+                .Select(node => new BackedUpNode(held.Relative(node.Path), node.IsDirectory, node.Size, node.Modified))
                 .ToArray();
             // What each is in bytes, a folder being everything in it.
             var bytes = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -167,7 +175,7 @@ public sealed partial class BackupService
             room(wanted.Sum(item => bytes[item]));
 
             List<string> arguments = ["--no-lock", "restore", chosen.Id, "--target", target];
-            var full = wanted.Select(item => $"{account}/{item}").ToArray();
+            var full = wanted.Select(held.Full).ToArray();
             // A pattern file has no room for some names: restic takes a $ there for a variable, and
             // trims each line. Those are named on the command line instead, where it does neither.
             var askable = full.Where(Askable).ToArray();
@@ -200,16 +208,18 @@ public sealed partial class BackupService
     /// One of this Uncloud's snapshots, named in full or by an unambiguous prefix of at least eight
     /// characters, and where one account's files are in it: under the users folder it was made of.
     /// </summary>
-    private async Task<(BackupSnapshot Snapshot, string Account)> AccountInAsync(
+    private async Task<Held> AccountInAsync(
         Restic restic, string snapshot, string userId, CancellationToken cancellationToken)
     {
         var ours = (await SnapshotsAsync(restic, cancellationToken))
             .Where(known => known.Id == snapshot || (snapshot.Length >= 8 && known.Id.StartsWith(snapshot, StringComparison.Ordinal)))
             .ToList();
         if (ours.Count != 1) throw new LibraryException("That isn’t one of this Uncloud’s backups.", "not_found");
-        var users = ours[0].Paths.FirstOrDefault(path => System.IO.Path.GetFileName(path.TrimEnd('/')) == UserPaths.UsersDirectory)
-            ?? throw new LibraryException("This backup has nobody’s files in it.", "not_found");
-        return (ours[0], $"{users.TrimEnd('/')}/{userId}");
+        var drive = await DriveInAsync(restic, ours[0], cancellationToken);
+        var users = MainUsersIn(ours[0], drive) ?? throw new LibraryException("This backup has nobody’s files in it.", "not_found");
+        return drive is not null && UsersIn(ours[0]).Contains(drive.Users)
+            ? new Held(ours[0], $"{users}/{userId}", drive.FolderOf(userId), $"{drive.Users}/{userId}")
+            : new Held(ours[0], $"{users}/{userId}", null, null);
     }
 
     /// <summary>

@@ -98,11 +98,12 @@ public sealed partial class LibraryService
             var library = into?.Library ?? this;
             var folder = library.Folder(into is null ? destination : into.Path);
             library.AwayFromImport([], folder, "added");
-            var uploads = UploadsFolder();
+            // Gathered on the drive it's going to, which is why only one gathered there before is picked up again.
+            var uploads = UploadsFolder(SideOf(folder));
             PurgeUploads(uploads);
             var resumed = files is null ? null : Resumable(uploads, files);
             // What arrived before is on the drive already; only the rest needs room.
-            NeedRoomFor(Math.Max(bytes - (resumed?.Bytes ?? 0), 0), "add less at once");
+            NeedRoomFor(Math.Max(bytes - (resumed?.Bytes ?? 0), 0), "add less at once", uploads);
             var id = resumed?.Id ?? Guid.NewGuid().ToString("N");
             var upload = Path.Combine(uploads, id);
             Directory.CreateDirectory(upload);
@@ -195,7 +196,7 @@ public sealed partial class LibraryService
     {
         var cutoff = DateTime.UtcNow - KeepAbandonedUploadsFor;
         var unfinished = new List<UnfinishedUpload>();
-        foreach (var upload in new DirectoryInfo(UploadsFolder()).EnumerateDirectories())
+        foreach (var upload in Drives().SelectMany(drive => new DirectoryInfo(UploadsFolder(drive)).EnumerateDirectories()))
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Past its time it's as good as gone: the next upload begun clears it away.
@@ -303,7 +304,7 @@ public sealed partial class LibraryService
         {
             // A retry: what arrived of this file before is replaced, so it goes first and its room with it.
             if (File.Exists(target)) File.Delete(target);
-            if (length is { } expected) NeedRoomFor(expected, "add less at once");
+            if (length is { } expected) NeedRoomFor(expected, "add less at once", upload);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             // Written somewhere of its own and moved into place once whole, so nothing else ever sees
             // it half-written: not a retry of it still arriving, which writes somewhere of its own too,
@@ -375,7 +376,7 @@ public sealed partial class LibraryService
             if (offset > 0 && !File.Exists(piece) && Whole(target, size, modified)) return 0;
             // Starting again from the beginning: whatever is there from before goes first, and its room with it.
             if (offset == 0 && File.Exists(target)) File.Delete(target);
-            NeedRoomFor(size - offset, "add less at once");
+            NeedRoomFor(size - offset, "add less at once", upload);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             if (!File.Exists(piece)) BeginPiece(upload, piece, path!);
             long written;
@@ -579,7 +580,8 @@ public sealed partial class LibraryService
     private async Task<long> TakeInAsync(
         Stream content, FileStream file, string upload, string target, CancellationToken stop, CancellationToken cancellationToken)
     {
-        var free = Space(root)?.FreeBytes;
+        var drive = DriveOf(upload);
+        var free = SpaceOn(drive)?.FreeBytes;
         var room = Storage.Room(free);
         var keep = free - room;
         long written = 0;
@@ -603,13 +605,13 @@ public sealed partial class LibraryService
             if (sinceAsked >= AskDriveEvery)
             {
                 sinceAsked = 0;
-                full |= Space(root)?.FreeBytes - read < keep;
+                full |= SpaceOn(drive)?.FreeBytes - read < keep;
                 // Still arriving, however long one file takes, so not one to clear away.
                 Directory.SetLastWriteTimeUtc(upload, DateTime.UtcNow);
             }
             if (full)
                 throw new LibraryException(
-                    $"There isn’t room on your Uncloud drive for “{Path.GetFileName(target)}”. "
+                    $"There isn’t room on {Called(drive)} for “{Path.GetFileName(target)}”. "
                     + "Make some room, or add less at once.", "unavailable");
             await file.WriteAsync(buffer.AsMemory(0, read), stop);
         }
@@ -687,16 +689,21 @@ public sealed partial class LibraryService
     public UploadComparison CompareUpload(string? destination, IReadOnlyList<UploadFile>? files, CancellationToken cancellationToken)
     {
         var folder = Folder(destination);
+        // A folder that happens to be called what the added drive is arrives beside it, so nothing in that is what's being sent.
+        var drive = folder == root ? DriveFolders.At(root) : null;
+        // From the top of their files, which is where the added drive's folder is let through.
+        var within = Relative(folder);
+        string At(string path) => PathPolicy.Resolve(root, within.Length == 0 ? path : $"{within}/{path}");
         List<string> same = [], changed = [], newer = [];
         var tops = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files ?? [])
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (file.Path is not { Length: > 0 } path) continue;
+            if (file.Path is not { Length: > 0 } path || drive?.HoldsRelative(path) == true) continue;
             if (path.IndexOf('/') is > 0 and var slash) tops.Add(path[..slash]);
             FileInfo there;
             // A path Uncloud won't keep is refused on its own when it's sent; here it simply isn't there.
-            try { there = new FileInfo(PathPolicy.Resolve(folder, path)); }
+            try { there = new FileInfo(At(path)); }
             catch (Exception error) when (error is LibraryException or IOException) { continue; }
             if (!there.Exists) continue;
             var sent = When(file.Modified);
@@ -711,7 +718,7 @@ public sealed partial class LibraryService
         }
         var folders = tops.Where(top =>
         {
-            try { return Directory.Exists(PathPolicy.Resolve(folder, top)); }
+            try { return Directory.Exists(At(top)); }
             catch (LibraryException) { return false; }
         }).Order(StringComparer.Ordinal).ToArray();
         return new UploadComparison(same, changed, newer, folders);
@@ -742,12 +749,13 @@ public sealed partial class LibraryService
             var upload = Upload(id);
             var folder = library.Folder(into is null ? destination : into.Path);
             library.AwayFromImport([], folder, "added");
+            upload = BringAcross(upload, SideOf(folder), cancellationToken);
             var placed = new List<EditedEntry>();
             var replaced = 0;
             // Not given up partway, even if whoever asked has gone: each move is a rename, so this is
             // quick, and stopping between two would leave some of the upload in My files and the rest
             // waiting to be thrown away.
-            if (merge) replaced = library.Merge(upload, folder, "", library.BinFolder(), placed);
+            if (merge) replaced = library.Merge(upload, folder, "", library.BinFolder(library.DriveOf(folder)), placed);
             else
                 foreach (var entry in Gathered(upload))
                 {
@@ -854,9 +862,12 @@ public sealed partial class LibraryService
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            var upload = Path.Combine(UploadsFolder(), id);
-            PathPolicy.RejectLink(upload);
-            if (Directory.Exists(upload)) Directory.Delete(upload, recursive: true);
+            foreach (var drive in Drives())
+            {
+                var upload = Path.Combine(UploadsFolder(drive), id);
+                PathPolicy.RejectLink(upload);
+                if (Directory.Exists(upload)) Directory.Delete(upload, recursive: true);
+            }
             _quietUntil.TryRemove(id, out _);
         }
         finally { _edits.Release(); }
@@ -880,13 +891,15 @@ public sealed partial class LibraryService
         + "Uncloud’s drive can’t keep both in one folder. Rename one of them and add it again.");
 
     /// <summary>Refuses something the drive has no room for, worded as what to do about it.</summary>
-    private void NeedRoomFor(long bytes, string instead)
+    /// <param name="at">Somewhere on the drive it's to go on.</param>
+    private void NeedRoomFor(long bytes, string instead, string at)
     {
-        var free = Space(root)?.FreeBytes;
+        var drive = DriveOf(at);
+        var free = SpaceOn(drive)?.FreeBytes;
         if (!Storage.Fits(bytes, free))
             throw new LibraryException(
                 $"This would add {Storage.Describe(bytes)} and only {Storage.Describe(free!.Value)} is free on "
-                + $"your Uncloud drive. Make some room, or {instead}.", "unavailable");
+                + $"{Called(drive)}. Make some room, or {instead}.", "unavailable");
     }
 
     /// <summary>
@@ -897,16 +910,39 @@ public sealed partial class LibraryService
     {
         if (id is null || !UploadId().IsMatch(id))
             throw new LibraryException("Uncloud doesn’t recognize that upload.", "not_found");
-        var upload = Path.Combine(UploadsFolder(), id);
-        PathPolicy.RejectLink(upload);
-        return Directory.Exists(upload)
-            ? upload
-            : throw new LibraryException("This upload is no longer here. Start it again.", "not_found");
+        foreach (var drive in Drives())
+        {
+            var upload = Path.Combine(UploadsFolder(drive), id);
+            PathPolicy.RejectLink(upload);
+            if (Directory.Exists(upload)) return upload;
+        }
+        throw new LibraryException("This upload is no longer here. Start it again.", "not_found");
     }
 
-    private string UploadsFolder()
+    /// <summary>This person's own folder on the drive a folder is on, whosever that is.</summary>
+    private DriveFolder? SideOf(string folder) =>
+        DriveFolders.Of(folder) is { } theirs ? DriveFolders.At(root) ?? throw theirs.Away() : null;
+
+    /// <summary>
+    /// An upload on the drive it's being finished on. It was gathered on the one it was going to, but the page that began it
+    /// may have gone, and somewhere else been chosen since.
+    /// </summary>
+    private string BringAcross(string upload, DriveFolder? drive, CancellationToken cancellationToken)
     {
-        var uploads = Path.Combine(Path.GetDirectoryName(PathPolicy.PrepareMetadata(root))!, "uploads");
+        if (DriveOf(upload)?.Marker == drive?.Marker) return upload;
+        var there = Path.Combine(UploadsFolder(drive), Path.GetFileName(upload));
+        var item = new Item("", upload, IsDirectory: true);
+        NeedRoomFor(Everything(item, cancellationToken), "add less at once", there);
+        var copy = Carry(item, there, progress: null, cancellationToken);
+        try { Directory.Move(copy.At, there); }
+        finally { Drop(copy); }
+        Directory.Delete(upload, recursive: true);
+        return there;
+    }
+
+    private string UploadsFolder(DriveFolder? drive)
+    {
+        var uploads = Path.Combine(Work(drive), "uploads");
         PathPolicy.RejectLink(uploads);
         Directory.CreateDirectory(uploads);
         return uploads;

@@ -45,10 +45,13 @@ public sealed partial class LibraryService
     /// <param name="listed">Folders looked in already for the same request, which can name thousands of things in one.</param>
     private string SpelledPath(string fullPath, Dictionary<string, FolderNames>? listed = null)
     {
-        if (PathPolicy.NamesAt(root) == StringComparison.Ordinal) return fullPath;
+        // The added drive may tell capitals apart where the main one doesn't, or the other way round. Its folder's own name
+        // is as Uncloud gave it already.
+        var drive = DriveOf(fullPath);
+        if (PathPolicy.NamesAt(drive?.Target ?? root) == StringComparison.Ordinal) return fullPath;
         listed ??= new Dictionary<string, FolderNames>(StringComparer.Ordinal);
-        var at = root;
-        foreach (var part in Relative(fullPath).Split('/', StringSplitOptions.RemoveEmptyEntries))
+        var at = drive?.Link ?? root;
+        foreach (var part in (fullPath == at ? "" : Path.GetRelativePath(at, fullPath)).Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             if (!listed.TryGetValue(at, out var names)) listed.Add(at, names = new FolderNames(at));
             at = Path.Combine(at, names.Spelled(part)
@@ -99,15 +102,21 @@ public sealed partial class LibraryService
             if (relative.Length == 0) return null;
             // The Exists methods hide access and I/O failures as well as missing files.
             var attributes = File.GetAttributes(fullPath);
-            if (attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            var drive = DriveOf(fullPath);
+            if (attributes.HasFlag(FileAttributes.ReparsePoint) && drive?.Link != fullPath) return null;
             if (attributes.HasFlag(FileAttributes.Directory))
-                return new LibraryEntry(Path.GetFileName(fullPath), relative, true, null, Directory.GetLastWriteTimeUtc(fullPath));
+                return new LibraryEntry(Path.GetFileName(fullPath), relative, true, null, Directory.GetLastWriteTimeUtc(fullPath))
+                {
+                    DriveConnected = drive?.Link == fullPath ? drive.Connected : null
+                };
             var file = new FileInfo(fullPath);
             return new LibraryEntry(file.Name, relative, false, file.Length, file.LastWriteTimeUtc);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException
             || error is LibraryException { Code: "invalid_path" })
         {
+            // Nor is anything when the added drive went away during the lookup, which isn't the same as its not being there.
+            if (DriveFolders.At(root) is { } added && added.HoldsRelative(path)) added.Require();
             // Missing items and paths that cannot be shared (including symbolic links) are not present.
             return null;
         }

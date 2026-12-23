@@ -118,18 +118,20 @@ struct FolderView: View {
                 }
                 ForEach(shown) { entry in
                     Group {
-                        if entry.isDirectory {
+                        if entry.isAway {
+                            row(entry)
+                        } else if entry.isDirectory {
                             NavigationLink(value: Folder(path: entry.path, name: entry.name)) { row(entry) }
                         } else {
                             Button { model.open(entry) } label: { row(entry) }
                                 .tint(.primary)
                         }
                     }
-                    .swipeActions(edge: .leading) { favorite(entry).tint(.favorite) }
+                    .swipeActions(edge: .leading) { if !entry.isAway { favorite(entry).tint(.favorite) } }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) { leave(entry, "Remove") }
                     .contextMenu {
-                        favorite(entry)
-                        if entry.owner == nil, listing?.isNew != nil || folder.kind == .favorites, model.notes != nil {
+                        if !entry.isAway { favorite(entry) }
+                        if entry.owner == nil, !entry.isAway, listing?.isNew != nil || folder.kind == .favorites, model.notes != nil {
                             Button("Share…", systemImage: "square.and.arrow.up") {
                                 sharing = Shareable(path: entry.path, title: entry.name, kind: .file)
                             }
@@ -443,13 +445,14 @@ struct EntryRow: View {
         HStack(spacing: 12) {
             Image(systemName: FileKind.symbol(for: entry))
                 .font(.title2)
-                .foregroundStyle(entry.isDirectory ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .foregroundStyle(entry.isDirectory && !entry.isAway ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if isNew { NewMark() }
                     Text(entry.name)
                         .lineLimit(2)
+                        .foregroundStyle(entry.isAway ? .secondary : .primary)
                     if favorite {
                         Image(systemName: "star.fill").font(.caption).foregroundStyle(.favorite).accessibilityLabel("Favorite")
                     }
@@ -474,7 +477,7 @@ struct EntryRow: View {
                 }
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(entry.isAway ? AnyShapeStyle(.warning) : AnyShapeStyle(.secondary))
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
@@ -482,6 +485,7 @@ struct EntryRow: View {
     }
 
     private var detail: String {
+        if entry.isAway { return String(localized: "Drive not connected") }
         let date = entry.modifiedAt.formatted(date: .abbreviated, time: .shortened)
         guard let size = entry.size else { return date }
         return "\(size.formatted(.byteCount(style: .file))) · \(date)"

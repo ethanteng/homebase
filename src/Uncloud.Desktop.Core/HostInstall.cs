@@ -77,6 +77,9 @@ public interface IHostInstall
     /// <summary>Opens a folder or drive to Uncloud's account, and says which folder to choose in Settings.</summary>
     Task<string> PrepareAsync(string folder, CancellationToken cancellationToken, bool inTerminal = false);
 
+    /// <summary>Adds a drive that's connected to this Mac, for everybody to keep files on besides where they are.</summary>
+    Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool inTerminal = false);
+
     /// <summary>Keeps this Mac awake for Uncloud, or lets it sleep as it was set to again.</summary>
     Task KeepAwakeAsync(bool awake, CancellationToken cancellationToken, bool inTerminal = false);
 
@@ -104,6 +107,7 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
     public IReadOnlyList<string> Private { get; } = [Base, "/Library/Logs/Uncloud"];
 
     private const string Prompt = "Uncloud wants to keep everyone’s files private on this Mac.";
+    private const string DrivePrompt = "Uncloud wants to use a drive, and keep everyone’s files on it private.";
     private const string AwakePrompt = "Uncloud wants to keep this Mac awake, so everyone can reach their files.";
     private const string SleepPrompt = "Uncloud wants to let this Mac go to sleep again.";
 
@@ -165,6 +169,9 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
 
     public async Task<string> PrepareAsync(string folder, CancellationToken cancellationToken, bool inTerminal = false) =>
         (await RunAsync("prepare", [("--folder", folder)], inTerminal, cancellationToken)).Trim();
+
+    public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool inTerminal = false) =>
+        RunAsync("add-drive", [("--folder", drive)], inTerminal, cancellationToken, DrivePrompt);
 
     public Task KeepAwakeAsync(bool awake, CancellationToken cancellationToken, bool inTerminal = false) =>
         RunAsync(awake ? "keep-awake" : "let-sleep", [], inTerminal, cancellationToken, awake ? AwakePrompt : SleepPrompt);

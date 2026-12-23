@@ -259,7 +259,7 @@ export default function SyncPanel({
     setFolderPath("");
     api<DirectoryListing>(`/files?${new URLSearchParams({ path: "" })}`)
       .then((listing) => {
-        const folders = listing.entries.filter((entry) => entry.isDirectory).map((entry) => entry.path);
+        const folders = listing.entries.filter((entry) => entry.isDirectory && entry.driveConnected == null).map((entry) => entry.path);
         setChoices(folders);
         if (!allOffered) setFolderPath(folders.find((path) => !syncedPaths.has(path)) ?? "");
       })

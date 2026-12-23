@@ -205,6 +205,11 @@ outside your home folder. Uncloud opens it to its own account, which asks for an
 password, and tells you what to enter under **Settings**. A drive has to be formatted as APFS or
 Mac OS Extended: a drive formatted for Windows can't keep files private to one account.
 
+To keep everything where it is and only add room, connect a drive to the host and choose **Add a Drive…** from the
+**U** in the menu bar. Everyone gets a folder for it in **My files**, named after the drive. What's in it isn't synced
+to computers: open it on the web or an iPhone. Keep the drive connected, since nothing on it can be opened without it.
+You can add one drive.
+
 From Terminal, if your Mac says Terminal can't read the folder, allow it under **System Settings →
 Privacy & Security → Files and Folders**.
 

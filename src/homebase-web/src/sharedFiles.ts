@@ -24,14 +24,18 @@ export const readable = (path: string) => crumbsOf(path).map((crumb) => crumb.na
 /** What's above everything: one's own files, or what's shared with one. */
 export const rootOf = (path: string) => (isShared(path) ? "Shared with me" : "My files");
 
+/** Whether something is the added drive's folder, or in it. */
+export const isOnDrive = (path: string, drive: string | null | undefined) => !!drive && (path === drive || path.startsWith(`${drive}/`));
+
 /** Whether something can be copied and downloaded: one's own, or what somebody lets one change. */
 export const mayTake = (entry: Pick<LibraryEntry, "owner" | "access">) => !entry.owner || entry.access === "edit";
 
 /**
  * Whether it can be moved, renamed and deleted too, which only whoever's it is can do with the very thing that's shared, and
- * with one that's in a folder of theirs that's only to look at.
+ * with one that's in a folder of theirs that's only to look at. The added drive's own folder stays where it is.
  */
-export const mayMove = (entry: Pick<LibraryEntry, "owner" | "access" | "stays">) => mayTake(entry) && !entry.stays;
+export const mayMove = (entry: Pick<LibraryEntry, "owner" | "access" | "stays" | "driveConnected">) =>
+  mayTake(entry) && !entry.stays && entry.driveConnected == null;
 
 const at = (path: string) => new URLSearchParams({ path }).toString();
 

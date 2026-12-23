@@ -4,6 +4,7 @@ import {
   CircleCheck,
   File,
   Folder,
+  HardDrive,
   History,
   KeyRound,
   Mail as MailIcon,
@@ -351,7 +352,9 @@ export default function Backups({ onChanged, open }: Props) {
                       <td>
                         <div className="bin-name">
                           <span className={`file-icon ${entry.isDirectory ? "directory" : ""}`}>
-                            {entry.isDirectory ? (
+                            {entry.isDrive ? (
+                              <HardDrive size={21} strokeWidth={1.6} />
+                            ) : entry.isDirectory ? (
                               <Folder size={21} strokeWidth={1.6} fill="currentColor" fillOpacity={0.14} />
                             ) : (
                               <File size={21} strokeWidth={1.6} />
@@ -369,21 +372,23 @@ export default function Backups({ onChanged, open }: Props) {
                       <td className="date-cell">{dateFormat.format(new Date(entry.modifiedAt))}</td>
                       <td className="size-cell">{entry.isDirectory ? "—" : formatSize(entry.size)}</td>
                       <td>
-                        <div className="row-actions">
-                          <button
-                            className="row-action"
-                            onClick={() => void restore(entry)}
-                            disabled={busy || loading}
-                            aria-label={`Restore ${entry.name}`}
-                          >
-                            {restoring === entry.path ? (
-                              <RefreshCw size={15} className="spin" />
-                            ) : (
-                              <RotateCcw size={15} />
-                            )}
-                            Restore
-                          </button>
-                        </div>
+                        {!entry.isDrive && (
+                          <div className="row-actions">
+                            <button
+                              className="row-action"
+                              onClick={() => void restore(entry)}
+                              disabled={busy || loading}
+                              aria-label={`Restore ${entry.name}`}
+                            >
+                              {restoring === entry.path ? (
+                                <RefreshCw size={15} className="spin" />
+                              ) : (
+                                <RotateCcw size={15} />
+                              )}
+                              Restore
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

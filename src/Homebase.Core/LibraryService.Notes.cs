@@ -112,10 +112,10 @@ public sealed partial class LibraryService
         string? made = null;
         try
         {
-            temporary = Temporary();
             string into;
             if (folder is null) (into, made) = EnsureTop(area);
             else into = Folder(folder);
+            temporary = Temporary(into, "page");
             AwayFromImport([], into, "added");
 
             while (true)
@@ -127,7 +127,7 @@ public sealed partial class LibraryService
                     throw new LibraryException($"There’s already something called “{exact}” here. Choose another name.", "conflict");
                 var now = Clock.GetUtcNow();
                 var bytes = Openable(PageDocument.Write(body, "", file, now, created: now, named: exact is null ? file : null));
-                NeedRoomFor(bytes.LongLength, "remove something from the page");
+                NeedRoomFor(bytes.LongLength, "remove something from the page", into);
                 PathPolicy.RejectLink(temporary);
                 await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
                 // Something may have arrived under that name since it was free; the page in hand says the name, so it's written again.
@@ -256,8 +256,8 @@ public sealed partial class LibraryService
         string? temporary = null;
         try
         {
-            temporary = Temporary();
             var fullPath = PathPolicy.Resolve(root, path);
+            temporary = Temporary(fullPath, "page");
             for (var attempt = 1; ; attempt++)
             {
                 if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
@@ -273,11 +273,11 @@ public sealed partial class LibraryService
                 string? bin = null;
                 if (keep)
                 {
-                    bin = BinFolder();
+                    bin = BinFolder(DriveOf(fullPath));
                     Purge(bin);
                     if (BinnedLately(bin, item.Relative)) bin = null;
                 }
-                NeedRoomFor(bytes.LongLength + (bin is null ? 0 : new FileInfo(fullPath).Length), "delete something you don’t need");
+                NeedRoomFor(bytes.LongLength + (bin is null ? 0 : new FileInfo(fullPath).Length), "delete something you don’t need", fullPath);
                 var trail = Trail(item.Relative, before.Tag);
                 if (await ReplaceAsync(temporary, fullPath, bytes, before.Tag, () =>
                     {
@@ -418,8 +418,8 @@ public sealed partial class LibraryService
         string? temporary = null;
         try
         {
-            temporary = Temporary();
             var fullPath = PathPolicy.Resolve(root, path);
+            temporary = Temporary(fullPath, "page");
             if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
             var item = new Item(Relative(fullPath), fullPath, IsDirectory: false);
             AwayFromImport([item], null, verb);
@@ -428,6 +428,9 @@ public sealed partial class LibraryService
             if (choose(from, item.Name, before.Html) is not { } chosen) return new PlacedPage(item.Relative, before.Tag, []);
             var (into, wanted, exactly) = chosen;
             AwayFromImport([], into, verb);
+            // It and the folders beside it go together, by being renamed, which nothing is from one drive to another.
+            if (!DriveFolders.Together(fullPath, into))
+                throw new LibraryException($"“{item.Name}” is on another drive. Move it in Files instead.", "conflict");
 
             var oldStem = Path.GetFileNameWithoutExtension(item.Name);
             var ending = Path.GetExtension(item.Name);
@@ -449,7 +452,7 @@ public sealed partial class LibraryService
             }
             // As it is to the byte, if nothing in it has to change.
             var bytes = page == before.Html ? await ReadPage(fullPath, cancellationToken) : Openable(page);
-            NeedRoomFor(bytes.LongLength, "delete something you don’t need");
+            NeedRoomFor(bytes.LongLength, "delete something you don’t need", fullPath);
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, File.GetUnixFileMode(fullPath));

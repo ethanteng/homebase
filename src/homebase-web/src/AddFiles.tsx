@@ -28,6 +28,7 @@ import { api, formatSize, nameTogether, DROPBOX, EVERNOTE, EXPORT_PLACES, GOOGLE
 import type { FolderSize } from "./api";
 import { useFolderSizes } from "./folderSizes";
 import type { FolderSizes } from "./folderSizes";
+import { isOnDrive } from "./sharedFiles";
 import { spaceLevel } from "./StorageMeter";
 import { pickedFrom, pickedFromDrop } from "./Uploads";
 import type { Picked } from "./Uploads";
@@ -595,12 +596,14 @@ export default function AddFiles({
       Some files are still being added. You can add more once they’re in.
     </p>
   );
-  const level = spaceLevel(storage);
-  const room = storage?.freeBytes != null && (
+  // What comes from this device goes into the folder that's open, which can be on the added drive. The rest is on the main one.
+  const there = where.at === "device" && isOnDrive(openFolder, storage?.drive?.name) ? storage!.drive! : storage;
+  const level = spaceLevel(there);
+  const room = there?.freeBytes != null && (
     <p className={`add-room level-${level}`}>
       <HardDrive size={14} />
       <span>
-        <strong>{formatSize(storage.freeBytes)} free</strong>
+        <strong>{formatSize(there.freeBytes)} free</strong>
         {level === "critical" ? " · almost full" : level === "low" ? " · running low" : ""}
       </span>
     </p>

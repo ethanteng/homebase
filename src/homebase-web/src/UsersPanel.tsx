@@ -182,13 +182,13 @@ export default function UsersPanel({ me }: Props) {
         `Delete ${user.displayName}’s password vault too, and every password in it? OK deletes it for good. Cancel keeps it, turned off, in Settings.`,
       );
     await change(user.id, async () => {
-      const result = await api<{ filesRemainAt: string | null }>(
+      const result = await api<{ filesRemainAt: string | null; alsoAt?: string | null }>(
         `/users/${user.id}${vault ? "?vault=delete" : ""}`,
         { method: "DELETE" },
       );
       setNotice(
         result.filesRemainAt
-          ? `Account deleted. Their files are still at ${result.filesRemainAt}.`
+          ? `Account deleted. Their files are still at ${result.filesRemainAt}${result.alsoAt ? ` and ${result.alsoAt}` : ""}.`
           : "Account deleted. Their files weren’t touched.",
       );
     });
