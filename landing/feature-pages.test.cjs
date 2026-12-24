@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 test("feature and category pages are generated, canonical, linked and in the sitemap", async () => {
   const {FEATURE_SLUGS,PAGES,renderFeature,file} = await import("./feature-pages.mjs");
-  const home = fs.readFileSync(__dirname+"/index.html","utf8");
+  const directory = fs.readFileSync(__dirname+"/faq.html","utf8");
   const sitemap = fs.readFileSync(__dirname+"/public/sitemap.xml","utf8");
   for (const slug of FEATURE_SLUGS) {
     const html = renderFeature(slug);
@@ -11,7 +11,7 @@ test("feature and category pages are generated, canonical, linked and in the sit
     assert.ok(html.includes('href="https://www.uncloud.life/'+slug+'"'));
     assert.ok(PAGES[slug].title.length<=60 && PAGES[slug].description.length<=155,slug+" metadata");
     assert.ok(sitemap.includes("<loc>https://www.uncloud.life/"+slug+"</loc>"));
-    assert.ok(home.includes('href="/'+slug+'"'),slug+" missing from homepage");
+    assert.ok(directory.includes('href="/'+slug+'"'),slug+" missing from the FAQ directory");
     const ld=JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
     assert.deepEqual(ld["@graph"].find(x=>x["@type"]==="FAQPage").mainEntity.map(q=>q.name),PAGES[slug].faq.map(q=>q[0]));
     const body=html.slice(html.indexOf("<main"),html.indexOf("</main>"));
@@ -37,10 +37,8 @@ test("IDrive backup is highlighted after setup on the homepage and on its dedica
   const { FEATURE_SLUGS,renderFeature }=await import("./feature-pages.mjs");
   const { SLUGS,render }=await import("./acquisition-pages.mjs");
   const home=fs.readFileSync(__dirname+"/index.html","utf8");
-  assert.ok(home.indexOf('class="backup-reassurance"')>home.indexOf('id="how"'));
-  assert.ok(home.indexOf('class="backup-reassurance"')<home.indexOf('id="pricing"'));
-  assert.equal((home.match(/class="backup-reassurance"/g)||[]).length,1);
-  assert.match(home,/class="site-nav-link site-nav-backup" href="\/backup"/);
+  const setup = home.slice(home.indexOf('id="how"'));
+  assert.match(setup, /add <a href="\/backup">encrypted offsite backup with IDrive<\/a> separately/);
   const backup=renderFeature("backup");
   assert.match(backup, /If your Mac fails, get your Uncloud back/);
   assert.match(backup, /IDrive e2/);
@@ -63,8 +61,6 @@ test("Backup sits between Pricing and FAQ in the shared header", async () => {
   const faq = nav.indexOf('class="faq-link"');
   assert.ok(pricing >= 0 && pricing < backup && backup < faq);
   assert.match(nav, /href="\/backup" aria-current="page">Backup/);
-  const home = fs.readFileSync(__dirname+"/index.html","utf8");
-  assert.ok(home.includes(headerActions("")));
 });
 
 test("the homepage leaves competitor comparisons to navigation and the dedicated comparison hub", async () => {
@@ -74,7 +70,7 @@ test("the homepage leaves competitor comparisons to navigation and the dedicated
   const compact=renderComparisonOverview(false),full=renderComparisonOverview(true);
   assert.ok(!home.includes(compact));
   assert.match(home,/href="\/compare"/);
-  assert.match(home,/id="problem-heading"/);
+  assert.match(home,/id="storage-heading"/);
   assert.ok(renderFeature("compare").includes(full));
   assert.match(compact,/Compare alternatives/);
   assert.doesNotMatch(compact,/<table/);

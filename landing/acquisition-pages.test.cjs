@@ -37,13 +37,15 @@ test('each page is canonical at its own clean URL, with valid FAQ structured dat
   }
 });
 
-test('every page and the homepage link to every page, and the sitemap lists them', async () => {
+test('the homepage links to the comparison directory, and the sitemap lists comparison pages', async () => {
   const { SLUGS, render } = await load();
   const home = fs.readFileSync(__dirname + '/index.html', 'utf8');
   const sitemap = fs.readFileSync(__dirname + '/public/sitemap.xml', 'utf8');
+  assert.match(home, /href="\/compare"/);
+  const directory = fs.readFileSync(__dirname + '/compare.html', 'utf8');
   for (const slug of SLUGS) {
     assert.ok(sitemap.includes(`<loc>https://www.uncloud.life/${slug}</loc>`), `sitemap lacks ${slug}`);
-    assert.ok(home.includes(`href="/${slug}"`), `homepage lacks ${slug}`);
+    assert.ok(directory.includes(`href="/${slug}"`), `comparison directory lacks ${slug}`);
     for (const other of SLUGS) assert.ok(render(other).includes(`href="/${slug}"`), `${other} lacks ${slug}`);
   }
 });
@@ -62,7 +64,7 @@ test('the homepage and every acquisition page link to /partners in the footer', 
   const { SLUGS, render } = await load();
   const footer = (html) => html.slice(html.indexOf('<footer class="site-footer">'));
   const home = fs.readFileSync(__dirname + '/index.html', 'utf8');
-  assert.ok(footer(home).includes('href="/partners">For Partners</a>'), 'homepage footer lacks /partners');
+  assert.ok(footer(home).includes('href="/partners">Partners</a>'), 'homepage footer lacks /partners');
   for (const slug of SLUGS) assert.ok(footer(render(slug)).includes('href="/partners">For Partners</a>'), `${slug} footer lacks /partners`);
 });
 
@@ -76,14 +78,16 @@ test('the homepage links directly to checkout; FAQ and hardware use the shared h
   for (const name of ['index', 'faq', 'hardware']) assert.ok(!read(name).includes('buymeacoffee.com'), `${name} still links the old reservation`);
 });
 
-test('every page charges the full $99: no $79 offer, and every buy button just says Buy now', async () => {
+test('pages advertise $99 and their expected checkout labels', async () => {
   const { SLUGS, render } = await load();
   const pages = {};
   for (const name of ['index', 'faq', 'hardware', 'help', 'privacy', 'terms', 'thanks', 'partners']) pages[name] = fs.readFileSync(`${__dirname}/${name}.html`, 'utf8');
   for (const slug of SLUGS) pages[slug] = render(slug);
   for (const [name, html] of Object.entries(pages)) {
     assert.ok(!html.includes('$79'), `${name} still mentions $79`);
-    for (const [label] of html.matchAll(/data-buy>[^<]*</g)) assert.equal(label, 'data-buy>Buy now<', name);
+    const labels = [...html.matchAll(/data-buy>([^<]*)</g)].map(([, label]) => label);
+    if (name === 'index') assert.deepEqual(labels, ['Get Uncloud', 'Buy Uncloud for $99']);
+    else for (const label of labels) assert.equal(label, 'Buy now', name);
   }
 });
 

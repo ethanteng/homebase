@@ -32,7 +32,8 @@ test('the FAQ is canonical at /faq, fits in search results, is built, and is in 
 
 test('every page with the full header and footer links to the FAQ in both', async () => {
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
-  const pages = { index: read('index.html'), hardware: read('hardware.html'), privacy: read('privacy.html'), terms: read('terms.html') };
+  assert.match(header(read('index.html')), /href="\/faq">FAQ<\/a>/);
+  const pages = { hardware: read('hardware.html'), privacy: read('privacy.html'), terms: read('terms.html') };
   for (const slug of SLUGS) pages[slug] = render(slug);
   for (const [name, page] of Object.entries(pages)) {
     assert.ok(header(page).includes('<a class="faq-link" href="/faq">FAQ</a>'), `${name} header lacks /faq`);

@@ -2,7 +2,7 @@
 
 Uncloud Home is a personal cloud for households: **Bring your digital life home.** The public site positions the product as one native app on a Mac the household already owns, with files and photos, imported notes, password vaults, email, calendars and chats, plus optional encrypted offsite backup. The $99 one-time license and existing purchase flow are unchanged. No backup price is advertised.
 
-The homepage (`index.html`) follows the approved real-product design: the supplied Mac mini image, six relatable customer frustrations with a brief founder story underneath, six sets of actual Uncloud desktop/mobile captures with sample content plus official Bitwarden app examples, a section on booking links, low-pressure switching steps, optional IDrive backup, pricing, and the default-expanded savings picker. The full comparison matrix stays on `/compare`, accessible through the shared navigation. `homepage-real.css` contains the homepage-specific approved layout; other pages retain their existing styles and content. The reviewed WebP screenshots and cropped Mac image live in `landing/screens`; keep source credits in this README and avoid exposing personal data. The existing `main.js`, `navigation.js`, `savings.js`, metadata, tracking and checkout remain in use.
+The homepage (`index.html`) ports the [blue-and-white Lovable design](https://lovable.dev/projects/f03750dc-07bc-4ef0-b87f-4ee4bf01732a) from revision `239f80696f3bbadfd50ea4ceb24676006e91d210`. Three stories lead with storage bills, password vault breaches, and email privacy. The page pairs the original lifestyle photography with existing product captures, then shows calendars, booking links, notes and chat. `homepage-story.css` contains the homepage styles, and `homepage-story.js` adds scroll reveals. The comparison directory lives at `/compare`.
 
 ## Pages and generation
 
@@ -26,7 +26,7 @@ npm --prefix src/homebase-web run build:landing
 # Static output: artifacts/landing/
 ```
 
-This uses the app’s existing Vite installation, but builds independently. The static output contains only the landing page and its assets. Host this directory on a static host; never expose the local file server to publish this page.
+This uses the app’s existing Vite installation and builds the marketing pages and their assets independently. Host this directory on a static host; never expose the local file server to publish this page.
 
 ## Deploy to Vercel
 
@@ -45,9 +45,9 @@ A pull request that changes only the site gets the **Website** check (`.github/w
 
 Commit and push the configuration to trigger a new Git deployment. Redeploying an older commit will not include it. If the homepage returns 404 after a successful deployment, verify the root directory and that the deployment output contains `index.html` at its top level. The source page lives in `landing/`; it is not an index page at the repository root. The ordinary frontend `build` script builds the local file-browser app, so use `build:landing` for this website.
 
-## Homepage teaser
+## Teaser video
 
-The homepage shows the video in a card beside the setup steps, captioned “What Uncloud does”; the setup section holds it. The card’s “Watch in a new tab” link opens `/video` in a new tab. The supplied MP4 is not checked into the repository; the card uses the existing configurable video routes. The acquisition pages put the same card beside their switching steps. The player starts by itself, muted, the first time half of it is on screen: `main.js` swaps the iframe to `/video/embed?autoplay=1` then, so nobody scrolls down to find it already partway through. Browsers only allow muted autoplay, so visitors unmute with the player's own control. Visitors who ask for reduced motion or to save data, and anyone without JavaScript, get the player waiting for Play. The video link opens the same video on its own. The video is either a YouTube privacy-enhanced embed or a self-hosted MP4 (see below). The base player styles live in `styles.css`, with the homepage presentation in `homepage.css`; the homepage has no video modal, focus capture, or scroll lock.
+Acquisition pages show the teaser in a card beside their switching steps. The card’s “Watch in a new tab” link opens `/video`. When half of the card enters the viewport, `main.js` changes the iframe to `/video/embed?autoplay=1`. Visitors using reduced motion or data saving, or browsing without JavaScript, can press Play. The configurable player uses a YouTube privacy-enhanced embed or a self-hosted MP4.
 
 ### Changing the video without a deploy
 
@@ -77,7 +77,7 @@ Video files live in a **public** Vercel Blob store (Storage → Create Database 
 
 ## Checkout
 
-The homepage has two purchase buttons (hero and pricing). The hero has one primary action, Buy now. The tour subtitle updates when a feature tab is selected. Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to its recovery instructions. FAQ, migration and hardware pages rely on the shared header. Direct purchase buttons still link to `/buy` and retain `data-buy`; the header Buy now links to the homepage offer at `/#early-access`. Do not add sales banners below FAQs.
+The homepage hero and pricing buttons link to `/buy` and retain their IDs and `data-buy` hooks. The header’s “Get Uncloud” jumps to the offer at `#early-access`. Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to recovery instructions. FAQ, switching and hardware pages use the shared header link to the homepage offer.
 
 How a purchase goes:
 
@@ -130,11 +130,11 @@ From October 12 to November 25, 2026, the button was “Reserve your spot – $5
 
 ## Refine the message
 
-Visitor-facing homepage copy and metadata are in `index.html`; its layout is styled in `homepage.css`. `styles.css` and `hero-visual.css` remain shared with other landing pages. The hero’s picture, the subscription picker and the cards use HTML and CSS with the services’ marks from Simple Icons (see [icons/README.md](icons/README.md)), drawn in one slate color as CSS masks. GA4 measurement is delivered through GTM; see [measurement.md](measurement.md). Purchases go through Stripe Checkout; see above.
+Homepage copy and metadata are in `index.html`, and its layout is in `homepage-story.css`. Supporting pages use the existing shared styles. GA4 measurement runs through GTM. See [purchase and site measurement](measurement.md).
 
 Canonical, Open Graph, structured-data, and sitemap URLs use `https://www.uncloud.life/`, matching the production host that the bare domain redirects to. Keep these URLs and the robots.txt sitemap reference aligned. These metadata tags do not configure DNS, hosting, or deployment.
 
-The button goes to Stripe Checkout in the same tab. Keep the $99 next to the hero's button and the lines around each button as described above, and keep the Stripe price, the thanks page and the purchase email consistent with them. The header’s “Buy now” reaches the closing section at `#early-access`. Every full header has the same links, “How it works”, “Pricing” and “FAQ”, then the button; on phones it is just the wordmark and the button. Pricing links jump to the single offer.
+The purchase buttons open Stripe Checkout in the same tab. Keep the $99 homepage offer, the Stripe price, the thank-you page and the purchase email consistent. Supporting pages and cancelled checkouts can jump back to the homepage offer via `#early-access` or `#pricing`.
 
 For the first few conversations, share the page and ask:
 
@@ -200,7 +200,7 @@ Seven evergreen search landing pages share one template and end on the same buy 
 | `/lastpass-alternative` | LastPass alternative |
 | `/uncloud-vs-nextcloud` | Uncloud vs. Nextcloud |
 
-Each has the homepage's layout: a hero comparing Uncloud Home with that service, with the buy button beside “$99 once, no monthly bill”, three short points, and a “What Uncloud does” card of three reasons and the computers it runs on; a price (or side-by-side) comparison; three switching steps beside the teaser video; the pricing card; an FAQ; and the close. Its header's first link, “How to switch”, goes to the switching steps. The switching steps link to the matching section of [`/switch`](#switching-page), or, on the password manager pages, to importing passwords in `/help`. The two password manager pages add a second table under the cost, **Where your vault is kept**, with the vendor’s most relevant breach as it described it and its source, and close on “Pay $99 once for your passwords and files.” instead of the storage pages’ “Pay $99 once. No monthly storage bill.”. The Evernote and Notion pages, “for the notes (or pages) you already have”, add a second table too, **What you can do with your notes** (or **pages**), which says what Uncloud doesn’t do yet as plainly as what it does: no new notes or pages, no pictures added, no tasks or reminders, no editing together at the same time. Their steps link to importing from Evernote or Notion in `/help`, and they close on “Pay $99 once for your notes (or pages), files and passwords.”. The footer on every page, including the homepage, links all nine, after “Switching to Uncloud”.
+Each has the homepage's layout: a hero comparing Uncloud Home with that service, with the buy button beside “$99 once, no monthly bill”, three short points, and a “What Uncloud does” card of three reasons and the computers it runs on; a price (or side-by-side) comparison; three switching steps beside the teaser video; the pricing card; an FAQ; and the close. Its header's first link, “How to switch”, goes to the switching steps. The switching steps link to the matching section of [`/switch`](#switching-page), or, on the password manager pages, to importing passwords in `/help`. The two password manager pages add a second table under the cost, **Where your vault is kept**, with the vendor’s most relevant breach as it described it and its source, and close on “Pay $99 once for your passwords and files.” instead of the storage pages’ “Pay $99 once. No monthly storage bill.”. The Evernote and Notion pages, “for the notes (or pages) you already have”, add a second table too, **What you can do with your notes** (or **pages**), which says what Uncloud doesn’t do yet as plainly as what it does: no new notes or pages, no pictures added, no tasks or reminders, no editing together at the same time. Their steps link to importing from Evernote or Notion in `/help`, and they close on “Pay $99 once for your notes (or pages), files and passwords.”. The homepage links to the comparison hub, whose directory links to the individual comparisons.
 
 The copy and per-page SEO (title of 60 characters or fewer, description of 155 or fewer, canonical URL, Open Graph, and WebPage, BreadcrumbList, FAQPage and SoftwareApplication JSON-LD) live in [`acquisition-pages.mjs`](acquisition-pages.mjs). The `<slug>.html` files are generated from it and committed so they build and preview like `index.html`; edit the copy there, then regenerate:
 
@@ -212,7 +212,7 @@ node landing/acquisition-pages.mjs
 
 ## Partner pitch page
 
-`/partners` is a founder-written pitch to storage companies (OWC first) for a bundle, co-marketing, or customer-education partnership. It shares `styles.css` with the homepage; its own styles are in `partners.css` and its form script in `partners.js`. It is in the sitemap, and every page's footer links to it as “For Partners”; it is not in the site header.
+`/partners` is a founder-written pitch to storage companies (OWC first) for a bundle, co-marketing, or customer-education partnership. Its page styles are in `partners.css` and its form script is in `partners.js`. The homepage links to it as “Partners” in the footer.
 
 - **Personalised links.** `/partners?partner=OWC` names the company in the proposal line (“Add an OWC drive…”) and pre-fills the form's Company field.
 - **Interest form.** It posts JSON to `/api/partner-interest` ([`api/partner-interest.js`](../api/partner-interest.js)), which emails each submission through Mailtrap with Reply-To set to the sender. It reads the same Vercel variables the retired early-access function used: `MAILTRAP_TOKEN`, `MAILTRAP_FROM` (a sender on a Mailtrap-verified domain; defaults to `partners@uncloud.life`), and `PARTNER_NOTIFY_TO`, falling back to `SIGNUP_NOTIFY_TO`. Set `MAILTRAP_INBOX_ID` to capture mail in Mailtrap's sandbox instead of delivering it. A successful send pushes `partner_interest` to the dataLayer; it is not `generate_lead`, so partner leads stay out of the early-access conversion.
@@ -223,7 +223,7 @@ node landing/acquisition-pages.mjs
 
 `/switch` (`switch.html`, styles in `switch.css`) explains, at a high level, how files come over from each service and how the backup add-on works. It's for people deciding whether to buy, not a how-to: the steps themselves stay in `/help`, which it links once. It has a section for each of Dropbox, Google Drive and Google Photos, iCloud Drive and iCloud Photos, Evernote, and Notion (what the service's files become in Uncloud and how they're copied), a short one for OneDrive and other services, the IDrive backup add-on (when it runs, what it keeps, how to restore, the recovery kit), questions, and the buy button.
 
-For search it's the hub for “switch from / move from” searches and for “Evernote alternative” and “Notion alternative”, which have no page of their own; its title has no room for Notion, so the description names it. It doesn't use “Dropbox alternative” and the like in its title, which would compete with the comparison pages; instead each section links to its comparison page, and each comparison page links back to its section. Every full footer links to it as “Switching to Uncloud”, and the homepage's Files and backup cards link to it.
+For search it's the hub for “switch from / move from” searches and for “Evernote alternative” and “Notion alternative”, which have no page of their own; its title has no room for Notion, so the description names it. It doesn't use “Dropbox alternative” and the like in its title, which would compete with the comparison pages; instead each section links to its comparison page, and each comparison page links back to its section. Every full footer links to it as “Switching to Uncloud”, and the homepage links to it beside the setup requirements.
 
 The page is plain HTML. Its FAQPage structured data repeats the questions word for word; `switch.test.cjs` fails if they differ, if the title (60) or description (155) is too long, if a service section loses its comparison link or an in-page link has no target, if a full footer lacks the link, or if the page drops out of the build or the sitemap.
 
@@ -273,13 +273,13 @@ The Privacy Policy describes what the site and the apps actually collect. Update
 
 ## Mobile browser QA
 
-The Website workflow runs `landing/mobile-qa.cjs` on the production Vite build using Chromium at 320, 375, 390, 430 and 768 CSS pixels. It checks page-level overflow, navigation panels and purchase link geometry, and exercises the homepage subscription picker, tour and scrollable comparison matrix. The workflow publishes a `mobile-website-qa` artifact with the layout report and representative 390px screenshots; external requests and checkout are blocked. To run locally, build the landing site, make Playwright and Chrome available, and run `node landing/mobile-qa.cjs`.
+The Website workflow runs `landing/mobile-qa.cjs` on the production Vite build using Chromium at 320, 375, 390, 430 and 768 CSS pixels. It checks page-level overflow, navigation panels and purchase link geometry, and exercises the homepage story links and requirements disclosure, verifies its images load, and checks the scrollable comparison matrix. The workflow publishes a `mobile-website-qa` artifact with the layout report and representative 390px screenshots; external requests and checkout are blocked. To run locally, build the landing site, make Playwright and Chrome available, and run `node landing/mobile-qa.cjs`.
 
 The shared header uses `navigation.js` for a compact mobile menu at widths up to 950px, with Buy now visible. The menu expands into a scrollable panel with 44px tap targets, and falls back to visible links when JavaScript is disabled. The partner one-pager has separate screen-only responsive styles so its Letter print layout is unchanged.
 
 ### First-visit presentation
 
-The homepage shows the personal-cloud proposition, price, supported Mac, compact product tour, alternatives, setup, optional IDrive backup, and purchase. Keep one contextual supporting action per section, not a collection of secondary links. The savings calculator is expanded by default, with Dropbox selected as an editable example; visitors can clear selections or collapse it. Feature and acquisition templates use concise benefit/contrast cards, with detailed descriptions, relevant source links, migration instructions and FAQs available on demand. The backup recovery diagram and steps live on `/backup`; avoid repeating the same crash reassurance across unrelated pages. URLs, metadata, structured FAQs, checkout, tracking and navigation stay intact.
+The homepage pairs the three primary frustrations with real product screenshots, then presents the $99 household offer and an expandable requirements list. Detailed comparisons, migration instructions, FAQs and the backup recovery guide live on their own pages.
 
 Common questions use the same content width and left edge as the rest of the page. Browser QA checks FAQ alignment and the comparison hero purchase position at phone and desktop widths.
 
@@ -288,12 +288,13 @@ Email and password marketing discusses data ownership and reduced third-party ex
 The Email and Passwords landing pages lead with the privacy benefit in their heroes, supported by a compact diagram showing provider-hosted data versus data kept on your Mac. Product screenshots and detailed evidence remain in expandable feature descriptions. Keep hero claims specific to reducing exposure to provider AI and centralized vault breaches, not guarantees of immunity.
 
 
-The Passwords tab shows official Bitwarden desktop and iOS vault examples, not captures from an Uncloud-connected account. The original Uncloud setup screenshots remain in the repository. No new testimonials, external-drive imagery, or unverified customer claims were introduced.
+The homepage shows Bitwarden’s official desktop vault example with a caption. Keep sample screenshots and lifestyle photographs free of personal data.
 
-The Calendar page leads with booking links, since people already pay for those, and the homepage’s booking section shows the same picture, from `booking-marketing.mjs`. Update the homepage by hand when that changes; `homepage.test.cjs` says when it’s stale. Say what Calendar doesn’t do where people would assume it: events are added and changed in each provider’s own app, Proton is read only, and Outlook and Microsoft 365 can’t be connected. Uncloud sends no email, so don’t promise that bookers get one except from Google.
+The Calendar page leads with booking links. The homepage’s booking vignette uses the same phone capture as the Calendar page. Update both places when changing the image.
 
 ### Homepage media sources
 
+- The three lifestyle photographs in `screens/home-album/` are the original Lovable-generated images from the design revision above.
 - Sample photos in the Uncloud captures: [Alexey Avilov](https://www.pexels.com/photo/lakeside-wooden-house-with-view-of-mountains-9956964/) and [Osman Özavcı](https://www.pexels.com/photo/scenic-mountain-cabin-in-a-pine-forest-landscape-33955830/) via Pexels. Credits retained here rather than in the visible homepage footer.
 - Calendar and booking captures (`calendar-desktop.webp`, `calendar-mobile.webp`, `booking-phone.webp`): the web app itself, with the made-up Taylor household’s calendars.
 - Bitwarden desktop and mobile screenshots: official [Bitwarden brand repository](https://github.com/bitwarden/brand/tree/main/screenshots), `mac app-vault.png` and `mobile-ios-myvault.png`. These are the vendor's example images, not Uncloud account screenshots. Bitwarden is a registered trademark of Bitwarden Inc.; Uncloud is not affiliated with Bitwarden.

@@ -71,16 +71,12 @@ function inspectFaqAndPurchase() {
   }
   return checks;
 }
-// The HTML dimensions reserve space; responsive CSS must preserve the intrinsic ratio.
-async function assertHardwareAspectRatio(page) {
-  const dimensions = await page.locator(".real-hero .hardware img").evaluate(async img => {
-    await img.decode();
-    const rect = img.getBoundingClientRect();
-    return { width: rect.width, height: rect.height, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight };
-  });
-  assert.ok(dimensions.width > 0 && dimensions.height > 0 && dimensions.naturalWidth > 0 && dimensions.naturalHeight > 0, "Hardware image must be visible and loaded");
-  const expectedHeight = dimensions.width * dimensions.naturalHeight / dimensions.naturalWidth;
-  assert.ok(Math.abs(dimensions.height - expectedHeight) <= 1, "Mac mini image must retain its intrinsic aspect ratio: " + JSON.stringify(dimensions));
+async function assertHomepageImages(page) {
+  for (const img of await page.locator('main img').all()) {
+    await img.scrollIntoViewIfNeeded();
+    await img.evaluate(async image => { await image.decode(); });
+    assert.ok(await img.evaluate(image => image.naturalWidth > 0), "Homepage image loaded");
+  }
 }
 
 (async()=>{
@@ -118,71 +114,23 @@ async function assertHardwareAspectRatio(page) {
           const expanded=await page.evaluate(inspectLayout);
           for(const item of expanded.nav)if(item.height<43)errors.push({type:"expanded-nav-tap-target",width,...item});
           if(width===320||width===390)await page.screenshot({path:path.join(output,"index-menu-"+width+".png"),animations:"disabled"});
-          for(const menu of await page.locator(".site-nav-items > details").all()){
-            const summary=menu.locator("summary"),label=await summary.innerText();
-            await summary.click();
-            const panel=menu.locator(".site-menu-panel");
-            const rect=await panel.boundingBox();
-            if(!rect||rect.x<-2||rect.x+rect.width>width+2)errors.push({type:"menu-overflow",width,label,rect});
-            for(const a of await panel.locator("a").all()){const box=await a.boundingBox();if(!box||box.height<43)errors.push({type:"dropdown-tap-target",width,label,link:await a.innerText(),rect:box});}
-            if(label==="Resources"&&width===320)await page.screenshot({path:path.join(output,"resources-menu-320.png"),animations:"disabled"});
-            await summary.click();
-          }
           await toggle.press("Escape");
           assert.equal(await toggle.getAttribute("aria-expanded"),"false");
           assert.equal(await page.locator(".site-nav-items").isVisible(),false);
           if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
-          assert.equal(await page.locator("#savings-disclosure").getAttribute("open"),"");
-          assert.equal(await page.locator("#savings-total").isVisible(),true);
-          const heroAction=await page.locator("#buy-hero").boundingBox();
-          assert.ok(heroAction && heroAction.height>=56,"Primary hero purchase remains prominent");
-          assert.equal(await page.locator(".real-hero .hero-actions a").count(),1);
-          assert.equal(await page.locator(".real-problems .real-founder").count(),1);
-          assert.equal(await page.locator("#tour-description").innerText(),"Keep, sync and share your files on your own storage.");
-          const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
-          assert.equal(await select.isChecked(),true);
-          assert.equal(await page.locator("#savings input:checked").count(),1);
-          assert.equal(await page.locator("#savings-total").innerText(),"$620.64");
-          assert.equal(await page.locator("#savings-period").innerText(),"You could save");
-          assert.equal(await page.locator("#savings-total").getAttribute("data-result"),"saving");
-          assert.equal(await page.locator("#savings-clear").isEnabled(),true);
-          await password.check();
-          assert.equal(await page.locator("#savings-total").innerText(),"$836.28");
-          if(width===390)await page.locator("#savings").screenshot({path:path.join(output,"savings-390.png"),animations:"disabled"});
-          await page.locator("#savings-clear").click();
-          assert.equal(await page.locator("#savings-total").innerText(),"—");
-          assert.equal(await page.locator("#savings-total").getAttribute("data-result"),"empty");
-          await page.locator('#savings input[value="drive"]').check();
-          assert.equal(await page.locator("#savings-period").innerText(),"Additional cost");
-          assert.equal(await page.locator("#savings-total").getAttribute("data-result"),"cost");
-          assert.equal(await page.locator("#savings-total").innerText(),"$27.36");
-          await page.locator("#savings-clear").click();
-          await page.locator("#savings-disclosure > summary").click();
-          assert.equal(await page.locator("#savings-total").isVisible(),false);
-          await page.locator("#savings-disclosure > summary").click();
-          assert.equal(await page.locator("#savings-total").isVisible(),true);
-          await assertHardwareAspectRatio(page);
-          const booking=page.locator("#booking");
-          await booking.scrollIntoViewIfNeeded();
-          await booking.locator("img").evaluate(img=>img.decode());
-          if(width===320||width===390)await booking.screenshot({path:path.join(output,"booking-"+width+".png"),animations:"disabled"});
-          const tourTabs=page.locator("#tour [role=tab]");
-          assert.equal(await tourTabs.count(),7);
-          for(const tab of await tourTabs.all()){
-            await tab.click();
-            assert.equal(await tab.getAttribute("aria-selected"),"true");
-            const panel=page.locator("#"+await tab.getAttribute("aria-controls"));
-            assert.equal(await panel.isVisible(),true);
-            assert.equal(await page.locator("#tour-description").innerText(),(await panel.locator(".tour-panel-description").textContent()).trim());
-            assert.equal(await panel.locator(".tour-panel-description").isVisible(),false);
-            const phone=panel.locator(".phone-capture img");
-            await phone.scrollIntoViewIfNeeded();
-            await phone.evaluate(img=>img.decode());
-            assert.ok(await phone.evaluate(img=>img.naturalWidth>0),"mobile product image loaded");
-            assert.equal(await panel.locator(".desktop-capture").isVisible(),width>760);
-          }
-          await tourTabs.first().click();
-          interactions.push({width,menus:true,savings:true,tour:true});
+          const heroAction = await page.locator("#buy-hero").boundingBox();
+          assert.ok(heroAction && heroAction.height >= 56, "Primary purchase remains prominent");
+          await page.locator('.story-jumps a[href="#email"]').click();
+          assert.equal(new URL(page.url()).hash, '#email');
+
+          const requirements = page.locator('.pricing-details details');
+          assert.equal(await requirements.getAttribute('open'), null);
+          await requirements.locator('summary').click();
+          assert.ok(await requirements.getAttribute('open') !== null);
+          await requirements.locator('summary').click();
+          await assertHomepageImages(page);
+          interactions.push({width, menu: true, storyLinks: true, requirements: true});
+
         }
         if(slug==="compare"&&width===390){
           const table=page.locator(".pc-overview-scrollbox");
@@ -219,22 +167,7 @@ async function assertHardwareAspectRatio(page) {
       if(slug==="index"){
         const layout=await desktopPage.evaluate(inspectLayout);
         if(layout.scrollWidth>1282||layout.offenders.length)errors.push({type:"desktop-home-overflow",slug,width:1280,...layout});
-        await assertHardwareAspectRatio(desktopPage);
-        const tabs=desktopPage.locator("#tour [role=tab]");
-        assert.equal(await tabs.count(),7);
-        for(const tab of await tabs.all()){
-          await tab.click();
-          const panel=desktopPage.locator("#"+await tab.getAttribute("aria-controls"));
-          assert.equal(await desktopPage.locator("#tour-description").innerText(),(await panel.locator(".tour-panel-description").textContent()).trim());
-          assert.equal(await panel.locator(".tour-panel-description").isVisible(),false);
-          for(const img of await panel.locator("img").all()){
-            assert.equal(await img.isVisible(),true);
-            await img.scrollIntoViewIfNeeded();
-            await img.evaluate(el=>el.decode());
-            assert.ok(await img.evaluate(el=>el.naturalWidth>0),"desktop product image loaded");
-          }
-        }
-        await tabs.first().click();
+        await assertHomepageImages(desktopPage);
         await desktopPage.evaluate(()=>window.scrollTo(0,0));
         await desktopPage.screenshot({path:path.join(output,"index-desktop-full.png"),fullPage:true,animations:"disabled"});
       }
