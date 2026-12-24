@@ -42,7 +42,8 @@ test('the page uses the shared header purchase link, and every full footer links
   assert.ok(footer(html).includes('<a href="/switch" aria-current="page">Switching to Uncloud</a>'), "the page's own footer doesn't mark it current");
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
   const pages = {};
-  for (const name of ['index', 'faq', 'hardware', 'help', 'privacy', 'terms', 'thanks']) pages[name] = read(`${name}.html`);
+  assert.match(read('index.html'), /href="\/switch">switching guide/);
+  for (const name of ['faq', 'hardware', 'help', 'privacy', 'terms', 'thanks']) pages[name] = read(`${name}.html`);
   for (const slug of SLUGS) pages[slug] = render(slug);
   for (const [name, page] of Object.entries(pages)) assert.ok(footer(page).includes('<a href="/switch">Switching to Uncloud</a>'), `${name} footer lacks /switch`);
 });
