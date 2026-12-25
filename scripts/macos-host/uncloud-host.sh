@@ -24,7 +24,7 @@
 #   uncloud-host.sh add-drive --folder <drive> [--restart]
 #       Opens a drive to Uncloud's account and has Uncloud, which must be running, use it beside where
 #       everyone's files are: everybody gets a folder for it in My files. If Uncloud can't, the drive
-#       is left as it was. Ends with 77 when it's macOS that won't let Uncloud's service use the drive.
+#       is left as it was. Ends with 77 when macOS reports "Operation not permitted" to the service.
 #       --restart starts Uncloud again first, so it has what it has just been allowed.
 #   uncloud-host.sh uninstall
 #       Stops the service and takes it out, and lets the Mac sleep again. Everybody's files and the
@@ -591,10 +591,12 @@ migrate() {
 # Anything that stops installing part way puts it all back.
 finished=false
 drive_changing=false
+restarting=false
 on_exit() {
   local status=$?
   if ((status != 0)) && $changing && ! $finished; then undo || true; fi
   if ((status != 0)) && $drive_changing; then undo_drive || true; fi
+  if ((status != 0)) && $restarting; then recover_service; fi
 }
 trap on_exit EXIT
 # Stopped by somebody, or by the window it's in being closed, is part way too. Left to itself bash
@@ -719,16 +721,32 @@ bootstrap_service() {
   return 1
 }
 
+wait_for_service() {
+  for _ in $(seq 1 120); do
+    if curl -fsS -m 2 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
 start_service() {
-  if bootstrap_service; then
-    for _ in $(seq 1 120); do
-      if curl -fsS -m 2 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then return 0; fi
-      sleep 1
-    done
-  fi
+  if bootstrap_service && wait_for_service; then return 0; fi
   # Failing here undoes the rest: a service set up just now is taken away again rather than left
   # failing in the background, and one that was already there goes back to what it ran before.
   fail "Uncloud didn’t start. What went wrong is in $logs, which only an administrator can open: sudo tail \"$logs/server.log\"."
+}
+
+# A drive retry doesn't change the installed service. If its first start failed, bring the same
+# service back before returning the error to the app.
+recover_service() {
+  if ! service_loaded || ! curl -fsS -m 2 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
+    stop_service
+    if ! bootstrap_service || ! wait_for_service; then
+      echo "Uncloud still isn’t running. Restart this Mac to try to bring it back." >&2
+      return
+    fi
+  fi
+  echo "Uncloud is running again. Try adding the drive again." >&2
 }
 
 # --- Staying awake ---------------------------------------------------------------------------------
@@ -993,8 +1011,10 @@ add_drive() {
     [[ -f "$plist" ]] || fail "Set Uncloud up on this Mac first."
     # Stopped in between, by its window being closed say, this would leave everybody without Uncloud.
     trap '' HUP INT TERM
+    restarting=true
     stop_service
     start_service
+    restarting=false
     stoppable
   fi
 

@@ -347,6 +347,20 @@ sudo -u "$account" rmdir "$base/Host/add-drive.working"
 [[ "$blocked" == 77 && "$(cat "$work/blocked")" == "Not allowed." ]] ||
   fail "A drive macOS keeps Uncloud from wasn't told apart ($blocked): $(cat "$work/blocked")"
 [[ ! -e "$family/Uncloud" ]] || fail "A drive macOS keeps Uncloud from was left with a folder on it."
+# Fail the first set of bootstrap attempts in a copy of the script, then let recovery use launchd.
+sed 's/^bootstrap_service() {/bootstrap_service_for_real() {/' "$script" |
+  awk '/^case "\$verb" in$/ {
+    print "bootstrap_service() {"
+    print "  if [[ -z ${failed_bootstrap:-} ]]; then failed_bootstrap=1; return 1; fi"
+    print "  bootstrap_service_for_real"
+    print "}"
+  } 1' >"$work/fail-bootstrap.sh"
+if said="$(sudo /bin/bash "$work/fail-bootstrap.sh" add-drive --folder "$family" --restart 2>&1)"; then
+  fail "Adding a drive after a failed restart reported success."
+fi
+grep -q "Uncloud is running again" <<<"$said" || fail "A failed restart didn't recover the service: $said"
+[[ "$(api GET /api/session | json user username)" == ada ]] || fail "A failed restart left Uncloud unavailable."
+[[ ! -e "$family/Uncloud" ]] || fail "A failed restart left a folder on the drive."
 # As it's added once somebody has allowed it: Uncloud starts again first, and nobody is signed out. Told to stop while Uncloud is
 # stopped, as when its window is closed, it starts Uncloud all the same.
 # shellcheck disable=SC2024
