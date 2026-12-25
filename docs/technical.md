@@ -570,6 +570,17 @@ folder on it that's only the host's, then leaves a request (`add-drive`) in the 
 it up, and says how it went in `add-drive.answer`; if it's refused, or never taken up, the script puts everything back.
 The drive has to be on another disk than everyone's files and than macOS, and there can be one.
 
+macOS keeps drives that can be unplugged from any program nobody has allowed to use them, whatever its account and the
+folder's permissions, and only asks about apps somebody has open. Two programs meet that here:
+
+- **The script.** Run through macOS's password prompt it counts as `authtrampoline`, a program of macOS's own, so allowing
+  Uncloud.app changes nothing. For anything under `/Volumes`, **Add a Drive…** and **Use Another Folder…** run it in Terminal
+  instead, which looks at the drive first so that macOS asks about Terminal.
+- **The service.** When macOS reports “Operation not permitted”, the server answers `blocked` and the script puts
+  everything back and ends with 77. The app asks the user to check that the folder is unlocked and the drive is writable.
+  It also shows how to allow `Homebase.Server` under **Full Disk Access** if it's off. **Try Again** adds `--restart`
+  so the service picks up a newly granted permission.
+
 | What | Where |
 | --- | --- |
 | What's on it for each account | `<drive>/Uncloud/users/<id>/…`, with a `.homebase/bin/` of its own |

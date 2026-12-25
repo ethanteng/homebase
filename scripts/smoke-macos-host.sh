@@ -326,7 +326,54 @@ sudo -u "$account" rmdir "$base/Host/add-drive.working"
 [[ "$(stat -f %Su:%Lp "$family/Uncloud")" == "$USER:751" && -z "$(ls -A "$family/Uncloud")" ]] ||
   fail "A drive that wasn't added was changed: $(ls -lade "$family/Uncloud")"
 rmdir "$family/Uncloud"
-sudo /bin/bash "$script" add-drive --folder "$family"
+# The same when it's macOS that keeps Uncloud's service from the drive, which is told apart. Uncloud is kept from answering, and
+# answered for.
+sudo -u "$account" mkdir "$base/Host/add-drive.working"
+# What it says is this script's own to write and read, so not through sudo.
+# shellcheck disable=SC2024
+sudo /bin/bash "$script" add-drive --folder "$family" >"$work/blocked" 2>&1 &
+blocked_pid=$!
+asked=""
+for _ in $(seq 1 30); do
+  asked="$(sudo head -n 1 "$base/Host/add-drive" 2>/dev/null || true)"
+  if [[ -n "$asked" ]]; then break; fi
+  sleep 1
+done
+[[ -n "$asked" ]] || fail "Uncloud was never asked to add the drive: $(cat "$work/blocked")"
+printf '%s\nblocked\nNot allowed.\n' "$asked" | sudo -u "$account" /usr/bin/tee "$base/Host/add-drive.answer" >/dev/null
+blocked=0
+wait "$blocked_pid" || blocked=$?
+sudo -u "$account" rmdir "$base/Host/add-drive.working"
+[[ "$blocked" == 77 && "$(cat "$work/blocked")" == "Not allowed." ]] ||
+  fail "A drive macOS keeps Uncloud from wasn't told apart ($blocked): $(cat "$work/blocked")"
+[[ ! -e "$family/Uncloud" ]] || fail "A drive macOS keeps Uncloud from was left with a folder on it."
+# Fail the first set of bootstrap attempts in a copy of the script, then let recovery use launchd.
+sed 's/^bootstrap_service() {/bootstrap_service_for_real() {/' "$script" |
+  awk '/^case "\$verb" in$/ {
+    print "bootstrap_service() {"
+    print "  if [[ -z ${failed_bootstrap:-} ]]; then failed_bootstrap=1; return 1; fi"
+    print "  bootstrap_service_for_real"
+    print "}"
+  } 1' >"$work/fail-bootstrap.sh"
+if said="$(sudo /bin/bash "$work/fail-bootstrap.sh" add-drive --folder "$family" --restart 2>&1)"; then
+  fail "Adding a drive after a failed restart reported success."
+fi
+grep -q "Uncloud is running again" <<<"$said" || fail "A failed restart didn't recover the service: $said"
+[[ "$(api GET /api/session | json user username)" == ada ]] || fail "A failed restart left Uncloud unavailable."
+[[ ! -e "$family/Uncloud" ]] || fail "A failed restart left a folder on the drive."
+# As it's added once somebody has allowed it: Uncloud starts again first, and nobody is signed out. Told to stop while Uncloud is
+# stopped, as when its window is closed, it starts Uncloud all the same.
+# shellcheck disable=SC2024
+sudo /bin/bash "$script" add-drive --folder "$family" --restart >"$work/restarted" 2>&1 &
+restarted_pid=$!
+stopped=false
+for _ in $(seq 1 300); do
+  if ! curl -fsS -m 1 "$address/api/health" >/dev/null 2>&1; then stopped=true; break; fi
+  sleep 0.1
+done
+$stopped || fail "Uncloud didn't start again before the drive was added: $(cat "$work/restarted")"
+sudo pkill -TERM -f "uncloud-host.sh[ ]add-drive" || fail "Nothing was adding the drive any more: $(cat "$work/restarted")"
+wait "$restarted_pid" || fail "The drive wasn't added once Uncloud started again: $(cat "$work/restarted")"
 [[ "$(stat -f %Su "$family/mine.txt")" == "$USER" ]] || fail "What was already on the drive changed hands."
 api GET "/api/files?path=" | grep -q '"name":"Family Drive"' || fail "The drive added isn't in My files: $(api GET "/api/files?path=")"
 api POST /api/files/folder -d "$(body path "Family Drive" name "Films")" >/dev/null

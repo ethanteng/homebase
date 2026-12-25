@@ -322,6 +322,19 @@ public sealed class App : Application
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
+    /// <summary>Shows a file in Finder.</summary>
+    internal static void Reveal(string file) => Run("-R", file);
+
+    /// <summary>Opens macOS's list of what may use everything on this Mac, drives included.</summary>
+    internal static void OpenFullDiskAccess() => Run("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");
+
+    private static void Run(params string[] what)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        try { Process.Start("/usr/bin/open", what).Dispose(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
     private async void Quit()
     {
         _tray.IsVisible = false;

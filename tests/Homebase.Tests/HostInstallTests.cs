@@ -90,6 +90,26 @@ public sealed class HostInstallTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Closing_Terminal_after_the_command_begins_still_reports_its_result()
+    {
+        var script = Path.Combine(_temporary, "adding.sh");
+        await File.WriteAllTextAsync(script, "kill -HUP \"$PPID\"\necho 'drive result'\nexit 77\n");
+        var result = Path.Combine(_temporary, "result");
+        var status = Path.Combine(_temporary, "status");
+        var decision = Path.Combine(_temporary, "decision");
+        var terminal = Path.Combine(_temporary, "Uncloud.command");
+        await File.WriteAllTextAsync(terminal, HostInstall.TerminalScript(
+                HostInstall.ShellCommand(script, "add-drive", []), result,
+                Path.Combine(_temporary, "error"), status, decision)
+            .Replace("sudo -v", "true").Replace("sudo -n ", "").Replace("clear\n", ""));
+
+        await RunAsync("/bin/bash", terminal);
+        Assert.Equal("run", (await File.ReadAllTextAsync(decision)).Trim());
+        Assert.Equal("77", (await File.ReadAllTextAsync(status)).Trim());
+        Assert.Equal("drive result", (await File.ReadAllTextAsync(result)).Trim());
+    }
+
+    [Fact]
     public async Task Cancelling_before_Terminal_begins_means_it_never_does()
     {
         // The app cancelled while Terminal was still waiting for a password. Typing it afterwards
@@ -482,6 +502,53 @@ public sealed class HostInstallTests : IAsyncDisposable
             option => option.Flag == "--awake");
     }
 
+    [Theory]
+    [InlineData("/Volumes/The Honeypot", "/Volumes/The Honeypot")]
+    [InlineData("/Volumes/The Honeypot/Uncloud/Films", "/Volumes/The Honeypot")]
+    [InlineData("/Volumes/", null)]
+    [InlineData("/Volumes", null)]
+    [InlineData("/VolumesOther/Big", null)]
+    [InlineData("/Users/Shared/Uncloud", null)]
+    public void What_is_on_a_drive_is_told_from_what_is_on_the_Mac(string folder, string? drive) =>
+        Assert.Equal(drive, HostInstall.OnDrive(folder));
+
+    [Fact]
+    public void An_option_can_be_one_that_says_nothing_more() =>
+        Assert.Equal("/bin/bash '/a b.sh' add-drive --folder '/Volumes/The Honeypot' --restart",
+            HostInstall.ShellCommand("/a b.sh", "add-drive", [("--folder", "/Volumes/The Honeypot"), ("--restart", null)]));
+
+    [Theory]
+    [InlineData("Operation not permitted", "no-drive", false)]
+    // The drive is there to be looked at, and only something about it isn't: the script says what.
+    [InlineData("Permission denied", "0", true)]
+    [InlineData("", "0", true)]
+    public async Task Terminal_stops_before_the_password_when_macOS_keeps_it_from_the_drive(string complaint, string outcome, bool runs)
+    {
+        // An ls that says what macOS would, and what it was asked to look at.
+        var tools = Directory.CreateDirectory(Path.Combine(_temporary, "tools")).FullName;
+        var looked = Path.Combine(_temporary, "looked");
+        await File.WriteAllTextAsync(Path.Combine(tools, "ls"),
+            $"#!/bin/bash\nprintf '%s' \"$1\" >{HostInstall.Quote(looked)}\n"
+            + (complaint.Length > 0 ? $"echo \"ls: $1: {complaint}\" >&2; exit 1\n" : "echo 'Operation not permitted.txt'\n"));
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(Path.Combine(tools, "ls"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var asked = Path.Combine(_temporary, "asked");
+        var ran = Path.Combine(_temporary, "ran");
+        var status = Path.Combine(_temporary, "status");
+        var terminal = Path.Combine(_temporary, "Uncloud.command");
+        await File.WriteAllTextAsync(terminal, $"PATH={HostInstall.Quote(tools)}:$PATH\n" + HostInstall.TerminalScript(
+                "touch " + HostInstall.Quote(ran), Path.Combine(_temporary, "result"), Path.Combine(_temporary, "error"),
+                status, Path.Combine(_temporary, "decision"), drive: Awkward)
+            .Replace("sudo -v", "touch " + HostInstall.Quote(asked)).Replace("sudo -n ", "").Replace("clear\n", ""));
+
+        await RunAsync("/bin/bash", terminal);
+
+        Assert.Equal(Awkward, await File.ReadAllTextAsync(looked));
+        Assert.Equal(outcome, (await File.ReadAllTextAsync(status)).Trim());
+        Assert.Equal(runs, File.Exists(asked));
+        Assert.Equal(runs, File.Exists(ran));
+    }
+
     [Fact]
     public async Task Terminal_says_what_the_password_is_for()
     {
@@ -651,7 +718,7 @@ public sealed class HostInstallTests : IAsyncDisposable
             return Task.CompletedTask;
         }
 
-        public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool inTerminal = false) => Task.CompletedTask;
+        public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool restart = false) => Task.CompletedTask;
 
         public Task<string> PrepareAsync(string folder, CancellationToken cancellationToken, bool inTerminal = false)
         {
