@@ -599,9 +599,12 @@ on_exit() {
 trap on_exit EXIT
 # Stopped by somebody, or by the window it's in being closed, is part way too. Left to itself bash
 # goes with nothing to say that it was.
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+stoppable() {
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+stoppable
 
 # --- The service ---------------------------------------------------------------------------------
 
@@ -988,8 +991,11 @@ add_drive() {
   # What somebody has just allowed Uncloud to use, it's only sure to have once it starts again.
   if $restart; then
     [[ -f "$plist" ]] || fail "Set Uncloud up on this Mac first."
+    # Stopped in between, by its window being closed say, this would leave everybody without Uncloud.
+    trap '' HUP INT TERM
     stop_service
     start_service
+    stoppable
   fi
 
   # From here on, anything that fails is undone.

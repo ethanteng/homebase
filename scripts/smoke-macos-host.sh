@@ -345,8 +345,18 @@ sudo -u "$account" rmdir "$base/Host/add-drive.working"
 [[ "$blocked" == 77 && "$(cat "$work/blocked")" == "Not allowed." ]] ||
   fail "A drive macOS keeps Uncloud from wasn't told apart ($blocked): $(cat "$work/blocked")"
 [[ ! -e "$family/Uncloud" ]] || fail "A drive macOS keeps Uncloud from was left with a folder on it."
-# As it's added once somebody has allowed it: Uncloud starts again first, and nobody is signed out.
-sudo /bin/bash "$script" add-drive --folder "$family" --restart
+# As it's added once somebody has allowed it: Uncloud starts again first, and nobody is signed out. Told to stop while Uncloud is
+# stopped, as when its window is closed, it starts Uncloud all the same.
+sudo /bin/bash "$script" add-drive --folder "$family" --restart >"$work/restarted" 2>&1 &
+restarted_pid=$!
+stopped=false
+for _ in $(seq 1 300); do
+  if ! curl -fsS -m 1 "$address/api/health" >/dev/null 2>&1; then stopped=true; break; fi
+  sleep 0.1
+done
+$stopped || fail "Uncloud didn't start again before the drive was added: $(cat "$work/restarted")"
+sudo pkill -TERM -f "uncloud-host.sh[ ]add-drive" || fail "Nothing was adding the drive any more: $(cat "$work/restarted")"
+wait "$restarted_pid" || fail "The drive wasn't added once Uncloud started again: $(cat "$work/restarted")"
 [[ "$(stat -f %Su "$family/mine.txt")" == "$USER" ]] || fail "What was already on the drive changed hands."
 api GET "/api/files?path=" | grep -q '"name":"Family Drive"' || fail "The drive added isn't in My files: $(api GET "/api/files?path=")"
 api POST /api/files/folder -d "$(body path "Family Drive" name "Films")" >/dev/null
