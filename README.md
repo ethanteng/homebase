@@ -210,6 +210,9 @@ To keep everything where it is and only add room, connect a drive to the host an
 to computers: open it on the web or an iPhone. Keep the drive connected, since nothing on it can be opened without it.
 You can add one drive.
 
+macOS asks you to allow Uncloud to use an external drive. Uncloud opens Terminal for your password, and shows you what to turn
+on under **Full Disk Access**: `Homebase.Server`, the part of Uncloud that keeps everyone's files. Leave it on.
+
 From Terminal, if your Mac says Terminal can't read the folder, allow it under **System Settings →
 Privacy & Security → Files and Folders**.
 

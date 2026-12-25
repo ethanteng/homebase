@@ -326,7 +326,27 @@ sudo -u "$account" rmdir "$base/Host/add-drive.working"
 [[ "$(stat -f %Su:%Lp "$family/Uncloud")" == "$USER:751" && -z "$(ls -A "$family/Uncloud")" ]] ||
   fail "A drive that wasn't added was changed: $(ls -lade "$family/Uncloud")"
 rmdir "$family/Uncloud"
-sudo /bin/bash "$script" add-drive --folder "$family"
+# The same when it's macOS that keeps Uncloud's service from the drive, which is told apart. Uncloud is kept from answering, and
+# answered for.
+sudo -u "$account" mkdir "$base/Host/add-drive.working"
+sudo /bin/bash "$script" add-drive --folder "$family" >"$work/blocked" 2>&1 &
+blocked_pid=$!
+asked=""
+for _ in $(seq 1 30); do
+  asked="$(sudo head -n 1 "$base/Host/add-drive" 2>/dev/null || true)"
+  if [[ -n "$asked" ]]; then break; fi
+  sleep 1
+done
+[[ -n "$asked" ]] || fail "Uncloud was never asked to add the drive: $(cat "$work/blocked")"
+printf '%s\nblocked\nNot allowed.\n' "$asked" | sudo -u "$account" /usr/bin/tee "$base/Host/add-drive.answer" >/dev/null
+blocked=0
+wait "$blocked_pid" || blocked=$?
+sudo -u "$account" rmdir "$base/Host/add-drive.working"
+[[ "$blocked" == 77 && "$(cat "$work/blocked")" == "Not allowed." ]] ||
+  fail "A drive macOS keeps Uncloud from wasn't told apart ($blocked): $(cat "$work/blocked")"
+[[ ! -e "$family/Uncloud" ]] || fail "A drive macOS keeps Uncloud from was left with a folder on it."
+# As it's added once somebody has allowed it: Uncloud starts again first, and nobody is signed out.
+sudo /bin/bash "$script" add-drive --folder "$family" --restart
 [[ "$(stat -f %Su "$family/mine.txt")" == "$USER" ]] || fail "What was already on the drive changed hands."
 api GET "/api/files?path=" | grep -q '"name":"Family Drive"' || fail "The drive added isn't in My files: $(api GET "/api/files?path=")"
 api POST /api/files/folder -d "$(body path "Family Drive" name "Films")" >/dev/null

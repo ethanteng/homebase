@@ -737,23 +737,26 @@ public sealed class SetupWindow : Window
         choose.Click += async (_, _) =>
         {
             if (await ChooseFolderAsync() is not { } chosen) return;
+            const string heading = "Store files somewhere else";
             string? folder = null;
-            await AdministerAsync("Store files somewhere else", choose, "Getting it ready…",
-                async (inTerminal, stop) => folder = await _controller.PrepareFolderAsync(chosen, stop, inTerminal),
-                again: ShowAnotherFolder,
-                done: () =>
+            async Task Prepare(bool inTerminal, CancellationToken stop) =>
+                folder = await _controller.PrepareFolderAsync(chosen, stop, inTerminal);
+            if (HostInstall.OnDrive(chosen) is not null) await FinishInTerminalAsync(heading, Prepare, ShowAnotherFolder, Ready);
+            else await AdministerAsync(heading, choose, "Getting it ready…", Prepare, again: ShowAnotherFolder, done: Ready);
+
+            void Ready()
+            {
+                Reset("Now choose it in Settings",
+                    "In Settings, set this folder as the storage location. Files already stored stay where they are until you move them.");
+                _body.Children.Add(new TextBox { Text = folder, IsReadOnly = true });
+                var settings = new Button { Content = "Open Settings", Background = Accent, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Right };
+                settings.Click += (_, _) =>
                 {
-                    Reset("Now choose it in Settings",
-                        "In Settings, set this folder as the storage location. Files already stored stay where they are until you move them.");
-                    _body.Children.Add(new TextBox { Text = folder, IsReadOnly = true });
-                    var settings = new Button { Content = "Open Settings", Background = Accent, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Right };
-                    settings.Click += (_, _) =>
-                    {
-                        App.Open(new Uri(DesktopController.HostAddress, "/?settings").ToString());
-                        Close();
-                    };
-                    _body.Children.Add(settings);
-                });
+                    App.Open(new Uri(DesktopController.HostAddress, "/?settings").ToString());
+                    Close();
+                };
+                _body.Children.Add(settings);
+            }
         };
         _body.Children.Add(_problem);
         _body.Children.Add(Footer("Needs your Mac password", choose));
@@ -773,29 +776,14 @@ public sealed class SetupWindow : Window
         var cancel = new Button { Content = "Cancel" };
         cancel.Click += (_, _) => Close();
         var add = new Button { Content = "Add Drive", Background = Accent, Foreground = Brushes.White };
-        var adding = false;
         add.Click += async (_, _) =>
         {
-            if (chosen is not { } drive) return;
-            adding = true;
-            list.IsEnabled = false;
-            _problem.IsVisible = false;
-            await AdministerAsync(heading, add, "Adding…",
-                (inTerminal, waiting) => _controller.AddDriveAsync(drive, waiting, inTerminal),
-                again: () => ShowAddDrive(drive),
-                done: () =>
-                {
-                    Reset($"{Path.GetFileName(drive)} is ready", "It’s in everyone’s My files.");
-                    Done();
-                },
-                cancel);
-            adding = false;
-            list.IsEnabled = true;
+            if (chosen is { } drive) await AddDriveAsync(heading, drive, restart: false);
         };
         _body.Children.Add(list);
         _body.Children.Add(keep);
         _body.Children.Add(_problem);
-        _body.Children.Add(Footer("Needs your Mac password", cancel, add));
+        _body.Children.Add(Footer("Asks for your Mac password in Terminal", cancel, add));
 
         // What's free changes all the time, and the list only when that's said differently.
         static string Free(AttachedDrive drive) => $"{Homebase.Core.Storage.Describe(drive.FreeBytes)} free";
@@ -835,7 +823,7 @@ public sealed class SetupWindow : Window
                 });
             }
             keep.IsVisible = drives.Count > 0;
-            if (!adding) add.IsEnabled = drives.Count > 0;
+            add.IsEnabled = drives.Count > 0;
         }
 
         try
@@ -844,11 +832,61 @@ public sealed class SetupWindow : Window
             {
                 var drives = await Task.Run(AttachedDrives.List, stop);
                 if (stop.IsCancellationRequested) return;
-                if (!adding) Show(drives);
+                Show(drives);
                 await Task.Delay(Poll, stop);
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    /// <param name="restart">Whether Uncloud starts again first, once somebody has allowed it to use drives.</param>
+    private Task AddDriveAsync(string heading, string drive, bool restart)
+    {
+        var blocked = false;
+        return FinishInTerminalAsync(heading,
+            async (_, stop) =>
+            {
+                try { await _controller.AddDriveAsync(drive, stop, restart); }
+                catch (DriveBlockedException) { blocked = true; }
+            },
+            again: () => ShowAddDrive(drive),
+            done: () =>
+            {
+                if (blocked)
+                {
+                    ShowAllowDrive(heading, drive, still: restart);
+                    return;
+                }
+                Reset($"{Path.GetFileName(drive)} is ready", "It’s in everyone’s My files.");
+                Done();
+            });
+    }
+
+    /// <summary>
+    /// macOS doesn't ask about a background service, so somebody has to turn Uncloud's on in System Settings themselves. A
+    /// service that was refused is usually in the list already, turned off; one that isn't can be dragged in.
+    /// </summary>
+    /// <param name="still">Whether this has been shown before, and macOS refused all the same.</param>
+    private void ShowAllowDrive(string heading, string drive, bool still)
+    {
+        const string service = Homebase.Core.MacPrivacy.Service;
+        Reset("Let Uncloud use the drive",
+            $"macOS needs your OK, once. In Full Disk Access, turn on {service}. It’s the part of Uncloud that keeps everyone’s files.");
+        _body.Children.Add(Quiet("Not in the list? Drag it in from the Finder window that opens."));
+        var settings = new Button { Content = "Open Settings", Background = Accent, Foreground = Brushes.White };
+        var retry = new Button { Content = "Try Again" };
+        settings.Click += (_, _) =>
+        {
+            if (_controller.InstalledServer is { } server) App.Reveal(server);
+            App.OpenFullDiskAccess();
+            settings.ClearValue(BackgroundProperty);
+            settings.ClearValue(ForegroundProperty);
+            (retry.Background, retry.Foreground) = (Accent, Brushes.White);
+        };
+        retry.Click += async (_, _) => await AddDriveAsync(heading, drive, restart: true);
+        _body.Children.Add(_problem);
+        _body.Children.Add(Footer("Trying again restarts Uncloud", settings, retry));
+        if (still) Problem($"macOS still isn’t letting Uncloud use the drive. Check that {service} is turned on.");
     }
 
     /// <summary>
@@ -1024,6 +1062,47 @@ public sealed class SetupWindow : Window
         }
     }
 
+    /// <summary>
+    /// Runs something about a drive, in Terminal from the start: macOS doesn't let what its own password prompt runs use one.
+    /// See <see cref="HostInstall.OnDrive"/>.
+    /// </summary>
+    private async Task FinishInTerminalAsync(string heading, Func<bool, CancellationToken, Task> work, Action again, Action done)
+    {
+        Reset(heading, "");
+        var stop = Begin();
+        var waiting = new TextBlock
+        {
+            Text = "In the Terminal window that opened, type your Mac’s password and press Return. Nothing shows as you type. If macOS asks, let Terminal use the drive.",
+            TextWrapping = TextWrapping.Wrap
+        };
+        var cancel = new Button { Content = "Cancel" };
+        cancel.Click += (_, _) =>
+        {
+            cancel.IsEnabled = false;
+            waiting.Text = StoppingTerminal;
+            _work?.Cancel();
+        };
+        _body.Children.Add(waiting);
+        _body.Children.Add(Buttons(cancel));
+        try
+        {
+            await work(true, stop);
+            done();
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsVisible) again();
+        }
+        catch (Exception error) when (error is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            if (!IsVisible) return;
+            again();
+            Problem(error.Message);
+        }
+    }
+
+    private const string StoppingTerminal = "Stopping… If it already started in Terminal, it will finish there first.";
+
     private void OfferTerminal(string heading, Func<bool, CancellationToken, Task> work, Action again, Action done)
     {
         Reset(heading,
@@ -1040,7 +1119,7 @@ public sealed class SetupWindow : Window
             // Settled with Terminal rather than just stopped waiting: anything that has already begun
             // there finishes first, and this window carries on from however it ends.
             cancel.IsEnabled = false;
-            waiting.Text = "Stopping… If it already started in Terminal, it will finish there first.";
+            waiting.Text = StoppingTerminal;
             _work?.Cancel();
         };
         var retry = new Button { Content = "Try Again" };

@@ -77,8 +77,13 @@ public interface IHostInstall
     /// <summary>Opens a folder or drive to Uncloud's account, and says which folder to choose in Settings.</summary>
     Task<string> PrepareAsync(string folder, CancellationToken cancellationToken, bool inTerminal = false);
 
-    /// <summary>Adds a drive that's connected to this Mac, for everybody to keep files on besides where they are.</summary>
-    Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool inTerminal = false);
+    /// <summary>
+    /// Adds a drive that's connected to this Mac, for everybody to keep files on besides where they are. Always in Terminal:
+    /// see <see cref="HostInstall.OnDrive"/>.
+    /// </summary>
+    /// <param name="restart">Whether Uncloud starts again first, to have what it has just been allowed.</param>
+    /// <exception cref="DriveBlockedException">macOS has to be told that Uncloud may use drives.</exception>
+    Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool restart = false);
 
     /// <summary>Keeps this Mac awake for Uncloud, or lets it sleep as it was set to again.</summary>
     Task KeepAwakeAsync(bool awake, CancellationToken cancellationToken, bool inTerminal = false);
@@ -89,6 +94,9 @@ public interface IHostInstall
     /// </summary>
     Task UninstallAsync(CancellationToken cancellationToken, bool inTerminal = false);
 }
+
+/// <summary>macOS won't let Uncloud's service use a drive until somebody turns it on under Full Disk Access.</summary>
+public sealed class DriveBlockedException(string message) : InvalidOperationException(message);
 
 /// <summary>The one a Mac has: the script in the app, run with an administrator's password.</summary>
 public sealed class HostInstall(string serverDirectory, ILogger? logger = null) : IHostInstall
@@ -157,10 +165,10 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
     }
 
     /// <summary>What the script is told to install with.</summary>
-    internal static List<(string Flag, string Value)> InstallOptions(
+    internal static List<(string Flag, string? Value)> InstallOptions(
         string app, string owner, string? root, string? legacyConfig, bool? awake)
     {
-        var options = new List<(string, string)> { ("--app", app), ("--owner", owner) };
+        var options = new List<(string, string?)> { ("--app", app), ("--owner", owner) };
         if (root is not null) options.Add(("--root", root));
         if (legacyConfig is not null) options.Add(("--legacy-config", legacyConfig));
         if (awake is { } keep) options.Add(("--awake", keep ? "on" : "off"));
@@ -168,10 +176,22 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
     }
 
     public async Task<string> PrepareAsync(string folder, CancellationToken cancellationToken, bool inTerminal = false) =>
-        (await RunAsync("prepare", [("--folder", folder)], inTerminal, cancellationToken)).Trim();
+        (await RunAsync("prepare", [("--folder", folder)], inTerminal, cancellationToken, drive: OnDrive(folder))).Trim();
 
-    public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool inTerminal = false) =>
-        RunAsync("add-drive", [("--folder", drive)], inTerminal, cancellationToken, DrivePrompt);
+    public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool restart = false) =>
+        RunAsync("add-drive", restart ? [("--folder", drive), ("--restart", null)] : [("--folder", drive)], inTerminal: true,
+            cancellationToken, DrivePrompt, OnDrive(drive));
+
+    private const string Volumes = "/Volumes/";
+
+    /// <summary>
+    /// The drive a folder is on, when it's one besides the Mac's own. macOS keeps those from programs nobody has allowed to use
+    /// them, and what its own password prompt runs can't be allowed, whatever Uncloud is: it's a program of macOS's that does
+    /// the asking. Terminal can be, and macOS asks about it by itself.
+    /// </summary>
+    public static string? OnDrive(string folder) =>
+        folder.StartsWith(Volumes, StringComparison.Ordinal) && folder[Volumes.Length..].Split('/')[0] is { Length: > 0 } name
+            ? Volumes + name : null;
 
     public Task KeepAwakeAsync(bool awake, CancellationToken cancellationToken, bool inTerminal = false) =>
         RunAsync(awake ? "keep-awake" : "let-sleep", [], inTerminal, cancellationToken, awake ? AwakePrompt : SleepPrompt);
@@ -180,12 +200,13 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
         RunAsync("uninstall", [], inTerminal, cancellationToken);
 
     /// <param name="why">What macOS's password prompt, or Terminal, says Uncloud wants it for.</param>
+    /// <param name="drive">The drive it's about, which Terminal has to be let into first.</param>
     private async Task<string> RunAsync(
-        string verb, IReadOnlyList<(string Flag, string Value)> options, bool inTerminal, CancellationToken cancellationToken,
-        string why = Prompt)
+        string verb, IReadOnlyList<(string Flag, string? Value)> options, bool inTerminal, CancellationToken cancellationToken,
+        string why = Prompt, string? drive = null)
     {
         if (!Packaged) throw new InvalidOperationException(CannotInstall);
-        if (inTerminal) return await RunInTerminalAsync(verb, options, why, cancellationToken);
+        if (inTerminal) return await RunInTerminalAsync(verb, options, why, drive, cancellationToken);
         var start = new ProcessStartInfo("/usr/bin/osascript")
         {
             RedirectStandardOutput = true,
@@ -217,7 +238,7 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
     /// app in the menu bar. The person sees exactly what runs; this waits for it to finish.
     /// </summary>
     private async Task<string> RunInTerminalAsync(
-        string verb, IReadOnlyList<(string Flag, string Value)> options, string why, CancellationToken cancellationToken)
+        string verb, IReadOnlyList<(string Flag, string? Value)> options, string why, string? drive, CancellationToken cancellationToken)
     {
         var folder = Directory.CreateTempSubdirectory("uncloud-").FullName;
         var result = Path.Combine(folder, "result");
@@ -226,7 +247,7 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
         var decision = Path.Combine(folder, "decision");
         var command = Path.Combine(folder, "Uncloud.command");
         await File.WriteAllTextAsync(command,
-            TerminalScript(ShellCommand(Script, verb, options), result, error, status, decision, why), cancellationToken);
+            TerminalScript(ShellCommand(Script, verb, options), result, error, status, decision, why, drive), cancellationToken);
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(command, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         _logger.LogInformation("Asking for an administrator’s password in Terminal, to {Verb}", verb);
@@ -256,8 +277,14 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
         if (code == "0") return File.Exists(result) ? File.ReadAllText(result) : "";
         if (code == "cancelled") throw new OperationCanceledException(cancellationToken);
         if (code == "no-password") throw new InvalidOperationException("No password was given in Terminal, so nothing was changed.");
+        if (code == "no-drive")
+            throw new InvalidOperationException("macOS didn’t let Terminal open the drive, so nothing was changed. Turn on Full Disk Access for Terminal, under Privacy & Security, then try again.");
+        if (code == Blocked) throw new DriveBlockedException(said);
         throw new InvalidOperationException(said.Length > 0 ? said : "It didn’t finish in Terminal. What went wrong is shown there.");
     }
+
+    // What the script ends with when it's macOS that won't let Uncloud's service use a drive.
+    private const string Blocked = "77";
 
     /// <summary>
     /// Settles, once, that what waits in Terminal isn't to run: true when that's settled, false
@@ -285,11 +312,20 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
     /// once, so the app never reads half of one.
     /// </summary>
     /// <param name="why">What Uncloud wants the password for, said first.</param>
+    /// <param name="drive">
+    /// A drive it's about. macOS asks whether Terminal may use one when Terminal first looks at it, so that's done as the person
+    /// here, before anything else.
+    /// </param>
     internal static string TerminalScript(string command, string result, string error, string status, string decision,
-        string why = Prompt) => $$"""
+        string why = Prompt, string? drive = null) => $$"""
         #!/bin/bash
         clear
         finish() { printf '%s\n' "$1" >{{Quote(status + ".new")}} && mv {{Quote(status + ".new")}} {{Quote(status)}}; }
+        if [ -n {{Quote(drive ?? "")}} ] && LC_ALL=C ls {{Quote(drive ?? "")}} 2>&1 >/dev/null | grep -q "Operation not permitted"; then
+          finish no-drive
+          echo "macOS didn’t let Terminal open the drive, so nothing was changed. You can close this window."
+          exit
+        fi
         echo {{Quote(why + " It needs an administrator’s password.")}}
         echo "Type your Mac password and press Return. Nothing shows as you type."
         echo
@@ -312,9 +348,9 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
         """;
 
     /// <summary>A command for /bin/sh, every value in single quotes, which leave everything alone but a quote.</summary>
-    internal static string ShellCommand(string script, string verb, IEnumerable<(string Flag, string Value)> options) =>
+    internal static string ShellCommand(string script, string verb, IEnumerable<(string Flag, string? Value)> options) =>
         string.Join(' ', new[] { "/bin/bash", Quote(script), verb }
-            .Concat(options.SelectMany(option => new[] { option.Flag, Quote(option.Value) })));
+            .Concat(options.SelectMany(option => option.Value is { } value ? new[] { option.Flag, Quote(value) } : [option.Flag])));
 
     internal static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 

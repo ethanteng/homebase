@@ -9,7 +9,8 @@ namespace Homebase.Server;
 /// account by an administrator of the computer, so it's asked for there and nowhere else: the script that opens it
 /// (uncloud-host.sh add-drive) leaves what it's called and where it is in Uncloud's own folder, which nobody else can write
 /// in, and waits here for how it went. The request is three lines, a name for it, the folder and what the drive is called; the
-/// answer is that name again, then "added" or "refused", then why.
+/// answer is that name again, then "added", "refused", or "blocked" when it's macOS that won't let Uncloud use the drive,
+/// then why.
 /// </summary>
 public sealed class DriveRequests(AddedDrive drives, BackupService backups, string directory, ILogger<DriveRequests> logger) : BackgroundService
 {
@@ -56,6 +57,7 @@ public sealed class DriveRequests(AddedDrive drives, BackupService backups, stri
         if (Read(WorkingName) is { } asked)
         {
             string? refused = null;
+            var blocked = false;
             try
             {
                 // One made now would be of a host with half a drive.
@@ -65,12 +67,17 @@ public sealed class DriveRequests(AddedDrive drives, BackupService backups, stri
                 logger.LogInformation("Added the drive {Name}, at {Folder}", drive.Name, drive.Folder);
             }
             catch (LibraryException error) { refused = error.Message; }
+            catch (Exception error) when (MacPrivacy.Refused(error))
+            {
+                logger.LogWarning(error, "macOS didn’t let Uncloud use a drive");
+                (blocked, refused) = (true, $"macOS isn’t letting Uncloud use that drive. Turn on {MacPrivacy.Service} in Full Disk Access, then try again.");
+            }
             catch (Exception error)
             {
                 logger.LogError(error, "Couldn’t add a drive");
                 refused = "Uncloud couldn’t use that drive. Uncloud’s log says why.";
             }
-            Answer(asked.Id, refused);
+            Answer(asked.Id, refused, blocked);
         }
         Remove(WorkingName);
     }
@@ -97,12 +104,12 @@ public sealed class DriveRequests(AddedDrive drives, BackupService backups, stri
     }
 
     /// <summary>Written whole before it's there to be read.</summary>
-    private void Answer(string id, string? refused)
+    private void Answer(string id, string? refused, bool blocked = false)
     {
         try
         {
             var writing = At(AnswerName + ".new");
-            File.WriteAllText(writing, refused is null ? $"{id}\nadded\n" : $"{id}\nrefused\n{refused.ReplaceLineEndings(" ")}\n");
+            File.WriteAllText(writing, refused is null ? $"{id}\nadded\n" : $"{id}\n{(blocked ? "blocked" : "refused")}\n{refused.ReplaceLineEndings(" ")}\n");
             File.Move(writing, At(AnswerName), overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

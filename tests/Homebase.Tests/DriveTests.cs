@@ -6,7 +6,9 @@ using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Providers;
 using Homebase.Core.Sharing;
+using Homebase.Server;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Homebase.Tests;
 
@@ -55,6 +57,64 @@ public sealed class DriveTests : IDisposable
         var root = await TestHost.UserRootAsync(client);
         if (add) app.Services.GetRequiredService<AddedDrive>().Add(_drive, Name);
         return new World(app, client, root, Path.Combine(_drive, "users", Path.GetFileName(root)));
+    }
+
+    /// <summary>Keeps everybody from changing a folder, the way macOS does: refused as not permitted, whatever its permissions.</summary>
+    private static void Lock(string folder, bool on)
+    {
+        using var locking = System.Diagnostics.Process.Start("/usr/bin/chflags", [on ? "uchg" : "nouchg", folder]);
+        locking.WaitForExit();
+        Assert.Equal(0, locking.ExitCode);
+    }
+
+    [Fact]
+    public async Task A_drive_macOS_keeps_Uncloud_from_is_told_apart_and_can_be_added_once_it_is_allowed()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        using var world = await StartAsync(add: false);
+        var requests = Directory.CreateDirectory(Path.Combine(_temporary, "Requests")).FullName;
+        using var asked = new DriveRequests(world.App.Services.GetRequiredService<AddedDrive>(),
+            world.App.Services.GetRequiredService<Homebase.Core.Backup.BackupService>(), requests, NullLogger<DriveRequests>.Instance);
+        async Task<string[]> AskAsync(string id)
+        {
+            await File.WriteAllTextAsync(Path.Combine(requests, DriveRequests.RequestName), $"{id}\n{_drive}\n{Name}\n");
+            asked.Look();
+            return await File.ReadAllLinesAsync(Path.Combine(requests, DriveRequests.AnswerName));
+        }
+
+        Lock(_drive, true);
+        try
+        {
+            var answer = await AskAsync("one");
+            Assert.Equal(["one", "blocked"], answer[..2]);
+            Assert.Contains("Full Disk Access", answer[2]);
+            Assert.False(Path.Exists(world.Link));
+        }
+        finally { Lock(_drive, false); }
+
+        // A folder that its own permissions keep Uncloud out of isn't macOS's doing, and turning that on wouldn't help.
+        File.SetUnixFileMode(_drive, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try { Assert.Equal(["two", "refused"], (await AskAsync("two"))[..2]); }
+        finally { File.SetUnixFileMode(_drive, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+
+        Assert.Equal(["three", "added"], (await AskAsync("three"))[..2]);
+        Assert.True(Path.Exists(world.Link));
+    }
+
+    [Fact]
+    public async Task Choosing_a_folder_macOS_keeps_Uncloud_from_says_what_to_turn_on()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        using var world = await StartAsync(add: false);
+        var host = new HostService(world.App.Services.GetRequiredService<ControlDatabase>()) { OwnAccount = true };
+        Lock(_drive, true);
+        try
+        {
+            var refused = Assert.Throws<LibraryException>(() => host.SelectRoot(_drive));
+            Assert.Equal("forbidden", refused.Code);
+            Assert.Contains("Homebase.Server", refused.Message);
+        }
+        finally { Lock(_drive, false); }
     }
 
     private void Unplug() => Directory.Move(Path.GetDirectoryName(_drive)!, Path.Combine(_temporary, "Unplugged"));

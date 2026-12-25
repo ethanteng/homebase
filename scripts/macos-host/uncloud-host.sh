@@ -21,14 +21,18 @@
 #   uncloud-host.sh prepare --folder <folder>
 #       Opens a folder or drive to Uncloud's account, so it can be chosen in Settings. Prints the
 #       folder to choose, which is <folder>/Uncloud unless <folder> is empty or already Uncloud's.
-#   uncloud-host.sh add-drive --folder <drive>
+#   uncloud-host.sh add-drive --folder <drive> [--restart]
 #       Opens a drive to Uncloud's account and has Uncloud, which must be running, use it beside where
 #       everyone's files are: everybody gets a folder for it in My files. If Uncloud can't, the drive
-#       is left as it was.
+#       is left as it was. Ends with 77 when it's macOS that won't let Uncloud's service use the drive.
+#       --restart starts Uncloud again first, so it has what it has just been allowed.
 #   uncloud-host.sh uninstall
 #       Stops the service and takes it out, and lets the Mac sleep again. Everybody's files and the
 #       accounts stay where they are, still locked to Uncloud's account; installing again picks
 #       them up.
+# macOS keeps drives that can be unplugged from any program nobody has allowed to use them, root's
+# included, and what the app runs through macOS's password prompt can't be allowed: for a drive,
+# prepare and add-drive are run in Terminal, which can.
 # What it says reaches people in the Uncloud app, written the way Uncloud writes everywhere else:
 # “quoted” names and apostrophes are typography here, not shell quoting.
 # shellcheck disable=SC1111
@@ -70,7 +74,7 @@ fail() {
 
 verb="${1:-}"
 if (($#)); then shift; fi
-app="" owner="" root="" legacy="" folder="" awake="" had_service=false
+app="" owner="" root="" legacy="" folder="" awake="" restart=false had_service=false
 while (($#)); do
   case "$1" in
     --app) app="${2:?}"; shift 2 ;;
@@ -79,6 +83,7 @@ while (($#)); do
     --legacy-config) legacy="${2:?}"; shift 2 ;;
     --folder) folder="${2:?}"; shift 2 ;;
     --awake) awake="${2:?}"; shift 2 ;;
+    --restart) restart=true; shift ;;
     *) fail "Unknown option: $1" ;;
   esac
 done
@@ -360,6 +365,13 @@ target_in() {
   # The top of the startup disk is the one place a folder can't be made in: it is the system's.
   if [[ "$chosen" == / ]]; then fail "“/” is this Mac’s own disk. Choose a drive, or a folder in /Users/Shared."; fi
   refuse_links "$chosen"
+  # One that can't be looked in would otherwise pass for empty.
+  if ! ls -A "$chosen" >/dev/null 2>&1; then
+    if [[ "$verb" == install ]]; then
+      fail "macOS didn’t let Uncloud open “$chosen”. Set Uncloud up on this Mac first, then choose Add a Drive… from its menu."
+    fi
+    fail "macOS didn’t let Terminal open “$chosen”. Turn on Full Disk Access for Terminal, under Privacy & Security, then try again."
+  fi
   private_volume "$chosen"
   if is_uncloud_folder "$chosen" || { is_empty "$chosen" && ! is_mount_point "$chosen"; }; then
     target="$chosen"
@@ -973,6 +985,13 @@ add_drive() {
     fail "That’s part of this Mac’s own drive. Choose a different one."
   fi
 
+  # What somebody has just allowed Uncloud to use, it's only sure to have once it starts again.
+  if $restart; then
+    [[ -f "$plist" ]] || fail "Set Uncloud up on this Mac first."
+    stop_service
+    start_service
+  fi
+
   # From here on, anything that fails is undone.
   drive_changing=true
   device="$(stat -f %Sd "$chosen")"
@@ -1027,7 +1046,12 @@ add_drive() {
   done
   if [[ "$(sed -n 2p <<<"$answer")" != added ]]; then
     said="$(sed -n 3p <<<"$answer")"
-    fail "${said:-Uncloud couldn’t use that drive.}"
+    said="${said:-Uncloud couldn’t use that drive.}"
+    if [[ "$(sed -n 2p <<<"$answer")" == blocked ]]; then
+      printf '%s\n' "$said" >&2
+      exit 77
+    fi
+    fail "$said"
   fi
   drive_changing=false
   as_account /bin/rm -f "$host/add-drive.answer" || true
