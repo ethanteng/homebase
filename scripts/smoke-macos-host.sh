@@ -329,6 +329,8 @@ rmdir "$family/Uncloud"
 # The same when it's macOS that keeps Uncloud's service from the drive, which is told apart. Uncloud is kept from answering, and
 # answered for.
 sudo -u "$account" mkdir "$base/Host/add-drive.working"
+# What it says is this script's own to write and read, so not through sudo.
+# shellcheck disable=SC2024
 sudo /bin/bash "$script" add-drive --folder "$family" >"$work/blocked" 2>&1 &
 blocked_pid=$!
 asked=""
@@ -347,6 +349,7 @@ sudo -u "$account" rmdir "$base/Host/add-drive.working"
 [[ ! -e "$family/Uncloud" ]] || fail "A drive macOS keeps Uncloud from was left with a folder on it."
 # As it's added once somebody has allowed it: Uncloud starts again first, and nobody is signed out. Told to stop while Uncloud is
 # stopped, as when its window is closed, it starts Uncloud all the same.
+# shellcheck disable=SC2024
 sudo /bin/bash "$script" add-drive --folder "$family" --restart >"$work/restarted" 2>&1 &
 restarted_pid=$!
 stopped=false
