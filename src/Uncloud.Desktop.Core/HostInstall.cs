@@ -82,7 +82,7 @@ public interface IHostInstall
     /// see <see cref="HostInstall.OnDrive"/>.
     /// </summary>
     /// <param name="restart">Whether Uncloud starts again first, to have what it has just been allowed.</param>
-    /// <exception cref="DriveBlockedException">macOS has to be told that Uncloud may use drives.</exception>
+    /// <exception cref="DriveBlockedException">macOS reported "Operation not permitted" to the service.</exception>
     Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool restart = false);
 
     /// <summary>Keeps this Mac awake for Uncloud, or lets it sleep as it was set to again.</summary>
@@ -95,7 +95,7 @@ public interface IHostInstall
     Task UninstallAsync(CancellationToken cancellationToken, bool inTerminal = false);
 }
 
-/// <summary>macOS won't let Uncloud's service use a drive until somebody turns it on under Full Disk Access.</summary>
+/// <summary>macOS reported "Operation not permitted" when Uncloud's service tried to use a drive.</summary>
 public sealed class DriveBlockedException(string message) : InvalidOperationException(message);
 
 /// <summary>The one a Mac has: the script in the app, run with an administrator's password.</summary>
@@ -251,8 +251,14 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(command, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         _logger.LogInformation("Asking for an administrator’s password in Terminal, to {Verb}", verb);
-        using (var open = Process.Start(new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-a", "Terminal", command } }))
-            if (open is not null) await open.WaitForExitAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        using (var open = Process.Start(new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-a", "Terminal", command } })
+            ?? throw new IOException("Terminal couldn’t be opened."))
+        {
+            // Once handed off, cancellation is settled with the wrapper through the decision file.
+            await open.WaitForExitAsync();
+            if (open.ExitCode != 0) throw new IOException("Terminal couldn’t be opened.");
+        }
 
         var cancelled = false;
         while (!File.Exists(status))
@@ -278,7 +284,7 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
         if (code == "cancelled") throw new OperationCanceledException(cancellationToken);
         if (code == "no-password") throw new InvalidOperationException("No password was given in Terminal, so nothing was changed.");
         if (code == "no-drive")
-            throw new InvalidOperationException("macOS didn’t let Terminal open the drive, so nothing was changed. Turn on Full Disk Access for Terminal, under Privacy & Security, then try again.");
+            throw new InvalidOperationException("macOS didn’t let Terminal open the drive. If Terminal is off under Privacy & Security → Full Disk Access, turn it on and try again.");
         if (code == Blocked) throw new DriveBlockedException(said);
         throw new InvalidOperationException(said.Length > 0 ? said : "It didn’t finish in Terminal. What went wrong is shown there.");
     }
@@ -319,8 +325,9 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
     internal static string TerminalScript(string command, string result, string error, string status, string decision,
         string why = Prompt, string? drive = null) => $$"""
         #!/bin/bash
-        clear
         finish() { printf '%s\n' "$1" >{{Quote(status + ".new")}} && mv {{Quote(status + ".new")}} {{Quote(status)}}; }
+        trap 'finish cancelled; exit' HUP INT TERM
+        clear
         if [ -n {{Quote(drive ?? "")}} ] && LC_ALL=C ls {{Quote(drive ?? "")}} 2>&1 >/dev/null | grep -q "Operation not permitted"; then
           finish no-drive
           echo "macOS didn’t let Terminal open the drive, so nothing was changed. You can close this window."
@@ -334,17 +341,20 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
           echo "No password was given, so nothing was changed. You can close this window."
           exit
         fi
+        # Keep this wrapper alive to report the outcome if Terminal closes. Caught signals still have
+        # their normal dispositions in the privileged script, which handles its own rollback.
+        trap ':' HUP INT TERM
         if ! ( set -o noclobber; echo run >{{Quote(decision)}} ) 2>/dev/null; then
           finish cancelled
           echo "This was cancelled in Uncloud, so nothing was changed. You can close this window."
           exit
         fi
-        sudo -n {{command}} >{{Quote(result)}} 2>{{Quote(error)}}
+        sudo -n {{command}} </dev/null >{{Quote(result)}} 2>{{Quote(error)}}
         code=$?
-        cat {{Quote(error)}} >&2
         finish "$code"
+        cat {{Quote(error)}} >&2
         echo
-        if [ "$code" -eq 0 ]; then echo "Done. You can close this window."; else echo "That didn’t finish, for the reason above. Nothing was changed."; fi
+        if [ "$code" -eq 0 ]; then echo "Done. You can close this window."; else echo "That didn’t finish. See the message above."; fi
         """;
 
     /// <summary>A command for /bin/sh, every value in single quotes, which leave everything alone but a quote.</summary>

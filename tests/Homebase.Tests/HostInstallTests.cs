@@ -90,6 +90,26 @@ public sealed class HostInstallTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Closing_Terminal_after_the_command_begins_still_reports_its_result()
+    {
+        var script = Path.Combine(_temporary, "adding.sh");
+        await File.WriteAllTextAsync(script, "kill -HUP \"$PPID\"\necho 'drive result'\nexit 77\n");
+        var result = Path.Combine(_temporary, "result");
+        var status = Path.Combine(_temporary, "status");
+        var decision = Path.Combine(_temporary, "decision");
+        var terminal = Path.Combine(_temporary, "Uncloud.command");
+        await File.WriteAllTextAsync(terminal, HostInstall.TerminalScript(
+                HostInstall.ShellCommand(script, "add-drive", []), result,
+                Path.Combine(_temporary, "error"), status, decision)
+            .Replace("sudo -v", "true").Replace("sudo -n ", "").Replace("clear\n", ""));
+
+        await RunAsync("/bin/bash", terminal);
+        Assert.Equal("run", (await File.ReadAllTextAsync(decision)).Trim());
+        Assert.Equal("77", (await File.ReadAllTextAsync(status)).Trim());
+        Assert.Equal("drive result", (await File.ReadAllTextAsync(result)).Trim());
+    }
+
+    [Fact]
     public async Task Cancelling_before_Terminal_begins_means_it_never_does()
     {
         // The app cancelled while Terminal was still waiting for a password. Typing it afterwards
