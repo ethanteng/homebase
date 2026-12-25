@@ -371,7 +371,7 @@ public sealed class DesktopController(
     /// in My files, and nothing that's here already moves.
     /// </summary>
     /// <param name="restart">Whether Uncloud starts again first, to have what it has just been allowed.</param>
-    /// <exception cref="DriveBlockedException">macOS has to be told that Uncloud may use drives.</exception>
+    /// <exception cref="DriveBlockedException">macOS reported "Operation not permitted" to the service.</exception>
     public Task AddDriveAsync(string drive, CancellationToken cancellationToken, bool restart = false) =>
         _install.AddDriveAsync(drive, cancellationToken, restart);
 

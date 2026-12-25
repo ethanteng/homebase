@@ -576,9 +576,10 @@ folder's permissions, and only asks about apps somebody has open. Two programs m
 - **The script.** Run through macOS's password prompt it counts as `authtrampoline`, a program of macOS's own, so allowing
   Uncloud.app changes nothing. For anything under `/Volumes`, **Add a Drive…** and **Use Another Folder…** run it in Terminal
   instead, which looks at the drive first so that macOS asks about Terminal.
-- **The service.** `Homebase.Server` has to be turned on under **Full Disk Access**. Until it is, the server answers
-  `blocked`, the script puts everything back and ends with 77, and the app shows what to turn on. **Try Again** adds
-  `--restart`, since a service that's running isn't sure to have what it has just been allowed.
+- **The service.** When macOS reports “Operation not permitted”, the server answers `blocked` and the script puts
+  everything back and ends with 77. The app asks the user to check that the folder is unlocked and the drive is writable.
+  It also shows how to allow `Homebase.Server` under **Full Disk Access** if it's off. **Try Again** adds `--restart`
+  so the service picks up a newly granted permission.
 
 | What | Where |
 | --- | --- |

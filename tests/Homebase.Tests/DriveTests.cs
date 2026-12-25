@@ -68,7 +68,7 @@ public sealed class DriveTests : IDisposable
     }
 
     [Fact]
-    public async Task A_drive_macOS_keeps_Uncloud_from_is_told_apart_and_can_be_added_once_it_is_allowed()
+    public async Task A_locked_drive_reports_possible_causes_and_can_be_added_once_unlocked()
     {
         if (!OperatingSystem.IsMacOS()) return;
         using var world = await StartAsync(add: false);
@@ -87,7 +87,8 @@ public sealed class DriveTests : IDisposable
         {
             var answer = await AskAsync("one");
             Assert.Equal(["one", "blocked"], answer[..2]);
-            Assert.Contains("Full Disk Access", answer[2]);
+            Assert.Contains("Check that the folder is unlocked", answer[2]);
+            Assert.Contains("If Homebase.Server is off under Full Disk Access", answer[2]);
             Assert.False(Path.Exists(world.Link));
         }
         finally { Lock(_drive, false); }
@@ -102,7 +103,7 @@ public sealed class DriveTests : IDisposable
     }
 
     [Fact]
-    public async Task Choosing_a_folder_macOS_keeps_Uncloud_from_says_what_to_turn_on()
+    public async Task Choosing_a_locked_folder_reports_possible_causes()
     {
         if (!OperatingSystem.IsMacOS()) return;
         using var world = await StartAsync(add: false);
@@ -112,7 +113,8 @@ public sealed class DriveTests : IDisposable
         {
             var refused = Assert.Throws<LibraryException>(() => host.SelectRoot(_drive));
             Assert.Equal("forbidden", refused.Code);
-            Assert.Contains("Homebase.Server", refused.Message);
+            Assert.Contains("Check that the folder is unlocked", refused.Message);
+            Assert.Contains("If Homebase.Server is off", refused.Message);
         }
         finally { Lock(_drive, false); }
     }

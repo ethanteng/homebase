@@ -870,9 +870,9 @@ public sealed class SetupWindow : Window
     private void ShowAllowDrive(string heading, string drive, bool still)
     {
         const string service = Homebase.Core.MacPrivacy.Service;
-        Reset("Let Uncloud use the drive",
-            $"macOS needs your OK, once. In Full Disk Access, turn on {service}. It’s the part of Uncloud that keeps everyone’s files.");
-        _body.Children.Add(Quiet("Not in the list? Drag it in from the Finder window that opens."));
+        Reset("Uncloud can’t use this drive",
+            "Check in Finder that the folder is unlocked and that you can write to the drive.");
+        _body.Children.Add(Quiet($"If {service} is off in Full Disk Access, turn it on. If it’s missing, drag it in from the Finder window that opens."));
         var settings = new Button { Content = "Open Settings", Background = Accent, Foreground = Brushes.White };
         var retry = new Button { Content = "Try Again" };
         settings.Click += (_, _) =>
@@ -886,7 +886,7 @@ public sealed class SetupWindow : Window
         retry.Click += async (_, _) => await AddDriveAsync(heading, drive, restart: true);
         _body.Children.Add(_problem);
         _body.Children.Add(Footer("Trying again restarts Uncloud", settings, retry));
-        if (still) Problem($"macOS still isn’t letting Uncloud use the drive. Check that {service} is turned on.");
+        if (still) Problem("macOS still won’t let Uncloud write to the folder.");
     }
 
     /// <summary>

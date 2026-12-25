@@ -64,10 +64,10 @@ public sealed class HostService
         // Made now rather than on the first sign-in, so a folder that can't hold accounts is
         // refused while somebody is still looking at the folder chooser.
         try { Directory.CreateDirectory(Path.Combine(root, UserPaths.UsersDirectory)); }
-        catch (UnauthorizedAccessException refused) when (OwnAccount && MacPrivacy.Refused(refused))
+        catch (UnauthorizedAccessException refused) when (OwnAccount && MacPrivacy.OperationNotPermitted(refused))
         {
-            throw new LibraryException("macOS isn’t letting Uncloud use that drive. On the Uncloud computer, turn on "
-                + $"{MacPrivacy.Service} in Full Disk Access, under Privacy & Security, then restart the computer and try again.", "forbidden");
+            throw new LibraryException("macOS won’t let Uncloud write to that folder. Check that the folder is unlocked and the drive is writable. "
+                + $"If {MacPrivacy.Service} is off under Privacy & Security → Full Disk Access, turn it on, then restart the Uncloud computer and try again.", "forbidden");
         }
         catch (UnauthorizedAccessException) when (OwnAccount) { throw NotOpenedToUs(); }
         lock (_lock)

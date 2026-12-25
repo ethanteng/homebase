@@ -9,7 +9,7 @@ namespace Homebase.Server;
 /// account by an administrator of the computer, so it's asked for there and nowhere else: the script that opens it
 /// (uncloud-host.sh add-drive) leaves what it's called and where it is in Uncloud's own folder, which nobody else can write
 /// in, and waits here for how it went. The request is three lines, a name for it, the folder and what the drive is called; the
-/// answer is that name again, then "added", "refused", or "blocked" when it's macOS that won't let Uncloud use the drive,
+/// answer is that name again, then "added", "refused", or "blocked" when macOS reports "Operation not permitted",
 /// then why.
 /// </summary>
 public sealed class DriveRequests(AddedDrive drives, BackupService backups, string directory, ILogger<DriveRequests> logger) : BackgroundService
@@ -67,10 +67,11 @@ public sealed class DriveRequests(AddedDrive drives, BackupService backups, stri
                 logger.LogInformation("Added the drive {Name}, at {Folder}", drive.Name, drive.Folder);
             }
             catch (LibraryException error) { refused = error.Message; }
-            catch (Exception error) when (MacPrivacy.Refused(error))
+            catch (Exception error) when (MacPrivacy.OperationNotPermitted(error))
             {
                 logger.LogWarning(error, "macOS didn’t let Uncloud use a drive");
-                (blocked, refused) = (true, $"macOS isn’t letting Uncloud use that drive. Turn on {MacPrivacy.Service} in Full Disk Access, then try again.");
+                (blocked, refused) = (true, "macOS won’t let Uncloud write to that folder. Check that the folder is unlocked and the drive is writable. "
+                    + $"If {MacPrivacy.Service} is off under Full Disk Access, turn it on, then try again.");
             }
             catch (Exception error)
             {
