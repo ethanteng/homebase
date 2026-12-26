@@ -46777,7 +46777,7 @@ mozzconf.h is distributed under the MPL 1.1/GPL 2.0/LGPL 2.1 tri-license.
 ################################################################################
 
 
-===== NuGet QRCoder/1.8.0: LICENSE.txt =====
+===== NuGet QRCoder/1.9.0: LICENSE.txt =====
 
 The MIT License (MIT)
 
