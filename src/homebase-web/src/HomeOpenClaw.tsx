@@ -95,6 +95,13 @@ function Latest({ state, onOpen }: { state: ClawState; onOpen: () => void }) {
         <button type="button" onClick={onOpen}>Look at it</button>
       </div>
     );
+  if (!state.link?.here && messages.some(queued))
+    return (
+      <div className="claw-latest asking">
+        <p>Messages queued</p>
+        <button type="button" onClick={onOpen}>View queue</button>
+      </div>
+    );
   const last = messages.filter((each) => each.kind !== "ask" && (each.kind === "mine" || each.text)).at(-1);
   const now = answering(state);
   if (now && last?.state !== "writing") {
@@ -107,6 +114,7 @@ function Latest({ state, onOpen }: { state: ClawState; onOpen: () => void }) {
 }
 
 const waits = (each: ClawMessage) => each.kind === "ask" && each.state === "waiting";
+const queued = (each: ClawMessage) => each.kind === "mine" && each.state === "waiting";
 
 /** What there is to say about something they sent, or null while there's nothing. */
 function noteFor({ state }: ClawMessage, { link }: ClawState): string | null {
@@ -200,7 +208,14 @@ function Message({ message, conversation, state }: { message: ClawMessage; conve
     return (
       <div className="claw-mine">
         <p><span className="sr-only">You: </span>{message.text}</p>
-        {note && <span className="claw-note">{message.state === "waiting" && <Clock size={14} aria-hidden="true" />}{note}</span>}
+        {(note || queued(message)) && (
+          <span className="claw-note">
+            {note && <>{queued(message) && <Clock size={14} aria-hidden="true" />}{note}</>}
+            {queued(message) && (
+              <button type="button" className="link-button" onClick={() => void conversation.stop(message.id)}>Cancel message</button>
+            )}
+          </span>
+        )}
       </div>
     );
   }

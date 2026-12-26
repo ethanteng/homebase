@@ -57,8 +57,8 @@ The arrows open all of it at the side, with the days and earlier messages.
 
 - An answer appears as it's written. **Stop** takes Send's place until it's done.
 - Messages are answered one at a time, in the order they were sent.
-- One sent while OpenClaw isn't there waits for it, for up to an hour. After that it says **Not sent**, as what it
-  asks for may be long out of date by the time that computer is back.
+- A message sent while OpenClaw is away waits for up to an hour. Use **Cancel message** in the conversation to
+  retract it while it waits. After an hour it says **Not sent**.
 - **A message is handed over once and never again.** OpenClaw can change things, so if it's cut off in the middle, by either
   computer restarting, the message says so and it's up to its person whether to ask again.
 - What OpenClaw sends by itself, such as a reminder, is in the conversation too. Nothing is sent to a phone about it.

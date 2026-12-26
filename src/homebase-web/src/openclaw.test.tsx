@@ -157,6 +157,21 @@ describe("the conversation", () => {
     expect(screen.queryByText("Working…")).toBeNull();
   });
 
+  it("retracts a specific queued message while OpenClaw is offline", async () => {
+    link = { name: "workshop", here: false, seenAt: "2026-12-25T16:14:00Z" };
+    messages = [said(1, "mine", "First request", { state: "waiting" }), said(2, "mine", "Second request", { state: "waiting" })];
+    show("medium");
+    fireEvent.click(await screen.findByRole("button", { name: "View queue" }));
+    const side = within(screen.getByRole("dialog", { name: "OpenClaw" }));
+    fireEvent.change(side.getByRole("textbox"), { target: { value: "Keep this draft" } });
+    fireEvent.click(side.getAllByRole("button", { name: "Cancel message" })[1]);
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "POST", path: "/m2/stop" }));
+    await tell([said(2, "mine", "Second request", { state: "stopped" })]);
+    expect(side.getByText("Stopped")).toBeInTheDocument();
+    expect(side.getByRole("textbox")).toHaveValue("Keep this draft");
+    expect(side.getAllByRole("button", { name: "Cancel message" })).toHaveLength(1);
+  });
+
   it("asks before a command is run, with all of the command", async () => {
     messages = [said(1, "mine", "Restart it", { state: "working" }), said(2, "ask", "sudo systemctl restart boinc", { state: "waiting", folder: "/home/me", id: "a:1" })];
     show();
