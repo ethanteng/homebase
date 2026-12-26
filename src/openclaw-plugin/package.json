@@ -1,0 +1,17 @@
+{
+  "name": "uncloud",
+  "version": "1.0.0",
+  "description": "Talk to OpenClaw from your Uncloud",
+  "type": "module",
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "setupEntry": "./setup-entry.js",
+    "channel": {
+      "id": "uncloud",
+      "label": "Uncloud",
+      "selectionLabel": "Uncloud (your own cloud)",
+      "blurb": "talk to it from your Uncloud's Home. It connects out, so nothing here is opened to the internet."
+    },
+    "install": { "minHostVersion": ">=2026.4.10" }
+  }
+}

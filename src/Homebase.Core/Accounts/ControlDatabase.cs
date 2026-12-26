@@ -441,7 +441,28 @@ public sealed class ControlDatabase(string directory)
                     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                     name TEXT NOT NULL
                 );
-                PRAGMA user_version = 24;
+                -- Each person's OpenClaw (docs/openclaw.md): the computer it's on, and which start of it was here last (run).
+                -- Only hashes are kept, of its key and of the code it connected with, which it can send twice.
+                CREATE TABLE IF NOT EXISTS openclaw_links (
+                    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    key_hash TEXT NOT NULL UNIQUE, code_hash TEXT NOT NULL,
+                    name TEXT NOT NULL, version TEXT NOT NULL,
+                    connected_at TEXT NOT NULL, seen_at TEXT NOT NULL, run TEXT
+                );
+                CREATE TABLE IF NOT EXISTS openclaw_codes (
+                    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    code_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL
+                );
+                -- What they and it have said (kind mine or reply), and what it's asked to run (ask, with where in folder and
+                -- until when in expires_at). answers is the message a reply is to, for one that is.
+                CREATE TABLE IF NOT EXISTS openclaw_messages (
+                    number INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL, state TEXT NOT NULL,
+                    answers TEXT, folder TEXT, expires_at TEXT,
+                    UNIQUE (user_id, id)
+                );
+                PRAGMA user_version = 25;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

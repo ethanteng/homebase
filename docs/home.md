@@ -46,6 +46,7 @@ The host keeps what's on each person's Home, and asks for the weather and what's
 | `linc-net-worth` | Net worth | S, M | the same |
 | `linc-accounts` | Accounts | M, L | the same |
 | `linc-transactions` | Transactions | M, L | the same |
+| `openclaw` | OpenClaw | M, L | everybody, with [their own OpenClaw](openclaw.md) |
 
 - **Clock** and **Digital clock** have the time where the browser is, or in a city that's chosen for them. Then
   they say which, and **Tomorrow** or **Yesterday** when it's another day there. The host gives the city's time
@@ -59,13 +60,15 @@ The host keeps what's on each person's Home, and asks for the weather and what's
 - **Ask Linc** has net worth, how far it's come in 30 days, and the cash, investments, home and debt it's made of.
   **Net worth** is the first two of those, **Accounts** is what's in each account, the most first, and
   **Transactions** is what's come in and gone out, the newest first.
+- **OpenClaw** is a conversation with somebody's own OpenClaw, which runs on another computer. It has
+  [a page of its own](openclaw.md).
 
 A widget reads what it shows from the same API as the page it's from. It reads again when that page's own
 number changes, when the window's looked at again, and every so often. One that can't be read says so in its
 own card, and the others carry on.
 
 Until somebody changes theirs, Home has one of everything they have, put out so there are no gaps. Ask Linc's
-aren't among them, as they show nothing until they're connected. What they
+and OpenClaw aren't among them, as they show nothing until they're connected. What they
 keep is only ever a list of kinds and sizes, in order, with a place or an Ask Linc account for those that are for one. There can be
 several of a kind, 60 widgets in all. A kind the web app doesn't know, or that's for
 something switched off for them, isn't shown, but stays in their list for when it can be.

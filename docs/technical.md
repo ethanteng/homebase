@@ -427,6 +427,8 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   search their files by name or by what's in them, over the Model Context Protocol, with a key that opens nothing else
   ([connected-apps.md](connected-apps.md)). What it changes in notes is shown on them and can be undone. Off until an
   administrator turns it on.
+- Somebody who runs OpenClaw on another computer can chat with it from Home. It calls the host, with a key that opens only
+  that conversation ([openclaw.md](openclaw.md)).
 
 **Reaching the host**
 

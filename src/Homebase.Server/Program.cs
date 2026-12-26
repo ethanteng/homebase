@@ -227,6 +227,8 @@ builder.Services.AddSingleton(_ => new Homebase.Core.Home.WeatherOptions());
 builder.Services.AddSingleton<Homebase.Core.Home.WeatherService>();
 builder.Services.AddSingleton(provider => Homebase.Core.Home.AskLincOptions.At(provider.GetRequiredService<IConfiguration>()["Homebase:AskLinc:Address"]));
 builder.Services.AddSingleton<Homebase.Core.Home.AskLincService>();
+builder.Services.AddSingleton(_ => new Homebase.Core.Home.OpenClawOptions());
+builder.Services.AddSingleton<Homebase.Core.Home.OpenClaw>();
 // Claude, and others like it, reading what somebody lets them (docs/connected-apps.md).
 builder.Services.AddApps(provider =>
     Homebase.Core.Files.FileReaderPrograms.Find(AppContext.BaseDirectory, ConfigDirectory(provider, defaultConfig)));
@@ -781,6 +783,8 @@ app.Use(async (context, next) =>
 
 // Connected apps come in by a door of their own, with a key that opens nothing else (docs/connected-apps.md).
 app.UseApps();
+// So does somebody's own OpenClaw (docs/openclaw.md).
+app.UseOpenClaw();
 
 static void IssueSession(HttpContext context, AuthSession session) =>
     context.Response.Cookies.Append(SessionCookie, session.Token, new CookieOptions
@@ -2787,6 +2791,7 @@ app.MapNotes();
 app.MapPhotos();
 app.MapReminders();
 app.MapHome();
+app.MapOpenClaw(LinkBase);
 
 // Each person's own mail accounts (docs/mail.md).
 app.MapMail();
