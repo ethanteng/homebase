@@ -65,7 +65,7 @@ internal static class OpenClawEndpoints
         }
         catch (LibraryException error) when (!context.Response.HasStarted)
         {
-            await Refuse(context, error.Code switch { "not_found" => 404, "conflict" => 409, "too_many_attempts" => 429, _ => 400 }, error.Message);
+            await Refuse(context, error.Code switch { "not_connected" => 401, "not_found" => 404, "conflict" => 409, "too_many_attempts" => 429, _ => 400 }, error.Message);
         }
     });
 

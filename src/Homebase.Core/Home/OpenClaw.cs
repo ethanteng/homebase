@@ -37,7 +37,7 @@ public sealed record OpenClawNext(string Seen, IReadOnlyList<string> Messages, I
 public sealed record OpenClawDecision(string Id, bool Allow);
 
 /// <summary>An OpenClaw asking for something, and whose it is.</summary>
-public sealed record OpenClawCaller(string UserId, string PersonName);
+public sealed record OpenClawCaller(string UserId, string PersonName, string KeyHash);
 
 /// <summary>
 /// Talking to one's own OpenClaw from Home (docs/openclaw.md). It runs on another computer, and always does the asking: it
@@ -263,10 +263,12 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
     {
         List<string> cut;
         using (var connection = database.Open())
+        using (var transaction = connection.BeginTransaction(deferred: false))
         {
-            Sql.Run(connection, null, "DELETE FROM openclaw_codes WHERE user_id = $user", ("$user", userId));
-            Sql.Run(connection, null, "DELETE FROM openclaw_links WHERE user_id = $user", ("$user", userId));
-            cut = CutShort(connection, null, userId, waitingToo: true);
+            Sql.Run(connection, transaction, "DELETE FROM openclaw_codes WHERE user_id = $user", ("$user", userId));
+            Sql.Run(connection, transaction, "DELETE FROM openclaw_links WHERE user_id = $user", ("$user", userId));
+            cut = CutShort(connection, transaction, userId, waitingToo: true);
+            transaction.Commit();
         }
         For(userId).TellPerson(cut);
         For(userId).TellIt();
@@ -320,9 +322,10 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
     {
         if (key is null || !Key().IsMatch(key)) return null;
         using var connection = database.Open();
+        var keyHash = Fingerprint(key);
         var caller = Sql.Rows(connection, null, """
             SELECT u.id, u.display_name FROM openclaw_links l JOIN users u ON u.id = l.user_id WHERE l.key_hash = $key AND u.disabled_at IS NULL
-            """, row => new OpenClawCaller(row.GetString(0), row.GetString(1)), ("$key", Fingerprint(key))).SingleOrDefault();
+            """, row => new OpenClawCaller(row.GetString(0), row.GetString(1), keyHash), ("$key", keyHash)).SingleOrDefault();
         if (caller is null) return null;
         var live = For(caller.UserId);
         bool keep, back;
@@ -333,7 +336,8 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
             keep = live.Kept is not { } kept || Now - kept >= TimeSpan.FromMinutes(1);
             if (keep) live.Kept = Now;
         }
-        if (keep) Sql.Run(connection, null, "UPDATE openclaw_links SET seen_at = $now WHERE user_id = $user", ("$now", Sql.Time(Now)), ("$user", caller.UserId));
+        if (keep) Sql.Run(connection, null, "UPDATE openclaw_links SET seen_at = $now WHERE user_id = $user AND key_hash = $key",
+            ("$now", Sql.Time(Now)), ("$user", caller.UserId), ("$key", caller.KeyHash));
         if (back) live.TellPerson();
         return caller;
     }
@@ -365,20 +369,19 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
         lock (live.Lock) now = $"{_start}.{live.ForIt}";
         using var connection = database.Open();
         IReadOnlyList<string> cut = [];
-        using (var transaction = connection.BeginTransaction(deferred: false))
-        {
-            if (Sql.Run(connection, transaction, "UPDATE openclaw_links SET run = $run WHERE user_id = $user AND run IS NOT $run",
-                    ("$run", run), ("$user", caller.UserId)) > 0)
-                cut = CutShort(connection, transaction, caller.UserId, waitingToo: false);
-            transaction.Commit();
-        }
-        if (cut.Count > 0) live.TellPerson(cut);
         Tidy(connection, caller.UserId);
-        if (seen == now) return null;
-        var rows = Sql.Rows(connection, null, """
+        using var transaction = connection.BeginTransaction(deferred: false);
+        RequireLink(connection, transaction, caller);
+        if (Sql.Run(connection, transaction, "UPDATE openclaw_links SET run = $run WHERE user_id = $user AND run IS NOT $run",
+                ("$run", run), ("$user", caller.UserId)) > 0)
+            cut = CutShort(connection, transaction, caller.UserId, waitingToo: false);
+        var rows = seen == now ? null : Sql.Rows(connection, transaction, """
             SELECT id, state FROM openclaw_messages WHERE user_id = $user AND state IN ('waiting', 'stopping', 'allowing', 'denying')
                 AND NOT (kind = 'ask' AND state = 'waiting') ORDER BY number
             """, row => (Id: row.GetString(0), State: row.GetString(1)), ("$user", caller.UserId));
+        transaction.Commit();
+        if (cut.Count > 0) live.TellPerson(cut);
+        if (rows is null) return null;
         return new OpenClawNext(now,
             [.. rows.Where(row => row.State == "waiting").Select(row => row.Id)],
             [.. rows.Where(row => row.State == "stopping").Select(row => row.Id)],
@@ -434,6 +437,7 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
                     SELECT COUNT(*) FROM openclaw_messages WHERE user_id = $user AND id = $to AND kind = 'mine' AND state IN ('working', 'stopping')
                     """, ("$user", caller.UserId), ("$to", to)) == 0) return;
             }
+            else RequireLink(connection, transaction, caller);
             var state = Sql.Rows(connection, transaction, "SELECT state FROM openclaw_messages WHERE user_id = $user AND id = $id",
                 row => row.GetString(0), ("$user", caller.UserId), ("$id", key)).SingleOrDefault();
             // Whole already: this one was late, or is being said again.
@@ -493,15 +497,29 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
     {
         if (how is not ("allowed" or "denied" or "expired")) throw new LibraryException("Say what came of it.", "invalid");
         using var connection = database.Open();
-        if (Sql.Run(connection, null, """
+        using var transaction = connection.BeginTransaction(deferred: false);
+        RequireLink(connection, transaction, caller);
+        var changed = Sql.Run(connection, transaction, """
             UPDATE openclaw_messages SET state = $how WHERE user_id = $user AND id = $id AND kind = 'ask' AND state IN ('waiting', 'allowing', 'denying')
-            """, ("$how", how), ("$user", caller.UserId), ("$id", id)) > 0) For(caller.UserId).TellPerson(id!);
+            """, ("$how", how), ("$user", caller.UserId), ("$id", id));
+        transaction.Commit();
+        if (changed > 0) For(caller.UserId).TellPerson(id!);
     }
 
     // ───────────────────────────── What both use ─────────────────────────────
 
+    private static void RequireLink(SqliteConnection connection, SqliteTransaction transaction, OpenClawCaller caller)
+    {
+        if (Sql.Number(connection, transaction, """
+            SELECT COUNT(*) FROM openclaw_links l JOIN users u ON u.id = l.user_id
+            WHERE l.user_id = $user AND l.key_hash = $key AND u.disabled_at IS NULL
+            """, ("$user", caller.UserId), ("$key", caller.KeyHash)) == 0)
+            throw new LibraryException("This OpenClaw isn’t connected to Uncloud any more.", "not_connected");
+    }
+
     private static void RequireRun(SqliteConnection connection, SqliteTransaction transaction, OpenClawCaller caller, string? run)
     {
+        RequireLink(connection, transaction, caller);
         if (!Ids.IsId(run) || Sql.Number(connection, transaction, "SELECT COUNT(*) FROM openclaw_links WHERE user_id = $user AND run = $run",
                 ("$user", caller.UserId), ("$run", run)) == 0)
             throw new LibraryException("OpenClaw has started again since.", "conflict");

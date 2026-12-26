@@ -288,6 +288,31 @@ public sealed class OpenClawTests : IDisposable
         Assert.Equal(["interrupted", "cut", "unsent"], changes.Messages.Select(each => each.State));
     }
 
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("replace")]
+    [InlineData("disable")]
+    public void A_caller_resolved_before_revocation_cannot_publish_or_poll(string revoke)
+    {
+        var (claw, owner, users, _) = Make();
+        var sam = revoke == "disable" ? users.Create("ana", "Ana", TestHost.Password, isAdmin: false) : owner;
+        var stale = Connected(claw, sam.Id);
+        if (revoke == "disconnect") claw.Disconnect(sam.Id);
+        else if (revoke == "replace") Connected(claw, sam.Id, OtherKey);
+        else users.SetDisabled(sam.Id, true);
+
+        Assert.Equal("not_connected", Refused(() => claw.Say(stale, Run, Id('1'), null, "A late update", null, true)));
+        Assert.Equal("not_connected", Refused(() => claw.Next(stale, Again, "")));
+        Assert.Empty(claw.Changes(sam.Id, null).Messages);
+
+        if (revoke == "replace")
+        {
+            var current = claw.Resolve(OtherKey)!;
+            claw.Send(sam.Id, Id('2'), "hello");
+            Assert.Equal("hello", claw.Take(current, Run, Id('2')));
+        }
+    }
+
     [Fact]
     public void One_persons_is_nobody_elses()
     {
