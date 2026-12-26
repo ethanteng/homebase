@@ -1,0 +1,8 @@
+{
+  "id": "uncloud",
+  "kind": "channel",
+  "channels": ["uncloud"],
+  "name": "Uncloud",
+  "description": "Talk to OpenClaw from your Uncloud",
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} }
+}

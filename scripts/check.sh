@@ -31,6 +31,8 @@ rest() {
   # from treating api/ as a module to resolve.
   node --test "api/*.test.js"
   node --test "landing/*.test.cjs"
+  # What somebody's OpenClaw connects with: its line to the host. OpenClaw itself isn't needed for it.
+  node --test "src/openclaw-plugin/test/*.test.mjs"
   # What CI goes by to build only the apps a change reaches, and the weekly check for upgrades.
   node --test "scripts/*.test.mjs"
   # The backup service's own tests. Their Postgres is PGlite, which runs inside Node, so they need no

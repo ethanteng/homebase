@@ -97,6 +97,11 @@ calendar_accounts(id, user_id → users.id, provider, address, name, server, use
 booking_names(name, user_id → users.id, current, created_at)
 booking_manage(token_hash, user_id → users.id, booking_id)
 
+openclaw_links(user_id → users.id, key_hash, code_hash, name, version, connected_at, seen_at, run)
+openclaw_codes(user_id → users.id, code_hash, expires_at)
+openclaw_messages(number, user_id → users.id, id, kind, text, at, state, answers, folder, expires_at)
+  UNIQUE (user_id, id)                          -- docs/openclaw.md
+
 connected_apps(id, user_id → users.id, client_id, name, host, connected_at, used_at, notes, files)
   UNIQUE (user_id, client_id)                   -- docs/connected-apps.md
 connected_app_mail(app_id → connected_apps.id, account_id → mail_accounts.id)

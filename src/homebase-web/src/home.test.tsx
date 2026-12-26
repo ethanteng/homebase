@@ -239,7 +239,7 @@ describe("Home", () => {
     await edit();
     expect(widgets().getAllByRole("heading", { hidden: true }).map((each) => each.textContent)).toEqual(["To-dos today"]);
     const side = within(screen.getByRole("complementary", { name: "Widgets to add" }));
-    expect(side.getAllByRole("button").map((each) => each.getAttribute("aria-label"))).toEqual(["Add Date", "Add Clock", "Add Digital clock", "Add To-dos today", "Add Ask Linc", "Add Net worth", "Add Accounts", "Add Transactions"]);
+    expect(side.getAllByRole("button").map((each) => each.getAttribute("aria-label"))).toEqual(["Add Date", "Add Clock", "Add Digital clock", "Add To-dos today", "Add Ask Linc", "Add Net worth", "Add Accounts", "Add Transactions", "Add OpenClaw"]);
     expect(sent.filter((each) => /^\/(mail|calendar|chat)\/?/.test(each.path))).toEqual([]);
   });
 

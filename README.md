@@ -291,6 +291,10 @@ Ask Linc, make an API key under **Profile > Account Settings > API Keys**. Then 
 paste the key. If you have more than one Ask Linc account, the key button on each widget, while editing, connects another
 or chooses which one it shows. Only you see what's in them, and the eye hides the amounts.
 
+If you run [OpenClaw](https://openclaw.ai) on a computer of your own, you can chat with it from Home. Add the **OpenClaw**
+widget, click **Connect**, and run the commands it shows on that computer. It calls your Uncloud, so nothing on it has to be
+opened to the internet. Anybody signed in as you can then ask it for anything it can do there ([more](docs/openclaw.md)).
+
 The iPhone app doesn't have Home yet.
 
 ### Your files

@@ -6,6 +6,8 @@
     <!-- The world's cities and towns, for choosing where the weather's for (docs/home.md): scripts/places.mjs makes it. Without
          it the host has no weather, and Home doesn't offer it. -->
     <EmbeddedResource Include="Home/places.tsv.gz" LogicalName="Homebase.Core.Home.places.tsv.gz" Condition="Exists('Home/places.tsv.gz')" />
+    <!-- What somebody's OpenClaw connects with (docs/openclaw.md), which the host hands out itself. -->
+    <EmbeddedResource Include="../openclaw-plugin/*.js;../openclaw-plugin/*.json" LogicalName="Homebase.Core.Home.openclaw/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <!-- Ed25519, which .NET lacks: the key Syncthing 2 makes for each computer, which signs its release. -->

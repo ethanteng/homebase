@@ -17,6 +17,7 @@ import { dayName, overdue, timeName } from "./days";
 import { readForecast } from "./homeApi";
 import type { Forecast, HomeWeather, Place, WidgetSize } from "./homeApi";
 import { AccountsWidget, LincWidget, NetWorthWidget, TransactionsWidget } from "./HomeLinc";
+import { OpenClawWidget } from "./HomeOpenClaw";
 import { CANT, MINUTE, useRead } from "./homeRead";
 import type { LincConnection } from "./lincApi";
 import { shortDate, unreadConversations } from "./mailApi";
@@ -559,4 +560,5 @@ export const WIDGETS: readonly Widget[] = [
   { kind: "linc-net-worth", name: "Net worth", sizes: ["medium", "small"], linc: true, Show: NetWorthWidget },
   { kind: "linc-accounts", name: "Accounts", sizes: ["large", "medium"], linc: true, Show: AccountsWidget },
   { kind: "linc-transactions", name: "Transactions", sizes: ["large", "medium"], linc: true, Show: TransactionsWidget },
+  { kind: "openclaw", name: "OpenClaw", sizes: ["large", "medium"], Show: OpenClawWidget },
 ];

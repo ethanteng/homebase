@@ -56,6 +56,9 @@ public sealed class BackupRebuildTests : IDisposable
                     INSERT INTO connected_apps (id, user_id, client_id, name, host, connected_at)
                     VALUES ('APP', $user, 'https://claude.ai/app.json', 'Claude', 'claude.ai', '2026-10-01');
                     INSERT INTO connected_app_keys (id, app_id, renew_hash, renewed_at, expires_at) VALUES ('KEY', 'APP', 'HASH', '2026-10-01', '2027-10-01');
+                    INSERT INTO openclaw_links (user_id, key_hash, code_hash, name, version, connected_at, seen_at)
+                    VALUES ($user, 'HASH', 'HASH', 'shed', '1', '2026-10-01', '2026-10-01');
+                    INSERT INTO openclaw_messages (user_id, id, kind, text, at, state) VALUES ($user, 'SAID', 'reply', 'Hello', '2026-10-01', 'done');
                     """;
                 command.Parameters.AddWithValue("$user", memberId);
                 command.ExecuteNonQuery();
@@ -179,8 +182,11 @@ public sealed class BackupRebuildTests : IDisposable
             command.CommandText = "SELECT COUNT(*) FROM sync_devices";
             Assert.Equal(0L, Convert.ToInt64(command.ExecuteScalar()));
             // And apps are connected again: one taken off since the backup mustn't come back with it.
-            command.CommandText = "SELECT (SELECT COUNT(*) FROM connected_apps) + (SELECT COUNT(*) FROM connected_app_keys)";
+            command.CommandText = "SELECT (SELECT COUNT(*) FROM connected_apps) + (SELECT COUNT(*) FROM connected_app_keys) + (SELECT COUNT(*) FROM openclaw_links)";
             Assert.Equal(0L, Convert.ToInt64(command.ExecuteScalar()));
+            // What somebody's OpenClaw had said is theirs, and comes back.
+            command.CommandText = "SELECT COUNT(*) FROM openclaw_messages";
+            Assert.Equal(1L, Convert.ToInt64(command.ExecuteScalar()));
         }
         // Backing up goes on, as the host it now is.
         Assert.Equal(HttpStatusCode.Accepted, (await back.PostAsync("/api/host/backup", null)).StatusCode);
