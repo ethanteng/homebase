@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Xml;
 using System.Xml.Linq;
@@ -356,6 +357,7 @@ internal sealed class Commands(
     {
         if (!DesktopSettings.Load(paths).IsPaired) return SayNotConnected();
         using var held = Hold();
+        if (!DesktopSettings.Load(paths).IsPaired) return SayNotConnected();
         _logger.LogInformation("Uncloud {Version} is starting", version ?? "(built from source)");
         await using (var controller = Controller())
         {
@@ -363,9 +365,8 @@ internal sealed class Commands(
             // Told to stop, even while it's still starting, is how this ends well: systemd takes anything else for a failure.
             try
             {
-                try { await controller.StartAsync(cancellationToken); }
-                // Syncthing is started again until it stays, so what stopped it this time doesn't stop this.
-                catch (Exception error) when (!cancellationToken.IsCancellationRequested) { _logger.LogError(error, "Uncloud couldn’t start"); }
+                await controller.StartAsync(cancellationToken);
+                NotifyReady(Environment.GetEnvironmentVariable("NOTIFY_SOCKET"));
                 while (true)
                 {
                     try
@@ -388,9 +389,24 @@ internal sealed class Commands(
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                _logger.LogError(error, "Uncloud couldn’t start");
+                errors.WriteLine(error.Message);
+                return Failed;
+            }
         }
         _logger.LogInformation("Uncloud has stopped");
         return Fine;
+    }
+
+    /// <summary>Lets systemd finish starting the service after Syncthing has answered.</summary>
+    private static void NotifyReady(string? address)
+    {
+        if (string.IsNullOrEmpty(address)) return;
+        if (address[0] == '@') address = "\0" + address[1..];
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Dgram, ProtocolType.Unspecified);
+        socket.SendTo("READY=1"u8, new UnixDomainSocketEndPoint(address));
     }
 
     /// <summary>

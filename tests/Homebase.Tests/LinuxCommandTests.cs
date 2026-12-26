@@ -162,6 +162,18 @@ public sealed class LinuxCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_exits_unsuccessfully_when_Syncthing_cannot_read_its_configuration()
+    {
+        Connected();
+        Directory.CreateDirectory(_paths.Syncthing);
+        await File.WriteAllTextAsync(Path.Combine(_paths.Syncthing, "config.xml"), "<configuration>");
+        using var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(Commands.Failed, await RunAsync(["run"], "0.498", stopping.Token));
+        Assert.NotEmpty(_complained.ToString());
+    }
+
+    [Fact]
     public void The_code_to_scan_is_drawn_black_on_white_and_square()
     {
         var lines = Commands.Qr(new Uri("https://home.example.ts.net/?pair=AbCdEfGhIjKlMnOpQrStUv")).TrimEnd('\n').Split('\n');

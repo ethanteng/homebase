@@ -3,6 +3,8 @@
 Description=Uncloud, keeping ~/Uncloud in step
 
 [Service]
+Type=notify
+TimeoutStartSec=75
 ExecStart=%h/.local/lib/uncloud/uncloud run
 Restart=on-failure
 RestartSec=5

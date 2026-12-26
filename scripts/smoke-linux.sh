@@ -43,7 +43,7 @@ wait "$image"
 wait "$host"
 
 # The release as CI publishes it, a newer one with the same program in it, one that was damaged, and one whose
-# program can't stay up.
+# program stays up without becoming ready.
 version="$(sed 's/.*"version": "\([^"]*\)".*/\1/' "artifacts/Uncloud-$runtime.json")"
 release() { # folder version archive sum
   mkdir -p "$work/releases/$1"
@@ -57,9 +57,9 @@ release newer 0.99997 "$archive" "$(sum "$archive")"
 release damaged 0.99999 "$archive" "$(printf '%064d' 0)"
 mkdir -p "$work/broken/uncloud"
 # shellcheck disable=SC2016 # Its own first argument, not this script's.
-printf '#!/bin/sh\n[ "$1" = self-test ] && exit 0\nexit 1\n' >"$work/broken/uncloud/uncloud"
+printf '#!/bin/sh\n[ "$1" = self-test ] && exit 0\nexec sleep 30\n' >"$work/broken/uncloud/uncloud"
 chmod +x "$work/broken/uncloud/uncloud"
-cp scripts/linux/uncloud.service "$work/broken/uncloud/"
+sed 's/^TimeoutStartSec=.*/TimeoutStartSec=2/' scripts/linux/uncloud.service >"$work/broken/uncloud/uncloud.service"
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$work/broken.tar.gz" -C "$work/broken" uncloud
 release broken 0.99998 "$work/broken.tar.gz" "$(sum "$work/broken.tar.gz")"
 
@@ -110,7 +110,8 @@ docker exec "$name-host" sh -c "mkdir -p '$root/Letters' '$root/letters' && echo
 step "Installing"
 if ada 'command -v uncloud' >/dev/null; then fail "It was there before it was installed."; fi
 if get damaged; then fail "A damaged download was installed."; fi
-ada '! test -e ~/.local/lib/uncloud && ! test -e ~/.local/bin/uncloud && ! ls -A ~/.local/lib | grep .' || fail "A refused download left something behind."
+ada '! test -e ~/.local/bin/uncloud && { ! test -d ~/.local/lib || ! ls -A ~/.local/lib | grep .; }' ||
+  fail "A refused download left something behind."
 ada 'mkdir -p ~/.local/bin && echo mine >~/.local/bin/uncloud'
 if get good; then fail "It replaced somebody's own ~/.local/bin/uncloud."; fi
 ada 'grep -qx mine ~/.local/bin/uncloud && rm ~/.local/bin/uncloud' || fail "It touched somebody's own ~/.local/bin/uncloud."
@@ -121,6 +122,25 @@ if ada 'XDG_CONFIG_HOME=~/.config/systemd/deeper sh /install.sh'; then fail "It 
 # shellcheck disable=SC2016 # For the shell over there.
 ada 'test -z "$(ls -A ~/elsewhere)" && test ! -e ~/.local/lib/uncloud && rm ~/.config/systemd && rmdir ~/elsewhere' ||
   fail "It wrote through a link."
+busy="$(ada 'flock ~ sh /install.sh --uninstall' 2>&1 || true)"
+has "$busy" "installation or removal is in progress" || fail "A concurrent uninstall was not locked out."
+# A second process creates its own directory after the install has inspected the destinations.
+# shellcheck disable=SC2016 # The script runs in the container.
+ada 'mkdir ~/installer-test && cat >~/installer-test/curl <<"END"
+#!/bin/sh
+for url do :; done
+case "$url" in
+  *.tar.gz) mkdir "$HOME/.local/lib/uncloud" && echo mine >"$HOME/.local/lib/uncloud/note" ;;
+esac
+exec /usr/bin/curl "$@"
+END
+chmod +x ~/installer-test/curl'
+# shellcheck disable=SC2016 # For the shell over there.
+if ada 'PATH="$HOME/installer-test:$PATH" UNCLOUD_RELEASE_URL=file:///releases/good sh /install.sh'; then
+  fail "It replaced another program created during the download."
+fi
+ada 'grep -qx mine ~/.local/lib/uncloud/note && rm ~/.local/lib/uncloud/note && rmdir ~/.local/lib/uncloud' ||
+  fail "It touched a directory created during the download."
 get good
 has "$(ada 'uncloud version')" "$version" || fail "The version installed isn't $version."
 has "$(get good)" "already here" || fail "Installing the same version again did it all again."
@@ -158,9 +178,16 @@ ada 'uncloud resume'
 until_true 60 "It didn't sync again after resuming." ada 'test -e ~/Uncloud/Letters/later.txt'
 
 step "Updating"
+ada 'chmod a-w ~/.config/systemd/user'
+if get newer; then fail "It updated without being able to stage the new service."; fi
+ada 'chmod u+w ~/.config/systemd/user'
+until_true 10 "An update that could not stage the service interrupted sync." says "Up to date"
+ada 'chmod a-w ~/.config/systemd/user/uncloud.service'
 has "$(get newer)" "syncing again" || fail "An update didn't start it again."
 until_true 30 "After an update it isn't syncing." says "Up to date"
-if get broken; then fail "An update that can't stay running was kept."; fi
+ada 'chmod 444 ~/.config/systemd/user/uncloud.service'
+if get broken; then fail "An update that never becomes ready was kept."; fi
+[[ "$(ada 'stat -c %a ~/.config/systemd/user/uncloud.service')" == 444 ]] || fail "Rollback changed the old unit’s permissions."
 has "$(ada 'uncloud version')" "$version" || fail "A failed update didn't put the old version back."
 until_true 30 "After a failed update it isn't syncing again." says "Up to date"
 ada '! ls -A ~/.local/lib | grep -v "^uncloud$"' || fail "A failed update left something behind."
@@ -188,7 +215,27 @@ step "Connecting again, with a code"
 code="$(api POST /api/sync/pairing-codes | jq -r .code)"
 ada "uncloud connect http://uncloud-host:5210 --code $code --name shed" || fail "It wouldn't connect again."
 until_true 30 "Connected again, it isn't syncing." says "Up to date"
+
+step "Disconnecting while the service is activating"
+# shellcheck disable=SC2016 # For the shell over there.
+ada 'export XDG_RUNTIME_DIR=/run/user/$(id -u)
+     mkdir -p ~/.config/systemd/user/uncloud.service.d &&
+     printf "[Service]\nExecStartPre=/bin/sleep 15\n" >~/.config/systemd/user/uncloud.service.d/start.conf &&
+     systemctl --user daemon-reload && systemctl --user restart --no-block uncloud.service'
+# shellcheck disable=SC2016 # For the shell over there.
+until_true 10 "Uncloud was never activating." ada 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user show -p ActiveState --value uncloud.service | grep -qx activating'
 ada 'uncloud disconnect'
+# Stopping during ExecStartPre can leave systemd's state as failed. There must be no job queued.
+# shellcheck disable=SC2016 # For the shell over there.
+stopped="$(ada 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user show -p ActiveState -p UnitFileState -p Job uncloud.service')"
+if ! grep -Eq '^ActiveState=(inactive|failed)$' <<<"$stopped" || ! grep -qx 'UnitFileState=disabled' <<<"$stopped" ||
+  ! grep -qx 'Job=' <<<"$stopped"; then
+  fail "Disconnecting left the service starting: $stopped"
+fi
+# shellcheck disable=SC2016 # For the shell over there.
+ada 'rm ~/.config/systemd/user/uncloud.service.d/start.conf &&
+     rmdir ~/.config/systemd/user/uncloud.service.d &&
+     XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user daemon-reload'
 
 step "Uninstalling"
 # Part way through, it finds a folder it can't change.

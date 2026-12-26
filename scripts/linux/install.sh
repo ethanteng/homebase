@@ -56,7 +56,9 @@ check_places() {
     /*) no_links "" "$config/systemd/user" ;;
     *) fail "XDG_CONFIG_HOME has to be a whole path, starting with /." ;;
   esac
-  if exists "$lib" && { [ -L "$lib" ] || [ ! -f "$lib/uncloud" ] || [ ! -f "$lib/uncloud.service" ]; }; then
+  if exists "$lib" && { [ -L "$lib" ] || [ -L "$lib/uncloud" ] || [ ! -f "$lib/uncloud" ] ||
+    [ -L "$lib/uncloud.service" ] || [ ! -f "$lib/uncloud.service" ] ||
+    ! head -n 1 "$lib/uncloud.service" | grep -q "^$mark"; }; then
     fail "$lib is there already, and isn't Uncloud's. Move it, then try again."
   fi
   if exists "$link" && [ "$(readlink "$link" || true)" != "$lib/uncloud" ]; then
@@ -78,19 +80,26 @@ make_folder() {
 $made"
 }
 
-# Takes note of how things are, and from here on puts them back unless it all works.
+# Keep downloads and backups beside the installed program, so placement is a rename.
 begin() {
-  changing=no placed=no made="" had_link=yes had_unit=yes was_running=no was_enabled=no
-  make_folder "$HOME/.local/lib"
-  # Beside where it's going, so that putting it there is only a rename.
-  work="$(mktemp -d "$HOME/.local/lib/.uncloud-XXXXXX")"
+  changing=no placed=no changed_link=no changed_unit=no replaced_unit=no made="" work="" unit_work=""
   trap finish EXIT
   trap 'exit 1' INT TERM HUP
+  make_folder "$HOME/.local/lib"
+  work="$(mktemp -d "$HOME/.local/lib/.uncloud-XXXXXX")"
+}
+
+# Take the rollback snapshot after downloads, just before changing the installation.
+remember() {
+  had_lib=yes had_link=yes had_unit=yes was_running=no was_enabled=no was_stopping=no
+  exists "$lib" || had_lib=no
   exists "$link" || had_link=no
   exists "$unit" || had_unit=no
-  if [ "$had_unit" = yes ]; then cp -- "$unit" "$work/unit"; fi
   if systemd; then
-    if systemctl --user is-active --quiet uncloud.service; then was_running=yes; fi
+    case "$(systemctl --user show --property=ActiveState --value uncloud.service)" in
+      active | activating | reloading | refreshing) was_running=yes ;;
+      deactivating) was_stopping=yes ;;
+    esac
     if systemctl --user is-enabled --quiet uncloud.service 2>/dev/null; then was_enabled=yes; fi
   fi
 }
@@ -101,16 +110,22 @@ put_back() {
   if systemd; then systemctl --user stop uncloud.service >/dev/null 2>&1; fi
   # A new copy is only ever at $lib once the old one, if there was one, is at $work/old.
   if [ "$placed" = yes ]; then rm -rf -- "$lib" || back=no; fi
-  if [ -d "$work/old" ]; then mv -- "$work/old" "$lib" || back=no; fi
-  if [ "$had_link" = no ]; then
-    rm -f -- "$link" || back=no
-  elif ! exists "$link"; then
-    ln -s -- "$lib/uncloud" "$link" || back=no
+  if [ -d "$work/old" ]; then move_into_empty "$work/old" "$lib" || back=no; fi
+  if [ "$changed_link" = yes ]; then
+    if [ "$had_link" = no ]; then
+      rm -f -- "$link" || back=no
+    else
+      ln -sT -- "$lib/uncloud" "$link" || back=no
+    fi
   fi
-  if [ "$had_unit" = no ]; then
-    rm -f -- "$unit" || back=no
-  elif ! cmp -s -- "$work/unit" "$unit"; then
-    cp -- "$work/unit" "$unit" || back=no
+  if [ "$changed_unit" = yes ]; then
+    if [ "$had_unit" = no ]; then
+      rm -f -- "$unit" || back=no
+    elif [ "$replaced_unit" = yes ]; then
+      mv -fT -- "$unit_work/old" "$unit" || back=no
+    else
+      move_into_empty "$unit_work/old" "$unit" || back=no
+    fi
   fi
   if systemd; then
     systemctl --user daemon-reload || back=no
@@ -130,15 +145,24 @@ finish() {
     if put_back; then
       say "Everything is as it was before." >&2
     else
-      say "Some of it couldn't be put back. What was here before is in $work." >&2
+      say "Some of it couldn't be put back. Backups are in $work." >&2
+      if [ -n "$unit_work" ]; then say "The service backup is in $unit_work." >&2; fi
       exit 1
     fi
   fi
-  rm -rf -- "$work"
+  if [ -n "$unit_work" ]; then rm -rf -- "$unit_work"; fi
+  if [ -n "$work" ]; then rm -rf -- "$work"; fi
   if [ "$status" != 0 ]; then
-    printf '%s' "$made" | while IFS= read -r folder; do rmdir -- "$folder" 2>/dev/null; done
+    printf '%s\n' "$made" | while IFS= read -r folder; do
+      if [ -n "$folder" ]; then rmdir -- "$folder" 2>/dev/null; fi
+    done
   fi
   exit "$status"
+}
+
+# GNU mv -n may succeed without moving anything.
+move_into_empty() {
+  mv -nT -- "$1" "$2" && ! exists "$1"
 }
 
 uninstall() {
@@ -148,11 +172,20 @@ uninstall() {
   # 3 is what it answers when it isn't connected to anything.
   [ "$connected" = 3 ] || fail "This computer is still connected. Run this first: uncloud disconnect"
   begin
+  check_places
+  remember
+  if [ "$had_unit" = yes ]; then unit_work="$(mktemp -d "$(dirname -- "$unit")/.uncloud-XXXXXX")"; fi
   changing=yes
   if systemd && [ "$had_unit" = yes ]; then systemctl --user disable --now --quiet uncloud.service; fi
-  rm -f -- "$unit"
-  rm -f -- "$link"
-  mv -- "$lib" "$work/old"
+  if [ "$had_unit" = yes ]; then
+    mv -T -- "$unit" "$unit_work/old"
+    changed_unit=yes
+  fi
+  if [ "$had_link" = yes ]; then
+    rm -- "$link"
+    changed_link=yes
+  fi
+  mv -T -- "$lib" "$work/old"
   if systemd; then systemctl --user daemon-reload; fi
   changing=no
   say "Uncloud is gone from this computer. Everything in ~/Uncloud is still there."
@@ -170,7 +203,7 @@ install() {
   # A 64-bit kernel under a 32-bit system, as some Raspberry Pis have, can't run it either.
   [ "$(getconf LONG_BIT 2>/dev/null || echo 64)" = 64 ] || fail "Uncloud needs a 64-bit system, and this one is 32-bit."
   if ldd --version 2>&1 | grep -qi musl; then fail "Uncloud doesn't run on Alpine, or anything else built on musl."; fi
-  for needed in curl tar gzip sha256sum cmp; do
+  for needed in curl tar gzip sha256sum; do
     command -v "$needed" >/dev/null 2>&1 || fail "This needs $needed. Install it, then try again."
   done
   check_places
@@ -185,6 +218,7 @@ install() {
   if [ -z "$version" ] || [ "${#expected}" != 64 ]; then
     fail "The Uncloud download isn't what this expected. Try again in a few minutes."
   fi
+  check_places
   if [ -x "$lib/uncloud" ] && [ -L "$link" ] && [ -f "$unit" ] &&
     [ "$("$lib/uncloud" version 2>/dev/null | cut -d' ' -f2)" = "$version" ]; then
     say "Uncloud $version is already here, and it's the latest."
@@ -200,21 +234,37 @@ install() {
   tar -xzf "$work/uncloud.tar.gz" -C "$work/new" --no-same-owner
   "$work/new/uncloud/uncloud" self-test >/dev/null || fail "Uncloud can't run on this computer, so it wasn't installed."
 
-  changing=yes
-  if [ "$was_running" = yes ]; then systemctl --user stop uncloud.service; fi
-  if [ -d "$lib" ]; then mv -- "$lib" "$work/old"; fi
-  placed=yes
-  mv -- "$work/new/uncloud" "$lib"
+  check_places
+  remember
   make_folder "$(dirname -- "$link")"
-  if [ "$had_link" = no ]; then ln -s -- "$lib/uncloud" "$link"; fi
   make_folder "$(dirname -- "$unit")"
-  cp -- "$lib/uncloud.service" "$unit"
+  unit_work="$(mktemp -d "$(dirname -- "$unit")/.uncloud-XXXXXX")"
+  cp -- "$work/new/uncloud/uncloud.service" "$unit_work/new"
+  if [ "$had_unit" = yes ]; then ln -- "$unit" "$unit_work/old"; fi
+
+  check_places
+  changing=yes
+  if [ "$was_running" = yes ] || [ "$was_stopping" = yes ]; then systemctl --user stop uncloud.service; fi
+  check_places
+  if [ "$had_lib" = yes ]; then mv -T -- "$lib" "$work/old"; fi
+  move_into_empty "$work/new/uncloud" "$lib" || fail "$lib could not be put in place."
+  placed=yes
+  if [ "$had_link" = no ]; then
+    ln -sT -- "$lib/uncloud" "$link"
+    changed_link=yes
+  fi
+  if [ "$had_unit" = yes ]; then
+    mv -fT -- "$unit_work/new" "$unit"
+    replaced_unit=yes
+  else
+    move_into_empty "$unit_work/new" "$unit" || fail "$unit could not be put in place."
+  fi
+  changed_unit=yes
   if systemd; then
     systemctl --user daemon-reload
     if [ "$was_running" = yes ]; then
       systemctl --user start uncloud.service
-      # Started isn't the same as staying up.
-      sleep 3
+      # With a notify service, start waits for Syncthing to answer.
       systemctl --user is-active --quiet uncloud.service || fail "Uncloud $version didn't stay running."
     fi
   fi
@@ -238,9 +288,16 @@ install() {
 main() {
   here
   case "${1:-}" in
+    '' | --uninstall) ;;
+    *) fail "Run this with nothing after it to install Uncloud, or with --uninstall." ;;
+  esac
+  command -v flock >/dev/null 2>&1 || fail "This needs flock. Install it, then try again."
+  # Lock the home directory without leaving another file or unlinking a lock that others may hold.
+  exec 9< "$HOME"
+  flock -n 9 || fail "Another Uncloud installation or removal is in progress. Try again once it finishes."
+  case "${1:-}" in
     '') install ;;
     --uninstall) check_places; uninstall ;;
-    *) fail "Run this with nothing after it to install Uncloud, or with --uninstall." ;;
   esac
 }
 main "$@"

@@ -34,7 +34,9 @@ internal sealed class SystemdService : IBackgroundService
     public async Task<bool> IsAvailableAsync() =>
         OperatingSystem.IsLinux() && File.Exists(Unit) && (await RunAsync("systemctl", "--user", "show-environment")).Code == 0;
 
-    public async Task<bool> IsRunningAsync() => (await RunAsync("systemctl", "--user", "is-active", "--quiet", Name)).Code == 0;
+    public async Task<bool> IsRunningAsync() =>
+        (await RunAsync("systemctl", "--user", "show", "--property=ActiveState", "--value", Name)).Said.Trim()
+            is "active" or "activating" or "reloading" or "refreshing" or "deactivating";
 
     public async Task<string?> StartAsync() => Failed(await RunAsync("systemctl", "--user", "enable", "--now", Name));
 
