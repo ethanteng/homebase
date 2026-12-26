@@ -205,13 +205,15 @@ function Conversation({ conversation, state, days = false }: { conversation: Cla
 function Message({ message, conversation, state }: { message: ClawMessage; conversation: ClawConversation; state: ClawState }) {
   if (message.kind === "mine") {
     const note = noteFor(message, state);
+    // The one it's about to answer is only waiting for a moment, and Stop takes that one back.
+    const cancels = queued(message) && answering(state)?.id !== message.id;
     return (
       <div className="claw-mine">
         <p><span className="sr-only">You: </span>{message.text}</p>
-        {(note || queued(message)) && (
+        {(note || cancels) && (
           <span className="claw-note">
             {note && <>{queued(message) && <Clock size={14} aria-hidden="true" />}{note}</>}
-            {queued(message) && (
+            {cancels && (
               <button type="button" className="link-button" onClick={() => void conversation.stop(message.id)}>Cancel message</button>
             )}
           </span>

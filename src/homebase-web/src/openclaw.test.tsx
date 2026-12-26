@@ -174,6 +174,18 @@ describe("the conversation", () => {
     expect(side.getAllByRole("button", { name: "Cancel message" })).toHaveLength(1);
   });
 
+  it("offers to cancel what's behind another message, but not the one it's about to answer", async () => {
+    show();
+    await screen.findByRole("textbox", { name: "Message OpenClaw" });
+    await tell([said(1, "mine", "First request", { state: "waiting" })]);
+    expect(screen.getByText("First request")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel message" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    await tell([said(1, "mine", "First request", { state: "working" }), said(2, "mine", "Second request", { state: "waiting" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel message" }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "POST", path: "/m2/stop" }));
+  });
+
   it("distinguishes an unconfirmed outcome from an approval that the gateway confirmed", async () => {
     const approval = said(1, "ask", "ls", { state: "allowing" });
     messages = [approval];
