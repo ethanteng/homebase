@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Which of the two apps a change reaches, for CI to build only those (.github/workflows/ci.yml):
+// Which of the apps a change reaches, for CI to build only those (.github/workflows/ci.yml):
 //
-//   scripts/changed-apps.mjs <mac base> <ios base>
+//   scripts/changed-apps.mjs <mac base> <ios base> <linux base>
 //
 // Each base is the commit to compare HEAD with: on main, the one that app was last shipped from, so a
 // run that failed or was cancelled leaves its changes for the next. With "" for one, there's nothing to
-// compare with and that app is built. Prints mac=true|false and ios=true|false, and why on stderr.
+// compare with and that app is built. Prints mac=true|false, ios=true|false and
+// linux=true|false, and why on stderr.
 import { execFileSync } from "node:child_process";
 import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,9 +17,10 @@ const NOT_IN_MAC_APP = [
   /^(\.gitignore|\.editorconfig|AGENTS\.md|README\.md|vercel\.json)$/,
   /^\.github\/(?!workflows\/ci\.yml$)/,
   /^(api|docs|landing|lib|services|tests)\//,
-  /^scripts\/(changed-apps(\.test)?\.mjs|check\.sh|emoji-data\.py|rerun-unplaced-jobs\.sh|run\.sh|upgrades(\.test)?\.mjs)$/,
+  /^scripts\/linux\//,
+  /^scripts\/(changed-apps(\.test)?\.mjs|check\.sh|emoji-data\.py|package-linux\.sh|rerun-unplaced-jobs\.sh|run\.sh|smoke-linux\.sh|upgrades(\.test)?\.mjs)$/,
   /^tools\/([^/]+-spike\/|uncloud-tunnel\/.*_test\.go$)/,
-  /^src\/Uncloud\.iOS\//,
+  /^src\/Uncloud\.(Cli|iOS)\//,
   // The note editor's own page for the iPhone, the website's build, and the web app's tests.
   /^src\/homebase-web\/(note-editor\.html|vite\.(landing|phone)\.config\.ts|vitest\.config\.ts)$/,
   /^src\/homebase-web\/src\/(phone\/|test-setup\.ts$|pages\/fakeHost\.ts$|.*\.test\.tsx?$)/,
@@ -35,7 +37,19 @@ const IN_IPHONE_APP = [
   /^src\/homebase-web\/(note-editor\.html|package(-lock)?\.json|tsconfig\.json|vite\.phone\.config\.ts)$/,
 ];
 
+// The uncloud command for Linux is a computer's half of syncing, so the host's features aren't in it, though they're
+// in the same library: a change to Mail would only tell everybody with the command of an update with nothing in it.
+const IN_LINUX_COMMAND = [
+  /^\.github\/workflows\/ci\.yml$/,
+  /^(Directory\.Build\.props|global\.json|LICENSE|THIRD_PARTY_(LICENSES\.txt|NOTICES\.md|NUGET_INVENTORY\.json|SYNCTHING\.txt))$/,
+  /^scripts\/(linux\/|(dotnet|fetch-syncthing|go-notices|package-linux|smoke-linux)\.sh$)/,
+  /^src\/Uncloud\.(Cli|Desktop\.Core)\//,
+  /^src\/Homebase\.Core\/(?!LibraryService\.|(Apps|Backup|Calendar|Chat|Files|Home|Importing|Mail|Notes|Pages|Reminders|Sharing|Vault)\/)/,
+  /^tests\/linux-smoke\//,
+];
+
 export const inMacApp = (file) => !NOT_IN_MAC_APP.some((pattern) => pattern.test(file));
+export const inLinuxCommand = (file) => IN_LINUX_COMMAND.some((pattern) => pattern.test(file));
 
 /** Every file of the web app that `entry` takes in, itself included. `read` gives a file's text, or undefined. */
 export function importsOf(entry, read) {
@@ -124,7 +138,7 @@ function inIPhoneApp(files, base) {
   return was === is ? [] : [STYLES];
 }
 
-function main([macBase, iosBase]) {
+function main([macBase, iosBase, linuxBase]) {
   process.chdir(git("rev-parse", "--show-toplevel").trim());
   const decide = (app, base, reached) => {
     if (!base) {
@@ -139,7 +153,8 @@ function main([macBase, iosBase]) {
   };
   const mac = decide("Mac app", macBase, (files) => files.filter(inMacApp));
   const ios = decide("iPhone app", iosBase, inIPhoneApp);
-  console.log(`mac=${mac}\nios=${ios}`);
+  const linux = decide("Linux command", linuxBase, (files) => files.filter(inLinuxCommand));
+  console.log(`mac=${mac}\nios=${ios}\nlinux=${linux}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main(process.argv.slice(2));

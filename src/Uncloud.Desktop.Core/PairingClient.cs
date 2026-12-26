@@ -49,7 +49,7 @@ public sealed class PairingClient(HttpClient client)
         var answer = await SendAsync<PairingAnswer>(request.Address,
             $"/api/sync/pair/requests/{Uri.EscapeDataString(request.Id)}/answer", new { secret = request.Secret }, cancellationToken);
         if (answer.Declined)
-            throw new PairingDeclinedException("This Mac wasn’t added. The request was declined.");
+            throw new PairingDeclinedException("This computer wasn’t added. The request was declined.");
         return answer.Approved
             ? answer.Result ?? throw new PairingException("Uncloud sent something this app doesn’t understand. Check for an update.")
             : null;

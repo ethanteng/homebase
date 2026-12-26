@@ -123,11 +123,37 @@ const MAC_APP = {
   intel: "https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-x64.dmg",
 };
 
+/// Installs the uncloud command, and updates it: vercel.json sends it on to the latest release's.
+const LINUX_INSTALL = "curl -fsSL https://www.uncloud.life/linux.sh | sh";
+
 /// This page open on the Uncloud computer itself, at an address no other computer can use.
 const onHost = () => ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 
 /// A phone or tablet, where the Mac app isn't something to open.
 const onTouch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
+/// Something to paste into a terminal, with a button that copies it.
+function Command({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Selecting it by hand still works.
+    }
+  };
+  return (
+    <div className="device-id">
+      <code>{text}</code>
+      <button className="button secondary" onClick={() => void copy()} aria-label={label}>
+        {copied ? <Check size={15} /> : <Copy size={15} />}
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
 
 /// `onOpenSettings` is for an admin, who can turn on Access from anywhere when other computers
 /// can't reach this Uncloud yet; anybody else is told who can.
@@ -476,7 +502,22 @@ export default function SyncPanel({
                     )}
                   </div>
                   <div className="other-way">
-                    <h3>Windows or Linux, with Syncthing</h3>
+                    <h3>Linux</h3>
+                    <p className="field-help">Install Uncloud on that computer:</p>
+                    <Command text={LINUX_INSTALL} label="Copy the install command" />
+                    {!reach?.address && onHost() ? (
+                      <p className="field-help warning-text">
+                        Turn on Access from anywhere to get the connect command.
+                      </p>
+                    ) : (
+                      <Command
+                        text={`uncloud connect ${reach?.address ?? window.location.origin}`}
+                        label="Copy the connect command"
+                      />
+                    )}
+                  </div>
+                  <div className="other-way">
+                    <h3>Windows, with Syncthing</h3>
                     {status.hostDeviceId && (
                       <>
                         <p className="field-help">
@@ -655,7 +696,7 @@ export default function SyncPanel({
               </p>
             )}
           </section>
-          {/* Folders somebody shared from Syncthing on a Windows or Linux computer. Never the
+          {/* Folders somebody shared from Syncthing on a Windows computer, say. Never the
               Uncloud app's: it only syncs what's chosen here, and the host leaves out a stopped
               folder a computer goes on offering back. */}
           {status.offers.length > 0 && (

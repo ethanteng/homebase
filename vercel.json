@@ -5,6 +5,13 @@
   "buildCommand": "npm --prefix src/homebase-web run build:landing",
   "outputDirectory": "artifacts/landing",
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/linux.sh",
+      "destination": "https://github.com/ethanteng/homebase/releases/download/linux-latest/install.sh",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     { "source": "/buy", "destination": "/api/checkout" },
     { "source": "/video", "destination": "/api/video" },

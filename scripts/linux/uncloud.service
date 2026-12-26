@@ -1,0 +1,15 @@
+# Put here by Uncloud's installer, which replaces it when Uncloud is updated.
+[Unit]
+Description=Uncloud, keeping ~/Uncloud in step
+
+[Service]
+Type=notify
+TimeoutStartSec=75
+ExecStart=%h/.local/lib/uncloud/uncloud run
+Restart=on-failure
+RestartSec=5
+# Not connected to an Uncloud: nothing to run until somebody runs uncloud connect.
+RestartPreventExitStatus=3
+
+[Install]
+WantedBy=default.target

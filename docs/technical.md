@@ -420,6 +420,8 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
 - The Uncloud app for Mac pairs a computer with nothing to install, copy or type: it finds the host
   on the home network over Bonjour and shows a QR code, which its owner scans and approves on their
   phone. One-time pairing codes do the same without a phone ([The Uncloud app](#the-uncloud-app)).
+- The `uncloud` command does the same on a Linux computer, with a screen or without one
+  ([The Linux command](#the-linux-command)).
 
 **Connected apps**
 
@@ -1770,6 +1772,28 @@ files; the packaging script stops if any file the two share differs. Trimming wo
 further, but trimmed copies differ, so they couldn't share. The app logs to
 `~/Library/Application Support/Uncloud/uncloud.log`, including anything that stops it.
 
+### The Linux command
+
+`src/Uncloud.Cli` is the Mac app's computer half as a command, over the same `Uncloud.Desktop.Core`: it pairs, keeps
+`~/Uncloud` in step and follows what the host offers, with the Syncthing it carries. It isn't a host.
+
+- `uncloud run` is the service. It holds `app.lock` in `~/.local/share/Uncloud`, runs Syncthing, and every five
+  seconds does what the Mac app's menu does. `connect` and `disconnect` hold the same lock, with the service
+  stopped. `status`, `pause` and `resume` ask the running Syncthing over loopback, with the key in its `config.xml`.
+- `scripts/linux/install.sh`, which `https://www.uncloud.life/linux.sh` leads to (`vercel.json`), puts it in
+  `~/.local/lib/uncloud`, with a link in `~/.local/bin` and a systemd service of the person's own. It needs no `sudo`.
+  It checks the archive's SHA-256 and that the program runs there before replacing anything, and puts the old
+  version back if the new one doesn't stay up. `--uninstall` takes it away. Either puts everything back if it fails part way,
+  and neither follows a link on the way to those folders. `connect` turns on lingering, so the service
+  starts with the computer, or says which command does where that takes an administrator.
+- Without systemd, `uncloud run` syncs until it's stopped, for whatever starts things there.
+- Updates are only told of, in `uncloud status` and the log. Running the installer again is what updates it.
+- `scripts/package-linux.sh linux-x64` (or `linux-arm64`) builds it, on Linux or a Mac. It's built against glibc, so
+  not for Alpine. `scripts/smoke-linux.sh` then installs that build in a container and syncs it with a host in another,
+  through pausing, updating, restarting and disconnecting. It needs Docker.
+- CI does both for each processor when a change reaches the command, on Linux machines, and on `main` publishes the
+  `linux-latest` release by the same rules as `mac-latest`. Its `version.json` also has each archive's SHA-256.
+
 ### Signing the app
 
 CI signs the app with the project's Developer ID and has Apple notarize it on every push to
@@ -1874,7 +1898,7 @@ The front-end tests cover the return path: what the app does when a browser come
 
 GitHub Actions runs this same script on every pull request and push to `main`, on both macOS and Linux. A change to nothing but the website (`landing/`, `vercel.json` and `src/homebase-web/vite.landing.config.ts`) runs `.github/workflows/website.yml` instead: the site's tests and the build Vercel runs, on Linux, in a minute or two. None of those files is in the app: CI would only build and test the same app again and, on `main`, notarize and publish it under a higher version number that tells every Mac there's an update. A change to those and anything else runs both.
 
-CI always runs the script, but builds only the apps a change reaches, which `scripts/changed-apps.mjs` works out. Everything counts towards the Mac app except what's known not to be in it, such as `docs/`, `tests/`, `services/` and `src/Uncloud.iOS/`. The iPhone app is `src/Uncloud.iOS/` and the note editor it carries: the files that editor imports from the web app, and the rules in `styles.css` that can apply to it. A change to `ci.yml` builds both. A pull request is compared with what it merges into. A push to `main` is compared with the commit each app was last shipped from (`version.json` in `mac-latest`, and the last run whose TestFlight job succeeded), so what a failed or cancelled run left behind goes out with the next push. To build and sign both whatever changed, run **CI** by hand from the **Actions** tab; that sends the iPhone app to TestFlight but doesn't publish the Mac app.
+CI always runs the script, but builds only the apps a change reaches, which `scripts/changed-apps.mjs` works out. Everything counts towards the Mac app except what's known not to be in it, such as `docs/`, `tests/`, `services/` and `src/Uncloud.iOS/`. The Linux command is `src/Uncloud.Cli/`, `src/Uncloud.Desktop.Core/`, its own scripts, and `src/Homebase.Core/` without the folders of the host's features. The iPhone app is `src/Uncloud.iOS/` and the note editor it carries: the files that editor imports from the web app, and the rules in `styles.css` that can apply to it. A change to `ci.yml` builds them all. A pull request is compared with what it merges into. A push to `main` is compared with the commit each app was last shipped from (`version.json` in `mac-latest` and `linux-latest`, and the last run whose TestFlight job succeeded), so what a failed or cancelled run left behind goes out with the next push. To build and sign them all whatever changed, run **CI** by hand from the **Actions** tab; that sends the iPhone app to TestFlight but doesn't publish the Mac app or the Linux command.
 
 The tests cover filesystem, indexing, and request-boundary behavior; the native macOS folder chooser isn't automatable and still needs a manual pass, as does completing a real Dropbox sign-in.
 

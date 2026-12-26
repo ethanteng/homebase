@@ -438,12 +438,15 @@ public sealed class SyncthingProcess(string home, string binary, int port, ILogg
 
     private async Task RunAsync(string[] arguments, CancellationToken cancellationToken)
     {
-        var start = new ProcessStartInfo(_binary) { RedirectStandardError = true, UseShellExecute = false };
+        var start = new ProcessStartInfo(_binary) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new IOException("Syncthing did not start.");
+        // What it says of its own accord is kept off the terminal of whoever ran the uncloud command. Both are read
+        // as it runs, since one nobody reads can fill up and stop it.
+        var said = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var complained = process.StandardError.ReadToEndAsync(cancellationToken);
         await process.WaitForExitAsync(cancellationToken);
-        if (process.ExitCode != 0)
-            throw new IOException($"Syncthing setup failed: {await process.StandardError.ReadToEndAsync(cancellationToken)}");
+        if (process.ExitCode != 0) throw new IOException($"Syncthing setup failed: {await complained}{await said}");
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

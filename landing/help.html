@@ -517,11 +517,21 @@
               <li>Your synced files are on your laptop, so you can open them even when the Uncloud computer is off. Changes catch up when it’s back.</li>
             </ul>
 
-            <h3 id="windows-linux">Windows and Linux computers</h3>
-            <p>There’s no Uncloud app for Windows or Linux yet; Windows is coming soon. Until then, you can sync them with a free app called Syncthing:</p>
+            <h3 id="linux">Linux computers</h3>
+            <p>Uncloud for Linux is a command, so it works on a server with no screen. In a terminal on that computer, signed in as whoever’s files it will sync:</p>
+            <ol>
+              <li>Install it. This is also how you update it:<br /><code>curl -fsSL https://www.uncloud.life/linux.sh | sh</code></li>
+              <li>Connect it, with the address you open Uncloud at:<br /><code>uncloud connect https://uncloud.example.ts.net</code></li>
+              <li>Open the link it shows on your phone or another computer, or scan the code, and approve it.</li>
+            </ol>
+            <p>Your files appear in the <code>Uncloud</code> folder in your home folder. <code>uncloud status</code> says how syncing is going and when there’s an update. <code>uncloud pause</code>, <code>uncloud resume</code> and <code>uncloud disconnect</code> do what they say.</p>
+            <p>It needs a 64-bit Intel, AMD or ARM computer. It doesn’t run on Alpine Linux.</p>
+
+            <h3 id="windows-linux">Windows computers</h3>
+            <p>There’s no Uncloud app for Windows yet; it’s coming soon. Until then, you can sync with a free app called Syncthing:</p>
             <ol>
               <li>Install <a href="https://syncthing.net/downloads/">Syncthing</a> on the computer and open it.</li>
-              <li>In Uncloud, open <strong>Computers</strong> → <strong>Other ways to connect</strong>. Under <strong>Windows or Linux, with Syncthing</strong>, click <strong>Copy this Uncloud’s ID</strong>.</li>
+              <li>In Uncloud, open <strong>Computers</strong> → <strong>Other ways to connect</strong>. Under <strong>Windows, with Syncthing</strong>, click <strong>Copy this Uncloud’s ID</strong>.</li>
               <li>In Syncthing, click <strong>Add Remote Device</strong> and paste it.</li>
               <li>In Syncthing, click <strong>Actions → Show ID</strong> and copy the computer’s ID.</li>
               <li>Back in Uncloud, paste it and click <strong>Add computer</strong>.</li>
@@ -841,7 +851,7 @@
             <h2 id="not-yet">What Uncloud doesn’t do yet</h2>
             <ul>
               <li>The Uncloud computer must be a Mac. Windows can’t be the Uncloud computer yet, but Windows computers can use Uncloud in a browser.</li>
-              <li>The computer app is for Mac only; Windows is coming soon. Windows and Linux computers can sync with Syncthing.</li>
+              <li>The computer app is for Mac, with a command for Linux; Windows is coming soon. Until then, Windows computers can sync with Syncthing.</li>
               <li>No threads or reactions in chats yet.</li>
               <li>No storage limit per person, only one for the whole Uncloud.</li>
               <li>Two people can’t edit one note together at the same time.</li>

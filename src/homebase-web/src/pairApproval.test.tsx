@@ -351,3 +351,23 @@ describe("getting a pairing code", () => {
     expect(screen.queryByText(/only works on the Uncloud computer itself/)).toBeNull();
   });
 });
+
+describe("adding a Linux computer", () => {
+  it("gives the commands, with the address other computers use", async () => {
+    await openComputers();
+    fireEvent.click(screen.getByText("Other ways to connect"));
+
+    expect(screen.getByText("curl -fsSL https://www.uncloud.life/linux.sh | sh")).toBeTruthy();
+    expect(await screen.findByText("uncloud connect https://home.example.ts.net")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the connect command" })).toBeTruthy();
+  });
+  it("leaves out the connect command when the host only has a loopback address", async () => {
+    reachAddress = null;
+    await openComputers();
+    fireEvent.click(screen.getByText("Other ways to connect"));
+
+    expect(screen.getByRole("button", { name: "Copy the install command" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy the connect command" })).toBeNull();
+    expect(await screen.findByText("Turn on Access from anywhere to get the connect command.")).toBeTruthy();
+  });
+});

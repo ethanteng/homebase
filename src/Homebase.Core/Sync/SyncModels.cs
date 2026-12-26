@@ -10,6 +10,7 @@ public sealed record SyncthingDevice(string DeviceId, string Name, bool Connecte
 /// </param>
 /// <param name="WaitingForRoom">Files a computer sent that Syncthing is holding back for want of room.</param>
 /// <param name="Paused">Stopped in Syncthing's configuration, keeping what it has.</param>
+/// <param name="StatusKnown">Syncthing reported the current state and counts for this folder.</param>
 public sealed record SyncthingFolder(
     string Id,
     string Label,
@@ -22,7 +23,8 @@ public sealed record SyncthingFolder(
     bool Versioned,
     long? KeepFree = null,
     int WaitingForRoom = 0,
-    bool Paused = false);
+    bool Paused = false,
+    bool StatusKnown = true);
 
 /// <summary>A folder a paired computer has offered, which nobody on this host has taken up yet.</summary>
 public sealed record SyncthingOffer(string FolderId, string Label, string DeviceId);

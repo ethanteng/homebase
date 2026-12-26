@@ -251,13 +251,73 @@ public sealed class DesktopTests : IDisposable
     }
 
     [Fact]
+    public async Task Folders_whose_names_differ_only_in_capitals_are_two_where_the_drive_has_them_as_two()
+    {
+        var computer = new ComputerSync(_computer, _paths);
+        await computer.ApplyAsync(new PairingResult(FakeSyncthing.Self, "Ada",
+            [new PairedFolder("uncloud-notes-1", "Notes", "Notes")]), CancellationToken.None);
+        var sameDirectory = Directory.Exists(Path.Combine(_paths.Files, "notes"));
+        HostConnected();
+        _computer.Offers.Add(new SyncthingOffer("uncloud-notes-2", "notes", FakeSyncthing.Self));
+
+        await computer.KeepInStepAsync(FakeSyncthing.Self, HostSays(new PairedFolder("uncloud-notes-2", "notes", "notes")), CancellationToken.None);
+
+        // On most Macs they'd be the same files, so the second waits for the first to go.
+        if (sameDirectory)
+            Assert.DoesNotContain("uncloud-notes-2", _computer.Folders.Keys);
+        else
+            Assert.Equal(Path.Combine(_paths.Files, "notes"), _computer.Folders["uncloud-notes-2"].Path);
+    }
+
+    [Fact]
     public async Task A_folder_the_host_names_outside_home_is_refused()
     {
         var computer = new ComputerSync(_computer, _paths);
-        foreach (var path in new[] { "../Desktop", "Work/../../.ssh", "./x" })
+        foreach (var path in new[] { "../Desktop", "Work/../../.ssh", "./x", new string('é', 128) })
             await Assert.ThrowsAsync<InvalidDataException>(() => computer.ApplyAsync(
                 new PairingResult(FakeSyncthing.Self, "Ada", [new PairedFolder("evil", "Evil", path)]), CancellationToken.None));
         Assert.Empty(_computer.Folders);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pairing_validates_the_whole_batch_before_adding_folders(bool dangling)
+    {
+        Directory.CreateDirectory(_paths.Files);
+        var elsewhere = Path.Combine(_temporary, "Elsewhere");
+        if (!dangling) Directory.CreateDirectory(elsewhere);
+        Directory.CreateSymbolicLink(Path.Combine(_paths.Files, "Work"), elsewhere);
+        var computer = new ComputerSync(_computer, _paths);
+
+        await Assert.ThrowsAsync<LibraryException>(() => computer.ApplyAsync(new PairingResult(FakeSyncthing.Self, "Ada",
+            [new PairedFolder("notes", "Notes", "Notes"), new PairedFolder("docs", "Documents", "Work/Documents")]), CancellationToken.None));
+
+        Assert.Empty(_computer.Devices);
+        Assert.Empty(_computer.Folders);
+        Assert.False(Directory.Exists(Path.Combine(_paths.Files, "Notes")));
+        Assert.False(Path.Exists(Path.Combine(elsewhere, "Documents")));
+    }
+
+    [Fact]
+    public async Task A_folder_offered_later_waits_until_its_path_no_longer_contains_a_link()
+    {
+        var computer = new ComputerSync(_computer, _paths);
+        await computer.ApplyAsync(new PairingResult(FakeSyncthing.Self, "Ada", []), CancellationToken.None);
+        HostConnected();
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_temporary, "Elsewhere")).FullName;
+        var link = Path.Combine(_paths.Files, "Work");
+        Directory.CreateSymbolicLink(link, elsewhere);
+        _computer.Offers.Add(new SyncthingOffer("docs", "Documents", FakeSyncthing.Self));
+        var host = HostSays(new PairedFolder("docs", "Documents", "Work/Documents"));
+
+        await computer.KeepInStepAsync(FakeSyncthing.Self, host, CancellationToken.None);
+
+        Assert.Empty(_computer.Folders);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(elsewhere));
+        Directory.Delete(link);
+        await computer.KeepInStepAsync(FakeSyncthing.Self, host, CancellationToken.None);
+        Assert.Equal(Path.Combine(link, "Documents"), _computer.Folders["docs"].Path);
     }
 
     private void HostConnected(bool connected = true) =>

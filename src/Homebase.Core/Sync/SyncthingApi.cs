@@ -96,6 +96,7 @@ public sealed class SyncthingApi(HttpClient client, ISyncthingEndpoint endpoint)
             var files = 0;
             long bytes = 0;
             var waiting = 0;
+            var statusKnown = false;
             try
             {
                 using var status = await GetAsync($"/rest/db/status?folder={Uri.EscapeDataString(id)}", cancellationToken);
@@ -103,6 +104,7 @@ public sealed class SyncthingApi(HttpClient client, ISyncthingEndpoint endpoint)
                 error = status.RootElement.TryGetProperty("error", out var problem) ? problem.GetString() : null;
                 files = status.RootElement.TryGetProperty("localFiles", out var count) ? count.GetInt32() : 0;
                 bytes = status.RootElement.TryGetProperty("localBytes", out var size) ? size.GetInt64() : 0;
+                statusKnown = state is not null && count.ValueKind == JsonValueKind.Number && size.ValueKind == JsonValueKind.Number;
                 // Only asked about when there's something to tell: the usual answer is none.
                 if (status.RootElement.TryGetProperty("errors", out var failed) && failed.TryGetInt32(out var failures) && failures > 0)
                     waiting = await WaitingForRoomAsync(id, cancellationToken);
@@ -117,7 +119,7 @@ public sealed class SyncthingApi(HttpClient client, ISyncthingEndpoint endpoint)
                 folder.TryGetProperty("path", out var path) ? path.GetString() ?? "" : "",
                 devices, state, string.IsNullOrEmpty(error) ? null : error, files, bytes, versioned,
                 KeepFree(folder), waiting,
-                folder.TryGetProperty("paused", out var paused) && paused.ValueKind == JsonValueKind.True));
+                folder.TryGetProperty("paused", out var paused) && paused.ValueKind == JsonValueKind.True, statusKnown));
         }
         return folders;
     }

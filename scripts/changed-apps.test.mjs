@@ -26,7 +26,7 @@ const START = {
   [`${WEB}styles.css`]: ":root { --ink: black; }\n.page { color: var(--ink); }\n.mail-row { color: red; }\n@media (max-width: 600px) { .mail-row, .page { margin: 0; } }",
 };
 
-/** What the script says of these changes, as "mac", "ios", "mac ios" or "". `null` deletes a file. */
+/** What the script says of these changes, as "mac", "mac ios" and so on, or "". `null` deletes a file. */
 function reached(changes, { since = "HEAD^" } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "changed-apps-"));
   const git = (...args) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: folder, stdio: "pipe" });
@@ -43,7 +43,7 @@ function reached(changes, { since = "HEAD^" } = {}) {
     git("init", "-q");
     commit(START);
     commit(changes);
-    const said = execFileSync(process.execPath, [script, since, since], { cwd: folder, encoding: "utf8", stdio: "pipe" });
+    const said = execFileSync(process.execPath, [script, since, since, since], { cwd: folder, encoding: "utf8", stdio: "pipe" });
     return [...said.matchAll(/^(\w+)=true$/gm)].map(([, app]) => app).join(" ");
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -59,9 +59,16 @@ test("only the app a change is in is built", () => {
   assert.equal(reached({ "docs/notes.md": "More notes", [`${WEB}mail.test.tsx`]: "// none" }), "");
 });
 
-test("what both are made with builds both", () => {
-  assert.equal(reached({ ".github/workflows/ci.yml": "on: pull_request" }), "mac ios");
+test("what they are all made with builds them all", () => {
+  assert.equal(reached({ ".github/workflows/ci.yml": "on: pull_request" }), "mac ios linux");
   assert.equal(reached({ "src/homebase-web/package-lock.json": '{"a":1}' }), "mac ios");
+});
+
+test("the Linux command is built for what a computer syncs with, and not for the host's features", () => {
+  assert.equal(reached({ "src/Uncloud.Cli/Commands.cs": "new", "scripts/linux/install.sh": "new" }), "linux");
+  assert.equal(reached({ "src/Homebase.Core/Sync/SyncthingProcess.cs": "new" }), "mac linux");
+  assert.equal(reached({ "src/Uncloud.Desktop.Core/ComputerSync.cs": "new" }), "mac linux");
+  assert.equal(reached({ "src/Homebase.Core/Mail/MailEngine.cs": "new", "src/Homebase.Core/LibraryService.Bin.cs": "new" }), "mac");
 });
 
 test("a folder nobody has named yet counts towards the Mac app", () => {
@@ -88,11 +95,11 @@ test("the stylesheet reaches the iPhone app only by rules its note editor can us
   assert.equal(reached(css(".mail-row { color: red; }", ".mail-row { color: red; } .c8 { color: red; }")), "mac ios");
 });
 
-test("with nothing to compare with, both are built", () => {
-  assert.equal(reached({ "docs/notes.md": "More notes" }, { since: "" }), "mac ios");
+test("with nothing to compare with, all are built", () => {
+  assert.equal(reached({ "docs/notes.md": "More notes" }, { since: "" }), "mac ios linux");
 });
 
 test("here, every import the note editor follows is there", () => {
-  const said = execFileSync(process.execPath, [script, "HEAD", "HEAD"], { cwd: dirname(script), encoding: "utf8", stdio: "pipe" });
-  assert.equal(said, "mac=false\nios=false\n");
+  const said = execFileSync(process.execPath, [script, "HEAD", "HEAD", "HEAD"], { cwd: dirname(script), encoding: "utf8", stdio: "pipe" });
+  assert.equal(said, "mac=false\nios=false\nlinux=false\n");
 });
