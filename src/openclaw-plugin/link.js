@@ -88,9 +88,19 @@ export class Link {
    * can't lose it: the same code with the same key is taken again.
    */
   async connect(signal) {
-    let kept = null;
-    try { kept = JSON.parse(await readFile(this.file, "utf8")); } catch { /* Not connected before. */ }
-    if (kept?.url !== this.url || kept?.code !== this.code || !kept?.key) {
+    let kept;
+    try {
+      kept = JSON.parse(await readFile(this.file, "utf8"));
+      if (!kept || typeof kept.url !== "string" || typeof kept.code !== "string" ||
+          typeof kept.key !== "string" || kept.key.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(kept.key) ||
+          typeof kept.connected !== "boolean") {
+        throw new Error("Invalid saved link.");
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        throw new Error("Couldn't read the saved Uncloud link. Restore link.json or move it aside before reconnecting.");
+    }
+    if (kept?.url !== this.url || kept?.code !== this.code) {
       kept = { url: this.url, code: this.code, key: randomBytes(32).toString("base64url"), connected: false };
       await this.keep(kept);
     }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,6 +64,22 @@ test("connects once, with a key kept before it's sent and readable by nobody els
   assert.equal(asked.length, 2);
   await make("AAAA-BBBB").connect();
   assert.notEqual(asked[2].body.key, kept);
+});
+
+test("a malformed saved link stays untouched and is not replaced with a new key", async (t) => {
+  const { asked, file, make } = await uncloud(t, () => [200, { connected: true }]);
+  await make().connect();
+  const valid = await readFile(file, "utf8");
+  for (const malformed of [valid.slice(0, -1), JSON.stringify({ ...JSON.parse(valid), connected: "true" })]) {
+    await writeFile(file, malformed);
+    await assert.rejects(make().connect(), /Couldn't read the saved Uncloud link/);
+    assert.equal(await readFile(file, "utf8"), malformed);
+    assert.equal(asked.length, 1);
+  }
+  await writeFile(file, valid);
+  const restarted = make();
+  await restarted.connect();
+  assert.equal(restarted.key, JSON.parse(valid).key);
 });
 
 test("gives up only when Uncloud itself says no", async (t) => {
