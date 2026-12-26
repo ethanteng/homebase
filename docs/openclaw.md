@@ -84,7 +84,8 @@ openclaw config set tools.exec.ask always
 ```
 
 The card then shows the whole command with **Allow once** and **Don't allow**, and nothing is run until one is clicked. One
-that isn't answered in time isn't run.
+that isn't answered in time isn't run. If OpenClaw doesn't confirm a submitted decision, the card shows **Outcome unconfirmed**
+until it receives the result.
 
 **This doesn't cover a model that's a program with tools of its own.** With `claude-cli`, which is Claude Code, OpenClaw starts it
 with `--permission-mode bypassPermissions`, and it runs commands itself without OpenClaw's `exec` ever being used. Setting
@@ -139,7 +140,7 @@ A message is `{ number, id, kind, text, at, state, folder, doing }`:
 | --- | --- |
 | `mine` | `waiting`, `working`, `stopping`, `done`, `stopped`, `failed`, `interrupted`, `unsent` |
 | `reply` | `writing`, `done`, `cut` |
-| `ask` | `waiting`, `allowing`, `denying`, `allowed`, `denied`, `expired` |
+| `ask` | `waiting`, `allowing`, `denying`, `allowed`, `denied`, `expired`, `unconfirmed` |
 
 For OpenClaw, with its key as `Authorization: Bearer`. The first two need none:
 

@@ -172,6 +172,17 @@ describe("the conversation", () => {
     expect(side.getAllByRole("button", { name: "Cancel message" })).toHaveLength(1);
   });
 
+  it("distinguishes an unconfirmed outcome from an approval that the gateway confirmed", async () => {
+    const approval = said(1, "ask", "ls", { state: "allowing" });
+    messages = [approval];
+    show();
+    expect(await screen.findByRole("group", { name: "Confirming approval…" })).toBeInTheDocument();
+    await tell([{ ...approval, state: "unconfirmed" }]);
+    expect(screen.getByRole("group", { name: "Outcome unconfirmed" })).toBeInTheDocument();
+    await tell([{ ...approval, state: "allowed" }]);
+    expect(screen.getByRole("group", { name: "Allowed" })).toBeInTheDocument();
+  });
+
   it("asks before a command is run, with all of the command", async () => {
     messages = [said(1, "mine", "Restart it", { state: "working" }), said(2, "ask", "sudo systemctl restart boinc", { state: "waiting", folder: "/home/me", id: "a:1" })];
     show();

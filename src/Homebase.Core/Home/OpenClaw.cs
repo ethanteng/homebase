@@ -23,7 +23,7 @@ public sealed record OpenClawLink(string Name, bool Here, DateTimeOffset SeenAt)
 /// <param name="Kind">mine, reply or ask.</param>
 /// <param name="State">
 /// For one of theirs: waiting, working, stopping, done, stopped, failed, interrupted or unsent. For a reply: writing, done
-/// or cut. For a command: waiting, allowing, denying, allowed, denied or expired.
+/// or cut. For a command: waiting, allowing, denying, allowed, denied, expired or unconfirmed.
 /// </param>
 /// <param name="Doing">What it's doing, before it has said anything.</param>
 public sealed record OpenClawMessage(long Number, string Id, string Kind, string Text, DateTimeOffset At, string State, string? Folder, string? Doing = null);
@@ -492,15 +492,22 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
         For(caller.UserId).TellPerson(id);
     }
 
-    /// <summary>What came of a command it asked about: allowed, denied or expired, here or somewhere else.</summary>
+    /// <summary>Records the gateway's decision or that the outcome couldn't be confirmed.</summary>
     public void Settle(OpenClawCaller caller, string? id, string? how)
     {
-        if (how is not ("allowed" or "denied" or "expired")) throw new LibraryException("Say what came of it.", "invalid");
+        if (how is not ("allowed" or "denied" or "expired" or "unconfirmed")) throw new LibraryException("Say what came of it.", "invalid");
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         RequireLink(connection, transaction, caller);
+        // A timeout after we sent a decision doesn't tell us whether the gateway already applied it.
         var changed = Sql.Run(connection, transaction, """
-            UPDATE openclaw_messages SET state = $how WHERE user_id = $user AND id = $id AND kind = 'ask' AND state IN ('waiting', 'allowing', 'denying')
+            UPDATE openclaw_messages
+            SET state = CASE WHEN $how = 'expired' AND state IN ('allowing', 'denying') THEN 'unconfirmed' ELSE $how END
+            WHERE user_id = $user AND id = $id AND kind = 'ask' AND (
+                state IN ('allowing', 'denying')
+                OR state = 'waiting' AND $how <> 'unconfirmed'
+                OR state = 'unconfirmed' AND $how IN ('allowed', 'denied')
+            )
             """, ("$how", how), ("$user", caller.UserId), ("$id", id));
         transaction.Commit();
         if (changed > 0) For(caller.UserId).TellPerson(id!);
@@ -555,7 +562,7 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
         var changed = CutReplies(connection, transaction, userId, null);
         changed.AddRange(Sql.Rows(connection, transaction, """
             UPDATE openclaw_messages SET state = CASE
-                WHEN state = 'allowing' THEN 'allowed' WHEN state = 'denying' THEN 'denied'
+                WHEN state IN ('allowing', 'denying') THEN 'unconfirmed'
                 WHEN kind = 'ask' THEN 'expired' WHEN state = 'working' THEN 'interrupted' WHEN state = 'stopping' THEN 'stopped' ELSE 'unsent' END
             WHERE user_id = $user AND (state IN ('working', 'stopping', 'allowing', 'denying') OR state = 'waiting' AND (kind = 'ask' OR $waiting)) RETURNING id
             """, row => row.GetString(0), ("$user", userId), ("$waiting", waitingToo ? 1 : 0)));

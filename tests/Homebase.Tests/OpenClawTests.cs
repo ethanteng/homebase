@@ -147,14 +147,14 @@ public sealed class OpenClawTests : IDisposable
         Assert.Equal([Id('2')], next.Messages);
         Assert.Equal(["interrupted", "waiting", "cut", "expired"], claw.Changes(sam.Id, null).Messages.Select(each => each.State));
         Assert.Equal("Clearing", Only(claw, sam.Id, Id('3')).Text);
-        // One they had answered may have been run, so it isn't said not to have been.
+        // A decision that wasn't confirmed before restart may already have been applied.
         claw.Ask(it, Again, "ask-2", "ls", null, 1800);
         claw.Ask(it, Again, "ask-3", "rm x", null, 1800);
         claw.Decide(sam.Id, "ask-2", allow: true);
         claw.Decide(sam.Id, "ask-3", allow: false);
         claw.Next(it, Run, "");
         claw.Next(it, Again, "");
-        Assert.Equal(("allowed", "denied"), (Only(claw, sam.Id, "ask-2").State, Only(claw, sam.Id, "ask-3").State));
+        Assert.Equal(("unconfirmed", "unconfirmed"), (Only(claw, sam.Id, "ask-2").State, Only(claw, sam.Id, "ask-3").State));
         // The start before it is told to leave them alone.
         Assert.Equal("conflict", Refused(() => claw.Take(it, Run, Id('2'))));
         Assert.Equal("conflict", Refused(() => claw.Say(it, Run, Id('4'), Id('1'), "Done", null, true)));
@@ -218,6 +218,25 @@ public sealed class OpenClawTests : IDisposable
         Assert.Equal("expired", Only(claw, sam.Id, "ask-2").State);
         // Nobody could agree to what isn't all there.
         Assert.Equal("invalid", Refused(() => claw.Ask(it, Run, "ask-3", new string('x', OpenClaw.LongestMessage + 1), null, 60)));
+    }
+
+    [Theory]
+    [InlineData("unconfirmed")]
+    [InlineData("expired")]
+    public void A_missing_approval_acknowledgement_can_be_corrected_by_the_gateway(string report)
+    {
+        var (claw, sam, _, _) = Make();
+        var it = Connected(claw, sam.Id);
+        claw.Ask(it, Run, "ask-1", "ls", null, 600);
+        claw.Decide(sam.Id, "ask-1", allow: true);
+        claw.Settle(it, "ask-1", report);
+        Assert.Equal("unconfirmed", Only(claw, sam.Id, "ask-1").State);
+        Assert.Empty(claw.Next(it, Run, "")!.Decisions);
+
+        claw.Settle(it, "ask-1", "allowed");
+        claw.Settle(it, "ask-1", "unconfirmed");
+        claw.Settle(it, "ask-1", "expired");
+        Assert.Equal("allowed", Only(claw, sam.Id, "ask-1").State);
     }
 
     [Fact]

@@ -18,7 +18,7 @@ export interface ClawMessage {
   state:
     | "waiting" | "working" | "stopping" | "done" | "stopped" | "failed" | "interrupted" | "unsent"
     | "writing" | "cut"
-    | "allowing" | "denying" | "allowed" | "denied" | "expired";
+    | "allowing" | "denying" | "allowed" | "denied" | "expired" | "unconfirmed";
   /** Where a command would run. */
   folder: string | null;
   /** What it's doing before it has said anything: the tool it's using, as OpenClaw calls it. */

@@ -217,7 +217,11 @@ async function start(ctx) {
         if (decided.has(id)) return;
         decided.add(id);
         resolveApprovalOverGateway({ cfg: ctx.cfg, approvalId: id, decision: allow ? "allow-once" : "deny", senderId: PERSON, clientDisplayName: LABEL })
-          .catch((error) => { ctx.log?.warn?.(`uncloud: ${String(error)}`); return link.settle(id, "expired", signal).catch(() => {}); });
+          .catch((error) => {
+            ctx.log?.warn?.(`uncloud: ${String(error)}`);
+            // The gateway may have applied the decision before the response was lost.
+            return link.settle(id, "unconfirmed", signal).catch(() => {});
+          });
       },
     };
     while (!signal.aborted) {

@@ -223,6 +223,15 @@ function Message({ message, conversation, state }: { message: ClawMessage; conve
   return <Ask message={message} name={state.link?.name ?? "that computer"} onDecide={(allow) => conversation.decide(message.id, allow)} />;
 }
 
+const approvalStatus: Partial<Record<ClawMessage["state"], string>> = {
+  allowing: "Confirming approval…",
+  denying: "Confirming denial…",
+  allowed: "Allowed",
+  denied: "Not allowed",
+  expired: "Not run",
+  unconfirmed: "Outcome unconfirmed",
+};
+
 /** A command it won't run until they say, all of it, as it would be run. */
 function Ask({ message, name, onDecide }: { message: ClawMessage; name: string; onDecide: (allow: boolean) => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
@@ -232,7 +241,7 @@ function Ask({ message, name, onDecide }: { message: ClawMessage; name: string; 
     setBusy(false);
   };
   const asks = waits(message);
-  const title = asks ? `Run this on ${name}?` : message.state === "allowing" || message.state === "allowed" ? "Allowed" : message.state === "expired" ? "Not run" : "Not allowed";
+  const title = asks ? `Run this on ${name}?` : approvalStatus[message.state] ?? "Outcome unconfirmed";
   return (
     <div className={`claw-ask${asks ? "" : " answered"}`} role="group" aria-label={title}>
       <strong>{title}</strong>
