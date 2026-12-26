@@ -503,12 +503,18 @@ export default function SyncPanel({
                   </div>
                   <div className="other-way">
                     <h3>Linux</h3>
-                    <p className="field-help">Run these on that computer:</p>
+                    <p className="field-help">Install Uncloud on that computer:</p>
                     <Command text={LINUX_INSTALL} label="Copy the install command" />
-                    <Command
-                      text={`uncloud connect ${reach?.address ?? window.location.origin}`}
-                      label="Copy the connect command"
-                    />
+                    {!reach?.address && onHost() ? (
+                      <p className="field-help warning-text">
+                        Turn on Access from anywhere to get the connect command.
+                      </p>
+                    ) : (
+                      <Command
+                        text={`uncloud connect ${reach?.address ?? window.location.origin}`}
+                        label="Copy the connect command"
+                      />
+                    )}
                   </div>
                   <div className="other-way">
                     <h3>Windows, with Syncthing</h3>

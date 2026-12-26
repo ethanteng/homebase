@@ -361,4 +361,13 @@ describe("adding a Linux computer", () => {
     expect(await screen.findByText("uncloud connect https://home.example.ts.net")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy the connect command" })).toBeTruthy();
   });
+  it("leaves out the connect command when the host only has a loopback address", async () => {
+    reachAddress = null;
+    await openComputers();
+    fireEvent.click(screen.getByText("Other ways to connect"));
+
+    expect(screen.getByRole("button", { name: "Copy the install command" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy the connect command" })).toBeNull();
+    expect(await screen.findByText("Turn on Access from anywhere to get the connect command.")).toBeTruthy();
+  });
 });
