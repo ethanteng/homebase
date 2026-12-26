@@ -1,3 +1,4 @@
+using System.Text;
 using Homebase.Core;
 using Homebase.Core.Sync;
 using Microsoft.Extensions.Logging;
@@ -75,20 +76,19 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         _autoAcceptOff = false;
         _notShared.Clear();
 
+        PathPolicy.RejectLink(paths.Files);
+        var offered = pairing.Folders.Select(folder => (Folder: folder, Path: FolderPath(folder))).ToArray();
         Directory.CreateDirectory(paths.Files);
         if ((await syncthing.DevicesAsync(cancellationToken)).All(device => device.DeviceId != pairing.HostDeviceId))
             await syncthing.AddDeviceAsync(pairing.HostDeviceId, "Uncloud", cancellationToken);
         await StopAcceptingByItselfAsync(pairing.HostDeviceId, cancellationToken);
 
-        var existing = (await syncthing.FoldersAsync(cancellationToken)).Select(folder => folder.Id).ToHashSet();
-        foreach (var folder in pairing.Folders)
+        var kept = (await syncthing.FoldersAsync(cancellationToken)).ToList();
+        foreach (var (folder, path) in offered)
         {
             _places[folder.Id] = folder;
-            if (existing.Contains(folder.Id)) continue;
-            var path = FolderPath(folder);
-            Directory.CreateDirectory(path);
-            SyncService.GuardMetadata(path);
-            await syncthing.AddFolderAsync(folder.Id, folder.Label, path, [pairing.HostDeviceId], null, cancellationToken);
+            if (kept.Any(existing => existing.Id == folder.Id || Overlap(existing.Path, path))) continue;
+            kept.Add(await AddAsync(folder, path, pairing.HostDeviceId, cancellationToken));
         }
     }
 
@@ -229,6 +229,12 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     private async Task<SyncthingFolder?> AcceptAsync(PairedFolder place, string hostDeviceId, List<SyncthingFolder> kept, CancellationToken cancellationToken)
     {
         if (TargetFor(place, kept, except: null) is not { } path) return null;
+        return await AddAsync(place, path, hostDeviceId, cancellationToken);
+    }
+
+    private async Task<SyncthingFolder> AddAsync(PairedFolder place, string path, string hostDeviceId, CancellationToken cancellationToken)
+    {
+        RejectLinks(path);
         Directory.CreateDirectory(path);
         SyncService.GuardMetadata(path);
         await syncthing.AddFolderAsync(place.Id, place.Label, path, [hostDeviceId], null, cancellationToken);
@@ -243,9 +249,18 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     /// </summary>
     private async Task<SyncthingFolder?> MoveAsync(SyncthingFolder folder, PairedFolder place, List<SyncthingFolder> kept, CancellationToken cancellationToken)
     {
-        if (TargetFor(place, kept, except: folder.Id) is not { } target || SamePlace(target, folder.Path)
-            || !Vacant(target) || !Directory.Exists(folder.Path))
+        if (TargetFor(place, kept, except: folder.Id) is not { } target || SamePlace(target, folder.Path))
             return null;
+        try
+        {
+            RejectLinks(folder.Path);
+            if (!Directory.Exists(folder.Path) || !Vacant(target)) return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+        {
+            logger?.LogWarning(error, "Couldn’t inspect {Folder} before moving it", folder.Id);
+            return null;
+        }
 
         await syncthing.PauseFolderAsync(folder.Id, true, cancellationToken);
         // Once stopped, it is put back or moved, whatever the app is asked meanwhile.
@@ -253,6 +268,8 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         var moved = false;
         try
         {
+            RejectLinks(folder.Path);
+            RejectLinks(target);
             Clear(target);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             Directory.Move(folder.Path, target);
@@ -313,7 +330,7 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     {
         string target;
         try { target = FolderPath(place); }
-        catch (InvalidDataException error)
+        catch (Exception error) when (error is InvalidDataException or LibraryException)
         {
             logger?.LogWarning("{Reason}", error.Message);
             return null;
@@ -329,9 +346,29 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     public string FolderPath(PairedFolder folder)
     {
         var parts = folder.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Any(part => part is "." or ".." || part.Contains('\\') || part.Contains('\0')))
+        if (parts.Any(part => part is "." or ".." || part.Contains('\\') || part.Contains('\0')
+            || Encoding.UTF8.GetByteCount(part) > 255))
             throw new InvalidDataException($"Uncloud offered a folder this computer won’t keep: “{folder.Path}”.");
-        return parts.Length == 0 ? paths.Files : Path.Combine([paths.Files, .. parts]);
+        var path = Path.Combine([paths.Files, .. parts]);
+        RejectLinks(path);
+        PathPolicy.RejectLink(Path.Combine(path, SyncService.IgnoreFile));
+        return path;
+    }
+
+    private void RejectLinks(string path)
+    {
+        // The system chooses the home directory. Nothing at or below its Uncloud entry may redirect writes.
+        var root = Trim(paths.Files);
+        path = Trim(path);
+        if (path != root && !path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new LibraryException("A sync folder must be inside this computer’s Uncloud folder.");
+        PathPolicy.RejectLink(root);
+        var entry = root;
+        foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            entry = Path.Combine(entry, part);
+            PathPolicy.RejectLink(entry);
+        }
     }
 
     /// <summary>
@@ -344,21 +381,33 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         {
             if (_names is { } known) return known;
             if (!Directory.Exists(paths.Files)) return StringComparison.Ordinal;
-            return (_names = PathPolicy.NamesAt(paths.Files)).Value;
+            PathPolicy.RejectLink(paths.Files);
+            // The sync root may be a mount point, so its parent's lookup rules can differ from its own.
+            var name = $".uncloud-case-{Guid.NewGuid():N}";
+            using var probe = new FileStream(Path.Combine(paths.Files, name), FileMode.CreateNew, FileAccess.Write,
+                FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.DeleteOnClose);
+            return (_names = File.Exists(Path.Combine(paths.Files, name.ToUpperInvariant()))
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal).Value;
         }
     }
 
     private static string Trim(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private bool SamePlace(string first, string second) =>
-        Trim(first).Equals(Trim(second), Names);
+    private bool SamePlace(string first, string second)
+    {
+        string a = Trim(first), b = Trim(second);
+        return a == b || a.Equals(b, StringComparison.OrdinalIgnoreCase) && Names == StringComparison.OrdinalIgnoreCase;
+    }
 
     private bool Overlap(string first, string second)
     {
         string a = Trim(first), b = Trim(second);
-        return a.Equals(b, Names)
-            || b.StartsWith(a + Path.DirectorySeparatorChar, Names)
-            || a.StartsWith(b + Path.DirectorySeparatorChar, Names);
+        return Overlaps(StringComparison.Ordinal)
+            || Overlaps(StringComparison.OrdinalIgnoreCase) && Names == StringComparison.OrdinalIgnoreCase;
+
+        bool Overlaps(StringComparison comparison) => a.Equals(b, comparison)
+            || b.StartsWith(a + Path.DirectorySeparatorChar, comparison)
+            || a.StartsWith(b + Path.DirectorySeparatorChar, comparison);
     }
 
     public async Task<ComputerStatus> StatusAsync(string hostDeviceId, CancellationToken cancellationToken)

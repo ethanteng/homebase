@@ -119,11 +119,11 @@ internal sealed class Commands(
             return Misused;
         }
 
-        if (DesktopSettings.Load(paths) is { IsPaired: true } paired)
-            throw new InvalidOperationException(
-                $"This computer already syncs with {paired.AccountName ?? "an Uncloud"} at {paired.Address}. To change that, run uncloud disconnect first.");
+        RefuseIfPaired();
         using (Hold())
         {
+            RefuseIfPaired();
+            PathPolicy.RejectLink(paths.Files);
             RefuseAnothersFolder();
             if (Directory.Exists(paths.Files) && Directory.EnumerateFileSystemEntries(paths.Files).Any())
                 output.WriteLine($"{paths.Files} already has files in it. They’ll be added to your Uncloud.\n");
@@ -135,6 +135,13 @@ internal sealed class Commands(
             output.WriteLine($"Connected to {result.AccountName}’s files, which will be in {paths.Files}.");
         }
         return await StartServiceAsync();
+
+        void RefuseIfPaired()
+        {
+            if (DesktopSettings.Load(paths) is { IsPaired: true } paired)
+                throw new InvalidOperationException(
+                    $"This computer already syncs with {paired.AccountName ?? "an Uncloud"} at {paired.Address}. To change that, run uncloud disconnect first.");
+        }
     }
 
     private int Misuse()

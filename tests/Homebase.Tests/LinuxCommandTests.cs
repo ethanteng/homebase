@@ -69,6 +69,20 @@ public sealed class LinuxCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Connect_rejects_a_link_at_the_sync_root()
+    {
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_temporary, "Elsewhere")).FullName;
+        Directory.CreateDirectory(Path.GetDirectoryName(_paths.Files)!);
+        Directory.CreateSymbolicLink(_paths.Files, elsewhere);
+
+        Assert.Equal(Commands.Failed, await RunAsync("connect", "https://home.example"));
+
+        Assert.Contains("symbolic links", _complained.ToString());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(elsewhere));
+        Assert.False(DesktopSettings.Load(_paths).IsPaired);
+    }
+
+    [Fact]
     public async Task One_thing_at_a_time_works_on_this_computers_Uncloud()
     {
         Directory.CreateDirectory(_paths.AppData);
