@@ -351,6 +351,31 @@ public sealed class OpenClawTests : IDisposable
     }
 
     [Fact]
+    public void A_reset_keeps_actionable_messages_older_than_the_latest_history_page()
+    {
+        var (claw, sam, _, _) = Make();
+        var it = Connected(claw, sam.Id);
+        var working = Id('1');
+        var waiting = Id('2');
+        var canceled = Id('3');
+        claw.Send(sam.Id, working, "Working");
+        claw.Take(it, Run, working);
+        claw.Send(sam.Id, waiting, "Waiting");
+        claw.Ask(it, Run, "ask-1", "ls", null, 600);
+        claw.Send(sam.Id, canceled, "Canceled");
+        claw.Stop(sam.Id, canceled);
+        for (var i = 10; i < 10 + OpenClaw.PageSize; i++)
+            claw.Say(it, Run, i.ToString("x32"), null, "A reminder", null, true);
+
+        var reset = claw.Changes(sam.Id, "old.cursor");
+        Assert.True(reset.Reset);
+        Assert.Equal(OpenClaw.PageSize, reset.Messages.Count);
+        Assert.Equal([working, waiting, "ask-1"], reset.Pending!.Select(message => message.Id));
+        Assert.Equal([working, waiting, "ask-1", canceled], claw.Before(sam.Id, reset.Messages[0].Number).Select(message => message.Id));
+        Assert.Null(claw.Changes(sam.Id, reset.Cursor).Pending);
+    }
+
+    [Fact]
     public void Only_so_much_is_kept_and_the_rest_is_read_a_page_at_a_time()
     {
         var (claw, sam, _, database) = Make();

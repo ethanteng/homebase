@@ -30,7 +30,9 @@ public sealed record OpenClawMessage(long Number, string Id, string Kind, string
 
 /// <param name="Cursor">To ask with the next time, for what's changed since.</param>
 /// <param name="Reset">Whether this is the end of the conversation from the start, rather than what's changed.</param>
-public sealed record OpenClawChanges(string Cursor, bool Reset, OpenClawLink? Link, IReadOnlyList<OpenClawMessage> Messages);
+/// <param name="Pending">Messages and approvals outside the latest history page that someone can still act on.</param>
+public sealed record OpenClawChanges(string Cursor, bool Reset, OpenClawLink? Link, IReadOnlyList<OpenClawMessage> Messages,
+    IReadOnlyList<OpenClawMessage>? Pending = null);
 
 /// <summary>Everything OpenClaw has to do: what to answer, what to stop, and what it may and may not run.</summary>
 public sealed record OpenClawNext(string Seen, IReadOnlyList<string> Messages, IReadOnlyList<string> Stops, IReadOnlyList<OpenClawDecision> Decisions);
@@ -184,7 +186,16 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
         var messages = changed is null
             ? Read(connection, userId, "ORDER BY number DESC LIMIT $most", ("$most", PageSize))
             : changed.SelectMany(id => Read(connection, userId, "AND id = $id", ("$id", id))).ToList();
-        return new OpenClawChanges($"{_start}.{version}.{here}", changed is null, link, [.. messages.OrderBy(message => message.Number)]);
+        var pending = changed is null && messages.Count == PageSize
+            ? Read(connection, userId, """
+                AND number < $before AND (
+                    kind = 'mine' AND state IN ('waiting', 'working', 'stopping')
+                    OR kind = 'ask' AND state = 'waiting'
+                ) ORDER BY number
+                """, ("$before", messages[^1].Number))
+            : null;
+        return new OpenClawChanges($"{_start}.{version}.{here}", changed is null, link,
+            [.. messages.OrderBy(message => message.Number)], pending);
     }
 
     public IReadOnlyList<OpenClawMessage> Before(string userId, long number)

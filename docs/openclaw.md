@@ -126,7 +126,7 @@ For the person, signed in, as with the rest of `/api`:
 
 | | |
 | --- | --- |
-| `GET /api/home/openclaw?since=&wait=` | `{ cursor, reset, link, messages }`. Without `since`, or after the host restarted, `reset` is true and the messages are the last 40. Otherwise they're what's changed, and with `wait` (30 seconds at most) it isn't answered until something has. `link` is `{ name, here, seenAt }`, or `null`. |
+| `GET /api/home/openclaw?since=&wait=` | `{ cursor, reset, link, messages, pending }`. With a reset, `messages` contains the latest 40 and `pending` can include older messages that can be stopped and older approvals awaiting a decision. Otherwise `messages` contains changes since the cursor and `wait` can hold the request for up to 30 seconds. `link` is `{ name, here, seenAt }` or `null`. |
 | `GET /api/home/openclaw/before?number=` | The 40 messages before that one. |
 | `POST /api/home/openclaw` | `{ id, text }`. The page makes up `id`, 32 hexadecimal digits, and sends the same one if it has to ask again. |
 | `POST /api/home/openclaw/{id}/stop` | Stops the answer to that message, or takes it back if it's still waiting. |

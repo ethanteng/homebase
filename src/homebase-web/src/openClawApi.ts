@@ -30,6 +30,7 @@ interface Changes {
   reset: boolean;
   link: ClawLink | null;
   messages: ClawMessage[];
+  pending?: ClawMessage[] | null;
 }
 
 const PAGE = 40;
@@ -70,6 +71,8 @@ export class ClawConversation {
   private listeners = new Set<() => void>();
   private asking: AbortController | null = null;
   private cursor: string | null = null;
+  /** The oldest row from a history page. Older actionable messages can be visible before it. */
+  private historyStart: ClawMessage | undefined;
   /** Kept the same while the same words are tried again, so they're only said once. */
   private attempt: { text: string; id: string } | null = null;
   onSignedOut = () => {};
@@ -121,8 +124,11 @@ export class ClawConversation {
     }
   }
 
-  private take({ link, reset, messages }: Changes) {
-    if (reset) return this.set({ link, read: true, failed: false, messages, more: messages.length >= PAGE });
+  private take({ link, reset, messages, pending }: Changes) {
+    if (reset) {
+      this.historyStart = messages[0];
+      return this.set({ link, read: true, failed: false, messages: [...(pending ?? []), ...messages], more: messages.length >= PAGE });
+    }
     const changed = new Map(messages.map((each) => [each.id, each]));
     const kept = this.state.messages.map((each) => {
       const next = changed.get(each.id);
@@ -175,12 +181,15 @@ export class ClawConversation {
     this.set({ link: null });
   });
   earlier = () => this.attempted(async () => {
-    const first = this.state.messages[0];
+    const first = this.historyStart;
     if (!first) return;
     const { messages } = await ownApi<{ messages: ClawMessage[] }>(`/home/openclaw/before?number=${first.number}`);
-    // Started afresh meanwhile, these aren't what's before what's shown any more.
-    if (this.state.messages[0]?.id !== first.id) return;
-    this.set({ messages: [...messages, ...this.state.messages], more: messages.length >= PAGE });
+    // Ignore responses that arrive after a reset or after another request advanced the history.
+    if (this.historyStart !== first) return;
+    this.historyStart = messages[0] ?? first;
+    const visible = new Set(this.state.messages.map((message) => message.id));
+    const added = messages.filter((message) => !visible.has(message.id));
+    this.set({ messages: [...added, ...this.state.messages].sort((one, other) => one.number - other.number), more: messages.length >= PAGE });
   });
 }
 

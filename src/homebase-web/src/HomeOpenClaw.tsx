@@ -172,6 +172,7 @@ function Conversation({ conversation, state, days = false }: { conversation: Cla
 
   const now = answering(state);
   const writing = messages.filter((each) => each.state === "writing").at(-1);
+  const actionable = (each: ClawMessage) => waits(each) || (!link?.here && queued(each));
   let day = "";
   return (
     <div
@@ -185,8 +186,7 @@ function Conversation({ conversation, state, days = false }: { conversation: Cla
       <p className="sr-only" role="status">{said}</p>
       <div className="claw-space" />
       {days && more && <button type="button" className="claw-earlier" onClick={() => void conversation.earlier()}>Earlier messages</button>}
-      {/* What's waiting to be answered stays at the end, whatever's been said since. */}
-      {[...messages.filter((each) => !waits(each)), ...messages.filter(waits)].map((each) => {
+      {[...messages.filter((each) => !actionable(each)), ...messages.filter(actionable)].map((each) => {
         const its = dayAt(each.at);
         const starts = days && its !== day;
         day = its;

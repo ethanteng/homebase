@@ -11,6 +11,7 @@ import type { ClawLink, ClawMessage } from "./openClawApi";
 let link: ClawLink | null;
 let messages: ClawMessage[];
 let earlier: ClawMessage[];
+let pending: ClawMessage[];
 let sent: { method: string; path: string; body: unknown }[];
 let refuse: ((method: string, path: string) => Response | null) | null;
 /** Answers whoever's waiting for news. */
@@ -39,10 +40,10 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   }
   if (method === "DELETE") link = null;
   if (method !== "GET") return json({});
-  if (!path.includes("since=")) return json({ cursor: "b.1", reset: true, link, messages });
+  if (!path.includes("since=")) return json({ cursor: "b.1", reset: true, link, messages, pending });
   return new Promise((resolve, reject) => {
     init?.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
-    news.push((changed, reset = false) => resolve(json({ cursor: "b.2", reset, link, messages: changed })));
+    news.push((changed, reset = false) => resolve(json({ cursor: "b.2", reset, link, messages: changed, pending: reset ? pending : undefined })));
   });
 }
 
@@ -65,6 +66,7 @@ beforeEach(() => {
   link = { name: "workshop", here: true, seenAt: "2026-12-25T17:59:00Z" };
   messages = [];
   earlier = [];
+  pending = [];
   sent = [];
   refuse = null;
   news = [];
@@ -249,6 +251,30 @@ describe("the shorter card", () => {
 });
 
 describe("at the side", () => {
+  it("keeps older approvals and Stop on reset and pages from the oldest regular history row", async () => {
+    const working = said(1, "mine", "A long request", { state: "working" });
+    const question = said(3, "ask", "ls", { state: "waiting" });
+    const page = Array.from({ length: 40 }, (_, each) => said(each + 11, "reply", `Said ${each + 11}`));
+    earlier = [working, said(2, "reply", "Between requests"), question];
+    show("medium");
+    await waitFor(field);
+
+    pending = [working, question];
+    await tell(page, true);
+    fireEvent.click(screen.getByRole("button", { name: "Look at it" }));
+    const side = within(screen.getByRole("dialog", { name: "OpenClaw" }));
+    expect(side.getByRole("button", { name: "Allow once" })).toBeInTheDocument();
+
+    await tell([{ ...question, state: "denied" }]);
+    fireEvent.click(side.getByRole("button", { name: "Earlier messages" }));
+    expect(await side.findByText("Between requests")).toBeInTheDocument();
+    expect(sent.at(-1)?.path).toBe("/before?number=11");
+    expect(side.getAllByText("A long request")).toHaveLength(1);
+    expect(side.getByRole("group", { name: "Not allowed" })).toBeInTheDocument();
+    fireEvent.click(side.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "POST", path: "/m1/stop" }));
+  });
+
   it("has the days, and what was said before", async () => {
     messages = Array.from({ length: 40 }, (_, each) => said(each + 11, "mine", `Said ${each + 11}`, { at: each < 20 ? "2026-12-24T18:00:00Z" : "2026-12-25T17:00:00Z" }));
     earlier = [said(10, "mine", "Long ago", { at: "2026-12-01T18:00:00Z" })];
