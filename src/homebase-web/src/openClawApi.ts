@@ -35,7 +35,13 @@ interface Changes {
 const PAGE = 40;
 const WAIT = 25;
 
-export const newClawCode = () => ownApi<{ code: string; expires: string; address: string }>("/home/openclaw/code", { method: "POST" });
+export async function newClawCode() {
+  const code = await ownApi<{ code: string; expires: string; address: string }>("/home/openclaw/code", { method: "POST" });
+  const address = new URL(code.address);
+  if (address.protocol !== "https:" || address.username || address.password)
+    throw new Error("Open your Uncloud over HTTPS to connect OpenClaw.");
+  return { ...code, address: address.origin };
+}
 
 export interface ClawState {
   /** Null until it's been read. */

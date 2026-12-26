@@ -23,15 +23,25 @@ async function uncloud(t, answer) {
   const folder = await mkdtemp(join(tmpdir(), "uncloud-link-"));
   t.after(async () => { server.closeAllConnections(); server.close(); await rm(folder, { recursive: true, force: true }); });
   const file = join(folder, "uncloud", "link.json");
-  const make = (code = "K7PM-4XQD") => new Link({ url: `http://127.0.0.1:${server.address().port}/`, code, file });
+  // Exercise real request/response handling without changing certificate trust in the test process.
+  const fetch = globalThis.fetch;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  t.mock.method(globalThis, "fetch", (input, options) => {
+    const url = new URL(input);
+    assert.equal(url.origin, "https://home.example");
+    return fetch(origin + url.pathname + url.search, options);
+  });
+  const make = (code = "K7PM-4XQD") => new Link({ url: "https://home.example/", code, file });
   return { asked, file, make };
 }
 
 test("only takes an address the key is safe to be sent to", () => {
   assert.equal(addressOf(" https://home.example.ts.net/ "), "https://home.example.ts.net");
-  assert.equal(addressOf("http://192.168.1.20:5210"), "http://192.168.1.20:5210");
-  assert.equal(addressOf("http://mini.local:5210"), "http://mini.local:5210");
-  for (const wrong of ["http://home.example.com", "http://8.8.8.8", "ftp://mini.local", "https://me:pass@home.example.com", "home.example.com", "", null])
+  assert.equal(addressOf("https://mini.local:5210"), "https://mini.local:5210");
+  for (const wrong of [
+    "http://home.example.com", "http://192.168.1.20:5210", "http://mini.local:5210", "http://127.0.0.1:5210",
+    "http://[::1]:5210", "ftp://mini.local", "https://me:pass@home.example.com", "home.example.com", "", null,
+  ])
     assert.throws(() => addressOf(wrong));
 });
 

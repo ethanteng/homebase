@@ -26,17 +26,11 @@ export class Refused extends Error {
   }
 }
 
-/**
- * An address to connect to, without a slash at its end. What's said and the key go there, so it has to be https, except
- * for an address on this computer or the home network, where Uncloud itself is often only http.
- */
+/** Only a TLS-protected address receives pairing codes, link keys, and conversation data. */
 export function addressOf(typed) {
   let url;
   try { url = new URL(String(typed ?? "").trim()); } catch { throw new Error("That isn't an address. It starts with https://."); }
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  const near = host === "localhost" || host === "::1" || host.endsWith(".local") || !/[.:]/.test(host)
-    || /^(127|10)\.\d+\.\d+\.\d+$/.test(host) || /^192\.168\.\d+\.\d+$/.test(host) || /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && near)) throw new Error("Uncloud's address has to start with https://.");
+  if (url.protocol !== "https:") throw new Error("Uncloud's address has to start with https://.");
   if (url.username || url.password) throw new Error("Uncloud's address can't have a name or password in it.");
   return url.origin;
 }

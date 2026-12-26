@@ -21,13 +21,14 @@ The host keeps the conversation and passes it on ([`OpenClaw.cs`](../src/Homebas
 
 ## Connecting
 
-Add the **OpenClaw** widget to Home, click **Connect**, and run what it shows on the computer OpenClaw is on:
+Open Uncloud over HTTPS, add the **OpenClaw** widget to Home, and click **Connect**. A LAN-only setup needs a trusted
+HTTPS proxy. Run the displayed commands on the computer OpenClaw is on:
 
 ```bash
-curl -fsSLO https://<your Uncloud>/openclaw/uncloud.tgz
-openclaw plugins install --force ./uncloud.tgz
+curl -fsS --proto '=https' -o uncloud.tgz 'https://home.example/openclaw/uncloud.tgz' &&
+openclaw plugins install --force ./uncloud.tgz &&
 openclaw channels add --channel uncloud \
-  --url https://<your Uncloud> --code K7PM-4XQD
+  --url 'https://home.example' --code 'K7PM-4XQD'
 ```
 
 - The card changes to the conversation once it's connected. OpenClaw restarts its gateway by itself for a new plug-in, once
@@ -37,8 +38,7 @@ openclaw channels add --channel uncloud \
   a file and sends something, and this one does: it reads its own key and calls Uncloud with it. The code is short,
   isn't minified, and is there to read in `~/.openclaw/extensions/uncloud`.
 - Each person connects one OpenClaw. Connecting another takes the first one's place.
-- The address is the one the host is reached at from anywhere, or else the one the browser is using, which only works on the
-  same network.
+- The setup uses the host's reachable HTTPS address when available. Otherwise it uses the browser's HTTPS address.
 
 It was made for OpenClaw 2026.4.10. The plug-in comes from the host itself, so the two always match. After an update of
 Uncloud that changes the plug-in, run the first two commands again: that is what `--force` is for.
@@ -103,8 +103,7 @@ OpenClaw only shows questions through a channel once its own device may handle a
   can read. The host keeps only a hash of it.
 - It opens `/openclaw` and nothing else: no files, no mail, nothing of anybody else's.
 - Whoever has it could read messages that are sent to OpenClaw from then on, and answer as OpenClaw. They couldn't read what was said before.
-- The plug-in only sends its key to the address it was connected with, follows no redirects, and refuses an address that isn't
-  `https`, other than this computer or one on the home network.
+- The plug-in sends its key only to the HTTPS origin it was connected with and follows no redirects.
 - Ten wrong codes in a minute from one address have to wait. A key can ask 600 times a minute.
 - An account that's switched off is cut off at once, a request that's already waiting included.
 

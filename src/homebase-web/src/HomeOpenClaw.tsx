@@ -356,10 +356,11 @@ function Connect({ onClose, onSignedOut }: { onClose: () => void; onSignedOut: (
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   const commands = made && [
-    `curl -fsSLO ${made.address}/openclaw/uncloud.tgz`,
-    "openclaw plugins install --force ./uncloud.tgz",
-    `openclaw channels add --channel uncloud \\\n  --url ${made.address} --code ${made.code}`,
+    `curl -fsS --proto '=https' -o uncloud.tgz ${shellQuote(made.address + "/openclaw/uncloud.tgz")} &&`,
+    "openclaw plugins install --force ./uncloud.tgz &&",
+    `openclaw channels add --channel uncloud \\\n  --url ${shellQuote(made.address)} --code ${shellQuote(made.code)}`,
   ].join("\n");
   const copy = async () => {
     try {

@@ -353,41 +353,50 @@ public sealed class OpenClawTests : IDisposable
             Assert.Equal(status, response.StatusCode);
             return await response.Content.ReadFromJsonAsync<JsonElement>();
         }
-        Assert.Equal("application/gzip", (await claw.GetAsync("/openclaw/uncloud.tgz")).Content.Headers.ContentType!.MediaType);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sam.PostAsync("/api/home/openclaw/code", null)).StatusCode);
+        Assert.True((await Said(await claw.GetAsync("/openclaw/uncloud.tgz"), HttpStatusCode.Forbidden)).GetProperty("uncloud").GetBoolean());
+        Assert.True((await Said(await claw.PostAsJsonAsync("/openclaw/connect", new { code = "NOPE-NOPE", key = Key }), HttpStatusCode.Forbidden)).GetProperty("uncloud").GetBoolean());
+        using var secureClaw = host.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+        Assert.Equal("application/gzip", (await secureClaw.GetAsync("/openclaw/uncloud.tgz")).Content.Headers.ContentType!.MediaType);
         foreach (var path in new[] { "/openclaw/next", "/openclaw/anything" })
-            Assert.True((await Said(await claw.GetAsync(path), HttpStatusCode.Unauthorized)).GetProperty("uncloud").GetBoolean());
+            Assert.True((await Said(await secureClaw.GetAsync(path), HttpStatusCode.Unauthorized)).GetProperty("uncloud").GetBoolean());
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Anonymous().GetAsync("/api/home/openclaw")).StatusCode);
-        var code = await Said(await sam.PostAsync("/api/home/openclaw/code", null));
-        Assert.Equal("http://localhost", code.GetProperty("address").GetString());
-        Assert.True((await Said(await claw.PostAsJsonAsync("/openclaw/connect", new { code = "NOPE-NOPE", key = Key }), HttpStatusCode.NotFound)).GetProperty("uncloud").GetBoolean());
-        await Said(await claw.PostAsJsonAsync("/openclaw/connect", new { code = code.GetProperty("code").GetString(), key = Key, name = "workshop" }));
+        var code = await Said(await sam.PostAsync("https://localhost/api/home/openclaw/code", null));
+        Assert.Equal("https://localhost", code.GetProperty("address").GetString());
+        Assert.True((await Said(await secureClaw.PostAsJsonAsync("/openclaw/connect", new { code = "NOPE-NOPE", key = Key }), HttpStatusCode.NotFound)).GetProperty("uncloud").GetBoolean());
+        await Said(await secureClaw.PostAsJsonAsync("/openclaw/connect", new { code = code.GetProperty("code").GetString(), key = Key, name = "workshop" }));
 
+        secureClaw.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Key);
         claw.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Key);
-        var first = await Said(await claw.GetAsync($"/openclaw/next?run={Run}&seen=&wait=0"));
+        await Said(await claw.GetAsync($"/openclaw/next?run={Run}"), HttpStatusCode.Forbidden);
+        var first = await Said(await secureClaw.GetAsync($"/openclaw/next?run={Run}&seen=&wait=0"));
         // Its key is nobody's session, and nobody's session is its key.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await claw.GetAsync("/api/home/openclaw")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await claw.GetAsync("/api/library")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await sam.GetAsync($"/openclaw/next?run={Run}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await secureClaw.GetAsync("/api/home/openclaw")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await secureClaw.GetAsync("/api/library")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await sam.GetAsync($"https://localhost/openclaw/next?run={Run}")).StatusCode);
 
         // It hears of a message as it's sent, and their browser of the answer.
-        var waiting = claw.GetAsync($"/openclaw/next?run={Run}&seen={first.GetProperty("seen").GetString()}&wait=25");
+        var waiting = secureClaw.GetAsync($"/openclaw/next?run={Run}&seen={first.GetProperty("seen").GetString()}&wait=25");
         await Said(await sam.PostAsJsonAsync("/api/home/openclaw", new { id = Id('1'), text = "Is the disk full?" }));
         Assert.Equal(Id('1'), (await Said(await waiting.WaitAsync(TimeSpan.FromSeconds(4)))).GetProperty("messages")[0].GetString());
-        var message = (await Said(await claw.PostAsJsonAsync("/openclaw/take", new { run = Run, id = Id('1') }))).GetProperty("message");
+        var message = (await Said(await secureClaw.PostAsJsonAsync("/openclaw/take", new { run = Run, id = Id('1') }))).GetProperty("message");
         Assert.Equal("sam", message.GetProperty("from").GetString());
-        await Said(await claw.PostAsJsonAsync("/openclaw/take", new { run = Again, id = Id('1') }), HttpStatusCode.Conflict);
+        await Said(await secureClaw.PostAsJsonAsync("/openclaw/take", new { run = Again, id = Id('1') }), HttpStatusCode.Conflict);
         var cursor = (await Said(await sam.GetAsync("/api/home/openclaw"))).GetProperty("cursor").GetString();
         var hearing = sam.GetAsync($"/api/home/openclaw?since={cursor}&wait=25");
-        await Said(await claw.PostAsJsonAsync("/openclaw/say", new { run = Run, id = Id('2'), to = Id('1'), text = "No.", done = true }));
+        await Said(await secureClaw.PostAsJsonAsync("/openclaw/say", new { run = Run, id = Id('2'), to = Id('1'), text = "No.", done = true }));
         Assert.Equal("No.", (await Said(await hearing.WaitAsync(TimeSpan.FromSeconds(4)))).GetProperty("messages")[0].GetProperty("text").GetString());
 
         // What can't be read is refused for good, so it isn't sent for ever.
         var half = new StringContent("{\"text\":\"\\ud83d\"}", System.Text.Encoding.UTF8, "application/json");
-        Assert.True((await Said(await claw.PostAsync("/openclaw/say", half), HttpStatusCode.BadRequest)).GetProperty("uncloud").GetBoolean());
+        Assert.True((await Said(await secureClaw.PostAsync("/openclaw/say", half), HttpStatusCode.BadRequest)).GetProperty("uncloud").GetBoolean());
 
         // Disconnected, it's told while it waits.
-        var seen = (await Said(await claw.GetAsync($"/openclaw/next?run={Run}&seen=&wait=0"))).GetProperty("seen").GetString();
-        waiting = claw.GetAsync($"/openclaw/next?run={Run}&seen={seen}&wait=25");
+        var seen = (await Said(await secureClaw.GetAsync($"/openclaw/next?run={Run}&seen=&wait=0"))).GetProperty("seen").GetString();
+        waiting = secureClaw.GetAsync($"/openclaw/next?run={Run}&seen={seen}&wait=25");
         await Said(await sam.DeleteAsync("/api/home/openclaw"));
         await Said(await waiting.WaitAsync(TimeSpan.FromSeconds(4)), HttpStatusCode.Unauthorized);
         Assert.Equal(JsonValueKind.Null, (await Said(await sam.GetAsync("/api/home/openclaw"))).GetProperty("link").ValueKind);

@@ -263,13 +263,22 @@ describe("connecting", () => {
     fireEvent.click(sheet.getByRole("button", { name: "Copy" }));
     expect(await sheet.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     const commands = written.mock.calls[0][0] as string;
-    expect(commands).toContain("curl -fsSLO https://home.example/openclaw/uncloud.tgz\n");
-    expect(commands).toContain("openclaw plugins install --force ./uncloud.tgz\n");
-    expect(commands).toContain("--url https://home.example --code K7PM-4XQ1\n");
+    expect(commands).toContain("curl -fsS --proto '=https' -o uncloud.tgz 'https://home.example/openclaw/uncloud.tgz' &&\n");
+    expect(commands).toContain("openclaw plugins install --force ./uncloud.tgz &&\n");
+    expect(commands).toContain("--url 'https://home.example' --code 'K7PM-4XQ1'\n");
     link = { name: "workshop", here: true, seenAt: "2026-12-25T18:00:00Z" };
     await tell([]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(field()).toBeInTheDocument();
+  });
+
+  it("does not show installation commands for an HTTP address from an older host", async () => {
+    link = null;
+    refuse = (_, path) => path === "/code" ? json({ code: "ABCD-EFGH", address: "http://home.local" }) : null;
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    expect(await screen.findByText("Open your Uncloud over HTTPS to connect OpenClaw.")).toBeInTheDocument();
+    expect(screen.queryByText(/ABCD-EFGH|plugins install/)).toBeNull();
   });
 
   it("offers another code when one can't be had", async () => {

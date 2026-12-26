@@ -13,6 +13,7 @@ internal static class OpenClawEndpoints
 {
     private const string Door = "/openclaw";
     private const string CallerKey = "homebase.openclaw";
+    private const string NeedsHttps = "Open your Uncloud over HTTPS to connect OpenClaw. Use its secure remote access address or a trusted HTTPS proxy.";
     /// <summary>The longest anything waits here before it's answered that there's nothing new.</summary>
     private const int LongestWait = 30;
     /// <summary>How often something waiting looks again whatever happens: for a key that's no good any more, or an OpenClaw that's gone.</summary>
@@ -27,6 +28,11 @@ internal static class OpenClawEndpoints
         var path = context.Request.Path;
         if (!path.StartsWithSegments(Door)) { await next(context); return; }
         context.Response.Headers.CacheControl = "no-store";
+        if (!context.Request.IsHttps)
+        {
+            await Refuse(context, 403, NeedsHttps);
+            return;
+        }
         // A long reply is the most it has to send. What's bigger is refused before it's read.
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } most) most.MaxRequestBodySize = 1024 * 1024;
         var claw = context.RequestServices.GetRequiredService<OpenClaw>();
@@ -74,7 +80,7 @@ internal static class OpenClawEndpoints
 
     private static OpenClawCaller Caller(HttpContext context) => (OpenClawCaller)context.Items[CallerKey]!;
 
-    /// <param name="address">Where other computers reach this Uncloud, or where the browser does while only its own network can.</param>
+    /// <param name="address">The preferred address where other computers reach this Uncloud.</param>
     public static void MapOpenClaw(this WebApplication app, Func<HttpRequest, string> address)
     {
         // ───────────── For OpenClaw ─────────────
@@ -174,8 +180,15 @@ internal static class OpenClawEndpoints
 
         app.MapPost("/api/home/openclaw/code", (HttpRequest request, CurrentUser user, OpenClaw claw) =>
         {
+            if (!request.IsHttps) return Results.Problem(NeedsHttps, statusCode: 403);
+            request.HttpContext.Response.Headers.CacheControl = "no-store";
+            var preferred = address(request);
+            var secureAddress = Uri.TryCreate(preferred, UriKind.Absolute, out var uri)
+                && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0
+                ? uri.GetLeftPart(UriPartial.Authority)
+                : $"https://{request.Host.ToUriComponent()}";
             var (code, expires) = claw.NewCode(user.Id);
-            return Results.Ok(new { code, expires, address = address(request) });
+            return Results.Ok(new { code, expires, address = secureAddress });
         });
 
         app.MapDelete("/api/home/openclaw", (CurrentUser user, OpenClaw claw) =>
