@@ -98,7 +98,7 @@ plugged into it.
   [Notes from Evernote](#notes-from-evernote). For Notion, export your pages: see
   [Pages from Notion](#pages-from-notion).
 - **Notes are simple.** There are no tables or databases of your own, and no editing a note together at once.
-- Syncing a Windows or Linux computer needs a free app called Syncthing, set up by hand.
+- Syncing a Windows computer needs a free app called Syncthing, set up by hand.
 - Windows can't be the host yet, though Windows computers can use Uncloud in a browser.
 
 ## Get the app
@@ -737,11 +737,31 @@ enter the address you open Uncloud at. To pair with a code instead, open **Compu
 then **Other ways to connect** and **Get a pairing code**, and in the app choose **Other ways to
 connect**, then **Type a pairing code**.
 
-**On Windows or Linux, or without the app:**
+**On Linux**, with a screen or without one, in a terminal signed in as whoever's files it will sync:
+
+1. Install the `uncloud` command. The same line updates it:
+
+   ```bash
+   curl -fsSL https://www.uncloud.life/linux.sh | sh
+   ```
+
+2. Connect it, with the address you open Uncloud at:
+
+   ```bash
+   uncloud connect https://uncloud.example.ts.net
+   ```
+
+3. Open the link it shows on your phone or another computer, or scan the code, and approve it.
+
+Your files appear in `~/Uncloud`. `uncloud status` says how syncing is going and when there's an
+update, and `uncloud help` lists the rest. More in the
+[technical reference](docs/technical.md#the-linux-command).
+
+**On Windows, or without the app:**
 
 1. Download and install [Syncthing](https://syncthing.net/downloads/) on your laptop, and open it.
 2. In Uncloud, open **Computers**, then **Other ways to connect**, and copy this Uncloud's ID under
-   **Windows or Linux, with Syncthing**.
+   **Windows, with Syncthing**.
 3. In Syncthing, click **Add Remote Device** and paste it.
 4. In Syncthing, click **Actions → Show ID** and copy your laptop's ID.
 5. Back in Uncloud, paste it and click **Add computer**.

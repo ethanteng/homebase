@@ -31,8 +31,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which of the two apps the change reaches, so only those are built and shipped. The checks below always
-  # run. A run started by hand builds both.
+  # Which of the apps the change reaches, so only those are built and shipped. The checks below always
+  # run. A run started by hand builds them all.
   changes:
     name: what changed
     runs-on: ubuntu-latest
@@ -43,6 +43,7 @@ jobs:
     outputs:
       mac: ${{ steps.apps.outputs.mac }}
       ios: ${{ steps.apps.outputs.ios }}
+      linux: ${{ steps.apps.outputs.linux }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,14 +59,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mac='' ios=''
+          mac='' ios='' linux=''
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             mac="$(git rev-parse HEAD^1)"
-            ios="$mac"
+            ios="$mac" linux="$mac"
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             # version.json goes up last, so it names a build that's all there.
             build="$(gh release download mac-latest --pattern version.json --output - | jq -r .build || true)"
             mac="$(git rev-parse --verify --quiet "$build^{commit}" || true)"
+            build="$(gh release download linux-latest --pattern version.json --output - | jq -r .build || true)"
+            linux="$(git rev-parse --verify --quiet "$build^{commit}" || true)"
             # The newest run on main whose TestFlight job sent a build, in whichever attempt.
             while read -r run sha; do
               sent="$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?filter=all&per_page=100" \
@@ -82,7 +85,7 @@ jobs:
               ios=''
             fi
           fi
-          node scripts/changed-apps.mjs "$mac" "$ios" >> "$GITHUB_OUTPUT"
+          node scripts/changed-apps.mjs "$mac" "$ios" "$linux" >> "$GITHUB_OUTPUT"
 
   # macOS is the target platform; Linux catches path assumptions early. On macOS it's done in two halves side
   # by side (scripts/check.sh). One machine took 20 to 26 minutes over it, and publishing the Mac app waits for
@@ -376,6 +379,106 @@ jobs:
             artifacts/Uncloud-${{ matrix.runtime }}.dmg
             artifacts/Uncloud-${{ matrix.runtime }}.json
           retention-days: 14
+
+  # The uncloud command, for Linux computers with no screen, each built on its own kind of processor: then
+  # it's installed there and synced with a real host, in two containers, before anybody can download it.
+  linux:
+    name: command (${{ matrix.runtime }})
+    needs: [changes]
+    if: needs.changes.outputs.linux == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            runtime: linux-x64
+          - os: ubuntu-24.04-arm
+            runtime: linux-arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: ./scripts/package-linux.sh ${{ matrix.runtime }}
+
+      - run: ./scripts/smoke-linux.sh ${{ matrix.runtime }}
+        timeout-minutes: 10
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Uncloud-${{ matrix.runtime }}
+          path: |
+            artifacts/Uncloud-${{ matrix.runtime }}-*.tar.gz
+            artifacts/Uncloud-${{ matrix.runtime }}.json
+          retention-days: 14
+
+  # What uncloud.life/linux.sh installs from: every build of main that changes the command, published as the
+  # "linux-latest" release, by the same rules as the Mac app's below.
+  publish-linux:
+    name: publish Linux command
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Uncloud-linux-*
+          merge-multiple: true
+          path: dist
+
+      - name: Update the linux-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp scripts/linux/install.sh dist/install.sh
+          # The version, and what each archive has to be, for the installer to check. Both were built from this
+          # commit, so they say the same of it.
+          jq -s 'if .[0].version == .[1].version and .[0].build == .[1].build
+            then {version: .[0].version, build: .[0].build, "linux-x64": .[0].sha256, "linux-arm64": .[1].sha256}
+            else error("the two were built from different commits") end' \
+            dist/Uncloud-linux-x64.json dist/Uncloud-linux-arm64.json > dist/version.json
+          version="$(jq -r .version dist/version.json)"
+          archives=("dist/Uncloud-linux-x64-$version.tar.gz" "dist/Uncloud-linux-arm64-$version.tar.gz")
+          notes="The uncloud command for Linux computers, version $version, built from ${GITHUB_SHA::7} on main. To install or update it:
+
+              curl -fsSL https://www.uncloud.life/linux.sh | sh"
+          if ! gh release view linux-latest >/dev/null 2>&1; then
+            # Not the repository's latest release, which is the Mac app's.
+            gh release create linux-latest "${archives[@]}" dist/install.sh --latest=false \
+              --target "$GITHUB_SHA" --title "Uncloud for Linux (latest)" --notes "$notes"
+            gh release upload linux-latest dist/version.json
+            exit 0
+          fi
+          # Never backwards, as for the Mac app.
+          published="$(gh api "repos/$GH_REPO/git/ref/tags/linux-latest" --jq .object.sha)"
+          order="$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$published" --jq .status)"
+          if [[ "$order" == ahead ]]; then
+            echo "::notice::linux-latest is already ${published::7}, newer than ${GITHUB_SHA::7}, so it stays."
+            exit 0
+          fi
+          before="$(gh release download linux-latest --pattern version.json --output - | jq -r .version || true)"
+          # Archives are named by version, so the one before is still there for whoever is part way through
+          # installing it, until version.json, last, names this one.
+          gh release upload linux-latest "${archives[@]}" dist/install.sh --clobber
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/linux-latest" -f sha="$GITHUB_SHA" -F force=true
+          gh release edit linux-latest --notes "$notes"
+          gh release upload linux-latest dist/version.json --clobber
+          # Older ones than that have nobody left to want them.
+          gh release view linux-latest --json assets --jq '.assets[].name | select(endswith(".tar.gz"))' |
+            while read -r old; do
+              case "$old" in *"-$version.tar.gz" | *"-${before:-$version}.tar.gz") ;; *) gh release delete-asset linux-latest "$old" --yes ;; esac
+            done
 
   # What the README links to: every build of main, published as the "mac-latest" release so the
   # download address never changes. Only after the checks and both apps pass, and never from a

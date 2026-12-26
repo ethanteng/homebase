@@ -29,6 +29,16 @@ test('no page claims Windows or Linux support', async () => {
     for (const [, alt] of html.matchAll(/image:alt" content="([^"]*)"/g)) assert.equal(alt, said, `${name} describes another social card`);
 });
 
+test('the Linux install address leads to the installer the release carries', () => {
+  const { redirects } = JSON.parse(read('../vercel.json'));
+  const installer = redirects.find(({ source }) => source === '/linux.sh');
+  assert.match(installer.destination, /\/releases\/download\/linux-latest\/install\.sh$/);
+  // An address in people's notes and in the command itself, so it can't be cached for good.
+  assert.equal(installer.permanent, false);
+  for (const file of ['help.html', '../src/Uncloud.Cli/Commands.cs', '../src/homebase-web/src/SyncPanel.tsx'])
+    assert.ok(read(file).includes('curl -fsSL https://www.uncloud.life/linux.sh | sh'), file);
+});
+
 test('the homepage and comparison pages describe the supported Mac host', async () => {
   const { all, SLUGS } = await pages();
   for (const name of ['index', ...SLUGS]) assert.match(all[name], /macOS 12 or later/i, name);

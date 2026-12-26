@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Installs the Linux command as somebody would and syncs with a real host, on two Linux computers made with Docker:
+#
+#   scripts/smoke-linux.sh [linux-x64|linux-arm64]
+#
+# Needs what scripts/package-linux.sh made for that kind of processor, which has to be this computer's. One
+# container is the Uncloud host, the other a server with no screen, systemd and all. Both go at the end. The
+# host is built from source here, since it's the pair of them that has to work.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+case "$(uname -m)" in x86_64) mine=linux-x64 ;; *) mine=linux-arm64 ;; esac
+runtime="${1:-$mine}"
+case "$runtime" in linux-x64) arch=amd64 ;; linux-arm64) arch=arm64 ;; *) echo "Choose linux-x64 or linux-arm64." >&2; exit 1 ;; esac
+
+name="uncloud-smoke-$$"
+work="$(mktemp -d "$PWD/artifacts/smoke.XXXXXX")"
+step() { printf '\n== %s\n' "$*"; }
+fail() {
+  echo "FAILED: $*" >&2
+  docker exec "$name-server" sh -c 'cat /tmp/connect.log; tail -n 40 /home/ada/.local/share/Uncloud/uncloud.log' >&2 || true
+  docker logs --tail 30 "$name-host" >&2 || true
+  exit 1
+}
+finish() {
+  status=$?
+  docker rm -f "$name-host" "$name-server" >/dev/null 2>&1 || true
+  docker network rm "$name" >/dev/null 2>&1 || true
+  rm -rf -- "$work"
+  exit "$status"
+}
+trap finish EXIT
+
+step "Building the two computers"
+image() { docker build -q -t uncloud-smoke tests/linux-smoke >/dev/null; }
+host() {
+  ./scripts/dotnet.sh publish src/Homebase.Server -c Release -r "$runtime" --self-contained true -o artifacts/smoke-server >"$work/host.log" 2>&1 ||
+    { cat "$work/host.log" >&2; return 1; }
+  GOOS=linux GOARCH="$arch" ./scripts/fetch-syncthing.sh artifacts/smoke-server >/dev/null
+}
+image & image=$!
+host & host=$!
+wait "$image"
+wait "$host"
+
+# The release as CI publishes it, a newer one with the same program in it, one that was damaged, and one whose
+# program can't stay up.
+version="$(sed 's/.*"version": "\([^"]*\)".*/\1/' "artifacts/Uncloud-$runtime.json")"
+release() { # folder version archive sum
+  mkdir -p "$work/releases/$1"
+  cp "$3" "$work/releases/$1/Uncloud-$runtime-$2.tar.gz"
+  printf '{"version": "%s", "build": "test", "%s": "%s"}\n' "$2" "$runtime" "$4" >"$work/releases/$1/version.json"
+}
+sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+archive="artifacts/Uncloud-$runtime-$version.tar.gz"
+release good "$version" "$archive" "$(sum "$archive")"
+release newer 0.99997 "$archive" "$(sum "$archive")"
+release damaged 0.99999 "$archive" "$(printf '%064d' 0)"
+mkdir -p "$work/broken/uncloud"
+# shellcheck disable=SC2016 # Its own first argument, not this script's.
+printf '#!/bin/sh\n[ "$1" = self-test ] && exit 0\nexit 1\n' >"$work/broken/uncloud/uncloud"
+chmod +x "$work/broken/uncloud/uncloud"
+cp scripts/linux/uncloud.service "$work/broken/uncloud/"
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$work/broken.tar.gz" -C "$work/broken" uncloud
+release broken 0.99998 "$work/broken.tar.gz" "$(sum "$work/broken.tar.gz")"
+
+docker network create "$name" >/dev/null
+docker run -d --name "$name-host" --network "$name" --hostname uncloud-host --network-alias uncloud-host \
+  -v "$PWD/artifacts/smoke-server:/app:ro" \
+  -e Homebase__Bind=0.0.0.0 -e Homebase__AllowedHosts=uncloud-host \
+  -e Homebase__PublicUrl=http://uncloud-host:5210 -e Homebase__ConfigDirectory=/config \
+  uncloud-smoke sh -c 'mkdir -p /config /files && exec /app/Homebase.Server' >/dev/null
+docker run -d --name "$name-server" --network "$name" --hostname garage --privileged --cgroupns=private \
+  --tmpfs /run --tmpfs /run/lock -v "$PWD/scripts/linux/install.sh:/install.sh:ro" -v "$work/releases:/releases:ro" \
+  uncloud-smoke >/dev/null
+
+# On the host, signed in as Ada.
+api() {
+  local method="$1" path="$2"
+  shift 2
+  docker exec "$name-host" curl -fsS -b /tmp/jar -c /tmp/jar -X "$method" -H 'X-Homebase-Request: 1' \
+    -H 'Content-Type: application/json' "$@" "http://127.0.0.1:5210$path"
+}
+# On the server, as Ada, the way ssh signs somebody in.
+ada() { docker exec -u ada -w /home/ada -e HOME=/home/ada -e USER=ada "$name-server" bash -lc "$1"; }
+until_true() { # seconds what command…
+  local seconds="$1" what="$2"
+  shift 2
+  for _ in $(seq 1 $((seconds * 2))); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 0.5; done
+  fail "$what"
+}
+get() { ada "UNCLOUD_RELEASE_URL=file:///releases/$1 sh /install.sh ${2:-}"; }
+says() { ada 'uncloud status' 2>/dev/null | head -1 | grep -qx "$1"; }
+
+until_true 60 "The host didn't start." docker exec "$name-host" curl -fsS http://127.0.0.1:5210/api/health
+until_true 60 "systemd didn't start." docker exec "$name-server" systemctl is-active user.slice
+signed_in() { docker exec "$name-server" systemctl start "user@$(docker exec "$name-server" id -u ada).service"; }
+signed_in
+api POST /api/setup -d '{"username": "ada", "displayName": "Ada", "password": "correct horse battery"}' >/dev/null
+api PUT /api/host -d '{"path": "/files"}' >/dev/null
+root="$(api GET /api/library | jq -r .rootPath)"
+docker exec "$name-host" sh -c "mkdir -p '$root/Letters' '$root/letters' && echo from-host >'$root/Letters/one.txt' && echo lower >'$root/letters/two.txt'"
+
+step "Installing"
+if ada 'command -v uncloud' >/dev/null; then fail "It was there before it was installed."; fi
+if get damaged; then fail "A damaged download was installed."; fi
+ada '! test -e ~/.local/lib/uncloud && ! test -e ~/.local/bin/uncloud && ! ls -A ~/.local/lib | grep .' || fail "A refused download left something behind."
+ada 'mkdir -p ~/.local/bin && echo mine >~/.local/bin/uncloud'
+if get good; then fail "It replaced somebody's own ~/.local/bin/uncloud."; fi
+ada 'grep -qx mine ~/.local/bin/uncloud && rm ~/.local/bin/uncloud' || fail "It touched somebody's own ~/.local/bin/uncloud."
+get good
+ada 'uncloud version' | grep -q "$version" || fail "The version installed isn't $version."
+get good | grep -q "already here" || fail "Installing the same version again did it all again."
+code=0; ada 'uncloud status' || code=$?
+[[ "$code" == 3 ]] || fail "Before connecting, status ended with $code."
+
+step "Connecting"
+docker exec -d -u ada -w /home/ada -e HOME=/home/ada "$name-server" bash -lc 'uncloud connect http://uncloud-host:5210 >/tmp/connect.log 2>&1; echo "ended $?" >>/tmp/connect.log'
+until_true 30 "It never said where to approve it." ada 'grep -q "pair=" /tmp/connect.log'
+id="$(ada 'cat /tmp/connect.log' | sed -n 's/.*[?&]pair=\([A-Za-z0-9_-]*\).*/\1/p' | head -1)"
+[[ "$(api GET "/api/sync/pairing-requests/$id" | jq -r .name)" == garage ]] || fail "The host doesn't know it by its name."
+api POST "/api/sync/pairing-requests/$id/approve" >/dev/null
+until_true 30 "It didn't finish connecting." ada 'grep -q "^ended 0" /tmp/connect.log'
+if ada 'grep " INF " /tmp/connect.log'; then fail "Syncthing's own log came out with what it says."; fi
+ada 'cat /tmp/connect.log'
+ada 'loginctl show-user ada --property=Linger' | grep -qx 'Linger=yes' || ada 'grep -q enable-linger /tmp/connect.log' ||
+  fail "It won't outlast signing out, and didn't say so."
+
+step "Syncing"
+until_true 60 "The host's files didn't arrive." ada 'grep -qx from-host ~/Uncloud/Letters/one.txt'
+until_true 30 "A folder whose name differs only in capitals didn't arrive." ada 'grep -qx lower ~/Uncloud/letters/two.txt'
+ada 'echo from-server >~/Uncloud/Letters/back.txt'
+until_true 60 "A file made here didn't reach the host." docker exec "$name-host" grep -qx from-server "$root/Letters/back.txt"
+until_true 30 "It never said Up to date." says "Up to date"
+ada 'uncloud status'
+[[ "$(ada 'stat -c %a ~/.local/share/Uncloud')" == 700 ]] || fail "Others on this computer can read its key."
+
+step "Pausing"
+ada 'uncloud pause'
+until_true 10 "It doesn't say it's paused." says Paused
+docker exec "$name-host" sh -c "echo later >'$root/Letters/later.txt'"
+sleep 5
+if ada 'test -e ~/Uncloud/Letters/later.txt'; then fail "It synced while paused."; fi
+ada 'uncloud resume'
+until_true 60 "It didn't sync again after resuming." ada 'test -e ~/Uncloud/Letters/later.txt'
+
+step "Updating"
+get newer | grep -q "syncing again" || fail "An update didn't start it again."
+until_true 30 "After an update it isn't syncing." says "Up to date"
+if get broken; then fail "An update that can't stay running was kept."; fi
+ada 'uncloud version' | grep -q "$version" || fail "A failed update didn't put the old version back."
+until_true 30 "After a failed update it isn't syncing again." says "Up to date"
+ada '! ls -A ~/.local/lib | grep -v "^uncloud$"' || fail "A failed update left something behind."
+if ada 'sh /install.sh --uninstall'; then fail "It uninstalled while still connected."; fi
+
+step "Restarting"
+docker restart "$name-server" >/dev/null
+if ada 'loginctl show-user ada --property=Linger' 2>/dev/null | grep -qx 'Linger=yes'; then :; else
+  until_true 60 "systemd didn't come back." signed_in
+fi
+until_true 60 "It didn't start with the computer." says "Up to date"
+
+step "Disconnecting"
+ada 'uncloud disconnect'
+ada 'test -e ~/Uncloud/Letters/one.txt' || fail "Disconnecting took the files."
+[[ "$(api GET /api/sync | jq '.devices | length')" == 0 ]] || fail "The host still has the computer after it disconnected."
+# shellcheck disable=SC2016 # For the shell over there.
+state="$(ada 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user is-active uncloud.service' || true)"
+if [[ "$state" != inactive ]]; then
+  docker exec "$name-server" journalctl -n 40 --no-pager _UID="$(docker exec "$name-server" id -u ada)" >&2 || true
+  fail "After disconnecting, the service is $state."
+fi
+if ada 'pgrep -u ada syncthing'; then fail "Syncthing is still running after disconnecting."; fi
+ada 'sh /install.sh --uninstall'
+ada '! test -e ~/.local/lib/uncloud && ! test -L ~/.local/bin/uncloud && ! test -e ~/.config/systemd/user/uncloud.service && test -e ~/Uncloud/Letters/one.txt' ||
+  fail "Uninstalling left the program, or took the files."
+
+step "All of it works"

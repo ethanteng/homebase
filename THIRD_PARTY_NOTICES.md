@@ -19,6 +19,11 @@ among them Apache-2.0 modules whose NOTICE files must accompany it.
 THIRD_PARTY_SYNCTHING.txt lists every one and reproduces its license, notice and
 patents files, as described for restic below.
 
+The Linux command (scripts/package-linux.sh) carries the same Syncthing for linux, the .NET
+packages its libraries use and the self-contained .NET runtime, and none of the other programs
+below. Its licenses folder has this file, THIRD_PARTY_LICENSES.txt, THIRD_PARTY_SYNCTHING.txt
+and the NuGet inventory.
+
 ## Bundled restic
 
 The packaging script downloads unmodified restic **0.20.0**, Copyright (c) 2014,

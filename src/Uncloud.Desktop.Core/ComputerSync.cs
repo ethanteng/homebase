@@ -51,6 +51,7 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     private DateTimeOffset _askedAt = DateTimeOffset.MinValue;
     private bool _hostCantSay;
     private bool _autoAcceptOff;
+    private StringComparison? _names;
 
     /// <summary>
     /// Sets this computer up for what pairing returned: the host as the only device it talks to,
@@ -333,18 +334,31 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         return parts.Length == 0 ? paths.Files : Path.Combine([paths.Files, .. parts]);
     }
 
-    // Macs don't tell Desktop from desktop, so neither does this.
+    /// <summary>
+    /// Whether Desktop and desktop are one folder here, as on most Macs, or two, as on Linux: taken for one there, the
+    /// second would wait for ever for the first to go. Asked of the drive once, when there's a ~/Uncloud to ask about.
+    /// </summary>
+    private StringComparison Names
+    {
+        get
+        {
+            if (_names is { } known) return known;
+            if (!Directory.Exists(paths.Files)) return StringComparison.Ordinal;
+            return (_names = PathPolicy.NamesAt(paths.Files)).Value;
+        }
+    }
+
     private static string Trim(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private static bool SamePlace(string first, string second) =>
-        Trim(first).Equals(Trim(second), StringComparison.OrdinalIgnoreCase);
+    private bool SamePlace(string first, string second) =>
+        Trim(first).Equals(Trim(second), Names);
 
-    private static bool Overlap(string first, string second)
+    private bool Overlap(string first, string second)
     {
         string a = Trim(first), b = Trim(second);
-        return a.Equals(b, StringComparison.OrdinalIgnoreCase)
-            || b.StartsWith(a + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || a.StartsWith(b + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return a.Equals(b, Names)
+            || b.StartsWith(a + Path.DirectorySeparatorChar, Names)
+            || a.StartsWith(b + Path.DirectorySeparatorChar, Names);
     }
 
     public async Task<ComputerStatus> StatusAsync(string hostDeviceId, CancellationToken cancellationToken)

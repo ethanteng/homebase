@@ -23,10 +23,14 @@ namespace Uncloud.Desktop;
 /// </param>
 /// <param name="readPower">How this Mac's power settings are read; replaced in tests.</param>
 /// <param name="updates">How to find out about a newer Uncloud to download; without one, nothing is checked.</param>
+/// <param name="catchSignIns">
+/// Whether to catch a browser on this computer on its way back from Google (<see cref="SignInCatcher"/>). Not on one
+/// with no screen: it has no browser to catch, and would hold a question open at the host all the time for nothing.
+/// </param>
 public sealed class DesktopController(
     DesktopPaths paths, string serverDirectory, ILoggerFactory loggers, HttpClient http,
     IHostInstall? install = null, string? hostConfig = null, Func<PowerState?>? readPower = null,
-    UpdateCheck? updates = null) : IAsyncDisposable
+    UpdateCheck? updates = null, bool catchSignIns = true) : IAsyncDisposable
 {
     /// <summary>Off the server's 8390, so a host that is also somebody's computer can't collide.</summary>
     public const int ComputerSyncthingPort = 8391;
@@ -592,7 +596,7 @@ public sealed class DesktopController(
     /// </summary>
     private void CatchSignIns()
     {
-        if (_catcher is not null || !Settings.IsPaired || Settings.HostDeviceId is not { } host
+        if (!catchSignIns || _catcher is not null || !Settings.IsPaired || Settings.HostDeviceId is not { } host
             || !Uri.TryCreate(Settings.Address, UriKind.Absolute, out var address)) return;
         _catcher = new SignInCatcher(address, async (listening, cancellationToken) =>
         {
