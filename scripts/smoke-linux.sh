@@ -89,7 +89,14 @@ until_true() { # seconds what command…
   fail "$what"
 }
 get() { ada "UNCLOUD_RELEASE_URL=file:///releases/$1 sh /install.sh ${2:-}"; }
-says() { ada 'uncloud status' 2>/dev/null | head -1 | grep -qx "$1"; }
+# Read whole and then looked at, here and below: something that stops reading early, as head and grep -q do, ends
+# docker exec with an error of its own.
+says() {
+  local said
+  said="$(ada 'uncloud status' 2>/dev/null || true)"
+  [[ "${said%%$'\n'*}" == "$1" ]]
+}
+has() { [[ "$1" == *"$2"* ]]; }
 
 until_true 60 "The host didn't start." docker exec "$name-host" curl -fsS http://127.0.0.1:5210/api/health
 until_true 60 "systemd didn't start." docker exec "$name-server" systemctl is-active user.slice
@@ -107,22 +114,29 @@ ada '! test -e ~/.local/lib/uncloud && ! test -e ~/.local/bin/uncloud && ! ls -A
 ada 'mkdir -p ~/.local/bin && echo mine >~/.local/bin/uncloud'
 if get good; then fail "It replaced somebody's own ~/.local/bin/uncloud."; fi
 ada 'grep -qx mine ~/.local/bin/uncloud && rm ~/.local/bin/uncloud' || fail "It touched somebody's own ~/.local/bin/uncloud."
+# Somewhere else by way of a link isn't its to write in, and neither it nor what refusing it made is left.
+ada 'mkdir -p ~/elsewhere ~/.config && ln -s ~/elsewhere ~/.config/systemd'
+if get good; then fail "It installed through a link."; fi
+if ada 'XDG_CONFIG_HOME=~/.config/systemd/deeper sh /install.sh'; then fail "It installed through a link further up."; fi
+# shellcheck disable=SC2016 # For the shell over there.
+ada 'test -z "$(ls -A ~/elsewhere)" && test ! -e ~/.local/lib/uncloud && rm ~/.config/systemd && rmdir ~/elsewhere' ||
+  fail "It wrote through a link."
 get good
-ada 'uncloud version' | grep -q "$version" || fail "The version installed isn't $version."
-get good | grep -q "already here" || fail "Installing the same version again did it all again."
+has "$(ada 'uncloud version')" "$version" || fail "The version installed isn't $version."
+has "$(get good)" "already here" || fail "Installing the same version again did it all again."
 code=0; ada 'uncloud status' || code=$?
 [[ "$code" == 3 ]] || fail "Before connecting, status ended with $code."
 
 step "Connecting"
 docker exec -d -u ada -w /home/ada -e HOME=/home/ada "$name-server" bash -lc 'uncloud connect http://uncloud-host:5210 >/tmp/connect.log 2>&1; echo "ended $?" >>/tmp/connect.log'
 until_true 30 "It never said where to approve it." ada 'grep -q "pair=" /tmp/connect.log'
-id="$(ada 'cat /tmp/connect.log' | sed -n 's/.*[?&]pair=\([A-Za-z0-9_-]*\).*/\1/p' | head -1)"
+id="$(ada 'cat /tmp/connect.log' | sed -n 's/.*[?&]pair=\([A-Za-z0-9_-]*\).*/\1/p')"
 [[ "$(api GET "/api/sync/pairing-requests/$id" | jq -r .name)" == garage ]] || fail "The host doesn't know it by its name."
 api POST "/api/sync/pairing-requests/$id/approve" >/dev/null
 until_true 30 "It didn't finish connecting." ada 'grep -q "^ended 0" /tmp/connect.log'
 if ada 'grep " INF " /tmp/connect.log'; then fail "Syncthing's own log came out with what it says."; fi
 ada 'cat /tmp/connect.log'
-ada 'loginctl show-user ada --property=Linger' | grep -qx 'Linger=yes' || ada 'grep -q enable-linger /tmp/connect.log' ||
+has "$(ada 'loginctl show-user ada --property=Linger')" Linger=yes || ada 'grep -q enable-linger /tmp/connect.log' ||
   fail "It won't outlast signing out, and didn't say so."
 
 step "Syncing"
@@ -144,19 +158,19 @@ ada 'uncloud resume'
 until_true 60 "It didn't sync again after resuming." ada 'test -e ~/Uncloud/Letters/later.txt'
 
 step "Updating"
-get newer | grep -q "syncing again" || fail "An update didn't start it again."
+has "$(get newer)" "syncing again" || fail "An update didn't start it again."
 until_true 30 "After an update it isn't syncing." says "Up to date"
 if get broken; then fail "An update that can't stay running was kept."; fi
-ada 'uncloud version' | grep -q "$version" || fail "A failed update didn't put the old version back."
+has "$(ada 'uncloud version')" "$version" || fail "A failed update didn't put the old version back."
 until_true 30 "After a failed update it isn't syncing again." says "Up to date"
 ada '! ls -A ~/.local/lib | grep -v "^uncloud$"' || fail "A failed update left something behind."
 if ada 'sh /install.sh --uninstall'; then fail "It uninstalled while still connected."; fi
 
 step "Restarting"
 docker restart "$name-server" >/dev/null
-if ada 'loginctl show-user ada --property=Linger' 2>/dev/null | grep -qx 'Linger=yes'; then :; else
+until_true 60 "The server didn't come back." docker exec "$name-server" systemctl is-active user.slice
+has "$(ada 'loginctl show-user ada --property=Linger' 2>/dev/null || true)" Linger=yes ||
   until_true 60 "systemd didn't come back." signed_in
-fi
 until_true 60 "It didn't start with the computer." says "Up to date"
 
 step "Disconnecting"
@@ -170,6 +184,18 @@ if [[ "$state" != inactive ]]; then
   fail "After disconnecting, the service is $state."
 fi
 if ada 'pgrep -u ada syncthing'; then fail "Syncthing is still running after disconnecting."; fi
+step "Connecting again, with a code"
+code="$(api POST /api/sync/pairing-codes | jq -r .code)"
+ada "uncloud connect http://uncloud-host:5210 --code $code --name shed" || fail "It wouldn't connect again."
+until_true 30 "Connected again, it isn't syncing." says "Up to date"
+ada 'uncloud disconnect'
+
+step "Uninstalling"
+# Part way through, it finds a folder it can't change.
+ada 'chmod a-w ~/.local/bin'
+if ada 'sh /install.sh --uninstall'; then fail "It says it uninstalled when it couldn't."; fi
+ada 'chmod u+w ~/.local/bin && uncloud version && test -f ~/.config/systemd/user/uncloud.service' ||
+  fail "Uninstalling that failed didn't put everything back."
 ada 'sh /install.sh --uninstall'
 ada '! test -e ~/.local/lib/uncloud && ! test -L ~/.local/bin/uncloud && ! test -e ~/.config/systemd/user/uncloud.service && test -e ~/Uncloud/Letters/one.txt' ||
   fail "Uninstalling left the program, or took the files."

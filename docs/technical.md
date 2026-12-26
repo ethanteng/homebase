@@ -1783,7 +1783,8 @@ further, but trimmed copies differ, so they couldn't share. The app logs to
 - `scripts/linux/install.sh`, which `https://www.uncloud.life/linux.sh` leads to (`vercel.json`), puts it in
   `~/.local/lib/uncloud`, with a link in `~/.local/bin` and a systemd service of the person's own. It needs no `sudo`.
   It checks the archive's SHA-256 and that the program runs there before replacing anything, and puts the old
-  version back if the new one doesn't stay up. `--uninstall` takes it away. `connect` turns on lingering, so the service
+  version back if the new one doesn't stay up. `--uninstall` takes it away. Either puts everything back if it fails part way,
+  and neither follows a link on the way to those folders. `connect` turns on lingering, so the service
   starts with the computer, or says which command does where that takes an administrator.
 - Without systemd, `uncloud run` syncs until it's stopped, for whatever starts things there.
 - Updates are only told of, in `uncloud status` and the log. Running the installer again is what updates it.
