@@ -423,6 +423,8 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         if (folders.FirstOrDefault(folder => folder.Error is not null) is { } broken)
             return new ComputerStatus(connected, false, $"Problem with {broken.Label}: {broken.Error}", folders);
         if (!connected) return new ComputerStatus(false, false, "Can’t reach your Uncloud right now", folders);
+        if (folders.FirstOrDefault(folder => !folder.StatusKnown) is { } unknown)
+            return new ComputerStatus(true, false, $"Couldn’t check sync status for {unknown.Label}", folders);
         if (folders.Count == 0) return new ComputerStatus(true, false, "Connected — nothing syncing yet", folders);
         return folders.Any(folder => folder.State is not ("idle" or null))
             ? new ComputerStatus(true, true, "Syncing…", folders)

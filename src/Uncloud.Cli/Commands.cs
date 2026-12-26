@@ -241,12 +241,15 @@ internal sealed class Commands(
         var status = await AskAsync(async sync => await sync.StatusAsync(settings.HostDeviceId!, cancellationToken));
         output.WriteLine(status?.Summary ?? NotRunning);
         output.WriteLine($"  Account  {settings.AccountName} at {settings.Address}");
-        output.WriteLine($"  Folder   {paths.Files}{(status is { Folders.Count: > 0 } ? $" ({Size(status.Folders)})" : "")}");
+        var counts = status is { Folders: { Count: > 0 } folders } && folders.All(folder => folder.StatusKnown)
+            ? $" ({Size(folders)})"
+            : "";
+        output.WriteLine($"  Folder   {paths.Files}{counts}");
         output.WriteLine($"  Version  {version ?? "built from source"}");
         // What the service found when it last looked, so asking how syncing goes waits on nobody else's server.
         if (UpdateCheck.IsNewer(settings.AnnouncedUpdate, Number))
             output.WriteLine($"\nUncloud {settings.AnnouncedUpdate} is available. To update:\n\n  {Installer}");
-        var well = status is not null && status.Folders.All(folder => folder.Error is null)
+        var well = status is not null && status.Folders.All(folder => folder.StatusKnown && folder.Error is null)
             && (status.Connected || status.Summary == "Paused");
         return well ? Fine : Failed;
     }

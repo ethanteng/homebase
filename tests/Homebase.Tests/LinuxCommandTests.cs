@@ -111,6 +111,32 @@ public sealed class LinuxCommandTests : IDisposable
         Assert.DoesNotContain("is available", _said.ToString());
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("""{"state":"idle"}""", false)]
+    [InlineData("""{"state":"idle","localFiles":4,"localBytes":42}""", true)]
+    public async Task Status_requires_current_folder_counts_and_state(string? folderStatus, bool known)
+    {
+        Connected();
+        Directory.CreateDirectory(_paths.Syncthing);
+        await File.WriteAllTextAsync(Path.Combine(_paths.Syncthing, "config.xml"), "<configuration><gui><apikey>test</apikey></gui></configuration>");
+        using var http = new HttpClient(new Asked(folderStatus));
+        var command = new Commands(_paths, _temporary, null, http, NullLoggerFactory.Instance, _service, _said, _complained);
+
+        Assert.Equal(known ? Commands.Fine : Commands.Failed, await command.RunAsync(["status"], CancellationToken.None));
+        if (known)
+        {
+            Assert.Contains("Up to date", _said.ToString());
+            Assert.Contains("4 files, 42 bytes", _said.ToString());
+        }
+        else
+        {
+            Assert.Contains("Couldn’t check sync status for Documents", _said.ToString());
+            Assert.DoesNotContain("Up to date", _said.ToString());
+            Assert.DoesNotContain("0 files", _said.ToString());
+        }
+    }
+
     [Fact]
     public async Task Disconnecting_that_cannot_stop_the_service_changes_nothing()
     {
@@ -186,15 +212,25 @@ public sealed class LinuxCommandTests : IDisposable
         public Task<bool> OutlastSignOutAsync() => Task.FromResult(true);
     }
 
-    /// <summary>Answers for a release, and for nothing else.</summary>
-    private sealed class Asked : HttpMessageHandler
+    private sealed class Asked(string? folderStatus = null) : HttpMessageHandler
     {
         public List<Uri> For { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             For.Add(request.RequestUri!);
-            return Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/version.json", StringComparison.Ordinal)
+            var content = request.RequestUri!.AbsolutePath switch
+            {
+                "/rest/system/status" => """{"myID":"self"}""",
+                "/rest/system/connections" => $$"""{"connections":{"{{FakeSyncthing.Self}}":{"connected":true} } }""",
+                "/rest/config/devices" => $$"""[{"deviceID":"{{FakeSyncthing.Self}}","name":"Host"}]""",
+                "/rest/config/folders" => """[{"id":"documents","label":"Documents"}]""",
+                "/rest/db/status" => folderStatus,
+                _ => null
+            };
+            if (content is not null)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content) });
+            return Task.FromResult(request.RequestUri.AbsolutePath.EndsWith("/version.json", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { version = "0.512", build = "abc1234" }) }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
         }
