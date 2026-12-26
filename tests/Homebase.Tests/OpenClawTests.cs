@@ -270,6 +270,24 @@ public sealed class OpenClawTests : IDisposable
         Assert.NotNull(claw.Resolve(Key));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_page_thats_open_is_told_what_was_cut_short_when_its_replaced_or_disconnected(bool replaced)
+    {
+        var (claw, sam, _, _) = Make();
+        var it = Connected(claw, sam.Id);
+        claw.Send(sam.Id, Id('1'), "hello");
+        claw.Take(it, Run, Id('1'));
+        claw.Say(it, Run, Id('2'), Id('1'), "Looking", null, false);
+        claw.Send(sam.Id, Id('3'), "and this");
+        var cursor = claw.Changes(sam.Id, null).Cursor;
+        if (replaced) Connected(claw, sam.Id, OtherKey); else claw.Disconnect(sam.Id);
+        var changes = claw.Changes(sam.Id, cursor);
+        Assert.False(changes.Reset);
+        Assert.Equal(["interrupted", "cut", "unsent"], changes.Messages.Select(each => each.State));
+    }
+
     [Fact]
     public void One_persons_is_nobody_elses()
     {

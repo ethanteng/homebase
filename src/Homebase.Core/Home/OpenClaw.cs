@@ -261,13 +261,14 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
     /// <summary>Its key stops working at once. What was said stays.</summary>
     public void Disconnect(string userId)
     {
+        List<string> cut;
         using (var connection = database.Open())
         {
             Sql.Run(connection, null, "DELETE FROM openclaw_codes WHERE user_id = $user", ("$user", userId));
             Sql.Run(connection, null, "DELETE FROM openclaw_links WHERE user_id = $user", ("$user", userId));
-            CutShort(connection, null, userId, waitingToo: true);
+            cut = CutShort(connection, null, userId, waitingToo: true);
         }
-        For(userId).TellPerson();
+        For(userId).TellPerson(cut);
         For(userId).TellIt();
     }
 
@@ -285,6 +286,7 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
         var codeHash = Fingerprint(new string((code ?? "").Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray()));
         var keyHash = Fingerprint(key);
         string? userId;
+        List<string> cut;
         using (var connection = database.Open())
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
@@ -305,10 +307,10 @@ public sealed partial class OpenClaw(ControlDatabase database, OpenClawOptions o
                 INSERT INTO openclaw_links(user_id, key_hash, code_hash, name, version, connected_at, seen_at)
                 VALUES ($user, $key, $code, $name, $version, $now, $now)
                 """, ("$user", userId), ("$key", keyHash), ("$code", codeHash), ("$name", Named(name)), ("$version", Line(version, 40) ?? ""), ("$now", Sql.Time(Now)));
-            CutShort(connection, transaction, userId, waitingToo: true);
+            cut = CutShort(connection, transaction, userId, waitingToo: true);
             transaction.Commit();
         }
-        For(userId).TellPerson();
+        For(userId).TellPerson(cut);
         // One that was connected before is told that it isn't now.
         For(userId).TellIt();
     }
