@@ -132,7 +132,7 @@ internal sealed class Commands(
 
         RefuseIfPaired();
         var everything = folders.Count == 0;
-        string? notOffered = null;
+        var offered = new List<string>();
         using (Hold())
         {
             RefuseIfPaired();
@@ -155,19 +155,22 @@ internal sealed class Commands(
             {
                 // Pairing makes it, and with nothing to go in it, it would only look like somewhere to put files.
                 if (!hadFiles && Directory.Exists(paths.Files) && !Directory.EnumerateFileSystemEntries(paths.Files).Any()) Directory.Delete(paths.Files);
-                try { foreach (var folder in folders) await controller.OfferAsync(folder, cancellationToken); }
-                // Connected all the same, so it goes on to start.
-                catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException) { notOffered = error.Message; }
+                foreach (var folder in folders)
+                {
+                    try { offered.Add(await controller.OfferAsync(folder, cancellationToken)); }
+                    catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException
+                        || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                    {
+                        errors.WriteLine($"Couldn’t offer {folder}: {error.Message}");
+                    }
+                }
             }
         }
         var started = await StartServiceAsync();
-        if (notOffered is not null)
-        {
-            errors.WriteLine($"\n{notOffered}\nTo try that folder again: uncloud sync FOLDER");
-            return Failed;
-        }
-        if (!everything) SayWhereToStart(folders, DesktopSettings.Load(paths).Address);
-        return started;
+        if (offered.Count > 0) SayWhereToStart(offered, DesktopSettings.Load(paths).Address);
+        if (offered.Count == folders.Count) return started;
+        errors.WriteLine("To retry a folder listed in the errors above, run uncloud sync with its path.");
+        return Failed;
 
         void RefuseIfPaired()
         {
@@ -311,12 +314,16 @@ internal sealed class Commands(
         var chosen = folders.Except(offered).ToArray();
         if (chosen.Length > 0 || offered.Length == 0) output.WriteLine($"  Folder   {paths.Files}{Counts(chosen)}");
         foreach (var folder in offered)
-            output.WriteLine($"  Folder   {folder.Path}{(status!.Waiting.Contains(folder.Id) ? " — click Start syncing beside it, under Computers in Uncloud" : Counts([folder]))}");
+        {
+            var detail = status!.Waiting.Contains(folder.Id) ? " — click Start syncing beside it, under Computers in Uncloud"
+                : status.UnknownProgress.Contains(folder.Id) ? " — sync progress on Uncloud unknown" : Counts([folder]);
+            output.WriteLine($"  Folder   {folder.Path}{detail}");
+        }
         output.WriteLine($"  Version  {version ?? "built from source"}");
         // What the service found when it last looked, so asking how syncing goes waits on nobody else's server.
         if (UpdateCheck.IsNewer(settings.AnnouncedUpdate, Number))
             output.WriteLine($"\nUncloud {settings.AnnouncedUpdate} is available. To update:\n\n  {Installer}");
-        var well = status is not null && status.Folders.All(folder => folder.StatusKnown && folder.Error is null)
+        var well = status is { UnknownProgress.Count: 0 } && status.Folders.All(folder => folder.StatusKnown && folder.Error is null)
             && (status.Connected || status.Summary == "Paused");
         return well ? Fine : Failed;
 

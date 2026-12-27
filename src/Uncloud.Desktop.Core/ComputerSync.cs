@@ -11,6 +11,9 @@ public sealed record ComputerStatus(bool Connected, bool Busy, string Summary, I
 {
     /// <summary>The IDs of folders offered from here that nobody has started in Uncloud yet.</summary>
     public IReadOnlyList<string> Waiting { get; init; } = [];
+
+    /// <summary>The IDs of offered folders whose progress on the host couldn't be checked.</summary>
+    public IReadOnlyList<string> UnknownProgress { get; init; } = [];
 }
 
 /// <summary>
@@ -258,7 +261,9 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     /// offered, or this one did before it was last disconnected, comes back from the host like any of its own, under ~/Uncloud.
     /// </summary>
     public bool IsOffered(SyncthingFolder folder) =>
-        folder.Id.StartsWith(OfferedPrefix, StringComparison.Ordinal) && !Holds(Real(paths.Files), Real(folder.Path));
+        folder.Id.StartsWith(OfferedPrefix, StringComparison.Ordinal)
+        && !Holds(Trim(paths.Files), Trim(folder.Path))
+        && !Holds(Real(paths.Files), Trim(folder.Path));
 
     /// <summary>
     /// Offers the host a folder of this computer's, wherever it is, to keep in step both ways. Nothing moves until
@@ -278,14 +283,22 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
             var path = Offerable(folder, kept.Select(known => known.Path));
             var id = OfferedFrom(await syncthing.DeviceIdAsync(cancellationToken)) + Guid.NewGuid().ToString("N")[..12];
             var ignore = Path.Combine(path, SyncService.IgnoreFile);
+            PathPolicy.RejectLink(ignore);
             var had = Path.Exists(ignore) ? await File.ReadAllBytesAsync(ignore, cancellationToken) : null;
             SyncService.GuardMetadata(path);
             try { await syncthing.AddFolderAsync(id, Path.GetFileName(path), path, [hostDeviceId], null, cancellationToken); }
-            catch
+            catch (Exception error) when (error is LibraryException or HttpRequestException or OperationCanceledException)
             {
-                if (had is null) File.Delete(ignore);
-                else await File.WriteAllBytesAsync(ignore, had, CancellationToken.None);
-                throw;
+                var saved = await OfferWasSavedAsync(id);
+                // After a lost response the POST may still be running. Keep the guards unless
+                // Syncthing answered with an error and the configuration confirms the folder is absent.
+                if (saved == false && error is LibraryException { Code: "sync_failed" })
+                {
+                    PathPolicy.RejectLink(ignore);
+                    if (had is null) File.Delete(ignore);
+                    else await File.WriteAllBytesAsync(ignore, had, CancellationToken.None);
+                }
+                if (saved != true) throw;
             }
             logger?.LogInformation("Offered {Path} as {Folder}", path, id);
             return path;
@@ -293,6 +306,20 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         finally
         {
             _gate.Release();
+        }
+    }
+
+    private async Task<bool?> OfferWasSavedAsync(string id)
+    {
+        using var checking = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            return (await syncthing.FoldersAsync(checking.Token)).Any(folder => folder.Id == id);
+        }
+        catch (Exception error) when (error is LibraryException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            logger?.LogWarning(error, "Couldn’t confirm whether Syncthing saved {Folder}", id);
+            return null;
         }
     }
 
@@ -307,15 +334,30 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         try
         {
             using var changing = await ChangingAsync(cancellationToken);
-            var path = Real(folder);
-            if ((await syncthing.FoldersAsync(cancellationToken)).FirstOrDefault(known => IsOffered(known) && Trim(known.Path) == path) is not { } found)
-                return null;
+            var offered = (await syncthing.FoldersAsync(cancellationToken)).Where(IsOffered).ToArray();
+            var requested = Path.TrimEndingDirectorySeparator(Path.IsPathFullyQualified(folder)
+                ? folder : Path.Combine(Environment.CurrentDirectory, folder));
+            var found = AtPath(requested);
+            // Try the configured path before resolving the final component, which may now be a link to somewhere else.
+            if (found is null && Path.GetDirectoryName(requested) is { } parent)
+                found = AtPath(Path.Combine(Real(parent), Path.GetFileName(requested)));
+            found ??= AtPath(Real(folder));
+            if (found is null) return null;
+
+            var path = Trim(found.Path);
             var progress = await syncthing.ProgressAsync(found.Id, hostDeviceId, cancellationToken);
             await syncthing.RemoveFolderAsync(found.Id, cancellationToken);
             logger?.LogInformation("Stopped keeping {Folder} at {Path}", found.Id, path);
             return (path,
                 found.State == "idle" && progress is { State: SyncthingProgress.Valid, NeedItems: 0, NeedBytes: 0, NeedDeletes: 0 },
                 progress is not { State: SyncthingProgress.NotSharing });
+
+            SyncthingFolder? AtPath(string candidate) => offered.FirstOrDefault(known =>
+            {
+                var stored = Trim(known.Path);
+                return stored == candidate || (stored.Equals(candidate, StringComparison.OrdinalIgnoreCase)
+                    && PathPolicy.NamesAt(stored) == StringComparison.OrdinalIgnoreCase);
+            });
         }
         finally
         {
@@ -343,9 +385,13 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
             if (Holds(path, other) && Holds(other, path)) throw new LibraryException($"{path} already syncs.", "conflict");
             if (Overlaps(path, other)) throw new LibraryException($"{path} and {other} can’t both sync: one is inside the other.", "conflict");
         }
-        if (Path.Exists(Path.Combine(path, ".stfolder")))
-            throw new LibraryException($"Another Syncthing already syncs {path}. Remove that folder in it first, which leaves the files where they are. "
-                + $"If you already have, delete {Path.Combine(path, ".stfolder")} and try again.", "conflict");
+        for (string? root = path; root is not null; root = Path.GetDirectoryName(root))
+        {
+            var marker = Path.Combine(root, ".stfolder");
+            if (Path.Exists(marker))
+                throw new LibraryException($"Another Syncthing already syncs {root}. Remove that folder in it first, which leaves the files where they are. "
+                    + $"If you already have, delete {marker} and try again.", "conflict");
+        }
         return path;
 
         static bool Overlaps(string first, string second) => Holds(first, second) || Holds(second, first);
@@ -615,15 +661,21 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         var busy = folders.Any(folder => folder.State is not ("idle" or null));
         // A folder from here has everything from the start. How it's going is how far the host has got.
         var waiting = new List<string>();
+        var unknownProgress = new List<string>();
+        string? progressProblem = null;
         foreach (var folder in folders.Where(IsOffered))
         {
             var progress = await syncthing.ProgressAsync(folder.Id, hostDeviceId, cancellationToken);
             if (progress is { State: SyncthingProgress.NotSharing }) waiting.Add(folder.Id);
-            // Just offered, the host hasn't said yet whether it has it.
-            else if (progress is not { State: SyncthingProgress.Valid, NeedItems: 0, NeedBytes: 0, NeedDeletes: 0 }) busy = true;
+            else if (progress is not { State: SyncthingProgress.Valid })
+            {
+                unknownProgress.Add(folder.Id);
+                progressProblem ??= $"Couldn’t check sync progress on Uncloud for {folder.Label}";
+            }
+            else if (progress is { NeedItems: > 0 } or { NeedBytes: > 0 } or { NeedDeletes: > 0 }) busy = true;
         }
-        var summary = busy ? "Syncing…" : waiting.Count > 0 ? "Waiting for a folder to be started in Uncloud" : "Up to date";
-        return new ComputerStatus(true, busy, summary, folders) { Waiting = waiting };
+        var summary = progressProblem ?? (busy ? "Syncing…" : waiting.Count > 0 ? "Waiting for a folder to be started in Uncloud" : "Up to date");
+        return new ComputerStatus(true, busy, summary, folders) { Waiting = waiting, UnknownProgress = unknownProgress };
     }
 
     public async Task PauseAsync(string hostDeviceId, bool paused, CancellationToken cancellationToken)
