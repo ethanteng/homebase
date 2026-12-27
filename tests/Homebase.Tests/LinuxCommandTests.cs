@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Uncloud.Cli;
 using Uncloud.Desktop;
@@ -166,6 +167,28 @@ public sealed class LinuxCommandTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("""{"remoteState":"unknown"}""", false)]
+    [InlineData("""{"remoteState":"valid","completion":100,"needBytes":0,"needItems":0,"needDeletes":0}""", true)]
+    public async Task Status_requires_the_hosts_progress_for_offered_folders(string? progress, bool known)
+    {
+        Connected();
+        Directory.CreateDirectory(_paths.Syncthing);
+        await File.WriteAllTextAsync(Path.Combine(_paths.Syncthing, "config.xml"), "<configuration><gui><apikey>test</apikey></gui></configuration>");
+        var offered = JsonSerializer.Serialize(new[] { new { id = "from-self-docs", label = "Documents", path = Path.Combine(_temporary, "Documents") } });
+        using var http = new HttpClient(new Asked("""{"state":"idle","localFiles":4,"localBytes":42}""", offered, progress));
+        var command = new Commands(_paths, _temporary, null, http, NullLoggerFactory.Instance, _service, _said, _complained);
+
+        Assert.Equal(known ? Commands.Fine : Commands.Failed, await command.RunAsync(["status"], CancellationToken.None));
+        if (known) Assert.Contains("Up to date", _said.ToString());
+        else
+        {
+            Assert.Contains("Couldn’t check sync progress on Uncloud for Documents", _said.ToString());
+            Assert.DoesNotContain("Up to date", _said.ToString());
+        }
+    }
+
     [Fact]
     public async Task Disconnecting_that_cannot_stop_the_service_changes_nothing()
     {
@@ -253,7 +276,7 @@ public sealed class LinuxCommandTests : IDisposable
         public Task<bool> OutlastSignOutAsync() => Task.FromResult(true);
     }
 
-    private sealed class Asked(string? folderStatus = null) : HttpMessageHandler
+    private sealed class Asked(string? folderStatus = null, string? folders = null, string? progress = null) : HttpMessageHandler
     {
         public List<Uri> For { get; } = [];
 
@@ -265,8 +288,9 @@ public sealed class LinuxCommandTests : IDisposable
                 "/rest/system/status" => """{"myID":"self"}""",
                 "/rest/system/connections" => $$"""{"connections":{"{{FakeSyncthing.Self}}":{"connected":true} } }""",
                 "/rest/config/devices" => $$"""[{"deviceID":"{{FakeSyncthing.Self}}","name":"Host"}]""",
-                "/rest/config/folders" => """[{"id":"documents","label":"Documents"}]""",
+                "/rest/config/folders" => folders ?? """[{"id":"documents","label":"Documents"}]""",
                 "/rest/db/status" => folderStatus,
+                "/rest/db/completion" => progress,
                 _ => null
             };
             if (content is not null)

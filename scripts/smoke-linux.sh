@@ -240,11 +240,15 @@ ada 'rm ~/.config/systemd/user/uncloud.service.d/start.conf &&
 step "Syncing folders of its own"
 # The whole account syncs from before, and a folder can't sync inside that.
 api DELETE "/api/sync/folders/$(api GET /api/sync | jq -r '.folders[0].id')" >/dev/null
-ada 'mkdir -p ~/work/projects ~/notes && echo from-server >~/work/projects/plan.txt && echo note >~/notes/a.txt && ln -s work/projects ~/projects'
+ada 'mkdir -p ~/work/projects ~/notes ~/blocked && chmod u-w ~/blocked &&
+     echo from-server >~/work/projects/plan.txt && echo note >~/notes/a.txt && ln -s work/projects ~/projects'
 code="$(api POST /api/sync/pairing-codes | jq -r .code)"
-said="$(ada "uncloud connect http://uncloud-host:5210 --code $code --folder ~/projects")" || fail "It wouldn't connect with a folder."
+result=0
+said="$(ada "uncloud connect http://uncloud-host:5210 --code $code --folder ~/blocked --folder ~/projects" 2>&1)" || result=$?
 echo "$said"
-has "$said" "projects  (/home/ada/work/projects)" || fail "It didn't say what to start."
+[[ "$result" == 1 ]] || fail "It didn't report a failed offer."
+has "$said" "Couldn’t offer /home/ada/blocked" || fail "It didn't name the failed offer."
+has "$said" "projects  (/home/ada/work/projects)" || fail "It didn't offer the next folder or say where to start it."
 [[ "$(api GET /api/sync | jq '.folders | length')" == 0 ]] || fail "Connecting with a folder started syncing something else."
 ada 'uncloud sync ~/notes'
 if ada 'uncloud sync ~/work'; then fail "It took a folder around one it has."; fi

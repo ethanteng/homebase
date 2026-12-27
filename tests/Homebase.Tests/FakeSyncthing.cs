@@ -91,12 +91,17 @@ public sealed class FakeSyncthing : ISyncthingApi
         return Task.CompletedTask;
     }
 
+    public Exception? FolderAddFailure { get; set; }
+    public bool SaveFolderBeforeAddFailure { get; set; }
+
     public Task AddFolderAsync(string id, string label, string path, IReadOnlyList<string> deviceIds, long? keepFree, CancellationToken cancellationToken)
     {
+        if (FolderAddFailure is { } before && !SaveFolderBeforeAddFailure) throw before;
         if (Folders.ContainsKey(id)) throw new InvalidOperationException($"{id} added twice");
         var ignore = Path.Combine(path, SyncService.IgnoreFile);
         IgnoresWhenAdded[id] = File.Exists(ignore) ? File.ReadAllText(ignore) : null;
         Folders[id] = new SyncthingFolder(id, label, path, deviceIds, "idle", null, 0, 0, true, keepFree);
+        if (FolderAddFailure is { } after) throw after;
         return Task.CompletedTask;
     }
 

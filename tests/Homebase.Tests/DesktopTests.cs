@@ -359,6 +359,75 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal("Up to date", (await computer.StatusAsync(FakeSyncthing.Self, CancellationToken.None)).Summary);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task An_offer_keeps_metadata_guards_unless_Syncthing_rejected_it(bool saved, bool rejected)
+    {
+        var computer = new ComputerSync(_computer, _paths);
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary, "projects")).FullName;
+        var ignore = Path.Combine(projects, SyncService.IgnoreFile);
+        const string original = "*.bak\n";
+        await File.WriteAllTextAsync(ignore, original);
+        _computer.SaveFolderBeforeAddFailure = saved;
+        _computer.FolderAddFailure = rejected
+            ? new LibraryException("Syncthing refused that request.", "sync_failed")
+            : new TaskCanceledException("No response from Syncthing.");
+
+        Task<string> Offer() => computer.OfferAsync(projects, FakeSyncthing.Self, CancellationToken.None);
+        if (saved)
+        {
+            var offered = await Offer();
+            Assert.Equal(Assert.Single(_computer.Folders.Values).Path, offered);
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<Exception>(Offer);
+            Assert.Empty(_computer.Folders);
+        }
+
+        var rules = await File.ReadAllTextAsync(ignore);
+        if (rejected) Assert.Equal(original, rules);
+        else Assert.Contains(".homebase", rules);
+    }
+
+    [Fact]
+    public async Task A_folder_can_be_stopped_by_its_original_path_after_it_is_replaced_with_a_link()
+    {
+        var computer = new ComputerSync(_computer, _paths);
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary, "projects")).FullName;
+        var path = await computer.OfferAsync(projects, FakeSyncthing.Self, CancellationToken.None);
+        var destination = Path.Combine(_paths.Files, "moved");
+        Directory.CreateDirectory(_paths.Files);
+        Directory.Move(projects, destination);
+        Directory.CreateSymbolicLink(projects, destination);
+
+        Assert.Null(await computer.WithdrawAsync(destination, FakeSyncthing.Self, CancellationToken.None));
+        Assert.Equal(path, (await computer.WithdrawAsync(projects, FakeSyncthing.Self, CancellationToken.None))?.Path);
+        Assert.Empty(_computer.Folders);
+        Assert.True(Directory.Exists(destination));
+    }
+
+    [Fact]
+    public async Task Stopping_a_folder_respects_its_filesystems_case_rules()
+    {
+        var computer = new ComputerSync(_computer, _paths);
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary, "projects")).FullName;
+        var alternate = Path.Combine(_temporary, "PROJECTS");
+        var caseInsensitive = Directory.Exists(alternate);
+        if (!caseInsensitive) Directory.CreateDirectory(alternate);
+        var path = await computer.OfferAsync(projects, FakeSyncthing.Self, CancellationToken.None);
+
+        var stopped = await computer.WithdrawAsync(alternate, FakeSyncthing.Self, CancellationToken.None);
+        if (caseInsensitive) Assert.Equal(path, stopped?.Path);
+        else
+        {
+            Assert.Null(stopped);
+            Assert.Equal(path, Assert.Single(_computer.Folders.Values).Path);
+        }
+    }
+
     [Fact]
     public async Task A_folder_this_computer_stopped_does_not_come_back_from_the_host()
     {
@@ -404,6 +473,8 @@ public sealed class DesktopTests : IDisposable
         await Refused(home, "own files");
         await Refused("/", "own files");
         await Refused(Path.Combine(home, "theirs"), "Another Syncthing");
+        await Refused(Made("theirs", "child", "grandchild"), "Another Syncthing");
+        await Offer(Made("theirs-old", "child"));
         await Refused(Directory.CreateDirectory(Path.Combine(_paths.AppData, "syncthing")).FullName, "own files");
 
         // A link leads to where the files are, which is what's kept, and not a way around any of that.
