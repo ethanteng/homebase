@@ -2,7 +2,7 @@
 
 Uncloud Home is a personal cloud for households: **Bring your digital life home.** The public site positions the product as one native app on a Mac the household already owns, with files and photos, imported notes, password vaults, email, calendars and chats, plus optional encrypted offsite backup. The $99 one-time license and existing purchase flow are unchanged. No backup price is advertised.
 
-The homepage (`index.html`) ports the [blue-and-white Lovable design](https://lovable.dev/projects/f03750dc-07bc-4ef0-b87f-4ee4bf01732a) from revision `239f80696f3bbadfd50ea4ceb24676006e91d210`. Three stories lead with storage bills, password vault breaches, and email privacy. The page pairs the original lifestyle photography with existing product captures, then shows calendars, booking links, notes and chat. `homepage-story.css` contains the homepage styles, and `homepage-story.js` adds scroll reveals. The comparison directory lives at `/compare`.
+The homepage (`index.html`) ports the [blue-and-white Lovable design](https://lovable.dev/projects/f03750dc-07bc-4ef0-b87f-4ee4bf01732a) from revision `239f80696f3bbadfd50ea4ceb24676006e91d210`. Three stories lead with storage bills, password vault breaches, and email privacy. The page pairs the original lifestyle photography with existing product captures, then gives the price in a slim strip and shows what else it covers: calendars, booking links, notes and chat. The strip and that section’s headline are written to be read together. Each main story is a split panel from the design’s later revision: the worry on navy, what changes with Uncloud on ice blue, and an arrow between them. The wording is ours, except the design’s “The problem · elsewhere” and “The solution · with Uncloud” labels. At the foot of a navy panel, `.moving-from` shows the services that story replaces. It says “Cancel and bring your … over from” only where Uncloud imports from them: email leaves out “cancel”, since the provider still handles new mail, and booking links and chat say “switch”, since nothing is imported. The logos are credited in `icons/README.md`. `homepage-story.css` contains the homepage styles, and `homepage-story.js` adds scroll reveals and grays out each worry as its answer comes into view, and sweeps a yellow highlight across the price on the hero’s badge. The comparison directory lives at `/compare`.
 
 ## Pages and generation
 
@@ -77,7 +77,7 @@ Video files live in a **public** Vercel Blob store (Storage → Create Database 
 
 ## Checkout
 
-The homepage hero and pricing buttons link to `/buy` and retain their IDs and `data-buy` hooks. The header’s “Get Uncloud” jumps to the offer at `#early-access`. Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to recovery instructions. FAQ, switching and hardware pages use the shared header link to the homepage offer.
+The homepage hero (`buy-hero`), price strip (`buy-middle`) and pricing (`buy-pricing`) buttons link to `/buy` and retain their IDs and `data-buy` hooks. The header’s “Get Uncloud” jumps to the offer at `#early-access`. Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to recovery instructions. FAQ, switching and hardware pages use the shared header link to the homepage offer.
 
 How a purchase goes:
 
@@ -156,7 +156,7 @@ Every page says plainly what Uncloud does, what it needs and what it costs, in s
 - State a password company’s breach as that company described it, with its date and a source, and say what it says wasn’t taken. In 2026 neither 1Password nor LastPass lost vaults by their accounts; only LastPass in 2022 did. Don’t call Uncloud “unhackable” or say it can’t be reached from the internet: Passwords needs Access from anywhere.
 - Keep “self-hosted” out of headlines; most buyers don’t know the term.
 - Say “emails” and “chats”, plural, when listing what Uncloud keeps (the app’s own Mail and Chat stay singular where the help names them on screen).
-- Say “your phone”, not “the iPhone”, and keep general claims general: “your email provider”, not Gmail, for clearing space. Name Gmail, iCloud and the rest only as accounts Uncloud connects to. The exception is photo backup, which only iPhones and iPads have: the homepage names iCloud and the iPhone there, because running out of iCloud space is what people say they have. Say it replaces keeping photos in iCloud, never iCloud itself: it doesn’t back up the device, or bring over edits and albums.
+- Say “your phone”, not “the iPhone”, and keep general claims general: “your email provider”, not Gmail, for clearing space. Name Gmail, iCloud and the rest only as accounts Uncloud connects to. The homepage says “your phone” for photo backup too; only iPhones and iPads have it, so pages that go into detail name them. Say it replaces keeping photos in iCloud, never iCloud itself: it doesn’t back up the device, or bring over edits and albums.
 - Skip examples narrower than the point (“family and friends can be invited from a link”, not a grandparent or a sitter).
 
 ## Search and sharing assets
@@ -283,7 +283,7 @@ The homepage pairs the three primary frustrations with real product screenshots,
 
 Common questions use the same content width and left edge as the rest of the page. Browser QA checks FAQ alignment and the comparison hero purchase position at phone and desktop widths.
 
-Email and password marketing discusses data ownership and reduced third-party exposure, not blanket guarantees. Keep the successful IDrive backup prerequisite for provider mail removal. Cite dated vendor disclosures and distinguish LastPass’s 2022 vault-backup theft from the 2026 LastPass supplier and 1Password backend incidents (neither 2026 disclosure reported compromised vault contents). Gmail AI processing is not the same as foundation-model training.
+Email and password marketing discusses data ownership and reduced third-party exposure, not blanket guarantees. Keep the successful IDrive backup prerequisite for provider mail removal on `/email`; the homepage leaves it out. Cite dated vendor disclosures and distinguish LastPass’s 2022 vault-backup theft from the 2026 LastPass supplier and 1Password backend incidents (neither 2026 disclosure reported compromised vault contents). Gmail AI processing is not the same as foundation-model training.
 
 The Email and Passwords landing pages lead with the privacy benefit in their heroes, supported by a compact diagram showing provider-hosted data versus data kept on your Mac. Product screenshots and detailed evidence remain in expandable feature descriptions. Keep hero claims specific to reducing exposure to provider AI and centralized vault breaches, not guarantees of immunity.
 
@@ -295,6 +295,7 @@ The Calendar page leads with booking links. The homepage’s booking vignette us
 ### Homepage media sources
 
 - The three lifestyle photographs in `screens/home-album/` are the original Lovable-generated images from the design revision above.
+- `screens/home-album/*-window.webp` are the matching `screens/*-desktop.webp` captures with their 47px margin trimmed off, so no box shows on the homepage’s colored panels. Trim them again when retaking a capture.
 - `screens/photo-backup-ios.webp` shows the Photos tab in Uncloud Mobile. It was captured in an iPhone simulator with a sample camera roll using the homepage lifestyle photos.
 - Sample photos in the Uncloud captures: [Alexey Avilov](https://www.pexels.com/photo/lakeside-wooden-house-with-view-of-mountains-9956964/) and [Osman Özavcı](https://www.pexels.com/photo/scenic-mountain-cabin-in-a-pine-forest-landscape-33955830/) via Pexels. Credits retained here rather than in the visible homepage footer.
 - Calendar and booking captures (`calendar-desktop.webp`, `calendar-mobile.webp`, `booking-phone.webp`): the web app itself, with the made-up Taylor household’s calendars.

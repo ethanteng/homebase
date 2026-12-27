@@ -12,14 +12,20 @@ test('the homepage leads with the three stories and places the extras before set
     assert.ok(current > last, `${id} is missing or out of order`);
     last = current;
   }
-  assert.match(home, /only after a successful encrypted offsite backup/);
   assert.match(home, /macOS 12 or later/);
+});
+
+test('the email page says mail is removed from a provider only after a backup', () => {
+  // The homepage mentions removing mail without the condition, so its fuller page has to carry it.
+  const email = fs.readFileSync(`${__dirname}/email.html`, 'utf8');
+  assert.match(home, /remove older messages from your provider/);
+  assert.match(email, /requires optional offsite backup with IDrive to be enabled and successful/);
 });
 
 test('homepage photos and product captures are local and have intrinsic dimensions', () => {
   const images = [...home.matchAll(/<img[^>]+src="\.\/(screens\/[^"]+)"[^>]*>/g)];
   const files = new Set(images.map(([, file]) => file));
-  for (const file of ['home-album/hero.webp', 'home-album/family.webp', 'home-album/shelf.webp', 'bitwarden-desktop.png', 'email-desktop.webp', 'booking-phone.webp']) {
+  for (const file of ['home-album/hero.webp', 'home-album/family.webp', 'home-album/shelf.webp', 'bitwarden-desktop.png', 'home-album/email-window.webp', 'booking-phone.webp']) {
     assert.ok(files.has(`screens/${file}`), file);
   }
   for (const [tag, file] of images) {
