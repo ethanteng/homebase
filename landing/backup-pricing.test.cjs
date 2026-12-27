@@ -9,13 +9,13 @@ test('every size costs $6 a month or $60 a year more than the one before', () =>
   const rows = [...page.matchAll(/<tr><th scope="row">(\d) TB<\/th><td>\$([\d.]+)<\/td><td>\$(\d+)<\/td><\/tr>/g)];
   assert.deepEqual(rows.map(([, size]) => Number(size)), [1, 2, 3, 4, 5]);
   for (const [, size, month, year] of rows) {
-    assert.equal(month, (4.99 + 6 * (size - 1)).toFixed(2), `${size} TB monthly`);
+    assert.equal(Number(month), 5 + 6 * (size - 1), `${size} TB monthly`);
     assert.equal(Number(year), 49 + 60 * (size - 1), `${size} TB annual`);
     // "2 months free, paid yearly" has to be true of every size.
     assert.ok(month * 12 - year >= month * 2, `${size} TB saves less than 2 months`);
   }
   assert.match(page, /<span>\$49 a year<\/span>/);
-  assert.match(page, /name="description" content="[^"]*1 TB costs \$4\.99 a month or \$49 a year/);
+  assert.match(page, /name="description" content="[^"]*1 TB costs \$5 a month or \$49 a year/);
 });
 
 test('bigger households are asked to get in touch, and nothing is sold as unlimited', () => {

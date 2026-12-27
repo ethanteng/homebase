@@ -17,10 +17,10 @@
 .price-list tr > :first-child { width: 30%; text-align: left; }
 .price-list thead th { padding-top: 0; color: var(--muted); font-size: 0.95rem; font-weight: 600; }
 .price-list tbody tr > * {
-  font: 400 clamp(1.6rem, 3vw, 2.25rem)/1.1 var(--display);
-  font-variation-settings: "SOFT" 100, "WONK" 1;
+  font-size: clamp(1.375rem, 2.6vw, 1.75rem);
+  font-weight: 600;
+  line-height: 1.25;
   font-variant-numeric: lining-nums tabular-nums;
-  letter-spacing: -0.03em;
 }
 .price-list td:last-child { color: var(--blue); }
 .price-more { padding-block: 0.5rem; border-bottom: 1px dashed #17203340; font-size: 1.125rem; }
