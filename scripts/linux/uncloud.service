@@ -1,6 +1,6 @@
 # Put here by Uncloud's installer, which replaces it when Uncloud is updated.
 [Unit]
-Description=Uncloud, keeping ~/Uncloud in step
+Description=Uncloud, keeping your files in step
 
 [Service]
 Type=notify

@@ -500,10 +500,11 @@ public sealed class DesktopController(
     /// Pairs this computer with an Uncloud and sets up everything it syncs under ~/Uncloud. The
     /// code is sent once and never stored.
     /// </summary>
-    public async Task<PairingResult> PairAsync(PairingLink link, string computerName, CancellationToken cancellationToken)
+    /// <param name="everything">As for <see cref="PairingClient.PairAsync"/>.</param>
+    public async Task<PairingResult> PairAsync(PairingLink link, string computerName, CancellationToken cancellationToken, bool everything = true)
     {
         var deviceId = await ReadyToPairAsync(cancellationToken);
-        var result = await new PairingClient(http).PairAsync(link, deviceId, computerName, cancellationToken);
+        var result = await new PairingClient(http).PairAsync(link, deviceId, computerName, cancellationToken, everything);
         await FinishPairingAsync(link.Address, result, cancellationToken);
         return result;
     }
@@ -516,10 +517,11 @@ public sealed class DesktopController(
         Bonjour.FindAsync(TimeSpan.FromSeconds(2), cancellationToken);
 
     /// <summary>Asks the Uncloud at this address to add this computer, for its owner to approve.</summary>
-    public async Task<PairingRequest> RequestPairingAsync(Uri address, string computerName, CancellationToken cancellationToken)
+    /// <param name="everything">As for <see cref="PairingClient.PairAsync"/>.</param>
+    public async Task<PairingRequest> RequestPairingAsync(Uri address, string computerName, CancellationToken cancellationToken, bool everything = true)
     {
         var deviceId = await ReadyToPairAsync(cancellationToken);
-        return await new PairingClient(http).RequestAsync(address, deviceId, computerName, cancellationToken);
+        return await new PairingClient(http).RequestAsync(address, deviceId, computerName, cancellationToken, everything);
     }
 
     /// <summary>
@@ -533,6 +535,12 @@ public sealed class DesktopController(
         await FinishPairingAsync(request.Address, result, cancellationToken);
         return result;
     }
+
+    /// <summary>Offers Uncloud a folder of this computer's (<see cref="ComputerSync.OfferAsync"/>), once it's connected.</summary>
+    public Task<string> OfferAsync(string folder, CancellationToken cancellationToken) =>
+        _computer is not null && Settings.HostDeviceId is { } host
+            ? _computer.OfferAsync(folder, host, cancellationToken)
+            : throw new InvalidOperationException("This computer isn’t connected to an Uncloud.");
 
     /// <summary>
     /// What this computer is called where people see it — “Ada’s MacBook Air”, as Sharing in

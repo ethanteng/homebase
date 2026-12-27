@@ -1466,7 +1466,7 @@ without it, each person installs Syncthing and pairs by device ID:
 2. In **Computers**, paste your computer's ID and **Add computer**.
 3. Either **Sync folder** in Uncloud — a folder such as `Documents`, or leave it empty for all of
    your files — and accept the offer in Syncthing on your computer; or share a folder from your
-   computer, and **Start syncing** when it appears under **Shared from Syncthing**. An offer of a
+   computer, and **Start syncing** when it appears under **Shared from a computer**. An offer of a
    folder whose ID this host made (`uncloud-…`) is never listed there: it's a folder that was
    stopped here, which a computer goes on offering back because stopping leaves its copy alone.
 
@@ -1779,7 +1779,14 @@ further, but trimmed copies differ, so they couldn't share. The app logs to
 
 - `uncloud run` is the service. It holds `app.lock` in `~/.local/share/Uncloud`, runs Syncthing, and every five
   seconds does what the Mac app's menu does. `connect` and `disconnect` hold the same lock, with the service
-  stopped. `status`, `pause` and `resume` ask the running Syncthing over loopback, with the key in its `config.xml`.
+  stopped. `status`, `sync`, `unsync`, `pause` and `resume` ask the running Syncthing over loopback, with the key in its
+  `config.xml`.
+- `uncloud sync FOLDER` adds a folder to that Syncthing where it is, links followed, and shares it with the host, which
+  lists it under **Shared from a computer** until somebody clicks **Start syncing**. Its ID starts with `from-` and the
+  start of this computer's device ID. By that the computer knows not to drop it for not being shared back yet, and
+  not to take it again when the host offers it back after `uncloud unsync`. A folder can't be one that's in
+  `~/Uncloud`, has Uncloud's own files in it, or is in or around another that syncs. `connect --folder` pairs without
+  `syncEverything` and does the same.
 - `scripts/linux/install.sh`, which `https://www.uncloud.life/linux.sh` leads to (`vercel.json`), puts it in
   `~/.local/lib/uncloud`, with a link in `~/.local/bin` and a systemd service of the person's own. It needs no `sudo`.
   It checks the archive's SHA-256 and that the program runs there before replacing anything, and puts the old

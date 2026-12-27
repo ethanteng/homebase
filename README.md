@@ -753,8 +753,21 @@ connect**, then **Type a pairing code**.
 
 3. Open the link it shows on your phone or another computer, or scan the code, and approve it.
 
-Your files appear in `~/Uncloud`. `uncloud status` says how syncing is going and when there's an
-update, and `uncloud help` lists the rest. More in the
+What Uncloud syncs, as chosen under **Computers**, appears in `~/Uncloud`: a folder there called
+`Desktop`, say, or all of your files. Anything you put in `~/Uncloud` beside those folders doesn't sync.
+
+To sync a folder that's already on that computer, from where it is:
+
+```bash
+uncloud sync ~/Documents
+```
+
+Then open **Computers** in Uncloud and click **Start syncing** beside it. It goes to **My files**, and to no other
+computer you've already added. `uncloud unsync ~/Documents` stops it, and leaves the files on both sides. To sync only folders
+like that, and be sent nothing Uncloud syncs already, connect with
+`uncloud connect https://uncloud.example.ts.net --folder ~/Documents`.
+
+`uncloud status` says how syncing is going and when there's an update, and `uncloud help` lists the rest. More in the
 [technical reference](docs/technical.md#the-linux-command).
 
 **On Windows, or without the app:**
@@ -769,7 +782,7 @@ update, and `uncloud help` lists the rest. More in the
    **Start syncing**. Accept the folder when Syncthing on your laptop offers it.
 
 Or go the other way: share a folder from Syncthing on your laptop. It appears in Uncloud under
-**Shared from Syncthing**; choose where to keep it and click **Start syncing**.
+**Shared from a computer**; choose where to keep it and click **Start syncing**.
 
 From then on, changes on either side reach the other, whether you're at home or away.
 
