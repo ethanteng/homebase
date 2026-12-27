@@ -25,7 +25,7 @@ test("feature and category pages are generated, canonical, linked and in the sit
 test("marketing focuses on existing capabilities without roadmap claims", async () => {
   const { FEATURE_SLUGS, renderFeature } = await import("./feature-pages.mjs");
   const { SLUGS, render } = await import("./acquisition-pages.mjs");
-  const pages = [...FEATURE_SLUGS.map(renderFeature), ...SLUGS.map(render), ...["index","switch","faq","partners","partners-one-pager","hardware"].map(slug => fs.readFileSync(__dirname+"/"+slug+".html","utf8"))];
+  const pages = [...FEATURE_SLUGS.map(renderFeature), ...SLUGS.map(render), ...["index","backup-pricing","switch","faq","partners","partners-one-pager","hardware"].map(slug => fs.readFileSync(__dirname+"/"+slug+".html","utf8"))];
   for (const html of pages) assert.doesNotMatch(html, /coming soon|not yet|not currently|automatic backup planned|what it does not do yet|know what is coming|support is planned/i);
   assert.match(renderFeature("notes"), /imported notes/i);
   assert.match(renderFeature("photos"), /import/i);

@@ -19,11 +19,27 @@ Original offer approved September 24, 2026; marketing updated for the personal-c
 | Notes | Read, edit and share imported Evernote and Notion content |
 | Backup | Optional Uncloud Backup: encrypted offsite storage and recovery via IDrive e2 |
 
-There are no monthly storage fees, capacity tiers, or per-member charges in this offer. The homepage emphasizes personal-cloud ownership, integration, and reusing a Mac and storage people already own, with setup in minutes. File transfers can take longer; keep the host on and online for remote access.
+There are no monthly storage fees, capacity tiers, or per-member charges in this offer. Backup is separate and optional, with [its own prices](#uncloud-backup). The homepage emphasizes personal-cloud ownership, integration, and reusing a Mac and storage people already own, with setup in minutes. File transfers can take longer; keep the host on and online for remote access.
 
 The website sells Uncloud Home through Stripe Checkout at $99: each “Buy now” button goes to `/buy`, and the buyer is emailed the download link for the Mac app (see [README.md](README.md#checkout)). The amount charged is the Stripe Price in `STRIPE_PRICE_ID`, not anything in this repository, so change the Price and the pages together. From October 12 to November 25, 2026 the site took $5 reservations through Buy Me a Coffee (https://buymeacoffee.com/ethanteng/e/586408) instead, promising early access at the introductory $79 price with the $5 going toward it; honor that with a single-use $25-off Stripe promotion code for each of those buyers, so they pay $74. From November 25, 2026 the early-access price ended: everyone else pays $99. Before October 12, 2026 the site collected free email signups through LaunchList, saying “Sign up today to lock in $79. No credit card needed.”
 
-Each buy point (hero, pricing card, closing section) carries the “Buy now” button; the closing sections add a line above it: **“Pay $99 once for your files and passwords.”** on the homepage, **“Pay $99 once for your passwords and files.”** on the password manager pages, and **“Pay $99 once. No monthly storage bill.”** elsewhere. Keep the hero’s $99 price, pricing card, closing section, comparison tables, metadata, JSON-LD description and the Stripe Price aligned when changing the offer. Do not introduce storage-capacity tiers or describe the one-time purchase as a subscription.
+Each buy point (hero, pricing card, closing section) carries the “Buy now” button; the closing sections add a line above it: **“Pay $99 once for your files and passwords.”** on the homepage, **“Pay $99 once for your passwords and files.”** on the password manager pages, and **“Pay $99 once. No monthly storage bill.”** elsewhere. Keep the hero’s $99 price, pricing card, closing section, comparison tables, metadata, JSON-LD description and the Stripe Price aligned when changing the offer. Do not introduce storage-capacity tiers for Uncloud Home or describe the one-time purchase as a subscription.
+
+## Uncloud Backup
+
+Decided December 27, 2026. USD, one price for the whole household, on top of the $99 for Uncloud Home. Shown on `/backup-pricing`.
+
+| Storage | Monthly | Annual |
+| --- | ---: | ---: |
+| 1 TB | $4.99 | $49 |
+| 2 TB | $10.99 | $109 |
+| 3 TB | $16.99 | $169 |
+| 4 TB | $22.99 | $229 |
+| 5 TB | $28.99 | $289 |
+
+Each TB after the first adds $6 a month or $60 a year. Paying yearly saves at least two months at every size, which is what “2 months free” means. Above 5 TB, the page asks people to get in touch. There is no unlimited tier, because the storage behind it is paid for by the TB.
+
+Backup can’t be paid for yet. Before linking to the page, build billing, give each household the storage it pays for, and look again at the homepage’s “No subscription costs” and the Terms’ “it isn’t a backup”.
 
 ## Subscription savings picker
 

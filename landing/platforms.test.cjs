@@ -8,7 +8,7 @@ const read = (name) => fs.readFileSync(`${__dirname}/${name}`, 'utf8');
 async function pages() {
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
   const all = {};
-  for (const name of ['index', 'faq', 'hardware', 'partners', 'partners-one-pager', 'privacy', 'terms', 'thanks']) all[name] = read(`${name}.html`);
+  for (const name of ['index', 'backup-pricing', 'faq', 'hardware', 'partners', 'partners-one-pager', 'privacy', 'terms', 'thanks']) all[name] = read(`${name}.html`);
   for (const slug of SLUGS) all[slug] = render(slug);
   return { all, SLUGS };
 }
