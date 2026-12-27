@@ -13411,17 +13411,75 @@ label.app-row {
   background: var(--surface-2);
 }
 .home-side h2 {
-  margin: 0 0 14px;
+  margin: 0 0 10px;
   font-size: 17px;
   line-height: 1.3;
 }
-.home-side > ul {
+.home-group {
+  margin: 0 -16px;
+  border-top: 1px solid var(--line);
+}
+.home-group h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.home-group h3 button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 16px;
+  font-weight: 700;
+  text-align: left;
+}
+.home-group h3 button:hover {
+  background: var(--surface-2);
+}
+.home-group h3 button:focus-visible {
+  outline-offset: -3px;
+}
+.home-group h3 button > svg:first-child {
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+.home-group h3 button > svg:last-child {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.home-group h3 [aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
+.home-group h3 span:not(.claw-mark) {
+  flex: 1;
+}
+.home-group h3 .claw-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.home-group h3 small {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 400;
+}
+.home-group-body {
+  padding: 4px 16px 20px;
+}
+.home-group-body > ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 20px 16px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.home-group-body > .button {
+  width: 100%;
+  max-width: 258px;
+  margin-top: 16px;
 }
 .home-side > p {
   margin: 0;
@@ -13432,13 +13490,31 @@ label.app-row {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
 }
+.home-offer > span:first-child:not(.home-tile) {
+  color: var(--muted);
+}
 .home-offer .home-grip {
   border-radius: 10px;
+}
+/* One of Ask Linc's before there's anything in it. */
+.home-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 121px;
+  height: 86px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #12241b;
+  color: #ffffff;
+}
+.home-tile svg {
+  color: #dbfa6e;
 }
 .home-preview {
   width: 258px;
@@ -13559,6 +13635,12 @@ label.app-row {
   }
   .home-weather.large {
     padding: 18px;
+  }
+}
+/* Where there isn't room for both, the name is what tells one from another. */
+@container (max-width: 230px) {
+  .linc-called.both > span {
+    display: none;
   }
 }
 @container (max-width: 190px) {

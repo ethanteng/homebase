@@ -66,17 +66,26 @@ function instead(answer: LincAnswer<unknown> | null, failed: boolean, nothing: s
   );
 }
 
-const Heading = ({ plain, called, children }: { plain?: boolean; called: string | null; children: ReactNode }) => (
-  <h2>
-    <a href="https://asklinc.com/finances" target="_blank" rel="noreferrer">
-      <LincMark plain={plain} />
-      <span className="linc-title">
-        <span>{children}</span>{" "}
-        {called && <span className="linc-called" title={called}>{called}</span>}
-      </span>
-    </a>
-  </h2>
-);
+/** What it is, with whose it is under that: Ask Linc's, and which one's where there are several. */
+const Heading = ({ plain, called, children }: { plain?: boolean; called: string | null; children: string }) => {
+  const from = children === "Ask Linc" ? null : "Ask Linc";
+  return (
+    <h2>
+      <a href="https://asklinc.com/finances" target="_blank" rel="noreferrer">
+        <LincMark plain={plain} />
+        <span className="linc-title">
+          <span>{children}</span>{" "}
+          {(from || called) && (
+            <span className={`linc-called${from && called ? " both" : ""}`} title={called ?? undefined}>
+              {from && <span>{from}{called && " ·"}</span>}{" "}
+              {called}
+            </span>
+          )}
+        </span>
+      </a>
+    </h2>
+  );
+};
 
 const monthDay = (day: Date) =>
   day.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(day.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });

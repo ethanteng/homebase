@@ -6,10 +6,11 @@ import { MOST, newId, readHome } from "./homeApi";
 import type { HomeState, PlacedWidget, WidgetSize } from "./homeApi";
 import { homeDraft, saveHome, subscribeHome } from "./homeSaves";
 import HomePlaceSheet from "./HomePlace";
+import HomeSide from "./HomeSide";
 import HomeLincSheet from "./HomeLincSheet";
 import type { LincConnection } from "./lincApi";
 import { GAP, moveTo, pixels, place, ROW, styles, usual, WIDE } from "./homeLayout";
-import { WIDGETS } from "./HomeWidgets";
+import { GROUPS, WIDGETS } from "./HomeWidgets";
 import type { HomeFacts } from "./HomeWidgets";
 import { useGridDrag } from "./useGridDrag";
 import { MINUTE } from "./homeRead";
@@ -146,8 +147,10 @@ function Widgets({
   const [editing, setEditing] = useState(false);
   // The one a place is being chosen for.
   const [choosing, setChoosing] = useState<string | null>(null);
-  // The one an Ask Linc is being chosen for.
-  const [connecting, setConnecting] = useState<{ id: string; again: boolean } | null>(null);
+  // The one an Ask Linc is being chosen for, or none in particular when it's connected from the side.
+  const [connecting, setConnecting] = useState<{ id: string | null; again: boolean } | null>(null);
+  // The groups that are open at the side.
+  const [opened, setOpened] = useState<readonly string[]>([GROUPS[0].id]);
   const [lincChanged, setLincChanged] = useState(0);
   const lincs = home.linc.connections;
   const isLinc = ({ kind }: PlacedWidget) => !!byKind.get(kind)?.linc;
@@ -220,6 +223,9 @@ function Widgets({
   };
   const remove = (one: PlacedWidget) => {
     change(items.filter((each) => each.id !== one.id));
+    // What it goes back to has to be there to go to.
+    const { group } = byKind.get(one.kind)!;
+    setOpened((now) => (now.includes(group) ? now : [...now, group]));
     goTo.current = `home-add-${one.kind}`;
     setSaid(`${nameOf(one)} removed`);
   };
@@ -341,33 +347,13 @@ function Widgets({
         {items.length === 0 && !editing && <p className="home-bare">Nothing here yet</p>}
       </div>
       {editing && (
-        <aside className={`home-side${held?.out ? " over" : ""}`} ref={side} aria-label="Widgets to add">
-          <h2>Widgets</h2>
-          {full && <p>Home is full</p>}
-          <ul>
-            {!full && offered.map((widget) => (
-              <li key={widget.kind} className="home-offer">
-                <div className={`home-preview ${widget.sizes[0]}`} inert aria-hidden="true">
-                  <div>
-                    <widget.Show
-                      size={widget.sizes[0]} place={null} linc={(widget.linc && lincs[0]?.id) || null} facts={facts}
-                      onChoosePlace={() => {}} onChooseLinc={() => {}}
-                    />
-                  </div>
-                </div>
-                <span>{widget.name}</span>
-                <button
-                  type="button"
-                  id={`home-add-${widget.kind}`}
-                  className="home-grip"
-                  aria-label={`Add ${widget.name}`}
-                  onPointerDown={(event) => grab(event, fresh(widget.kind), true)}
-                  onClick={() => add(widget.kind)}
-                />
-              </li>
-            ))}
-          </ul>
-        </aside>
+        <HomeSide
+          side={side} over={!!held?.out} full={full} offered={offered} facts={facts} opened={opened}
+          onToggle={(group) => setOpened((now) => (now.includes(group) ? now.filter((each) => each !== group) : [...now, group]))}
+          onGrab={(event, kind) => grab(event, fresh(kind), true)}
+          onAdd={add}
+          onConnect={() => setConnecting({ id: null, again: false })}
+        />
       )}
       <HomePlaceSheet
         open={chosen ? { kind: chosen.kind, name: byKind.get(chosen.kind)!.name, place: chosen.place } : null}
@@ -377,18 +363,20 @@ function Widgets({
         onClose={() => setChoosing(null)}
         onSignedOut={onSignedOut}
       />
-      {asking && (
+      {connecting && (asking || connecting.id === null) && (
         <HomeLincSheet
           connections={lincs}
-          chosen={asking.linc}
-          again={!!connecting?.again}
-          onChoose={(linc) => alter(asking.id, { linc })}
+          chosen={asking?.linc ?? null}
+          again={connecting.again}
+          onChoose={(linc) => asking && alter(asking.id, { linc })}
           onAdded={(linc, connections) => {
             onLinc(connections);
             setLincChanged((times) => times + 1);
             // Those with nothing to show have this too, so that connecting the first is enough for all of them.
-            change(items.map((each) =>
-              each.id === asking.id || (isLinc(each) && !lincs.some(({ id }) => id === each.linc)) ? { ...each, linc } : each));
+            const theirs = (each: PlacedWidget) => each.id === asking?.id || (isLinc(each) && !lincs.some(({ id }) => id === each.linc));
+            // Connecting one from the side needn't change anything on Home.
+            if (items.some(theirs)) change(items.map((each) => (theirs(each) ? { ...each, linc } : each)));
+            if (!asking) goTo.current = "home-group-linc";
           }}
           onChanged={(connections) => {
             onLinc(connections);
