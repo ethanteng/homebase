@@ -15,7 +15,7 @@ namespace Uncloud.Cli;
 /// <summary>
 /// The commands. <c>run</c> is the service: it holds the lock and this computer's Syncthing for as long as it's up.
 /// <c>connect</c> and <c>disconnect</c> do their work while it's stopped, holding the lock themselves. <c>status</c>,
-/// <c>pause</c> and <c>resume</c> need no lock: they ask the Syncthing it runs, over loopback, with that Syncthing's own key.
+/// <c>sync</c>, <c>unsync</c>, <c>pause</c> and <c>resume</c> need no lock: they ask the Syncthing it runs, over loopback, with that Syncthing's own key.
 /// </summary>
 internal sealed class Commands(
     DesktopPaths paths, string program, string? version, HttpClient http, ILoggerFactory loggers,
@@ -30,17 +30,20 @@ internal sealed class Commands(
     public const string Installer = "curl -fsSL https://www.uncloud.life/linux.sh | sh";
 
     private const string Help = """
-        Keeps ~/Uncloud on this computer in step with your Uncloud.
+        Keeps folders on this computer in step with your Uncloud.
 
           uncloud connect ADDRESS   Connect to the Uncloud at this address
+          uncloud sync FOLDER       Sync a folder of this computer's, where it is
+          uncloud unsync FOLDER     Stop syncing it. Its files stay
           uncloud status            How syncing is going
           uncloud pause             Stop syncing for now
           uncloud resume            Start syncing again
-          uncloud disconnect        Stop syncing for good. Files in ~/Uncloud stay
+          uncloud disconnect        Stop syncing for good. Your files stay
           uncloud version           Which version this is
           uncloud run               Sync until stopped, where there's no systemd to do it
 
         Options for connect:
+          --folder FOLDER           Sync this folder instead of what Uncloud syncs already
           --code CODE               Use a pairing code from Computers, instead of approving
           --name NAME               What to call this computer in Uncloud
         """;
@@ -66,6 +69,11 @@ internal sealed class Commands(
             {
                 case ["connect", .. var rest]: return await ConnectAsync(rest, cancellationToken);
                 case ["status"]: return await StatusAsync(cancellationToken);
+                case ["sync", var folder] when !folder.StartsWith('-'): return await SyncAsync(folder, cancellationToken);
+                case ["unsync", var folder] when !folder.StartsWith('-'): return await UnsyncAsync(folder, cancellationToken);
+                case ["sync" or "unsync", ..]:
+                    errors.WriteLine($"Use it like this: uncloud {args[0]} ~/Documents");
+                    return Misused;
                 case ["pause"]: return await PauseAsync(true, cancellationToken);
                 case ["resume"]: return await PauseAsync(false, cancellationToken);
                 case ["disconnect"]: return await DisconnectAsync(cancellationToken);
@@ -101,12 +109,14 @@ internal sealed class Commands(
     private async Task<int> ConnectAsync(string[] args, CancellationToken cancellationToken)
     {
         string? typed = null, code = null, name = null;
+        var folders = new List<string>();
         for (var at = 0; at < args.Length; at++)
         {
-            if (args[at] is "--code" or "--name" && at + 1 < args.Length)
+            if (args[at] is "--code" or "--name" or "--folder" && at + 1 < args.Length)
             {
                 if (args[at] == "--code") code = args[++at];
-                else name = args[++at];
+                else if (args[at] == "--name") name = args[++at];
+                else folders.Add(args[++at]);
             }
             else if (typed is null && !args[at].StartsWith('-')) typed = args[at];
             else return Misuse();
@@ -121,21 +131,43 @@ internal sealed class Commands(
         }
 
         RefuseIfPaired();
+        var everything = folders.Count == 0;
+        string? notOffered = null;
         using (Hold())
         {
             RefuseIfPaired();
             PathPolicy.RejectLink(paths.Files);
             RefuseAnothersFolder();
-            if (Directory.Exists(paths.Files) && Directory.EnumerateFileSystemEntries(paths.Files).Any())
+            // Before somebody is asked to approve it, rather than after.
+            for (var at = 0; at < folders.Count; at++) folders[at] = Sync(null).Offerable(folders[at], folders.Take(at));
+            var hadFiles = Directory.Exists(paths.Files);
+            if (everything && hadFiles && Directory.EnumerateFileSystemEntries(paths.Files).Any())
                 output.WriteLine($"{paths.Files} already has files in it. They’ll be added to your Uncloud.\n");
             await using var controller = Controller();
             name = string.IsNullOrWhiteSpace(name) ? DesktopController.ComputerName() : name.Trim();
             var result = code is null
-                ? await ApprovedAsync(controller, address, name, cancellationToken)
-                : await controller.PairAsync(PairingLink.From(address.ToString(), code), name, cancellationToken);
-            output.WriteLine($"Connected to {result.AccountName}’s files, which will be in {paths.Files}.");
+                ? await ApprovedAsync(controller, address, name, everything, cancellationToken)
+                : await controller.PairAsync(PairingLink.From(address.ToString(), code), name, cancellationToken, everything);
+            output.WriteLine(!everything ? $"Connected to {result.AccountName}’s Uncloud."
+                : result.Folders.All(folder => folder.Path.Length == 0) ? $"Connected to {result.AccountName}’s files, which will be in {paths.Files}."
+                : $"Connected to {result.AccountName}’s Uncloud. What it syncs will be in {paths.Files}: {string.Join(", ", result.Folders.Select(folder => folder.Path))}.");
+            if (!everything)
+            {
+                // Pairing makes it, and with nothing to go in it, it would only look like somewhere to put files.
+                if (!hadFiles && Directory.Exists(paths.Files) && !Directory.EnumerateFileSystemEntries(paths.Files).Any()) Directory.Delete(paths.Files);
+                try { foreach (var folder in folders) await controller.OfferAsync(folder, cancellationToken); }
+                // Connected all the same, so it goes on to start.
+                catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException) { notOffered = error.Message; }
+            }
         }
-        return await StartServiceAsync();
+        var started = await StartServiceAsync();
+        if (notOffered is not null)
+        {
+            errors.WriteLine($"\n{notOffered}\nTo try that folder again: uncloud sync FOLDER");
+            return Failed;
+        }
+        if (!everything) SayWhereToStart(folders, DesktopSettings.Load(paths).Address);
+        return started;
 
         void RefuseIfPaired()
         {
@@ -152,11 +184,11 @@ internal sealed class Commands(
     }
 
     /// <summary>Asks to be added, says where to approve it, and waits until somebody has.</summary>
-    private async Task<PairingResult> ApprovedAsync(DesktopController controller, Uri address, string name, CancellationToken cancellationToken)
+    private async Task<PairingResult> ApprovedAsync(DesktopController controller, Uri address, string name, bool everything, CancellationToken cancellationToken)
     {
         while (true)
         {
-            var request = await controller.RequestPairingAsync(address, name, cancellationToken);
+            var request = await controller.RequestPairingAsync(address, name, cancellationToken, everything);
             output.WriteLine($"To add this computer ({name}), open this on your phone or another computer:\n\n  {request.ApproveUrl}\n");
             if (Draws) output.WriteLine(Qr(request.ApproveUrl));
             output.WriteLine("Waiting for you to approve it…");
@@ -233,6 +265,37 @@ internal sealed class Commands(
         return Fine;
     }
 
+    // --- sync, unsync ---
+
+    private async Task<int> SyncAsync(string folder, CancellationToken cancellationToken)
+    {
+        var settings = DesktopSettings.Load(paths);
+        if (!settings.IsPaired) return SayNotConnected();
+        if (await AskAsync(async sync => await sync.OfferAsync(folder, settings.HostDeviceId!, cancellationToken)) is not { } path) return SayNotRunning();
+        SayWhereToStart([path], settings.Address);
+        return Fine;
+    }
+
+    /// <summary>The host takes a folder from a computer only when somebody signed in there says where it goes.</summary>
+    private void SayWhereToStart(IReadOnlyList<string> folders, string? address) => output.WriteLine(
+        $"\nTo start syncing, open Computers at {address} and click Start syncing beside:\n\n"
+        + string.Join('\n', folders.Select(folder => $"  {Path.GetFileName(folder)}  ({folder})")));
+
+    private async Task<int> UnsyncAsync(string folder, CancellationToken cancellationToken)
+    {
+        var settings = DesktopSettings.Load(paths);
+        if (!settings.IsPaired) return SayNotConnected();
+        var stopped = await AskAsync(async sync => new { Folder = await sync.WithdrawAsync(folder, settings.HostDeviceId!, cancellationToken) });
+        if (stopped is null) return SayNotRunning();
+        if (stopped.Folder is not var (path, onHost))
+        {
+            errors.WriteLine($"That isn’t a folder you started with uncloud sync. To see those: uncloud status\nTo stop one in {paths.Files}, click Stop syncing beside it under Computers in Uncloud.");
+            return Failed;
+        }
+        output.WriteLine($"Stopped syncing {path}. Its files are still here{(onHost ? $", and in Uncloud.\nTo take it off the list there too, click Stop syncing beside {Path.GetFileName(path)} under Computers" : "")}.");
+        return Fine;
+    }
+
     // --- status, pause, resume ---
 
     private async Task<int> StatusAsync(CancellationToken cancellationToken)
@@ -242,10 +305,12 @@ internal sealed class Commands(
         var status = await AskAsync(async sync => await sync.StatusAsync(settings.HostDeviceId!, cancellationToken));
         output.WriteLine(status?.Summary ?? NotRunning);
         output.WriteLine($"  Account  {settings.AccountName} at {settings.Address}");
-        var counts = status is { Folders: { Count: > 0 } folders } && folders.All(folder => folder.StatusKnown)
-            ? $" ({Size(folders)})"
-            : "";
-        output.WriteLine($"  Folder   {paths.Files}{counts}");
+        var folders = status?.Folders ?? [];
+        var offered = folders.Where(Sync(null).IsOffered).ToArray();
+        var chosen = folders.Except(offered).ToArray();
+        if (chosen.Length > 0 || offered.Length == 0) output.WriteLine($"  Folder   {paths.Files}{Counts(chosen)}");
+        foreach (var folder in offered)
+            output.WriteLine($"  Folder   {folder.Path}{(status!.Waiting.Contains(folder.Id) ? " — click Start syncing beside it, under Computers in Uncloud" : Counts([folder]))}");
         output.WriteLine($"  Version  {version ?? "built from source"}");
         // What the service found when it last looked, so asking how syncing goes waits on nobody else's server.
         if (UpdateCheck.IsNewer(settings.AnnouncedUpdate, Number))
@@ -253,6 +318,9 @@ internal sealed class Commands(
         var well = status is not null && status.Folders.All(folder => folder.StatusKnown && folder.Error is null)
             && (status.Connected || status.Summary == "Paused");
         return well ? Fine : Failed;
+
+        static string Counts(IReadOnlyList<SyncthingFolder> folders) =>
+            folders.Count > 0 && folders.All(folder => folder.StatusKnown) ? $" ({Size(folders)})" : "";
     }
 
     private async Task<int> PauseAsync(bool paused, CancellationToken cancellationToken)
@@ -264,16 +332,18 @@ internal sealed class Commands(
             await sync.PauseAsync(settings.HostDeviceId!, paused, cancellationToken);
             return "";
         });
-        if (done is null)
-        {
-            errors.WriteLine(NotRunning);
-            return Failed;
-        }
+        if (done is null) return SayNotRunning();
         output.WriteLine(paused ? "Paused. To start again: uncloud resume" : "Syncing again.");
         return Fine;
     }
 
     private const string NotRunning = "Uncloud isn’t running. To start it: systemctl --user start uncloud";
+
+    private int SayNotRunning()
+    {
+        errors.WriteLine(NotRunning);
+        return Failed;
+    }
 
     private int SayNotConnected()
     {
@@ -285,13 +355,16 @@ internal sealed class Commands(
     private async Task<T?> AskAsync<T>(Func<ComputerSync, Task<T>> ask) where T : class
     {
         if (Running.At(paths.Syncthing, DesktopController.ComputerSyncthingPort) is not { } running) return null;
-        try { return await ask(new ComputerSync(new SyncthingApi(http, running), paths)); }
-        catch (Exception error) when (error is HttpRequestException or LibraryException)
+        try { return await ask(Sync(running)); }
+        catch (Exception error) when (error is HttpRequestException or LibraryException { Code: "sync_unavailable" })
         {
             _logger.LogInformation("Couldn’t ask Syncthing: {Reason}", error.Message);
             return null;
         }
     }
+
+    /// <param name="running">None for what can be told without asking it.</param>
+    private ComputerSync Sync(Running? running) => new(new SyncthingApi(http, running ?? new Running(null, null)), paths, loggers.CreateLogger("Uncloud.Sync"));
 
     /// <summary>The Syncthing on this home, for asking rather than running: its address and key, as its configuration has them.</summary>
     private sealed record Running(Uri? BaseAddress, string? ApiKey) : ISyncthingEndpoint
@@ -346,7 +419,7 @@ internal sealed class Commands(
                 errors.WriteLine($"Uncloud couldn’t start again: {again}");
             throw;
         }
-        output.WriteLine($"Disconnected. Everything in {paths.Files} is still there.");
+        output.WriteLine("Disconnected. All your files are still here.");
         if (left is not null) output.WriteLine($"\n{left}");
         return Fine;
     }

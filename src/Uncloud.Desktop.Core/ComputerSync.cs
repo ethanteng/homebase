@@ -6,7 +6,11 @@ using Microsoft.Extensions.Logging;
 namespace Uncloud.Desktop;
 
 /// <summary>How this computer's copy stands, in words for the menu bar.</summary>
-public sealed record ComputerStatus(bool Connected, bool Busy, string Summary, IReadOnlyList<SyncthingFolder> Folders);
+public sealed record ComputerStatus(bool Connected, bool Busy, string Summary, IReadOnlyList<SyncthingFolder> Folders)
+{
+    /// <summary>The IDs of folders offered from here that nobody has started in Uncloud yet.</summary>
+    public IReadOnlyList<string> Waiting { get; init; } = [];
+}
 
 /// <summary>
 /// Where the folders the host shares with this computer are in the account's folder, as the host
@@ -129,7 +133,9 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
             var kept = new List<SyncthingFolder>();
             foreach (var folder in folders)
             {
-                if (folder.DeviceIds.Contains(hostDeviceId) && await StoppedOnHostAsync(folder.Id, hostDeviceId, cancellationToken))
+                // A folder of this computer's own isn't the host's to take away, and one nobody there has started yet
+                // looks just like one that was stopped.
+                if (folder.DeviceIds.Contains(hostDeviceId) && !IsOffered(folder) && await StoppedOnHostAsync(folder.Id, hostDeviceId, cancellationToken))
                 {
                     await syncthing.RemoveFolderAsync(folder.Id, cancellationToken);
                     _notShared.Remove(folder.Id);
@@ -143,6 +149,12 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
                 .Where(offer => offer.DeviceId == hostDeviceId && kept.All(folder => folder.Id != offer.FolderId))
                 .DistinctBy(offer => offer.FolderId)
                 .ToArray();
+            // The host goes on offering back a folder this computer stopped, which would bring it all in again here.
+            if (offers.Any(offer => offer.FolderId.StartsWith(OfferedPrefix, StringComparison.Ordinal)))
+            {
+                var mine = OfferedFrom(await syncthing.DeviceIdAsync(cancellationToken));
+                offers = offers.Where(offer => !offer.FolderId.StartsWith(mine, StringComparison.Ordinal)).ToArray();
+            }
             // Only where Syncthing would have put a folder by itself, or this app by name: anywhere
             // else is where the host said, and its place never changes.
             var movable = kept.Where(folder => folder.DeviceIds.Contains(hostDeviceId)
@@ -230,6 +242,131 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     {
         if (TargetFor(place, kept, except: null) is not { } path) return null;
         return await AddAsync(place, path, hostDeviceId, cancellationToken);
+    }
+
+    private const string OfferedPrefix = "from-";
+
+    /// <summary>
+    /// What the ID of every folder this computer offers starts with, so it knows one when the host names it. Never
+    /// <c>uncloud-</c>, which is what the host's own start with (<see cref="SyncService.IsOwnFolderId"/>).
+    /// </summary>
+    private static string OfferedFrom(string deviceId) => $"{OfferedPrefix}{deviceId.Split('-')[0].ToLowerInvariant()}-";
+
+    /// <summary>
+    /// Whether a folder is one offered from here (<see cref="OfferAsync"/>), kept where it was. One another computer
+    /// offered, or this one did before it was last disconnected, comes back from the host like any of its own, under ~/Uncloud.
+    /// </summary>
+    public bool IsOffered(SyncthingFolder folder) =>
+        folder.Id.StartsWith(OfferedPrefix, StringComparison.Ordinal) && !Holds(Real(paths.Files), Real(folder.Path));
+
+    /// <summary>
+    /// Offers the host a folder of this computer's, wherever it is, to keep in step both ways. Nothing moves until
+    /// somebody starts it under Computers, which is also where it's said where it goes.
+    /// </summary>
+    /// <returns>Where the folder really is.</returns>
+    public async Task<string> OfferAsync(string folder, string hostDeviceId, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var kept = await syncthing.FoldersAsync(cancellationToken);
+            var path = Offerable(folder, kept.Select(known => known.Path));
+            var id = OfferedFrom(await syncthing.DeviceIdAsync(cancellationToken)) + Guid.NewGuid().ToString("N")[..12];
+            var ignore = Path.Combine(path, SyncService.IgnoreFile);
+            var had = Path.Exists(ignore) ? await File.ReadAllBytesAsync(ignore, cancellationToken) : null;
+            SyncService.GuardMetadata(path);
+            try { await syncthing.AddFolderAsync(id, Path.GetFileName(path), path, [hostDeviceId], null, cancellationToken); }
+            catch
+            {
+                if (had is null) File.Delete(ignore);
+                else await File.WriteAllBytesAsync(ignore, had, CancellationToken.None);
+                throw;
+            }
+            logger?.LogInformation("Offered {Path} as {Folder}", path, id);
+            return path;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Stops keeping a folder offered from here in step. Null when it isn't one. Its files stay on both sides.</summary>
+    /// <returns>Where it is, and whether the host has it too, and so still lists it.</returns>
+    public async Task<(string Path, bool OnHost)?> WithdrawAsync(string folder, string hostDeviceId, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var path = Real(folder);
+            if ((await syncthing.FoldersAsync(cancellationToken)).FirstOrDefault(known => IsOffered(known) && Trim(known.Path) == path) is not { } found)
+                return null;
+            var progress = await syncthing.ProgressAsync(found.Id, hostDeviceId, cancellationToken);
+            await syncthing.RemoveFolderAsync(found.Id, cancellationToken);
+            logger?.LogInformation("Stopped keeping {Folder} at {Path}", found.Id, path);
+            return (path, progress is not { State: SyncthingProgress.NotSharing });
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Where a folder really is, if it can be offered: a folder of the person's, that nothing here syncs already and that
+    /// holds none of Uncloud's own things.
+    /// </summary>
+    /// <param name="others">The folders kept here already.</param>
+    public string Offerable(string folder, IEnumerable<string> others)
+    {
+        var path = Real(folder);
+        if (!Directory.Exists(path))
+            throw new LibraryException(File.Exists(path) ? $"{path} is a file. Uncloud syncs folders." : $"There’s no folder at {path}.", "not_found");
+        if (Holds(Real(paths.Files), path))
+            throw new LibraryException($"{path} is in {paths.Files}, where Uncloud puts the folders you choose under Computers.");
+        // Syncthing's key and index are in the second. Sent to the host, they'd be this computer's to anybody there.
+        if (Holds(path, Real(paths.Files)) || Overlaps(path, Real(paths.AppData)))
+            throw new LibraryException($"{path} has Uncloud’s own files in it. Choose a folder inside it instead.");
+        foreach (var other in others.Select(known => Real(known)))
+        {
+            if (Holds(path, other) && Holds(other, path)) throw new LibraryException($"{path} already syncs.", "conflict");
+            if (Overlaps(path, other)) throw new LibraryException($"{path} and {other} can’t both sync: one is inside the other.", "conflict");
+        }
+        if (Path.Exists(Path.Combine(path, ".stfolder")))
+            throw new LibraryException($"Another Syncthing already syncs {path}. Remove that folder in it first, which leaves the files where they are. "
+                + $"If you already have, delete {Path.Combine(path, ".stfolder")} and try again.", "conflict");
+        return path;
+
+        static bool Overlaps(string first, string second) => Holds(first, second) || Holds(second, first);
+    }
+
+    /// <summary>Whether <paramref name="inner"/> is <paramref name="outer"/> or in it, by the rules for names of the drive it's on.</summary>
+    private static bool Holds(string outer, string inner)
+    {
+        if (inner == outer || inner.StartsWith(Path.EndsInDirectorySeparator(outer) ? outer : outer + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            return true;
+        return (inner.Equals(outer, StringComparison.OrdinalIgnoreCase)
+                || inner.StartsWith(outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            && Directory.Exists(outer) && PathPolicy.NamesAt(outer) == StringComparison.OrdinalIgnoreCase;
+    }
+
+    /// <summary>
+    /// A path with every link on the way followed, so what's checked, shown and kept is where the files are, and
+    /// nothing later follows one.
+    /// </summary>
+    private static string Real(string path) => Real(Trim(path), 0);
+
+    private static string Real(string path, int followed)
+    {
+        // As many as Linux follows.
+        if (followed > 40) throw new LibraryException($"{path} has too many links on the way to it.");
+        var at = Path.GetPathRoot(path)!;
+        foreach (var part in path[at.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var next = Path.Combine(at, part);
+            at = new FileInfo(next).LinkTarget is { } target ? Real(Trim(Path.GetFullPath(target, at)), followed + 1) : next;
+        }
+        return at;
     }
 
     private async Task<SyncthingFolder> AddAsync(PairedFolder place, string path, string hostDeviceId, CancellationToken cancellationToken)
@@ -426,9 +563,17 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         if (folders.FirstOrDefault(folder => !folder.StatusKnown) is { } unknown)
             return new ComputerStatus(true, false, $"Couldn’t check sync status for {unknown.Label}", folders);
         if (folders.Count == 0) return new ComputerStatus(true, false, "Connected — nothing syncing yet", folders);
-        return folders.Any(folder => folder.State is not ("idle" or null))
-            ? new ComputerStatus(true, true, "Syncing…", folders)
-            : new ComputerStatus(true, false, "Up to date", folders);
+        var busy = folders.Any(folder => folder.State is not ("idle" or null));
+        // A folder from here has everything from the start. How it's going is how far the host has got.
+        var waiting = new List<string>();
+        foreach (var folder in folders.Where(IsOffered))
+        {
+            var progress = await syncthing.ProgressAsync(folder.Id, hostDeviceId, cancellationToken);
+            if (progress is { State: SyncthingProgress.NotSharing }) waiting.Add(folder.Id);
+            else if (progress is { NeedItems: > 0 } or { NeedBytes: > 0 } or { NeedDeletes: > 0 }) busy = true;
+        }
+        var summary = busy ? "Syncing…" : waiting.Count == folders.Count ? "Connected — waiting to be started in Uncloud" : "Up to date";
+        return new ComputerStatus(true, busy, summary, folders) { Waiting = waiting };
     }
 
     public async Task PauseAsync(string hostDeviceId, bool paused, CancellationToken cancellationToken)

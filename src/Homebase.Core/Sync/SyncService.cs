@@ -536,7 +536,8 @@ public sealed partial class SyncService(
 
     /// <summary>
     /// Whether a folder ID is one an Uncloud made (<see cref="FolderId"/>), rather than one somebody
-    /// chose in Syncthing on their own computer. The Uncloud app never makes folders of its own.
+    /// chose in Syncthing on their own computer, or with <c>uncloud sync</c> on Linux, whose IDs start
+    /// with <c>from-</c>. The Mac app never makes folders of its own.
     /// </summary>
     public static bool IsOwnFolderId(string folderId) => folderId.StartsWith("uncloud-", StringComparison.Ordinal);
 

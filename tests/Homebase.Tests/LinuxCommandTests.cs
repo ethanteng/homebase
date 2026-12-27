@@ -29,10 +29,11 @@ public sealed class LinuxCommandTests : IDisposable
     {
         Assert.Equal(Commands.Fine, await RunAsync("help"));
         Assert.Contains("uncloud connect ADDRESS", _said.ToString());
-        Assert.Equal(Commands.Misused, await RunAsync("sync", "now"));
-        Assert.Contains("“sync now”", _complained.ToString());
+        Assert.Equal(Commands.Misused, await RunAsync("start", "now"));
+        Assert.Contains("“start now”", _complained.ToString());
 
-        foreach (var wrong in new string[][] { ["connect"], ["connect", "ftp://a"], ["connect", "https://a.example", "--code"], ["connect", "https://a.example", "https://b.example"] })
+        foreach (var wrong in new string[][] { ["connect"], ["connect", "ftp://a"], ["connect", "https://a.example", "--code"], ["connect", "https://a.example", "https://b.example"],
+            ["connect", "https://a.example", "--folder"], ["sync"], ["unsync"], ["sync", "--all"], ["sync", "a", "b"] })
             Assert.Equal(Commands.Misused, await RunAsync(wrong));
         Assert.False(Directory.Exists(_paths.AppData));
     }
@@ -41,8 +42,8 @@ public sealed class LinuxCommandTests : IDisposable
     public async Task Unconnected_it_says_so_with_a_code_of_its_own()
     {
         // scripts/linux/install.sh goes by it before uninstalling, and systemd so as not to start it again.
-        foreach (var command in new[] { "status", "pause", "resume", "disconnect", "run" })
-            Assert.Equal(Commands.NotConnected, await RunAsync(command));
+        foreach (var command in new[] { "status", "pause", "resume", "disconnect", "run", "sync .", "unsync ." })
+            Assert.Equal(Commands.NotConnected, await RunAsync(command.Split(' ')));
         Assert.Equal(3, Commands.NotConnected);
     }
 
@@ -80,6 +81,34 @@ public sealed class LinuxCommandTests : IDisposable
         Assert.Contains("symbolic links", _complained.ToString());
         Assert.Empty(Directory.EnumerateFileSystemEntries(elsewhere));
         Assert.False(DesktopSettings.Load(_paths).IsPaired);
+    }
+
+    [Fact]
+    public async Task A_folder_that_cannot_sync_stops_connecting_before_anybody_is_asked()
+    {
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary, "Home", "projects", "inner")).Parent!.FullName;
+        foreach (var (folders, why) in new (string[], string)[]
+        {
+            ([Path.Combine(_temporary, "nowhere")], "no folder"),
+            ([Path.Combine(_temporary, "Home")], "Uncloud’s own files"),
+            ([projects, Path.Combine(projects, "inner")], "inside the other")
+        })
+        {
+            _complained.GetStringBuilder().Clear();
+            Assert.Equal(Commands.Failed, await RunAsync(["connect", "https://home.example", .. folders.SelectMany(folder => new[] { "--folder", folder })]));
+            Assert.Contains(why, _complained.ToString());
+        }
+        Assert.False(DesktopSettings.Load(_paths).IsPaired);
+        Assert.False(Directory.Exists(_paths.Files));
+        Assert.Empty(Directory.EnumerateFiles(projects, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Syncing_a_folder_needs_Uncloud_running()
+    {
+        Connected();
+        Assert.Equal(Commands.Failed, await RunAsync("sync", _temporary));
+        Assert.Contains("isn’t running", _complained.ToString());
     }
 
     [Fact]

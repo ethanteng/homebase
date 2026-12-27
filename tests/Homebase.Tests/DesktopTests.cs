@@ -320,6 +320,126 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal(Path.Combine(link, "Documents"), _computer.Folders["docs"].Path);
     }
 
+    [Fact]
+    public async Task A_folder_offered_from_here_stays_where_it_is_and_waits_for_the_host()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var computer = new ComputerSync(_computer, _paths) { Now = () => now };
+        await computer.ApplyAsync(new PairingResult(FakeSyncthing.Self, "Ada", []), CancellationToken.None);
+        HostConnected();
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary, "Home", "projects")).FullName;
+
+        var path = await computer.OfferAsync(projects, FakeSyncthing.Self, CancellationToken.None);
+
+        var offered = Assert.Single(_computer.Folders.Values);
+        Assert.Equal((path, "projects"), (offered.Path, offered.Label));
+        Assert.EndsWith("/Home/projects", path);
+        Assert.Equal([FakeSyncthing.Self], offered.DeviceIds);
+        // One this host would show as somebody's to start, and one it holds back no part of.
+        Assert.False(SyncService.IsOwnFolderId(offered.Id));
+        Assert.Contains(".homebase", _computer.IgnoresWhenAdded[offered.Id]);
+
+        // Not started there looks the same as stopped there, however long it lasts, and isn't.
+        _computer.Progress[(offered.Id, FakeSyncthing.Self)] = new(SyncthingProgress.NotSharing, 0, 9, 1);
+        for (var look = 0; look < 3; look++)
+        {
+            await computer.KeepInStepAsync(FakeSyncthing.Self, HostSays(), CancellationToken.None);
+            now += ComputerSync.StoppedFor + ComputerSync.StoppedFor;
+        }
+        Assert.True(_computer.Folders.ContainsKey(offered.Id));
+        var status = await computer.StatusAsync(FakeSyncthing.Self, CancellationToken.None);
+        Assert.Equal([offered.Id], status.Waiting);
+        Assert.False(status.Busy);
+        Assert.NotEqual("Up to date", status.Summary);
+
+        // Started: this computer has everything already, so what's left is what the host hasn't got.
+        _computer.Progress[(offered.Id, FakeSyncthing.Self)] = new(SyncthingProgress.Valid, 40, 9, 1);
+        Assert.Equal("Syncing…", (await computer.StatusAsync(FakeSyncthing.Self, CancellationToken.None)).Summary);
+        _computer.Progress.Clear();
+        Assert.Equal("Up to date", (await computer.StatusAsync(FakeSyncthing.Self, CancellationToken.None)).Summary);
+    }
+
+    [Fact]
+    public async Task A_folder_this_computer_stopped_does_not_come_back_from_the_host()
+    {
+        var computer = new ComputerSync(_computer, _paths);
+        await computer.ApplyAsync(new PairingResult(FakeSyncthing.Self, "Ada", []), CancellationToken.None);
+        HostConnected();
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary, "Home", "projects")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(projects, "one.txt"), "one");
+        await computer.OfferAsync(projects, FakeSyncthing.Self, CancellationToken.None);
+        var id = Assert.Single(_computer.Folders.Keys);
+
+        Assert.Null(await computer.WithdrawAsync(_temporary, FakeSyncthing.Self, CancellationToken.None));
+        Assert.True((await computer.WithdrawAsync(projects + "/", FakeSyncthing.Self, CancellationToken.None))!.Value.OnHost);
+        Assert.Empty(_computer.Folders);
+        Assert.True(File.Exists(Path.Combine(projects, "one.txt")));
+
+        // The host still shares it, and another computer's too, which is this one's to have.
+        _computer.Offers.Add(new SyncthingOffer(id, "projects", FakeSyncthing.Self));
+        _computer.Offers.Add(new SyncthingOffer("from-zzzzzzz-1", "photos", FakeSyncthing.Self));
+        await computer.KeepInStepAsync(FakeSyncthing.Self,
+            HostSays(new PairedFolder(id, "projects", "projects"), new PairedFolder("from-zzzzzzz-1", "photos", "photos")), CancellationToken.None);
+        var kept = Assert.Single(_computer.Folders.Values);
+        Assert.Equal(Path.Combine(_paths.Files, "photos"), kept.Path);
+        Assert.False(computer.IsOffered(kept));
+    }
+
+    [Fact]
+    public async Task Only_a_folder_of_the_persons_that_nothing_syncs_can_be_offered()
+    {
+        var computer = new ComputerSync(_computer, _paths);
+        await computer.ApplyAsync(new PairingResult(FakeSyncthing.Self, "Ada", []), CancellationToken.None);
+        var home = Path.Combine(_temporary, "Home");
+        string Made(params string[] parts) => Directory.CreateDirectory(Path.Combine([home, .. parts])).FullName;
+        Task<string> Offer(string folder) => computer.OfferAsync(folder, FakeSyncthing.Self, CancellationToken.None);
+        async Task Refused(string folder, string why) =>
+            Assert.Contains(why, (await Assert.ThrowsAsync<LibraryException>(() => Offer(folder))).Message);
+
+        await File.WriteAllTextAsync(Path.Combine(home, "note.txt"), "");
+        Made("theirs", ".stfolder");
+        await Refused(Path.Combine(home, "missing"), "no folder");
+        await Refused(Path.Combine(home, "note.txt"), "is a file");
+        await Refused(Made("Uncloud", "Letters"), "Uncloud puts the folders you choose");
+        await Refused(home, "own files");
+        await Refused("/", "own files");
+        await Refused(Path.Combine(home, "theirs"), "Another Syncthing");
+        await Refused(Directory.CreateDirectory(Path.Combine(_paths.AppData, "syncthing")).FullName, "own files");
+
+        // A link leads to where the files are, which is what's kept, and not a way around any of that.
+        var work = Made("disk", "work");
+        Directory.CreateSymbolicLink(Path.Combine(home, "work"), Path.Combine("disk", "work"));
+        Assert.EndsWith("/Home/disk/work", await Offer(Path.Combine(home, "work")));
+        await Refused(work, "already syncs");
+        await Refused(Made("disk", "work", "inner"), "inside the other");
+        await Refused(Path.Combine(home, "disk"), "inside the other");
+        Directory.CreateSymbolicLink(Path.Combine(home, "sneaky"), _paths.AppData);
+        await Refused(Path.Combine(home, "sneaky"), "own files");
+        // Named alike isn't inside.
+        await Offer(Made("disk", "work-old"));
+
+        Directory.CreateSymbolicLink(Path.Combine(home, "round"), "about");
+        Directory.CreateSymbolicLink(Path.Combine(home, "about"), "round");
+        await Refused(Path.Combine(home, "round"), "too many links");
+    }
+
+    [Fact]
+    public async Task A_computer_can_be_added_without_being_sent_anything()
+    {
+        using var app = new TestHost(Path.Combine(_temporary, "Config"), syncthing: _host);
+        using var owner = await app.SignUpAsync("ada");
+        await TestHost.SetHostRootAsync(owner, PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Host")).FullName));
+        var code = (await (await owner.PostAsync("/api/sync/pairing-codes", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()!;
+        using var anonymous = app.CreateClient();
+
+        var result = await new PairingClient(anonymous).PairAsync(
+            PairingLink.From(anonymous.BaseAddress!.ToString(), code), Laptop, "garage", CancellationToken.None, everything: false);
+
+        Assert.Empty(result.Folders);
+        Assert.Empty(_host.Folders);
+        Assert.True(_host.Devices.ContainsKey(Laptop));
+    }
+
     private void HostConnected(bool connected = true) =>
         _computer.Devices[FakeSyncthing.Self] = _computer.Devices[FakeSyncthing.Self] with { Connected = connected };
 

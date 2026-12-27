@@ -188,7 +188,7 @@ uninstall() {
   mv -T -- "$lib" "$work/old"
   if systemd; then systemctl --user daemon-reload; fi
   changing=no
-  say "Uncloud is gone from this computer. Everything in ~/Uncloud is still there."
+  say "Uncloud is gone from this computer. All your files are still here."
 }
 
 install() {

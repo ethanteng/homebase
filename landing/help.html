@@ -524,7 +524,10 @@
               <li>Connect it, with the address you open Uncloud at:<br /><code>uncloud connect https://uncloud.example.ts.net</code></li>
               <li>Open the link it shows on your phone or another computer, or scan the code, and approve it.</li>
             </ol>
-            <p>Your files appear in the <code>Uncloud</code> folder in your home folder. <code>uncloud status</code> says how syncing is going and when there’s an update. <code>uncloud pause</code>, <code>uncloud resume</code> and <code>uncloud disconnect</code> do what they say.</p>
+            <p>What you’ve chosen under <strong>Computers</strong> appears in the <code>Uncloud</code> folder in your home folder.</p>
+            <p>To sync a folder that’s already on that computer, from where it is, run <code>uncloud sync ~/Documents</code>. Then open <strong>Computers</strong> in Uncloud and click <strong>Start syncing</strong> beside it. <code>uncloud unsync ~/Documents</code> stops it.</p>
+            <p>To sync only folders like that, connect with <code>uncloud connect https://uncloud.example.ts.net --folder ~/Documents</code>.</p>
+            <p><code>uncloud status</code> says how syncing is going and when there’s an update. <code>uncloud pause</code>, <code>uncloud resume</code> and <code>uncloud disconnect</code> do what they say.</p>
             <p>It needs a 64-bit Intel, AMD or ARM computer. It doesn’t run on Alpine Linux.</p>
 
             <h3 id="windows-linux">Windows computers</h3>

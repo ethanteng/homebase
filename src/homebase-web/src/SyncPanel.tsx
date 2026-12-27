@@ -696,15 +696,14 @@ export default function SyncPanel({
               </p>
             )}
           </section>
-          {/* Folders somebody shared from Syncthing on a Windows computer, say. Never the
-              Uncloud app's: it only syncs what's chosen here, and the host leaves out a stopped
-              folder a computer goes on offering back. */}
+          {/* Folders offered with the Linux command, or shared from Syncthing on a Windows computer,
+              say. Never the Mac app's: it only syncs what's chosen here, and the host leaves out a
+              stopped folder a computer goes on offering back. */}
           {status.offers.length > 0 && (
             <section className="import-section" aria-labelledby="shared-title">
-              <h2 id="shared-title">Shared from Syncthing</h2>
+              <h2 id="shared-title">Shared from a computer</h2>
               <p className="field-help">
-                A computer shared these folders in Syncthing. They don’t sync with your files here
-                until you choose where to keep them.
+                These don’t sync with your files here until you choose where to keep them.
               </p>
               <ul className="import-list">
                 {status.offers.map((offer) => (

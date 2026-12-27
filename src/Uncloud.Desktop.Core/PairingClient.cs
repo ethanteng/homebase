@@ -18,17 +18,21 @@ public sealed record PairingRequest(Uri Address, string Id, string Secret, DateT
 /// <summary>Pairs this computer with the Uncloud it came from, by a code or by asking to be approved.</summary>
 public sealed class PairingClient(HttpClient client)
 {
-    public Task<PairingResult> PairAsync(PairingLink link, string deviceId, string computerName, CancellationToken cancellationToken) =>
+    /// <param name="everything">Whether to be sent all the account syncs, or only added, to offer folders of its own.</param>
+    public Task<PairingResult> PairAsync(PairingLink link, string deviceId, string computerName, CancellationToken cancellationToken,
+        bool everything = true) =>
         SendAsync<PairingResult>(link.Address, "/api/sync/pair",
-            new { code = link.Code, deviceId, name = computerName, syncEverything = true }, cancellationToken);
+            new { code = link.Code, deviceId, name = computerName, syncEverything = everything }, cancellationToken);
 
     /// <summary>Asks to be added, for somebody signed in to approve.</summary>
-    public async Task<PairingRequest> RequestAsync(Uri address, string deviceId, string computerName, CancellationToken cancellationToken)
+    /// <param name="everything">As for <see cref="PairAsync"/>.</param>
+    public async Task<PairingRequest> RequestAsync(Uri address, string deviceId, string computerName, CancellationToken cancellationToken,
+        bool everything = true)
     {
         try
         {
             var ticket = await SendAsync<PairingTicket>(address, "/api/sync/pair/requests",
-                new { deviceId, name = computerName, syncEverything = true }, cancellationToken);
+                new { deviceId, name = computerName, syncEverything = everything }, cancellationToken);
             return new PairingRequest(address, ticket.Id, ticket.Secret, ticket.ExpiresAt);
         }
         catch (PairingExpiredException)
