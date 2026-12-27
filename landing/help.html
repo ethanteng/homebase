@@ -21,9 +21,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f7fafd" />
     <title>Help: Set Up and Use Uncloud | Uncloud</title>
-    <meta name="description" content="How to set up Uncloud, add people, bring in your files, notes and emails, chat with family and friends, and share by link." />
+    <meta name="description" content="How to set up Uncloud, add people, bring in your files, notes, emails and calendars, chat with family and friends, and share by link." />
     <meta property="og:title" content="Help: Set Up and Use Uncloud | Uncloud" />
-    <meta property="og:description" content="How to set up Uncloud, add people, bring in your files, notes and emails, chat with family and friends, and share by link." />
+    <meta property="og:description" content="How to set up Uncloud, add people, bring in your files, notes, emails and calendars, chat with family and friends, and share by link." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Uncloud" />
     <meta property="og:url" content="https://www.uncloud.life/help" />
@@ -35,7 +35,7 @@
     <meta property="og:image:alt" content="Uncloud: Bring your digital life home. $99 once for your household." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Help: Set Up and Use Uncloud | Uncloud" />
-    <meta name="twitter:description" content="How to set up Uncloud, add people, bring in your files, notes and emails, chat with family and friends, and share by link." />
+    <meta name="twitter:description" content="How to set up Uncloud, add people, bring in your files, notes, emails and calendars, chat with family and friends, and share by link." />
     <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
     <link rel="canonical" href="https://www.uncloud.life/help" />
     <script type="application/ld+json">
@@ -47,7 +47,7 @@
             "@id": "https://www.uncloud.life/help#webpage",
             "url": "https://www.uncloud.life/help",
             "name": "Help: Set Up and Use Uncloud | Uncloud",
-            "description": "How to set up Uncloud, add people, bring in your files, notes and emails, chat with family and friends, and share by link.",
+            "description": "How to set up Uncloud, add people, bring in your files, notes, emails and calendars, chat with family and friends, and share by link.",
             "inLanguage": "en",
             "isPartOf": { "@id": "https://www.uncloud.life/#website" },
             "about": { "@id": "https://www.uncloud.life/#software" },
@@ -117,12 +117,13 @@
             <li><a href="#share">Share by link</a></li>
             <li><a href="#passwords">Passwords</a></li>
             <li><a href="#emails">Emails</a></li>
+            <li><a href="#calendar">Calendar</a></li>
             <li><a href="#chats">Chats</a></li>
+            <li><a href="#connected-apps">Let an AI app use Uncloud</a></li>
             <li><a href="#settings">Settings and the menu bar</a></li>
             <li><a href="#backup">Keep a backup</a></li>
             <li><a href="#privacy">Who can see what</a></li>
             <li><a href="#troubleshooting">If something goes wrong</a></li>
-            <li><a href="#not-yet">What Uncloud doesn’t do yet</a></li>
           </ol>
         </nav>
 
@@ -138,10 +139,13 @@
               <li><strong>Keep a folder on your Mac in sync.</strong> The Uncloud app keeps a folder on your laptop the same as your files in Uncloud, both ways.</li>
               <li><strong>Bring your files in.</strong> Copy them from your computer, Dropbox, iCloud, Google, Evernote or Notion.</li>
               <li><strong>Share by link.</strong> Send anyone a link to a file or folder, to look at, comment on or edit. They don’t need an account.</li>
+              <li><strong>Notes and to-dos.</strong> Write notes, keep lists, and share them with each other.</li>
               <li><strong>All your emails in one place.</strong> Connect the email accounts you already have, and Uncloud keeps a copy of them at home.</li>
+              <li><strong>Your calendars together.</strong> See them all in one schedule, and let people book time with you from a link.</li>
               <li><strong>Chat with your household.</strong> Channels and direct messages for everyone. Family and friends can be invited from a link.</li>
+              <li><strong>Keep the household’s passwords.</strong> A password vault that works with Bitwarden’s free apps.</li>
             </ul>
-            <p>There’s one Uncloud app for computers, for Mac. The same app runs the Uncloud computer and keeps other Macs in sync. There’s also an <a href="#iphone">app for iPhone and iPad</a>. Everyone else can use Uncloud in a web browser, on a computer or a phone.</p>
+            <p>There’s one Uncloud app for Macs. The same app runs the Uncloud computer and keeps other Macs in sync. There’s also an <a href="#iphone">app for iPhone and iPad</a>, and a <a href="#linux">command for Linux</a>. Everyone else can use Uncloud in a web browser, on a computer or a phone.</p>
           </section>
 
           <!-- Set up -->
@@ -168,7 +172,7 @@
               <li>Open the download and drag <strong>Uncloud</strong> onto the <strong>Applications</strong> folder.</li>
               <li>Open Uncloud from Applications. The first time, macOS asks if you’re sure. Click <strong>Open</strong>.</li>
             </ol>
-            <p>Uncloud lives in the menu bar at the top of the screen, as a <strong>U</strong>. It doesn’t appear in the Dock.</p>
+            <p>Uncloud lives in the menu bar at the top of the screen, as a cloud icon. It doesn’t appear in the Dock.</p>
 
             <h3 id="set-up-host">2. Set up the Uncloud computer</h3>
             <ol>
@@ -200,7 +204,7 @@
             </ul>
 
             <h3 id="access-anywhere">5. Turn on Access from anywhere</h3>
-            <p>Until you do this, Uncloud only works on the Uncloud computer itself. Turn it on so that people can use Uncloud from their own devices, other computers can sync, and shared links work.</p>
+            <p>Until you do this, Uncloud only works on the Uncloud computer itself. Turn it on so that people can use Uncloud from their own devices, other computers can sync, and shared links work. Booking links, passwords, Chat guests and connected apps need it too.</p>
             <ol>
               <li>Open <strong>Settings</strong> → <strong>Access from anywhere</strong> and turn it on.</li>
               <li>Click <strong>Approve in Tailscale</strong>. Tailscale is a free service Uncloud uses for its secure connection. Sign in or make an account. You only do this once.</li>
@@ -208,7 +212,7 @@
               <li>After a minute, Uncloud shows your address, something like <code>https://uncloud.tail1234.ts.net</code>.</li>
             </ol>
             <figure class="shot">
-              <img src="./help/settings.webp" width="800" height="280" alt="The Access from anywhere section of Settings, switched off, listing what needs it: computers syncing, shared links and Chat guest invitations." loading="lazy" />
+              <img src="./help/settings.webp" width="800" height="306" alt="The Access from anywhere section of Settings, switched off, listing what needs it: computers syncing, shared links and Chat guest invitations." loading="lazy" />
             </figure>
             <p>Send that address to everyone in your household. It works at home and away, on any device. It doesn’t change if your internet provider changes your IP address, and there are no router settings to change.</p>
             <p>To close it again, turn the same switch off. Uncloud keeps working on the Uncloud computer.</p>
@@ -218,7 +222,7 @@
             <ul>
               <li><a href="#people">Add everyone else</a>.</li>
               <li><a href="#iphone">Get the iPhone app</a>.</li>
-              <li>Bring in your <a href="#add-files">files</a> and <a href="#emails">emails</a>.</li>
+              <li>Bring in your <a href="#add-files">files</a>, <a href="#emails">emails</a> and <a href="#calendar">calendars</a>.</li>
               <li><a href="#backup">Set up a backup</a> before anyone relies on Uncloud.</li>
             </ul>
           </section>
@@ -241,15 +245,17 @@
             <p>Uncloud can’t send email. Give the person the Uncloud address, their username and their password yourself, and ask them to change the password when they first sign in.</p>
 
             <h3 id="manage-people">Manage people</h3>
+            <p><strong>People</strong> lists everyone, with how much space each uses and what’s on for them. Click someone to change anything:</p>
             <figure class="shot">
-              <img src="./help/people.webp" width="800" height="300" alt="The People page, listing three people with how much space each uses, their role, and New password, Block sign-in and Delete." loading="lazy" />
+              <img src="./help/people.webp" width="800" height="518" alt="The People page, with one person open in a panel at the side: their role, switches for Mail, Calendar and Chat, New password, Block sign-in and Delete account." loading="lazy" />
             </figure>
             <ul>
               <li><strong>Role</strong> changes someone between Member and Admin. There’s always at least one admin.</li>
-              <li><strong>New password</strong> gives someone a new password if they forget theirs. It signs them out everywhere.</li>
-              <li><strong>Block sign-in</strong> stops someone signing in, without deleting anything. Links they’ve shared stop working until you let them back in.</li>
-              <li><strong>Delete</strong> removes the account. Their files are never deleted.</li>
+              <li><strong>Mail</strong>, <strong>Calendar</strong> and <strong>Chat</strong> turn each of those on or off for them. Chat starts on. Mail and Calendar start off.</li>
               <li><strong>Passwords</strong> appears once the password vault is on. See <a href="#passwords-people">Passwords for each person</a>.</li>
+              <li><strong>New password</strong> gives someone a new password if they forget theirs. It signs them out everywhere.</li>
+              <li><strong>Block sign-in</strong> stops someone signing in, without deleting anything. Links they’ve shared stop working until you choose <strong>Allow sign-in</strong>.</li>
+              <li><strong>Delete account</strong> removes the account. Their files are never deleted.</li>
             </ul>
             <p>Admins can’t see anyone else’s files. See <a href="#privacy">Who can see what</a>.</p>
 
@@ -273,6 +279,23 @@
               <li>Open the app and enter your Uncloud address. Admins can find it in <strong>Settings</strong> → <strong>Access from anywhere</strong>, which must be <a href="#access-anywhere">turned on</a>.</li>
               <li>Sign in with your username and password.</li>
             </ol>
+            <p>The app has your files, notes, to-dos, mail, calendar and chats. The gear on <strong>Files</strong> opens <strong>Settings</strong>, where you can change your password and choose what to be notified about: mail, chats, new bookings and reminders.</p>
+            <p>For Home, comments, booking links and connecting AI apps, use Uncloud in the phone’s browser.</p>
+
+            <h3 id="photo-backup">Back up your phone’s photos</h3>
+            <p>The app can copy the photos and videos on your iPhone or iPad to Uncloud.</p>
+            <ol>
+              <li>On the <strong>Files</strong> tab, tap <strong>Photos</strong> at the top.</li>
+              <li>Choose <strong>Everything on this iPhone</strong>, or <strong>Starting from a date</strong>.</li>
+              <li>Tap <strong>Turn On</strong>, and allow full access to your photos.</li>
+            </ol>
+            <ul>
+              <li>Photos are sent while the app is open, so leave it open for the first backup. It waits for Wi-Fi, unless you turn on <strong>Use Cellular Data</strong> in the app’s Settings.</li>
+              <li>They go in <strong>Camera roll</strong> in My files, in a folder for each year. The app shows them by day.</li>
+              <li>Originals are copied, not edits or albums. Shared albums and hidden photos are left out.</li>
+              <li>It’s a copy, not a sync. Deleting a photo from your phone leaves it in Uncloud.</li>
+              <li>Before you delete photos from your phone, check that the app says <strong>Backed up</strong>, and turn on an <a href="#offsite-backup">offsite backup</a>. If iCloud Photos is on, deleting one also deletes it from iCloud and your other devices.</li>
+            </ul>
           </section>
 
           <!-- Home -->
@@ -295,7 +318,7 @@
             <h2 id="files">Your files</h2>
             <p><strong>My files</strong> is your own space. Only you can see it.</p>
             <figure class="shot">
-              <img src="./help/my-files.webp" width="800" height="500" alt="My files, showing Documents, Music, Photos and Videos folders with their sizes, and the space left in the bottom-left corner." loading="lazy" />
+              <img src="./help/my-files.webp" width="800" height="518" alt="My files, showing Documents, Music, Photos and Videos folders with their sizes, and the space left in the bottom-left corner." loading="lazy" />
             </figure>
             <ul>
               <li>Click a folder to open it. Use the path above the list, or your browser’s back button, to go back.</li>
@@ -305,13 +328,14 @@
               <li>Click a file to see its details. Click the arrow at the end of its row to download it.</li>
               <li>Notes from Evernote and pages from Notion open as pages, and you can change them. See <a href="#notes">Notes</a>.</li>
               <li>Photos, videos, music, PDFs and text files open on the page without downloading them. Click a file, then click its picture or <strong>Preview</strong>. Use the arrow keys to go through the rest of the folder. Photos from iPhones (HEIC) show in any browser when Uncloud runs on a Mac. On a Linux computer they only show in Safari; download them to open them elsewhere.</li>
+              <li>If there’s a folder with a drive’s icon, it’s an extra drive your admin <a href="#add-drive">added</a>. What’s in it isn’t synced to computers.</li>
               <li>The bottom-left corner shows how much space is left, and how much you use. It turns amber, then red, when space runs low.</li>
             </ul>
 
             <h3 id="organize">Organize files</h3>
             <p>Click <strong>New folder</strong> to make a folder in the one you have open. Check the box beside files and folders to act on them:</p>
             <figure class="shot">
-              <img src="./help/selected.webp" width="800" height="398" alt="Two photos selected in a folder, with Copy to, Move to, Share and Delete buttons above the list." loading="lazy" />
+              <img src="./help/selected.webp" width="800" height="328" alt="Two photos selected in a folder, with Copy to, Move to, Share and Delete buttons above the list." loading="lazy" />
             </figure>
             <ul>
               <li><strong>Copy to…</strong> and <strong>Move to…</strong> put them in another folder.</li>
@@ -326,7 +350,7 @@
             <h3 id="trash">Trash</h3>
             <p>Deleted files and folders wait in the <strong>Trash</strong> for 30 days.</p>
             <figure class="shot">
-              <img src="./help/trash.webp" width="800" height="269" alt="The Trash, with one deleted file, 30 days left, and Restore and Delete forever buttons." loading="lazy" />
+              <img src="./help/trash.webp" width="800" height="184" alt="The Trash, with one deleted file, 30 days left, and Restore and Delete forever buttons." loading="lazy" />
             </figure>
             <ul>
               <li><strong>Restore</strong> puts something back where it was, even if its folder has since gone.</li>
@@ -335,8 +359,8 @@
             </ul>
 
             <h3 id="notes">Notes</h3>
-            <p>Click <strong>Notes</strong>, then <strong>New note</strong>, and start typing. The first line is its title. It saves as you type. You can make text bold or italic, a link, a heading, a list, a checklist, a quote or code. Add pictures and files with the paperclip, or by pasting them or dropping them in.</p>
-            <p>Keep notes in notebooks from the menu over the list. Click <strong>⋯</strong> beside a notebook’s name to share or rename it, and <strong>⋯</strong> over a note to share, move, download or delete it.</p>
+            <p>Click <strong>Notes</strong>, then <strong>New note</strong>, and start typing. The first line is its title. It saves as you type. You can make text bold or italic, a link, a heading, a list, a checklist, a quote or code. Add pictures and files, up to 100 MB each, with the paperclip, or by pasting them or dropping them in.</p>
+            <p>Keep notes in notebooks from the menu over the list. Click <strong>⋯</strong> beside a notebook’s name to share or rename it, and <strong>⋯</strong> over a note to share, move, download or delete it. The star over a note adds it to <strong>Favorites</strong>, in the same menu as your notebooks. <strong>Search notes</strong> looks through everything they say.</p>
             <p>If a table is wider than the note, scroll it sideways. Drag the edge of a column to change its width, or double-click the edge to go back to automatic widths. To give a note more room, click <strong>Hide the list</strong>, the first button above it.</p>
             <p>To share a note, a notebook or a to-do list with someone else on your Uncloud, choose <strong>Share…</strong>, then <strong>Viewer</strong>, <strong>Commenter</strong> or <strong>Editor</strong> beside their name. They see it among their own, and under <strong>Shared with me</strong> in the notebook menu. If a note links to your other notes or files, <strong>Share them too</strong> shares those as well.</p>
             <p>Notes from Evernote and pages from Notion are in the same list, including ones you added before Uncloud could do this. Click <strong>Edit</strong> to change one.</p>
@@ -350,14 +374,15 @@
             <p>To get comments or changes from someone else, share the note with a <strong>Commenter</strong> or <strong>Editor</strong> link. See <a href="#share">Share by link</a>.</p>
 
             <h3 id="to-dos">To-dos</h3>
-            <p><strong>To-dos</strong>, under <strong>Notes</strong>, shows what there is to do by day, from your lists and from any checklist line in a note that has a day. Anything overdue is under <strong>Today</strong>. To-dos with no day are in a card for each list.</p>
+            <p><strong>To-dos</strong>, under <strong>Notes</strong>, shows what there is to do by day, from your lists and from any checklist line in a note that has a day. Anything overdue is under <strong>Today</strong>. Your lists are beside the days: click one to see everything in it.</p>
             <ul>
-              <li>Type in <strong>Add a to-do</strong>, choose its day and its list, and press Enter. Or type at the foot of a list’s card.</li>
-              <li>Check one off when it’s done. From the next day it’s in <strong>Done</strong>, where you can uncheck it.</li>
-              <li>Click a to-do in a list to change what it says. <strong>⋯</strong> beside it moves or deletes it.</li>
+              <li>Type in <strong>Add a to-do</strong> and press Enter. It’s for today unless you choose another day, and in no list unless you choose one. To add one with no day, open a list and type at the foot of it.</li>
+              <li>Click a to-do’s day to change it, to give it a <strong>Time</strong>, or to <strong>Repeat</strong> it. One with a time reminds you then: in your browser while Uncloud is open, and on your iPhone.</li>
+              <li>Check one off when it’s done. One that repeats comes back on its next day. Click <strong>Completed</strong> to see what you’ve done, where you can uncheck it.</li>
+              <li>Click a to-do in a list to change what it says. <strong>⋯</strong> beside it moves or deletes it. Drag the handle beside it to put it in order, or on another day or list.</li>
               <li>A to-do from a note shows the note’s name. Click that to open the note and change what it says.</li>
               <li>To give a checklist line in a note a day, click the calendar button at its end.</li>
-              <li><strong>New list</strong> makes another list. <strong>⋯</strong> on its card shares, renames or deletes it.</li>
+              <li><strong>New list</strong> makes another list. <strong>⋯</strong> beside its name shares, renames, archives or deletes it. Archived lists are under <strong>Archived</strong>, below the others.</li>
             </ul>
           </section>
 
@@ -486,7 +511,7 @@
             </ol>
             <p>That’s it. Your files appear in a folder called <strong>Uncloud</strong> in your home folder, and stay in step both ways.</p>
             <figure class="shot">
-              <img src="./help/computers.webp" width="800" height="307" alt="The Computers page, with two steps to add a computer and Other ways to connect." loading="lazy" />
+              <img src="./help/computers.webp" width="800" height="312" alt="The Computers page, with the address computers use to reach this Uncloud, two steps to add a computer, and Other ways to connect." loading="lazy" />
             </figure>
             <p>Other ways to connect:</p>
             <ul>
@@ -501,7 +526,7 @@
             <p>If the Uncloud computer runs out of room, new files wait on your laptop, and Computers says how many are waiting.</p>
 
             <h3 id="menu-bar">The menu bar</h3>
-            <p>Click the <strong>U</strong> in your Mac’s menu bar to see whether you’re up to date, syncing, paused, or can’t reach Uncloud. From there you can also:</p>
+            <p>Click the Uncloud icon in your Mac’s menu bar to see whether you’re up to date, syncing, paused, or can’t reach Uncloud. From there you can also:</p>
             <ul>
               <li><strong>Open Uncloud Folder</strong> or <strong>Open Uncloud in Browser</strong>.</li>
               <li><strong>Pause Syncing</strong> and <strong>Resume Syncing</strong>.</li>
@@ -588,7 +613,7 @@
             <p>A link to a folder shows everything in it, including what you add later. Things selected together share one link. If a note links to your other notes or files, <strong>Include them</strong> lets the link open those too.</p>
             <p>This is what someone with an Editor link sees. With a Viewer or Commenter link, there are no download buttons.</p>
             <figure class="shot">
-              <img src="./help/shared-page.webp" width="800" height="300" alt="A shared link opened in a browser: two photos, shared by Sam Taylor, with a Download all button." loading="lazy" />
+              <img src="./help/shared-page.webp" width="800" height="297" alt="A shared link opened in a browser: two photos shared by Sam Taylor, with a Download all button." loading="lazy" />
             </figure>
 
             <h3 id="manage-links">See and stop your links</h3>
@@ -599,7 +624,7 @@
             <ul>
               <li>In notes and pages, a comment sits beside the words it’s about. On other files, it’s about the whole file.</li>
               <li>Everyone who can comment on something sees all its comments, whichever link they came through.</li>
-              <li>When there are new comments, <strong>Shared links</strong> in the sidebar says so. Open the file to read them, reply, or delete them.</li>
+              <li>When there are new comments, <strong>Shared links</strong> in the sidebar says so. Open the file to read them, reply, resolve them, or delete them.</li>
             </ul>
 
             <h3 id="links-good-to-know">Good to know</h3>
@@ -614,52 +639,6 @@
             </ul>
           </section>
 
-          <!-- Settings -->
-          <section aria-labelledby="settings">
-            <h2 id="settings">Settings and the menu bar</h2>
-            <p><strong>Settings</strong> is for admins, and applies to everyone who uses your Uncloud. Pick a section from its menu.</p>
-
-            <h3 id="overview-settings">Overview</h3>
-            <p>Settings opens here. It lists anything that needs attention, like a backup that didn’t work or a Mac that could go to sleep, each with a button to where you fix it. Below that is a line for each section saying how it stands.</p>
-
-            <h3 id="storage-settings">Storage</h3>
-            <ul>
-              <li><strong>Files folder</strong> is where everyone’s files are kept. Each person has a private folder inside it. Changing it doesn’t move files already there.</li>
-              <li><strong>Space</strong> shows how much Uncloud uses and how much the drive has free. To stop Uncloud filling the drive, click <strong>Change limit</strong> and choose <strong>Up to</strong> an amount (say, 500 GB). When the limit is reached, nothing is deleted, but nobody can add more and computers wait to sync until there’s room.</li>
-              <li>The sidebar shows the space left on every page.</li>
-            </ul>
-
-            <h3 id="backup-settings">Backup</h3>
-            <p>Turns on the nightly offsite backup, then shows the last backup, the last check that it can be restored, and your recovery kit. See <a href="#offsite-backup">Uncloud Backup with IDrive</a>.</p>
-
-            <h3 id="access-settings">Access from anywhere</h3>
-            <p>Turns your address on and off, and shows it once it’s on. Computers syncing, shared links and Chat guest invitations all need it. See <a href="#access-anywhere">step 5 of setup</a>.</p>
-
-            <h3 id="passwords-settings">Passwords</h3>
-            <p>Turns the password vault on and off and shows its server address. You choose who can use it in <strong>People</strong>. Vaults that no longer belong to anyone are listed here, to keep or delete. See <a href="#passwords">Passwords</a>.</p>
-
-            <h3 id="chat-settings">Chat</h3>
-            <p>Whether people can invite guests from outside the household, with the guests there now and invite links still open. Also whether people can send GIFs, and the highest rating allowed. See <a href="#chats-invite">Invite family and friends</a>.</p>
-
-            <h3 id="mail-settings">Mail</h3>
-            <p>People add their own mail accounts in Mail. Only Proton Mail needs anything here: click <strong>Set up</strong> to connect Proton Mail Bridge on the Uncloud computer.</p>
-
-            <h3 id="host-menu">The menu bar on the Uncloud computer</h3>
-            <p>Click the <strong>U</strong> in the Uncloud computer’s menu bar. It says whether Uncloud is running and warns if the Mac could sleep. It also has:</p>
-            <ul>
-              <li><strong>Keep This Mac Awake</strong>: on by default. Leave it on.</li>
-              <li><strong>Access From Anywhere…</strong>: opens the same setting as in Settings.</li>
-              <li><strong>Use Another Folder…</strong>: keeps everyone’s files somewhere else, such as a new drive. Uncloud asks for an administrator password and then tells you what to choose under <strong>Settings</strong> → <strong>Storage</strong>.</li>
-              <li><strong>Update Uncloud…</strong>: appears after you update the app. Uncloud asks for an administrator password to finish.</li>
-              <li><strong>Turn Off Uncloud on This Mac…</strong>: stops Uncloud. Everyone’s files and accounts are kept, and pick up where they left off if you turn it back on.</li>
-              <li><strong>Open at Login</strong>: leave it checked.</li>
-            </ul>
-
-            <h3 id="update">Update Uncloud</h3>
-            <p>When there’s a new version, Uncloud tells you and offers the download. If you click <strong>Not Now</strong>, the menu bar says <strong>Uncloud 0.… Is Available…</strong> until you update. You can also download the app again from the links in <a href="#get-the-app">Get the app</a>.</p>
-            <p>Once it’s downloaded, choose <strong>Quit Uncloud</strong> from the menu bar (on the Uncloud computer, <strong>Quit Uncloud Menu</strong>, which leaves Uncloud running for everyone), then open the download and drag Uncloud onto Applications, replacing the old one. Open Uncloud again. On the Uncloud computer, it asks for an administrator password to finish (or choose <strong>Update Uncloud…</strong> from the menu bar).</p>
-          </section>
-
           <!-- Passwords -->
           <section aria-labelledby="passwords">
             <h2 id="passwords">Passwords</h2>
@@ -669,7 +648,7 @@
             <ol>
               <li>Turn on <a href="#access-anywhere">Access from anywhere</a>. Bitwarden’s apps reach the vault over the internet.</li>
               <li>In <strong>Settings</strong> → <strong>Passwords</strong>, turn on <strong>Passwords</strong>. Its server address appears after a few seconds.</li>
-              <li>In <strong>People</strong>, click <strong>Turn on</strong> under Passwords for each person who wants a vault, yourself included. Enter the email address they’ll sign in to Bitwarden with. Nothing is ever sent to it, so any address they recognize will do.</li>
+              <li>In <strong>People</strong>, click each person who wants a vault, yourself included, and turn on <strong>Passwords</strong>. Enter the email address they’ll sign in to Bitwarden with. Nothing is ever sent to it, so any address they recognize will do.</li>
             </ol>
 
             <h3 id="passwords-account">Make your vault</h3>
@@ -691,7 +670,7 @@
 
             <h3 id="passwords-people">Passwords for each person</h3>
             <ul>
-              <li><strong>Turn off</strong> under Passwords in <strong>People</strong> signs that person out of Bitwarden everywhere. Their vault is kept, to turn on again.</li>
+              <li>Turning off <strong>Passwords</strong> for someone in <strong>People</strong> signs them out of Bitwarden everywhere. Their vault is kept, to turn on again.</li>
               <li><strong>Block sign-in</strong> does the same to their vault.</li>
               <li><strong>Delete vault</strong> appears once Passwords is off for someone. It deletes their vault and everything in it, for good, and asks twice.</li>
               <li>Deleting a person asks separately whether to delete their vault. If you keep it, it’s listed under <strong>Settings</strong> → <strong>Passwords</strong>, in <strong>Vaults without an owner</strong>.</li>
@@ -704,7 +683,7 @@
             <p>Uncloud can show all your email accounts in one inbox, and keep a copy of your emails at home. It connects the accounts you already have, from Gmail, iCloud, Yahoo, Fastmail, Zoho or anywhere with IMAP. Your accounts and emails are private to you, admins included.</p>
 
             <h3 id="emails-on">Turn on Mail</h3>
-            <p>Mail is off until an admin turns it on. In <strong>People</strong>, open each person who wants it, yourself included, and turn on <strong>Mail</strong>.</p>
+            <p>Mail is off until an admin turns it on. In <strong>People</strong>, click each person who wants it, yourself included, and turn on <strong>Mail</strong>.</p>
 
             <h3 id="emails-connect">Connect an account</h3>
             <ol>
@@ -718,6 +697,8 @@
             <ul>
               <li>What you do in Uncloud, like reading, moving or deleting an email, is done in your email account too.</li>
               <li>Emails you send go out through that account, as you.</li>
+              <li><strong>Search mail</strong> looks through everything Uncloud has copied.</li>
+              <li>To add a signature, or send from another address you own, click <strong>Accounts</strong> under Mail and look under <strong>Addresses and signatures</strong>.</li>
               <li>An email deleted in your account goes to Uncloud’s Trash for 30 days, as files do.</li>
             </ul>
 
@@ -737,6 +718,57 @@
             </ul>
           </section>
 
+          <!-- Calendar -->
+          <section aria-labelledby="calendar">
+            <h2 id="calendar">Calendar</h2>
+            <p>See all your calendars in one schedule, by day, week, month or as a list, and let people book time with you from a link. Only you can see your calendars. Admins can’t.</p>
+
+            <h3 id="calendar-on">Turn on Calendar</h3>
+            <p>Calendar is off until an admin turns it on. In <strong>People</strong>, click each person who wants it, yourself included, and turn on <strong>Calendar</strong>.</p>
+
+            <h3 id="calendar-events">Add events</h3>
+            <p>Everyone gets a calendar of their own, called <strong>Uncloud</strong>, without connecting anything. Click an empty time, or <strong>New event</strong>.</p>
+            <ul>
+              <li><strong>More options</strong> has the rest: all day, repeating, guests, location, reminders, notes and whether it counts as busy.</li>
+              <li>Reminders come up in your browser while Uncloud is open, and on your iPhone. Change the usual one under <strong>Accounts</strong>, beside <strong>Remind me about new events</strong>.</li>
+              <li>Guests who use Calendar on your Uncloud see the event in theirs. Others are invited by email, from an account you’ve connected in <a href="#emails">Mail</a>.</li>
+              <li>When someone invites you to an event, open it and choose <strong>Accept</strong>, <strong>Maybe</strong> or <strong>Decline</strong>.</li>
+            </ul>
+
+            <h3 id="calendar-connect">Connect the calendars you have</h3>
+            <ol>
+              <li>Click <strong>Accounts</strong> under Calendar in the sidebar, then <strong>Connect</strong>.</li>
+              <li>Choose where your calendar is:
+                <ul>
+                  <li><strong>Google</strong>: sign in on Google’s own page. If the tab ends on a page that won’t load, copy that page’s address and paste it into Uncloud.</li>
+                  <li><strong>iCloud</strong>, <strong>Fastmail</strong> or <strong>Zoho</strong>: enter your address and an <strong>app password</strong>, made in that service’s settings.</li>
+                  <li><strong>Proton</strong>: paste the calendar’s share link from Proton Calendar. Uncloud can read it, but not add to it.</li>
+                  <li><strong>Another server</strong> takes any calendar that uses CalDAV. <strong>A calendar’s link</strong> takes any calendar with an iCal address, to read only.</li>
+                </ul>
+              </li>
+              <li>Choose whether to <strong>Add events to Uncloud</strong>, which keeps past events here after they’re gone from the other calendar, and click <strong>Done</strong>.</li>
+            </ol>
+            <ul>
+              <li><strong>Accounts</strong> is also where you change a calendar’s color, whether it’s <strong>Shown</strong>, whether it counts as <strong>Busy</strong>, and the day your weeks start on.</li>
+              <li>Change events from a connected calendar where they came from. Uncloud shows the change within a few minutes.</li>
+              <li><strong>Delete past events from</strong> that service clears out old events there. It’s off unless you choose it, and needs the <a href="#offsite-backup">offsite backup</a>.</li>
+            </ul>
+
+            <h3 id="booking">Let people book time with you</h3>
+            <p>Booking links need <a href="#access-anywhere">Access from anywhere</a>.</p>
+            <ol>
+              <li>Click <strong>Booking links</strong> under Calendar in the sidebar, then <strong>New link</strong>. The first time, choose the name people will see and your link.</li>
+              <li>Give it a name, how long it is, where it is, the calendar it goes into, and the hours you’re available. <strong>More options</strong> has time to keep free before and after, how much notice you need, a limit per day, and questions to ask.</li>
+              <li>Click <strong>Copy link</strong> and send it to anyone. They don’t need an account.</li>
+            </ol>
+            <ul>
+              <li>People are offered only the times you’re free, checked against every calendar marked <strong>Busy</strong>. They don’t see what’s on your calendar.</li>
+              <li>Whoever books can cancel or choose another time from their own link.</li>
+              <li><strong>Coming up</strong> lists what’s been booked. To cancel a meeting, open it and click <strong>Cancel meeting</strong>.</li>
+              <li>The switch beside a link turns it off. Meetings already booked stay.</li>
+            </ul>
+          </section>
+
           <!-- Chats -->
           <section aria-labelledby="chats">
             <h2 id="chats">Chats</h2>
@@ -745,9 +777,20 @@
             <h3 id="chats-start">Start a conversation</h3>
             <ul>
               <li>Click <strong>Chat</strong> in the sidebar.</li>
+              <li>Everyone starts in <strong>#general</strong>. <strong>Find channels</strong> lists the others you can join.</li>
               <li><strong>New channel</strong> makes a channel. Make it <strong>Private</strong> to keep it to the people you add.</li>
               <li><strong>New message</strong> starts a direct message, with one person or a small group.</li>
-              <li>Type <code>@</code> and a name to mention someone. Attach photos and files with the paper clip, and save an attachment to My files from its message.</li>
+              <li>Type <code>@</code> and a name to mention someone. Attach photos and files with the paper clip, up to 100 MB each, and save an attachment to My files from its message.</li>
+            </ul>
+
+            <h3 id="chats-replies">Threads, reactions and GIFs</h3>
+            <p>Point at a message to see what you can do with it. In the iPhone app, hold it.</p>
+            <ul>
+              <li><strong>React</strong> adds any emoji. Click a reaction that’s already there to add yours, or take it off.</li>
+              <li><strong>Reply in thread</strong> keeps an answer with the message it’s about. Check <strong>Also send to</strong> the channel to show your reply there too.</li>
+              <li><strong>Threads</strong>, above your channels, lists the ones you started, replied in or were mentioned in. The bell at the top of a thread follows it or stops following it.</li>
+              <li>The <strong>GIF</strong> button searches GIPHY.</li>
+              <li>You can edit or delete your own messages.</li>
             </ul>
 
             <h3 id="chats-invite">Invite family and friends</h3>
@@ -757,18 +800,101 @@
               <li>Whoever opens it types their name and joins the channel. They don’t need an account.</li>
             </ol>
             <ul>
-              <li>Guests see only the channels they’re invited to, and the people in them. They can’t send direct messages or open anything else in Uncloud.</li>
+              <li>Guests see only the channels they’re invited to, and the people in them. They can reply in threads, react and send GIFs there. They can’t send direct messages or open anything else in Uncloud.</li>
+              <li>Guests can’t be invited to <strong>#general</strong>.</li>
               <li><strong>Guest</strong> appears beside a guest’s name wherever it shows.</li>
               <li>Invitations need <a href="#access-anywhere">Access from anywhere</a>.</li>
               <li>Anyone in the channel can turn an invitation off. That stops anyone else joining through it, but doesn’t remove people who already have.</li>
             </ul>
 
+            <h3 id="chats-close">Leave, archive or delete a channel</h3>
+            <p>These are all under <strong>Details</strong>. <strong>Leave</strong> takes you out of a channel. <strong>Archive</strong> makes it read-only and keeps everything; whoever made the channel or an admin can do it, and <strong>Bring back</strong> undoes it. <strong>Delete</strong> is for admins. It removes the channel with all its messages and files, for good, and asks twice. #general can’t be deleted.</p>
+
             <h3 id="chats-admins">For admins</h3>
             <ul>
               <li>Chat is on for everyone. To turn it off for someone, open them in <strong>People</strong> and turn off <strong>Chat</strong>. Their messages and channels are kept.</li>
-              <li>To remove a guest, or stop anyone inviting guests, go to <strong>Settings</strong> → <strong>Chat</strong>.</li>
+              <li>To remove a guest, stop anyone inviting guests, or turn off GIFs, go to <strong>Settings</strong> → <strong>Chat</strong>.</li>
               <li>Admins see every channel’s name, but not private channels they aren’t in, or anyone’s direct messages.</li>
             </ul>
+          </section>
+
+          <!-- Connected apps -->
+          <section aria-labelledby="connected-apps">
+            <h2 id="connected-apps">Let an AI app use Uncloud</h2>
+            <p>You can let Claude, ChatGPT or another AI app look things up in your mail, notes and files. Each person decides for themselves, and it’s off until an admin allows it.</p>
+            <ol>
+              <li>An admin turns on <strong>Connecting apps</strong> in <strong>Settings</strong> → <strong>Connected apps</strong>. Claude and ChatGPT also need <a href="#access-anywhere">Access from anywhere</a>.</li>
+              <li>Click your initial in the top-right corner, then <strong>My account</strong>. Under <strong>Connected apps</strong>, click <strong>Connect an app</strong>.</li>
+              <li>Copy the address, and follow the steps shown for <strong>Claude</strong> or <strong>ChatGPT</strong>. ChatGPT needs a Business, Enterprise or Edu plan.</li>
+              <li>The app sends you back to Uncloud. Choose what it can use, and click <strong>Allow</strong>.</li>
+            </ol>
+            <ul>
+              <li><strong>Mail</strong>: it can search and read the accounts you choose. It can’t send, move or delete anything.</li>
+              <li><strong>Notes</strong>: it can read them, or read and change them.</li>
+              <li><strong>Files</strong>: it can search their names, or what’s in them too. It can’t open, change or add files. You can leave folders out.</li>
+              <li>What the app finds and reads leaves your Uncloud and goes to the company that makes it.</li>
+              <li>Uncloud tries to hold back emails with sign-in codes and password resets, but can miss some.</li>
+            </ul>
+            <p>Click an app under <strong>Connected apps</strong> to see what it has looked for, read and changed, to change what it can use, or to <strong>Disconnect</strong> it. <strong>Undo</strong> puts back a change it made to your notes, for 30 days.</p>
+          </section>
+
+          <!-- Settings -->
+          <section aria-labelledby="settings">
+            <h2 id="settings">Settings and the menu bar</h2>
+            <p><strong>Settings</strong> is for admins, and applies to everyone who uses your Uncloud. Pick a section from its menu.</p>
+
+            <h3 id="overview-settings">Overview</h3>
+            <p>Settings opens here. It lists anything that needs attention, like a backup that didn’t work or a Mac that could go to sleep, each with a button to where you fix it. Below that is a line for each section saying how it stands.</p>
+
+            <h3 id="storage-settings">Storage</h3>
+            <ul>
+              <li><strong>Files folder</strong> is where everyone’s files are kept. Each person has a private folder inside it. Changing it doesn’t move files already there.</li>
+              <li><strong>Space</strong> shows how much Uncloud uses and how much the drive has free. To stop Uncloud filling the drive, click <strong>Change limit</strong> and choose <strong>Up to</strong> an amount (say, 500 GB). When the limit is reached, nothing is deleted, but nobody can add more and computers wait to sync until there’s room.</li>
+              <li>If you’ve <a href="#add-drive">added a drive</a>, it’s listed here with its own space.</li>
+              <li>The sidebar shows the space left on every page.</li>
+            </ul>
+
+            <h3 id="backup-settings">Backup</h3>
+            <p>Turns on the nightly offsite backup, then shows the last backup, the last check that it can be restored, and your recovery kit. See <a href="#offsite-backup">Uncloud Backup with IDrive</a>.</p>
+
+            <h3 id="access-settings">Access from anywhere</h3>
+            <p>Turns your address on and off, and shows it once it’s on. Computers syncing, shared links, booking links, Passwords, Chat guest invitations and apps like Claude all need it. See <a href="#access-anywhere">step 5 of setup</a>.</p>
+
+            <h3 id="passwords-settings">Passwords</h3>
+            <p>Turns the password vault on and off and shows its server address. You choose who can use it in <strong>People</strong>. Vaults that no longer belong to anyone are listed here, to keep or delete. See <a href="#passwords">Passwords</a>.</p>
+
+            <h3 id="chat-settings">Chat</h3>
+            <p>Whether people can invite guests from outside the household, with the guests there now and invite links still open. Also whether people can send GIFs, and the highest rating allowed. See <a href="#chats-invite">Invite family and friends</a>.</p>
+
+            <h3 id="mail-settings">Mail</h3>
+            <p>People add their own mail accounts in Mail. Only Proton Mail needs anything here: click <strong>Set up</strong> to connect Proton Mail Bridge on the Uncloud computer.</p>
+
+            <h3 id="apps-settings">Connected apps</h3>
+            <p>Whether people can let Claude, ChatGPT or another AI app use their own mail, notes and files. It’s off until you turn it on. You see who uses it, not which apps or what they read. See <a href="#connected-apps">Let an AI app use Uncloud</a>.</p>
+
+            <h3 id="host-menu">The menu bar on the Uncloud computer</h3>
+            <p>Click the Uncloud icon in the Uncloud computer’s menu bar. It says whether Uncloud is running and warns if the Mac could sleep. It also has:</p>
+            <ul>
+              <li><strong>Keep This Mac Awake</strong>: on by default. Leave it on.</li>
+              <li><strong>Access From Anywhere…</strong>: opens the same setting as in Settings.</li>
+              <li><strong>Use Another Folder…</strong>: keeps everyone’s files somewhere else, such as a new drive. Uncloud asks for an administrator password and then tells you what to choose under <strong>Settings</strong> → <strong>Storage</strong>.</li>
+              <li><strong>Add a Drive…</strong>: adds room without moving anything. See <a href="#add-drive">Add a drive</a>.</li>
+              <li><strong>Update Uncloud…</strong>: appears after you update the app. Uncloud asks for an administrator password to finish.</li>
+              <li><strong>Turn Off Uncloud on This Mac…</strong>: stops Uncloud. Everyone’s files and accounts are kept, and pick up where they left off if you turn it back on.</li>
+              <li><strong>Open at Login</strong>: leave it checked.</li>
+            </ul>
+
+            <h3 id="add-drive">Add a drive</h3>
+            <p>Connect a drive to the Uncloud computer, then choose <strong>Add a Drive…</strong> from the Uncloud icon in its menu bar. Uncloud asks for the Mac’s administrator password in Terminal. Everyone then gets a folder named after the drive in <strong>My files</strong>, private to each of them.</p>
+            <ul>
+              <li>What’s in that folder isn’t synced to computers. Open it in the browser or the iPhone app.</li>
+              <li>Keep the drive connected. What’s on it can’t be opened without it.</li>
+              <li>You can add one drive, formatted for Mac (APFS or Mac OS Extended).</li>
+            </ul>
+
+            <h3 id="update">Update Uncloud</h3>
+            <p>When there’s a new version, Uncloud tells you and offers the download. If you click <strong>Not Now</strong>, the menu bar says <strong>Uncloud 0.… Is Available…</strong> until you update. You can also download the app again from the links in <a href="#get-the-app">Get the app</a>.</p>
+            <p>Once it’s downloaded, choose <strong>Quit Uncloud</strong> from the menu bar (on the Uncloud computer, <strong>Quit Uncloud Menu</strong>, which leaves Uncloud running for everyone), then open the download and drag Uncloud onto Applications, replacing the old one. Open Uncloud again. On the Uncloud computer, it asks for an administrator password to finish (or choose <strong>Update Uncloud…</strong> from the menu bar).</p>
           </section>
 
           <!-- Backup -->
@@ -788,7 +914,7 @@
               <li>Uncloud shows a <strong>recovery kit</strong>: a backup password and a recovery token. Click <strong>Download kit</strong> and keep it somewhere safe, away from the Uncloud computer. It’s shown only once, and it’s the only way to get everything back if the Mac is lost.</li>
             </ol>
             <p>Once backups are running, everyone sees <strong>Backups</strong> in the sidebar. Pick a date and click <strong>Restore</strong> next to a file or folder. Newer files are not overwritten. You only see your own files in the backups.</p>
-            <p>To get back everything in a folder at once, open it in <strong>Backups</strong> and click <strong>Restore all</strong>. Files that are gone come back where they were. A file you’ve changed since stays as it is, and the backup’s copy comes back beside it with a number added to its name. Files that haven’t changed are left alone. Emails, chats and passwords don’t come back this way, only when a lost Uncloud computer is rebuilt from its recovery kit.</p>
+            <p>To get back everything in a folder at once, open it in <strong>Backups</strong> and click <strong>Restore all</strong>. Files that are gone come back where they were. A file you’ve changed since stays as it is, and the backup’s copy comes back beside it with a number added to its name. Files that haven’t changed are left alone. Emails, calendars, chats and passwords don’t come back this way, only when a lost Uncloud computer is rebuilt from its recovery kit.</p>
             <p>To rebuild a lost Uncloud computer, set up a new one, then in <strong>Settings</strong> → <strong>Backup</strong> click <strong>Restore from a recovery kit</strong> and enter both parts of the kit.</p>
           </section>
 
@@ -799,12 +925,14 @@
               <li>Each person’s files are visible only to them and anyone they share with. Admins manage accounts, but can’t browse anyone’s files. They can give someone a new password, but that signs the person out, so they’d notice.</li>
               <li>On the Uncloud computer, nobody signed in to the Mac can look through anyone’s files in Finder, including you. Uncloud runs in an account of its own. The only way in is deliberately, as a Mac administrator, so keep the Mac’s administrator password to the people who take care of it.</li>
               <li>Files you share by link can be opened by anyone who has the link, until you stop sharing it. Everyone who can comment on a file sees all its comments.</li>
-              <li>Each person’s email accounts and emails are visible only to them, admins included.</li>
+              <li>Each person’s email accounts and emails are visible only to them, not to admins.</li>
+              <li>Each person’s calendars are visible only to them, not to admins. Someone with a booking link sees the times that person is free, not what’s on their calendar.</li>
+              <li>An AI app someone has <a href="#connected-apps">connected</a> can use only what they chose, and only of theirs.</li>
               <li>In Chat, people see the channels they’re in. Admins see every channel’s name, but not private channels they aren’t in, or anyone’s direct messages. Guests see only the channels they were invited to.</li>
               <li>Chats aren’t end-to-end encrypted. Like files, they’re kept on the Uncloud computer, not with a chat company.</li>
               <li>Each person’s password vault is encrypted on their own devices with their master password. Admins can turn a vault off or delete it, but can’t open it.</li>
               <li>With Access from anywhere on, passwords keep strangers out, so everyone should use a good one. Uncloud slows down anyone who keeps guessing.</li>
-              <li>Files travel encrypted between your devices and the Uncloud computer, and aren’t stored with any cloud company.</li>
+              <li>Files travel encrypted between your devices and the Uncloud computer, and aren’t stored with any cloud company. If you turn on the <a href="#offsite-backup">offsite backup</a>, its copy is encrypted before it leaves the Uncloud computer.</li>
             </ul>
           </section>
 
@@ -813,10 +941,10 @@
             <h2 id="troubleshooting">If something goes wrong</h2>
 
             <h3>I can’t reach Uncloud</h3>
-            <p>Check the Uncloud computer is on and awake. Click the <strong>U</strong> in its menu bar: it says whether Uncloud is running. Uncloud starts again by itself if it stops, and when the Mac restarts. With FileVault on, somebody has to sign in to the Mac after a restart first.</p>
+            <p>Check the Uncloud computer is on and awake. Click the Uncloud icon in its menu bar: it says whether Uncloud is running. Uncloud starts again by itself if it stops, and when the Mac restarts. With FileVault on, somebody has to sign in to the Mac after a restart first.</p>
 
             <h3>My laptop isn’t syncing</h3>
-            <p>Click the <strong>U</strong> in the laptop’s menu bar. It says whether it’s up to date, syncing, paused, or can’t reach Uncloud. If it can’t, check the Uncloud computer is on, that Access from anywhere is on, and that the laptop can open your Uncloud address in a browser.</p>
+            <p>Click the Uncloud icon in the laptop’s menu bar. It says whether it’s up to date, syncing, paused, or can’t reach Uncloud. If it can’t, check the Uncloud computer is on, that Access from anywhere is on, and that the laptop can open your Uncloud address in a browser.</p>
 
             <h3 id="install-code">I can’t find my install code</h3>
             <p>It’s in the email you got when you bought Uncloud, from hello@uncloud.life, with the subject “Your Uncloud download and install code”. Look in your spam or promotions folder too. Still can’t find it? Email <a href="mailto:hello@uncloud.life">hello@uncloud.life</a> from the address you bought with, and we’ll send it again. Only the Uncloud computer needs a code: your other Macs connect to it without one.</p>
@@ -834,7 +962,10 @@
             <p>That’s expected when you’re not on the Uncloud computer. Copy the code into the box Uncloud is showing.</p>
 
             <h3>The external drive was unplugged</h3>
-            <p>Plug it back in and refresh the page. If it comes back with a new name, choose its folder again under <strong>Settings</strong> → <strong>Location</strong>.</p>
+            <p>Plug it back in and refresh the page. If it comes back with a new name, choose its folder again: in <strong>Settings</strong> → <strong>Storage</strong>, click <strong>Change</strong> beside <strong>Files folder</strong>.</p>
+
+            <h3>Uncloud can’t use a drive I’m adding</h3>
+            <p>In Finder, check that the folder is unlocked and that you can write to the drive. Then open <strong>System Settings</strong> → <strong>Privacy &amp; Security</strong> → <strong>Full Disk Access</strong> on the Uncloud computer. If <strong>Homebase.Server</strong> is off, turn it on, and click <strong>Try Again</strong> in Uncloud. If it’s missing, drag it in from the Finder window Uncloud opens.</p>
 
             <h3>I forgot my password</h3>
             <p>Ask your admin. They can give you a new one under <strong>People</strong>.</p>
@@ -847,20 +978,6 @@
 
             <h3>Still stuck?</h3>
             <p>Email <a href="mailto:hello@uncloud.life">hello@uncloud.life</a>. Tell us what you were doing and what you saw.</p>
-          </section>
-
-          <!-- Not yet -->
-          <section aria-labelledby="not-yet">
-            <h2 id="not-yet">What Uncloud doesn’t do yet</h2>
-            <ul>
-              <li>The Uncloud computer must be a Mac. Windows can’t be the Uncloud computer yet, but Windows computers can use Uncloud in a browser.</li>
-              <li>The computer app is for Mac, with a command for Linux; Windows is coming soon. Until then, Windows computers can sync with Syncthing.</li>
-              <li>No threads or reactions in chats yet.</li>
-              <li>No storage limit per person, only one for the whole Uncloud.</li>
-              <li>Two people can’t edit one note together at the same time.</li>
-              <li>No signing in to Google Drive, iCloud, OneDrive, Evernote or Notion. Use their exports or apps as described in <a href="#add-files">Bring your files in</a>.</li>
-              <li>Uncloud is not a backup by itself. Set up a separate local backup or enable optional offsite backup.</li>
-            </ul>
           </section>
         </article>
       </main>
