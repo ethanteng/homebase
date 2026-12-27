@@ -105,7 +105,7 @@ export const PAGES = {
     description: "An iCloud Drive alternative that runs on your own Mac. Import your iCloud Drive files and photos, open them from any device, and pay $99 once.",
     h1a: "Replacing iCloud storage?", h1b: "Uncloud keeps your files on your Mac.",
     lede: "Cloud storage on a Mac you already own.",
-    detail: "Copy iCloud Drive files and exported photos to your Mac, then open or share them from your devices. A photo import copies the library at the time of the export. Keep using iCloud for Apple’s device backups and automatic iCloud Photos syncing.",
+    detail: "Copy iCloud Drive files and exported photos to your Mac, then open or share them from your devices. A photo import copies the library at the time of the export. Uncloud Mobile backs up new photos and videos from your iPhone or iPad. Keep using iCloud for Apple’s device backups.",
     why: [
       { title: "Uses the space you already have.", body: "Store files on your Mac and connected drives. There are no storage tiers." },
       noFee("Pay $99 once for your whole household."),
@@ -122,6 +122,7 @@ export const PAGES = {
     faq: [
       { q: "How do I move my iCloud files to Uncloud?", a: "Request a copy of your iCloud Drive and Photos at privacy.apple.com. When Apple emails you that it’s ready, download the zip files. In Uncloud, choose Add files, then iCloud, and add them all at once." },
       { q: "Can I import my existing iCloud photo library?", a: "Yes. Bring in an Apple data export or export your photos from the Photos app. Uncloud organizes imported photos by year." },
+      { q: "Can Uncloud replace iCloud Photos?", a: "It can keep your photos and videos, but it’s a backup, not a sync. Uncloud Mobile sends the originals from your iPhone or iPad to your Mac while the app is open, and a photo you delete from your phone stays in Uncloud. Edits and albums made on your phone don’t come over. Before you turn off iCloud Photos, wait until the app says everything is backed up, and add offsite backup so your Mac isn’t the only copy." },
       A.family,
       { q: "Can I open my files on my iPhone?", a: "Yes. Sign in from Safari or any browser to open your Uncloud files at home or away." },
       A.cost, A.platform,
@@ -1083,7 +1084,7 @@ function priceGraphic(p) {
 const SCAN_LEDES = {
   "dropbox-alternative": "Bring your Dropbox files onto your own Mac. Pay once for the household, using the drives you own.",
   "google-drive-alternative": "Keep existing Drive files, photo libraries and compatible mail accounts on storage you control.",
-  "icloud-alternative": "Use Uncloud for household file storage and sharing on your own Mac. You can copy iCloud Drive files and import exported photos. Keep iCloud for iPhone and iPad backups and automatic iCloud Photos syncing.",
+  "icloud-alternative": "Use Uncloud for household file storage and sharing on your own Mac. Copy your iCloud Drive files, import your photo library, and back up new photos and videos from your iPhone with Uncloud Mobile. Keep iCloud for backing up the iPhone or iPad itself.",
   "onedrive-alternative": "If you mainly need file storage, bring your files onto a Mac you already own.",
   "evernote-alternative": "Keep, edit and share your imported notebooks on your own Mac.",
   "notion-alternative": "Give your existing Notion pages and household files a home on your own Mac.",
