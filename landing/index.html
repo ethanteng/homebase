@@ -129,161 +129,238 @@
             <p class="hero-intro">Uncloud turns your own Mac into a private cloud for your family’s files, photos, notes, passwords, and more.</p>
             <div class="hero-actions">
               <a class="home-button" id="buy-hero" href="/buy" rel="nofollow" data-buy>Get Uncloud</a>
-              <a class="story-link" href="#storage">See how
+              <a class="story-link" href="#storage">See why
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m-7-7 7 7 7-7"/></svg>
               </a>
             </div>
-            <ul class="story-jumps" aria-label="Explore Uncloud">
-              <li><a href="#storage">Cloud storage costs</a></li>
-              <li><a href="#passwords">Password vaults</a></li>
-              <li><a href="#email">Email privacy</a></li>
+            <p class="hand story-jumps-label" id="story-jumps-label">sound familiar?</p>
+            <ul class="story-jumps" aria-labelledby="story-jumps-label">
+              <li><a href="#storage">“Storage full.” Again.</a></li>
+              <li><a href="#passwords">Another breach?</a></li>
+              <li><a href="#email">Who reads my email?</a></li>
             </ul>
           </div>
           <div class="hero-art">
             <img class="hero-photo print-photo" src="./screens/home-album/hero.webp" alt="A father and daughter laughing over a family photo album" width="1152" height="1440" fetchpriority="high" decoding="async" />
-            <div class="price-sticker" aria-hidden="true"><strong>$99</strong><span>once</span></div>
+            <p class="price-sticker" data-price-motion="static"><strong>$99</strong> <span>once</span> <small>No subscription costs</small></p>
             <figure class="hero-app">
-              <img class="app-capture" src="./screens/photos-desktop.webp" alt="Uncloud Photos on a Mac, showing a photo of a lakeside cabin" width="2120" height="1200" decoding="async" />
+              <img class="app-capture" src="./screens/home-album/photos-window.webp" alt="Uncloud Photos on a Mac, showing a photo of a lakeside cabin" width="2025" height="1106" decoding="async" />
               <figcaption class="hand">your photo library in Uncloud</figcaption>
             </figure>
           </div>
         </div>
       </section>
 
-      <section class="home-band ice-band grain" id="storage" aria-labelledby="storage-heading">
-        <div class="home-wrap">
-          <div class="home-grid problem-row">
-            <div class="problem-copy" data-reveal>
-              <p class="hand story-label">cloud storage</p>
-              <h2 id="storage-heading">iCloud is full. <em>Again.</em></h2>
-              <p>So you scroll through years of photos and videos, deciding what to delete. Or you pay for a bigger plan, until that one fills up too.</p>
+      <section class="story-band" id="storage" aria-labelledby="storage-heading">
+        <div class="home-wrap"><p class="story-topic">cloud storage</p></div>
+        <div class="story-panels" data-story-motion="static">
+          <div class="story-problem navy-band">
+            <p class="story-side"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg>The problem · elsewhere</p>
+            <h2 id="storage-heading">“Storage full.” <em>Again.</em></h2>
+            <p>So you scroll through years of photos and videos, deciding what to delete. Or you pay for a bigger plan, until that one fills up too.</p>
+            <div class="story-scene">
+              <div class="renewal-slips" aria-hidden="true">
+                <div class="renewal-slip" data-reveal>
+                  <div><span>Storage almost full</span><span class="hand">year one</span></div>
+                  <span class="storage-bar"></span>
+                  <p>Upgrade to keep uploading</p>
+                </div>
+                <div class="renewal-slip" data-reveal style="--reveal-delay: 140ms">
+                  <div><span>Storage almost full</span><span class="hand">year two</span></div>
+                  <span class="storage-bar"></span>
+                  <p>Move to the next plan</p>
+                </div>
+                <div class="renewal-slip" data-reveal style="--reveal-delay: 280ms">
+                  <div><span>Storage full</span><span class="hand">year three</span></div>
+                  <span class="storage-bar"></span>
+                  <p>Upgrade again</p>
+                </div>
+              </div>
             </div>
-            <div class="renewal-slips" aria-hidden="true">
-              <div class="renewal-slip" data-reveal>
-                <div><span>Storage almost full</span><span class="hand">year one</span></div>
-                <span class="storage-bar"></span>
-                <p>Upgrade to keep uploading</p>
-              </div>
-              <div class="renewal-slip" data-reveal style="--reveal-delay: 140ms">
-                <div><span>Storage almost full</span><span class="hand">year two</span></div>
-                <span class="storage-bar"></span>
-                <p>Move to the next plan</p>
-              </div>
-              <div class="renewal-slip" data-reveal style="--reveal-delay: 280ms">
-                <div><span>Storage full</span><span class="hand">year three</span></div>
-                <span class="storage-bar"></span>
-                <p>Upgrade again</p>
-              </div>
+            <div class="moving-from">
+              <p id="storage-from">Cancel and bring your files and photos over from</p>
+              <ul aria-labelledby="storage-from">
+                <li class="mark-icloud" title="iCloud"><span class="sr-only">iCloud</span></li>
+                <li class="mark-dropbox" title="Dropbox"><span class="sr-only">Dropbox</span></li>
+                <li class="mark-googledrive" title="Google Drive"><span class="sr-only">Google Drive</span></li>
+              </ul>
             </div>
           </div>
-          <div class="home-grid relief-row">
-            <div class="storage-art" data-reveal>
-              <img class="family-photo print-photo" src="./screens/home-album/family.webp" alt="Three generations laughing over printed photos at the kitchen table" width="1536" height="1024" loading="lazy" decoding="async" />
-              <img class="storage-app app-capture" src="./screens/files-desktop.webp" alt="Uncloud Files on a Mac, with Documents, Music and Photos folders" width="2120" height="1200" loading="lazy" decoding="async" />
-              <img class="storage-phone app-capture" src="./screens/photo-backup-ios.webp" alt="Uncloud Mobile showing backed-up photos grouped by day" width="720" height="1566" loading="lazy" decoding="async" />
-            </div>
-            <div class="relief-copy" data-reveal>
-              <h3>Back up your photos to your Mac instead.</h3>
-              <p id="photo-backup">Uncloud sends the original photos and videos from your iPhone to a Mac you already own. Once they’re backed up, you can delete them from your phone and still have them at home.</p>
-              <p>There’s no monthly storage plan. If your Mac runs low on space, move older years to an external drive.</p>
+          <div class="story-solution">
+            <span class="story-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg></span>
+            <p class="story-side" data-solution-label><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>The solution · with Uncloud</p>
+            <h3>Back up your files and photos to your Mac instead.</h3>
+            <p id="photo-backup">Uncloud sends the original photos and videos from your phone to a Mac you already own. Once they’re backed up, you can delete them from your phone and still have them at home. There’s no monthly storage plan.</p>
+            <div class="story-screen">
+              <div class="storage-art">
+                <img class="family-photo print-photo" data-reveal src="./screens/home-album/family.webp" alt="Three generations laughing over printed photos at the kitchen table" width="1536" height="1024" loading="lazy" decoding="async" />
+                <img class="storage-app app-capture" data-reveal style="--reveal-delay: 180ms" src="./screens/home-album/files-window.webp" alt="Uncloud Files on a Mac, with Documents, Music and Photos folders" width="2025" height="1106" loading="lazy" decoding="async" />
+                <img class="storage-phone app-capture" data-reveal style="--reveal-delay: 320ms" src="./screens/photo-backup-ios.webp" alt="Uncloud Mobile showing backed-up photos grouped by day" width="720" height="1566" loading="lazy" decoding="async" />
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="home-band navy-band grain" id="passwords" aria-labelledby="passwords-heading">
-        <div class="home-wrap">
-          <div class="home-grid problem-row">
-            <div class="problem-copy" data-reveal>
-              <p class="hand story-label">passwords</p>
-              <h2 id="passwords-heading">What if your password manager <em>gets breached?</em></h2>
-              <p>Your bank login, work passwords and the kids’ school accounts are all in one vault. Hearing about breaches and AI-assisted attacks makes it harder to trust a company with that much.</p>
-            </div>
-            <div class="security-clipping" aria-hidden="true" data-reveal>
-              <div class="security-paper">
-                <p class="security-label">Example headline</p>
-                <p class="security-title">Password manager reports a breach</p>
-                <span class="clipping-lines"></span>
+      <section class="story-band" id="passwords" aria-labelledby="passwords-heading">
+        <div class="home-wrap"><p class="story-topic">passwords</p></div>
+        <div class="story-panels" data-story-motion="static">
+          <div class="story-problem navy-band">
+            <p class="story-side"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg>The problem · elsewhere</p>
+            <h2 id="passwords-heading">What if your password manager <em>gets breached?</em></h2>
+            <p>Your bank login, work passwords and the kids’ school accounts are all in one vault. Hearing about breaches and AI-assisted attacks makes it harder to trust a company with that much.</p>
+            <div class="story-scene">
+              <div class="security-clipping" aria-hidden="true" data-reveal>
+                <div class="security-paper">
+                  <p class="security-label">Example headline</p>
+                  <p class="security-title">Password manager reports a breach</p>
+                  <span class="clipping-lines"></span>
+                </div>
+                <span class="hand clipping-aside">which accounts?</span>
               </div>
-              <span class="hand clipping-aside">which accounts?</span>
+            </div>
+            <div class="moving-from">
+              <p id="passwords-from">Cancel and bring your passwords over from</p>
+              <ul aria-labelledby="passwords-from">
+                <li class="mark-lastpass" title="LastPass"><span class="sr-only">LastPass</span></li>
+                <li class="mark-1password" title="1Password"><span class="sr-only">1Password</span></li>
+              </ul>
             </div>
           </div>
-          <div class="home-grid relief-row">
-            <figure class="password-art" data-reveal>
-              <img class="app-capture" src="./screens/bitwarden-desktop.png" alt="Bitwarden desktop app with a sample vault of saved logins" width="1200" height="764" loading="lazy" decoding="async" />
-              <figcaption class="hand">a sample vault in the Bitwarden app</figcaption>
-            </figure>
-            <div class="relief-copy" data-reveal>
-              <h3>Keep the vault on your Mac.</h3>
-              <p>Uncloud stores your encrypted vault at home. Use Bitwarden’s free apps and browser extensions to save and fill in passwords.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="home-band" id="email" aria-labelledby="email-heading">
-        <div class="home-wrap">
-          <div class="home-grid problem-row">
-            <div class="problem-copy" data-reveal>
-              <p class="hand story-label">email</p>
-              <h2 id="email-heading">Your inbox is <em>personal.</em></h2>
-              <p>Your inbox holds family conversations and medical test results. It’s hard to know who can read years of that history or whether it could be used to train AI.</p>
-            </div>
-            <div class="letters" aria-hidden="true">
-              <div class="envelope" data-reveal><span class="hand">receipts ’19</span></div>
-              <div class="envelope" data-reveal style="--reveal-delay: 140ms"><span class="hand">test results</span></div>
-              <div class="envelope" data-reveal style="--reveal-delay: 280ms"><span class="hand">from Mum</span><span class="private-stamp">Private</span></div>
-            </div>
-          </div>
-          <div class="home-grid relief-row">
-            <figure class="email-art" data-reveal>
-              <img class="app-capture" src="./screens/email-desktop.webp" alt="Uncloud Mail on a Mac with an inbox and the email Lake weekend plans" width="2120" height="1200" loading="lazy" decoding="async" />
-            </figure>
-            <div class="relief-copy" data-reveal>
-              <h3>Keep your email history at home.</h3>
-              <p>Connect a supported email account and search your mail archive on your Mac. You can choose when to remove older messages from your provider.</p>
-              <p class="relief-note">Uncloud removes messages from your provider only after a successful encrypted offsite backup. Your provider still handles new mail.</p>
+          <div class="story-solution">
+            <span class="story-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg></span>
+            <p class="story-side" data-solution-label><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>The solution · with Uncloud</p>
+            <h3>Keep your password vault on your Mac.</h3>
+            <p>Uncloud stores your encrypted vault at home. Use Bitwarden’s free apps and browser extensions to save and fill in passwords.</p>
+            <div class="story-screen">
+              <figure class="password-art">
+                <img class="app-capture" src="./screens/bitwarden-desktop.png" alt="Bitwarden desktop app with a sample vault of saved logins" width="1200" height="764" loading="lazy" decoding="async" />
+                <figcaption class="hand">a sample vault in the Bitwarden app</figcaption>
+              </figure>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="home-band extras-band grain" aria-labelledby="extras-heading">
+      <section class="story-band" id="email" aria-labelledby="email-heading">
+        <div class="home-wrap"><p class="story-topic">email</p></div>
+        <div class="story-panels" data-story-motion="static">
+          <div class="story-problem navy-band">
+            <p class="story-side"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg>The problem · elsewhere</p>
+            <h2 id="email-heading">Your inbox is <em>personal.</em></h2>
+            <p>Your inbox holds family conversations and medical test results. It’s hard to know who can read years of that history or whether it could be used to train AI.</p>
+            <div class="story-scene">
+              <div class="letters" aria-hidden="true">
+                <div class="envelope" data-reveal><span class="hand">receipts ’19</span></div>
+                <div class="envelope" data-reveal style="--reveal-delay: 140ms"><span class="hand">test results</span></div>
+                <div class="envelope" data-reveal style="--reveal-delay: 280ms"><span class="hand">from Mom</span><span class="private-stamp">Private</span></div>
+              </div>
+            </div>
+            <div class="moving-from">
+              <p id="email-from">Bring your emails over from</p>
+              <ul aria-labelledby="email-from">
+                <li class="mark-gmail" title="Gmail"><span class="sr-only">Gmail</span></li>
+                <li class="mark-icloud" title="iCloud Mail"><span class="sr-only">iCloud Mail</span></li>
+                <li class="mark-yahoo" title="Yahoo Mail"><span class="sr-only">Yahoo Mail</span></li>
+                <li class="mark-fastmail" title="Fastmail"><span class="sr-only">Fastmail</span></li>
+                <li class="mark-zohomail" title="Zoho Mail"><span class="sr-only">Zoho Mail</span></li>
+                <li class="mark-protonmail" title="Proton Mail"><span class="sr-only">Proton Mail</span></li>
+              </ul>
+            </div>
+          </div>
+          <div class="story-solution">
+            <span class="story-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg></span>
+            <p class="story-side" data-solution-label><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>The solution · with Uncloud</p>
+            <h3>Keep your email history at home.</h3>
+            <p>Connect a supported email account and search your mail archive on your Mac. You can choose when to remove older messages from your provider.</p>
+            <div class="story-screen">
+              <figure class="email-art">
+                <img class="app-capture" src="./screens/home-album/email-window.webp" alt="Uncloud Mail on a Mac with an inbox and the email Lake weekend plans" width="2025" height="1106" loading="lazy" decoding="async" />
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="price-strip" aria-labelledby="price-strip-heading">
         <div class="home-wrap">
-          <h2 id="extras-heading" data-reveal>Make plans <em>together.</em></h2>
-          <div class="home-grid extras-layout">
-            <figure class="extra-calendar" data-reveal>
-              <img class="app-capture" src="./screens/calendar-desktop.webp" alt="Uncloud Calendar with work, personal and family events in one week" width="2120" height="1200" loading="lazy" decoding="async" />
-              <figcaption>
-                <p class="hand story-label">calendar</p>
+          <div>
+            <h2 id="price-strip-heading"><span>$99 once</span> <em>for your whole household.</em></h2>
+            <p>No subscription costs. 30-day money-back guarantee.</p>
+          </div>
+          <a class="home-button" id="buy-middle" href="/buy" rel="nofollow" data-buy>Buy Uncloud for $99</a>
+        </div>
+      </section>
+
+      <section class="extras-band" aria-labelledby="extras-heading">
+        <div class="home-wrap">
+          <h2 id="extras-heading">Your $99 also covers <em>calendars, notes and chat.</em></h2>
+          <div class="extras-list">
+            <article class="extra-story extra-calendar">
+              <div class="extra-title navy-band">
+                <p class="story-topic">calendar</p>
                 <h3>See your week in one place.</h3>
+              </div>
+              <div class="extra-body">
+                <span class="story-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg></span>
                 <p>See your connected work, personal and family calendars together, so you can spot overlaps before saying yes.</p>
-              </figcaption>
-            </figure>
-            <figure class="extra-booking" id="booking" data-reveal>
-              <img class="app-capture" src="./screens/booking-phone.webp" alt="An Uncloud booking link on a phone with available dates for a 30-minute call" width="592" height="1132" loading="lazy" decoding="async" />
-              <figcaption>
-                <p class="hand story-label">booking links</p>
+                <img class="app-capture" src="./screens/home-album/calendar-window.webp" alt="Uncloud Calendar with work, personal and family events in one week" width="2025" height="1106" loading="lazy" decoding="async" />
+              </div>
+            </article>
+            <article class="extra-story extra-booking" id="booking">
+              <div class="extra-title navy-band">
+                <p class="story-topic">booking links</p>
                 <h3>Let people book time with you.</h3>
+                <div class="moving-from">
+                  <p id="booking-from">Cancel and switch your booking links over from</p>
+                  <ul aria-labelledby="booking-from">
+                    <li class="mark-calendly" title="Calendly"><span class="sr-only">Calendly</span></li>
+                    <li class="mark-caldotcom" title="Cal.com"><span class="sr-only">Cal.com</span></li>
+                  </ul>
+                </div>
+              </div>
+              <div class="extra-body">
+                <span class="story-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg></span>
                 <p>Your link checks your connected calendars and offers only times you’re free. It’s included for everyone at home, with no separate subscription.</p>
-              </figcaption>
-            </figure>
-            <figure class="extra-notes" data-reveal>
-              <img class="app-capture" src="./screens/notes-desktop.webp" alt="A shared packing list with a gear checklist in Uncloud Notes" width="2120" height="1200" loading="lazy" decoding="async" />
-              <figcaption>
-                <p class="hand story-label">notes and to-dos</p>
+                <img class="app-capture" src="./screens/booking-phone.webp" alt="An Uncloud booking link on a phone with available dates for a 30-minute call" width="592" height="1132" loading="lazy" decoding="async" />
+              </div>
+            </article>
+            <article class="extra-story extra-notes">
+              <div class="extra-title navy-band">
+                <p class="story-topic">notes and to-dos</p>
                 <h3>Keep a list everyone can update.</h3>
+                <div class="moving-from">
+                  <p id="notes-from">Cancel and bring your notes over from</p>
+                  <ul aria-labelledby="notes-from">
+                    <li class="mark-evernote" title="Evernote"><span class="sr-only">Evernote</span></li>
+                    <li class="mark-notion" title="Notion"><span class="sr-only">Notion</span></li>
+                  </ul>
+                </div>
+              </div>
+              <div class="extra-body">
+                <span class="story-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg></span>
                 <p>Keep notes and to-dos on your Mac. Share the packing list and choose who can edit it.</p>
-              </figcaption>
-            </figure>
-            <figure class="extra-chat" data-reveal>
-              <img class="app-capture" src="./screens/chats-desktop.webp" alt="A family channel in Uncloud Chat planning a lake weekend" width="2120" height="1200" loading="lazy" decoding="async" />
-              <figcaption>
-                <p class="hand story-label">chat</p>
+                <img class="app-capture" src="./screens/home-album/notes-window.webp" alt="A shared packing list with a gear checklist in Uncloud Notes" width="2025" height="1106" loading="lazy" decoding="async" />
+              </div>
+            </article>
+            <article class="extra-story extra-chat">
+              <div class="extra-title navy-band">
+                <p class="story-topic">chat</p>
                 <h3>Chat with family and friends.</h3>
+                <div class="moving-from">
+                  <p id="chat-from">Cancel and switch your chats over from</p>
+                  <ul aria-labelledby="chat-from">
+                    <li class="mark-slack" title="Slack"><span class="sr-only">Slack</span></li>
+                    <li class="mark-discord" title="Discord"><span class="sr-only">Discord</span></li>
+                  </ul>
+                </div>
+              </div>
+              <div class="extra-body">
+                <span class="story-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-7-7 7 7 7-7"/></svg></span>
                 <p>Start a channel for the weekend trip, message someone directly or invite a friend by link. Chat is included, with no per-person fee.</p>
-              </figcaption>
-            </figure>
+                <img class="app-capture" src="./screens/home-album/chats-window.webp" alt="A family channel in Uncloud Chat planning a lake weekend" width="2025" height="1106" loading="lazy" decoding="async" />
+              </div>
+            </article>
           </div>
         </div>
       </section>
@@ -328,7 +405,7 @@
             </div>
             <div class="pricing-art" data-reveal>
               <img class="shelf-photo print-photo" src="./screens/home-album/shelf.webp" alt="A lamp-lit sideboard with a trailing plant and framed family photos" width="1536" height="1024" loading="lazy" decoding="async" />
-              <img class="pricing-app app-capture" src="./screens/files-desktop.webp" alt="Uncloud Files on a Mac with folders for documents and photos" width="2120" height="1200" loading="lazy" decoding="async" />
+              <img class="pricing-app app-capture" src="./screens/home-album/files-window.webp" alt="Uncloud Files on a Mac with folders for documents and photos" width="2025" height="1106" loading="lazy" decoding="async" />
             </div>
           </div>
           <div class="pricing-details" data-reveal>
