@@ -85,7 +85,7 @@ function message(s) {
     `Company: ${s.company || "—"}`,
     `Email: ${s.email}`,
     `Interested in: ${s.tests.length ? s.tests.join(", ") : "—"}`,
-    ...(s.partner ? [`Page personalised for: ${s.partner}`] : []),
+    ...(s.partner ? [`Page personalized for: ${s.partner}`] : []),
     "",
     s.note || "(No note.)",
     "",
