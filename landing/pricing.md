@@ -31,11 +31,11 @@ Decided December 27, 2026. USD, one price for the whole household, on top of the
 
 | Storage | Monthly | Annual |
 | --- | ---: | ---: |
-| 1 TB | $4.99 | $49 |
-| 2 TB | $10.99 | $109 |
-| 3 TB | $16.99 | $169 |
-| 4 TB | $22.99 | $229 |
-| 5 TB | $28.99 | $289 |
+| 1 TB | $5 | $49 |
+| 2 TB | $11 | $109 |
+| 3 TB | $17 | $169 |
+| 4 TB | $23 | $229 |
+| 5 TB | $29 | $289 |
 
 Each TB after the first adds $6 a month or $60 a year. Paying yearly saves at least two months at every size, which is what “2 months free” means. Above 5 TB, the page asks people to get in touch. There is no unlimited tier, because the storage behind it is paid for by the TB.
 
