@@ -21,7 +21,7 @@ The host keeps the conversation and passes it on ([`OpenClaw.cs`](../src/Homebas
 
 ## Connecting
 
-Open Uncloud over HTTPS, add the **OpenClaw** widget to Home, and click **Connect**. A LAN-only setup needs a trusted
+Open Uncloud over HTTPS, add the widget under **OpenClaw** to Home, and click **Connect**. A LAN-only setup needs a trusted
 HTTPS proxy. Run the displayed commands on the computer OpenClaw is on:
 
 ```bash

@@ -163,6 +163,9 @@ async function edit() {
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 }
+const side = () => within(screen.getByRole("complementary", { name: "Widgets to add" }));
+/** Opens or closes a group at the side, where the first is open to begin with. */
+const group = (name: string) => fireEvent.click(side().getByRole("button", { name }));
 
 beforeEach(() => {
   vi.stubEnv("TZ", "America/Los_Angeles");
@@ -238,8 +241,12 @@ describe("Home", () => {
     home.weather.available = false;
     await edit();
     expect(widgets().getAllByRole("heading", { hidden: true }).map((each) => each.textContent)).toEqual(["To-dos today"]);
-    const side = within(screen.getByRole("complementary", { name: "Widgets to add" }));
-    expect(side.getAllByRole("button").map((each) => each.getAttribute("aria-label"))).toEqual(["Add Date", "Add Clock", "Add Digital clock", "Add To-dos today", "Add Ask Linc", "Add Net worth", "Add Accounts", "Add Transactions", "Add OpenClaw"]);
+    for (const name of ["Uncloud", "Ask Linc", "OpenClaw"]) group(name);
+    const offered = (name: string) => within(side().getByRole("list", { name })).getAllByRole("button").map((each) => each.getAttribute("aria-label"));
+    expect(offered("Time and weather")).toEqual(["Add Date", "Add Clock", "Add Digital clock"]);
+    expect(offered("Uncloud")).toEqual(["Add To-dos today"]);
+    expect(offered("Ask Linc")).toEqual(["Add Overview", "Add Net worth", "Add Accounts", "Add Transactions"]);
+    expect(offered("OpenClaw")).toEqual(["Add Chat"]);
     expect(sent.filter((each) => /^\/(mail|calendar|chat)\/?/.test(each.path))).toEqual([]);
   });
 
@@ -472,7 +479,8 @@ describe("Ask Linc", () => {
   it("isn't there until it's added, and has nothing to show until it's connected", async () => {
     await edit();
     expect(widgets().queryByText("Ask Linc")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Add Ask Linc" }));
+    group("Ask Linc");
+    fireEvent.click(screen.getByRole("button", { name: "Add Overview" }));
     await waitFor(() => expect(kept()?.at(-1)).toBe("linc large"));
     // While editing, a click anywhere on it asks for the key.
     fireEvent.click(screen.getByRole("button", { name: "Move Ask Linc" }));
@@ -500,6 +508,36 @@ describe("Ask Linc", () => {
     fireEvent.click(only.getByRole("button", { name: "Disconnect" }));
     expect(await widgets().findByRole("button", { name: "Connect", hidden: true })).toBeInTheDocument();
     expect(widgets().queryByText("$412,860")).toBeNull();
+  });
+
+  it("says whose each is, and connects all of them from the side", async () => {
+    home.widgets = [on("linc", "large", ""), on("linc-accounts", "medium", "")].map((each) => ({ ...each, linc: null }));
+    await edit();
+    expect(widgets().getByRole("heading", { name: "Ask Linc", hidden: true })).toBeInTheDocument();
+    expect(widgets().getByRole("heading", { name: "Accounts Ask Linc", hidden: true })).toBeInTheDocument();
+    group("Ask Linc");
+    fireEvent.click(side().getByRole("button", { name: "Connect Ask Linc" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Connect Ask Linc" }));
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_good" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(kept()).toEqual(["linc large n1", "linc-accounts medium n1"]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(side().queryByRole("button", { name: "Connect Ask Linc" })).toBeNull();
+    expect(side().getByRole("button", { name: "Ask Linc" })).toHaveFocus();
+  });
+
+  it("changes nothing on Home by connecting from the side when there's none of them there", async () => {
+    await edit();
+    group("Ask Linc");
+    fireEvent.click(side().getByRole("button", { name: "Connect Ask Linc" }));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText("API key"), { target: { value: "linc_good" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.filter((each) => each.path === "/home" && each.method === "PUT")).toEqual([]);
+    // And one that's added has it.
+    fireEvent.click(side().getByRole("button", { name: "Add Net worth" }));
+    await waitFor(() => expect(kept()?.at(-1)).toBe("linc-net-worth medium n1"));
   });
 
   it("keeps the key it's trying in front of them until Ask Linc has answered", async () => {
@@ -566,6 +604,7 @@ describe("Ask Linc", () => {
     others.n2 = { ...WORTH, netWorth: 90210 };
     await edit();
     // Another one's for the first until it's said which, and there's nothing to tell apart yet.
+    group("Ask Linc");
     fireEvent.click(screen.getByRole("button", { name: "Add Net worth" }));
     await waitFor(() => expect(widgets().getAllByText("$412,860")).toHaveLength(2));
     expect(widgets().queryByText("Personal")).toBeNull();
@@ -580,8 +619,8 @@ describe("Ask Linc", () => {
     fireEvent.click(sheet.getByRole("button", { name: "Connect" }));
     expect(await widgets().findByText("$90,210")).toBeInTheDocument();
     expect(widgets().getByText("$412,860")).toBeInTheDocument();
-    expect(widgets().getByRole("heading", { name: "Net worth Personal", hidden: true })).toBeInTheDocument();
-    expect(widgets().getByRole("heading", { name: "Net worth Business", hidden: true })).toBeInTheDocument();
+    expect(widgets().getByRole("heading", { name: "Net worth Ask Linc · Personal", hidden: true })).toBeInTheDocument();
+    expect(widgets().getByRole("heading", { name: "Net worth Ask Linc · Business", hidden: true })).toBeInTheDocument();
     await waitFor(() => expect(kept()).toEqual(["linc-net-worth medium p1", "linc-net-worth medium n2"]));
 
     // And back to the first.
@@ -622,8 +661,8 @@ describe("Ask Linc", () => {
     home.linc.connections = [PERSONAL, BUSINESS];
     home.widgets = [on("linc-net-worth", "medium")];
     await open();
-    await widgets().findByRole("heading", { name: "Net worth Personal" });
-    expect(await card("Net worth Personal").findByText("$412,860")).toBeInTheDocument();
+    await widgets().findByRole("heading", { name: "Net worth Ask Linc · Personal" });
+    expect(await card("Net worth Ask Linc · Personal").findByText("$412,860")).toBeInTheDocument();
     // Another tab changed both the name and the key. Let its financial data arrive before the list of accounts.
     home.linc.connections = [{ ...PERSONAL, name: "Savings" }, BUSINESS];
     others.p1 = { ...WORTH, netWorth: 90210 };
@@ -631,9 +670,9 @@ describe("Ask Linc", () => {
     refuse = (method, path) => method === "GET" && path === "/home"
       ? new Promise<Response>((resolve) => { reply = resolve; }) : null;
     fireEvent(document, new Event("visibilitychange"));
-    expect(await widgets().findByRole("heading", { name: "Net worth Savings" })).toBeInTheDocument();
-    expect(card("Net worth Savings").getByText("$90,210")).toBeInTheDocument();
-    expect(widgets().queryByRole("heading", { name: "Net worth Personal" })).toBeNull();
+    expect(await widgets().findByRole("heading", { name: "Net worth Ask Linc · Savings" })).toBeInTheDocument();
+    expect(card("Net worth Ask Linc · Savings").getByText("$90,210")).toBeInTheDocument();
+    expect(widgets().queryByRole("heading", { name: "Net worth Ask Linc · Personal" })).toBeNull();
     await act(async () => reply!(json(home)));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Ask Linc account for Net worth, Savings" }));
@@ -670,12 +709,12 @@ describe("Ask Linc", () => {
     home.linc.connections = [PERSONAL];
     home.widgets = [on("linc-accounts"), on("linc-transactions")];
     await open();
-    const accounts = card("Accounts");
+    const accounts = card("Accounts Ask Linc");
     expect(await accounts.findByText("2 more")).toBeInTheDocument();
     expect(accounts.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
       "BrokerageInvestments$148,900", "401(k)Investments$146,400", "Roth IRAInvestments$96,350", "SavingsCash · As of Dec 10$30,000", "Car loanDebt$14,900",
     ]);
-    const transactions = card("Transactions");
+    const transactions = card("Transactions Ask Linc");
     await transactions.findByText("Paycheck");
     expect(transactions.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
       "Green Hill MarketYesterday · Groceries−$84.12", "PaycheckDec 11 · Income+$3,120.00", "TransactionDec 10—",
@@ -687,7 +726,7 @@ describe("Ask Linc", () => {
     home.widgets = [on("linc-accounts")];
     linc = { state: "ready", said: { ...WORTH, accountCount: 201 } };
     await open();
-    expect(await card("Accounts").findByText("196 more")).toBeInTheDocument();
+    expect(await card("Accounts Ask Linc").findByText("196 more")).toBeInTheDocument();
   });
 
   it("labels cached financial data in all widgets when refreshing failed", async () => {
@@ -710,20 +749,20 @@ describe("Ask Linc", () => {
     refuse = (_, path) => path === "/home/linc/p1/transactions" ? json(said) : null;
     await open();
     // Only old, which fits beside the heading, or on the row it's about.
-    expect(await card("Transactions").findByText("As of Dec 9")).toHaveClass("home-more");
-    expect(card("Transactions").getAllByRole("listitem")).toHaveLength(2);
-    expect(card("Accounts").getAllByRole("listitem")).toHaveLength(2);
-    expect(card("Accounts").queryByText("As of Dec 9")).toBeNull();
+    expect(await card("Transactions Ask Linc").findByText("As of Dec 9")).toHaveClass("home-more");
+    expect(card("Transactions Ask Linc").getAllByRole("listitem")).toHaveLength(2);
+    expect(card("Accounts Ask Linc").getAllByRole("listitem")).toHaveLength(2);
+    expect(card("Accounts Ask Linc").queryByText("As of Dec 9")).toBeNull();
     cleanup();
 
     const cachedAt = "2026-12-14T17:00:00Z";
     linc = { ...linc, state: "ready", cachedAt };
     said = { ...said, cachedAt };
     await open();
-    expect(await card("Transactions").findByText("Not refreshed since 9:00 AM · As of Dec 9")).toHaveClass("linc-list-status");
-    expect(card("Transactions").getAllByRole("listitem")).toHaveLength(1);
-    expect(card("Accounts").getAllByRole("listitem")).toHaveLength(1);
-    expect(card("Accounts").getByText("6 more")).toBeInTheDocument();
+    expect(await card("Transactions Ask Linc").findByText("Not refreshed since 9:00 AM · As of Dec 9")).toHaveClass("linc-list-status");
+    expect(card("Transactions Ask Linc").getAllByRole("listitem")).toHaveLength(1);
+    expect(card("Accounts Ask Linc").getAllByRole("listitem")).toHaveLength(1);
+    expect(card("Accounts Ask Linc").getByText("6 more")).toBeInTheDocument();
   });
 
   it("reports missing balances and transactions without claiming the lists are empty", async () => {
@@ -733,9 +772,9 @@ describe("Ask Linc", () => {
     refuse = (_, path) => path === "/home/linc/p1/transactions"
       ? json({ state: "ready", said: { old: null, missing: true, transactions: [] } }) : null;
     await open();
-    expect(await card("Accounts").findByText("Couldn’t be read just now.")).toBeInTheDocument();
-    expect(await card("Transactions").findByText("Couldn’t be read just now.")).toBeInTheDocument();
-    expect(await card("Net worth").findByText("May be missing accounts")).toBeInTheDocument();
+    expect(await card("Accounts Ask Linc").findByText("Couldn’t be read just now.")).toBeInTheDocument();
+    expect(await card("Transactions Ask Linc").findByText("Couldn’t be read just now.")).toBeInTheDocument();
+    expect(await card("Net worth Ask Linc").findByText("May be missing accounts")).toBeInTheDocument();
     expect(widgets().queryByText("No accounts in Ask Linc yet")).toBeNull();
     expect(widgets().queryByText("No transactions in Ask Linc yet")).toBeNull();
   });
@@ -848,6 +887,7 @@ describe("editing", () => {
   it("adds, sizes and takes off, and keeps each as it's done", async () => {
     home.widgets = [{ kind: "date", size: "small" }, { kind: "todos", size: "medium" }];
     await edit();
+    group("Uncloud");
     fireEvent.click(screen.getByRole("button", { name: "Add New mail" }));
     await waitFor(() => expect(kept()).toEqual(["date small", "todos medium", "mail medium"]));
     expect(screen.getByRole("button", { name: "Move New mail" })).toHaveFocus();
@@ -868,9 +908,24 @@ describe("editing", () => {
     expect(screen.queryByRole("complementary", { name: "Widgets to add" })).toBeNull();
   });
 
+  it("opens and closes each group at the side by itself, and the one a widget goes back to", async () => {
+    home.widgets = [{ kind: "date", size: "small" }, { kind: "mail", size: "medium" }];
+    await edit();
+    expect(side().getByRole("button", { name: "Time and weather" })).toHaveAttribute("aria-expanded", "true");
+    expect(side().getByRole("button", { name: "Uncloud" })).toHaveAttribute("aria-expanded", "false");
+    group("OpenClaw");
+    expect(side().getByRole("button", { name: "Add Chat" })).toBeInTheDocument();
+    expect(side().getByRole("button", { name: "Add Date" })).toBeInTheDocument();
+    group("Time and weather");
+    expect(side().queryByRole("button", { name: "Add Date" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove New mail" }));
+    expect(side().getByRole("button", { name: "Add New mail" })).toHaveFocus();
+  });
+
   it("has as many of one as somebody likes, each moved, sized and taken off by itself", async () => {
     home.widgets = [{ kind: "todos", size: "medium" }];
     await edit();
+    group("Uncloud");
     fireEvent.click(screen.getByRole("button", { name: "Add To-dos today" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Date" }));
     await waitFor(() => expect(kept()).toEqual(["todos medium", "todos medium", "date small"]));
@@ -960,6 +1015,7 @@ describe("editing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     expect(screen.getByRole("button", { name: "Move Clock" })).toBeInTheDocument();
+    group("Uncloud");
     fireEvent.click(screen.getByRole("button", { name: "Add New mail" }));
     await act(async () => answer!());
     await waitFor(() => expect(kept()).toEqual(["date small", "clock small", "mail medium"]));
@@ -973,6 +1029,7 @@ describe("editing", () => {
     refuse = (method, path) => method === "PUT" && path === "/home"
       ? new Promise((resolve) => (fail = () => resolve(json({ detail: "Unavailable" }, 503)))) : null;
     fireEvent.click(screen.getByRole("button", { name: "Add Clock" }));
+    group("Uncloud");
     fireEvent.click(screen.getByRole("button", { name: "Add New mail" }));
     await waitFor(() => expect(fail).toBeDefined());
     await act(async () => fail());
@@ -1127,6 +1184,7 @@ describe("dragging", () => {
 
   it("brings one in from the side, where it's let go of", async () => {
     await edit();
+    group("Uncloud");
     drag("Add New mail", [900, 100], [880, 100], [90, 80]);
     drop();
     fireEvent.click(document.body);

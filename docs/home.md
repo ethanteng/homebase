@@ -8,7 +8,7 @@ The host keeps what's on each person's Home, and asks for the weather and what's
 ([`HomePages.cs`](../src/Homebase.Core/Home/HomePages.cs),
 [`AskLinc.cs`](../src/Homebase.Core/Home/AskLinc.cs),
 [`HomeEndpoints.cs`](../src/Homebase.Server/HomeEndpoints.cs)). The rest is the web app's: `Home.tsx`,
-`HomeWidgets.tsx`, `HomeLinc.tsx`, `homeLayout.ts` and `useGridDrag.ts`, in `src/homebase-web/src`.
+`HomeWidgets.tsx`, `HomeSide.tsx`, `HomeLinc.tsx`, `homeLayout.ts` and `useGridDrag.ts`, in `src/homebase-web/src`.
 
 - [Decisions](#decisions)
 - [Widgets](#widgets)
@@ -73,7 +73,10 @@ keep is only ever a list of kinds and sizes, in order, with a place or an Ask Li
 several of a kind, 60 widgets in all. A kind the web app doesn't know, or that's for
 something switched off for them, isn't shown, but stays in their list for when it can be.
 
-A new kind is an entry in `WIDGETS` in `HomeWidgets.tsx`: its name, its sizes, what somebody has to have for
+Under its name, each of Ask Linc's says **Ask Linc**, and which account it's for where there are several. Where there
+isn't room for both, it's the account.
+
+A new kind is an entry in `WIDGETS` in `HomeWidgets.tsx`: its name, its group at the side, its sizes, what somebody has to have for
 it, whether it can be for a city or needs Ask Linc, and what draws it. The host takes any well-made name, so it doesn't need changing.
 
 ## The grid
@@ -93,7 +96,13 @@ What's in a card fits itself to the card's width rather than the window's.
 - Let go over the side, a widget comes off Home. Escape puts everything back.
 - With the keyboard, the arrow keys move the widget that's focused and Delete takes it off. Where it went is
   said to a screen reader. A widget at the side is added at the end by a click or Enter.
-- The side has every kind, whether or not it's on Home already. Several of a kind are told apart to a screen
+- The side has every kind, whether or not it's on Home already, in groups by where they're from: **Time and
+  weather**, **Uncloud**, **Ask Linc** and **OpenClaw**. Each opens and closes by itself, the first is open to
+  begin with, and taking a widget off with its button opens the one it goes back to. A group's own widget has another
+  name there: Ask Linc's is **Overview** and OpenClaw's is **Chat**.
+- Until an Ask Linc is connected, its widgets are only their names there, over one button that connects it for all
+  of them.
+- Several of a kind are told apart to a screen
   reader by their city or their Ask Linc account, or by a number.
 - A widget that can be for a city has a button for choosing one. A weather widget that isn't for one yet asks
   as soon as it's clicked.

@@ -13,7 +13,7 @@ import { answering, asked, clawConversation, doingWords, newClawCode } from "./o
 import type { ClawConversation, ClawMessage, ClawState } from "./openClawApi";
 import Sheet from "./Sheet";
 
-const Mark = () => <span className="claw-mark" aria-hidden="true">O</span>;
+export const Mark = () => <span className="claw-mark" aria-hidden="true">O</span>;
 
 const dayAt = (moment: string) => dayOf(new Date(moment));
 

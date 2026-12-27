@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
-  CalendarDays, Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, ListTodo,
-  Mail, MapPin, MessagesSquare, Moon, Sun,
+  ArrowLeftRight, CalendarDays, ChartPie, Clock, Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudMoon, CloudRain,
+  CloudSnow, CloudSun, Landmark, ListTodo, Mail, MapPin, MessagesSquare, Moon, Sun, TrendingUp,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { api } from "./api";
@@ -16,8 +16,8 @@ import { mentionsAsNames } from "./chatText";
 import { dayName, overdue, timeName } from "./days";
 import { readForecast } from "./homeApi";
 import type { Forecast, HomeWeather, Place, WidgetSize } from "./homeApi";
-import { AccountsWidget, LincWidget, NetWorthWidget, TransactionsWidget } from "./HomeLinc";
-import { OpenClawWidget } from "./HomeOpenClaw";
+import { AccountsWidget, LincMark, LincWidget, NetWorthWidget, TransactionsWidget } from "./HomeLinc";
+import { Mark as OpenClawMark, OpenClawWidget } from "./HomeOpenClaw";
 import { CANT, MINUTE, useRead } from "./homeRead";
 import type { LincConnection } from "./lincApi";
 import { shortDate, unreadConversations } from "./mailApi";
@@ -57,10 +57,23 @@ export interface WidgetProps {
   onChooseLinc: (again: boolean) => void;
 }
 
+/** Where widgets are from, in the order they're offered at the side. */
+export const GROUPS = [
+  { id: "time", name: "Time and weather", mark: <Clock size={20} aria-hidden="true" /> },
+  { id: "uncloud", name: "Uncloud", mark: <Cloud size={20} aria-hidden="true" /> },
+  { id: "linc", name: "Ask Linc", mark: <LincMark /> },
+  { id: "openclaw", name: "OpenClaw", mark: <OpenClawMark /> },
+] as const satisfies readonly { id: string; name: string; mark: ReactNode }[];
+
 /** A kind of widget: Uncloud's own, for now (docs/home.md, Widgets). */
 export interface Widget {
   kind: string;
   name: string;
+  group: (typeof GROUPS)[number]["id"];
+  /** What it's called at the side, where its own name is its group's. */
+  offeredAs?: string;
+  /** What stands for it at the side while there's nothing in it to show. */
+  Icon?: LucideIcon;
   /** The sizes it comes in, the one it's added at first. */
   sizes: readonly WidgetSize[];
   /** What somebody has to have for it to be any use to them. */
@@ -548,17 +561,17 @@ function ChatWidget({ size, facts }: WidgetProps) {
 
 /** Every widget there is, in the order they're offered. */
 export const WIDGETS: readonly Widget[] = [
-  { kind: "date", name: "Date", sizes: ["small"], Show: DateWidget },
-  { kind: "clock", name: "Clock", sizes: ["small"], place: "can", Show: ClockWidget },
-  { kind: "digital", name: "Digital clock", sizes: ["small"], place: "can", Show: DigitalWidget },
-  { kind: "weather", name: "Weather", sizes: ["medium", "small", "large"], needs: "weather", place: "must", Show: WeatherWidget },
-  { kind: "todos", name: "To-dos today", sizes: ["medium", "large"], Show: TodosWidget },
-  { kind: "events", name: "Events today", sizes: ["medium", "large"], needs: "calendar", Show: EventsWidget },
-  { kind: "mail", name: "New mail", sizes: ["medium", "large"], needs: "mail", Show: MailWidget },
-  { kind: "chat", name: "New messages", sizes: ["medium", "large"], needs: "chat", Show: ChatWidget },
-  { kind: "linc", name: "Ask Linc", sizes: ["large"], linc: true, Show: LincWidget },
-  { kind: "linc-net-worth", name: "Net worth", sizes: ["medium", "small"], linc: true, Show: NetWorthWidget },
-  { kind: "linc-accounts", name: "Accounts", sizes: ["large", "medium"], linc: true, Show: AccountsWidget },
-  { kind: "linc-transactions", name: "Transactions", sizes: ["large", "medium"], linc: true, Show: TransactionsWidget },
-  { kind: "openclaw", name: "OpenClaw", sizes: ["large", "medium"], Show: OpenClawWidget },
+  { kind: "date", name: "Date", group: "time", sizes: ["small"], Show: DateWidget },
+  { kind: "clock", name: "Clock", group: "time", sizes: ["small"], place: "can", Show: ClockWidget },
+  { kind: "digital", name: "Digital clock", group: "time", sizes: ["small"], place: "can", Show: DigitalWidget },
+  { kind: "weather", name: "Weather", group: "time", sizes: ["medium", "small", "large"], needs: "weather", place: "must", Show: WeatherWidget },
+  { kind: "todos", name: "To-dos today", group: "uncloud", sizes: ["medium", "large"], Show: TodosWidget },
+  { kind: "events", name: "Events today", group: "uncloud", sizes: ["medium", "large"], needs: "calendar", Show: EventsWidget },
+  { kind: "mail", name: "New mail", group: "uncloud", sizes: ["medium", "large"], needs: "mail", Show: MailWidget },
+  { kind: "chat", name: "New messages", group: "uncloud", sizes: ["medium", "large"], needs: "chat", Show: ChatWidget },
+  { kind: "linc", name: "Ask Linc", group: "linc", offeredAs: "Overview", Icon: ChartPie, sizes: ["large"], linc: true, Show: LincWidget },
+  { kind: "linc-net-worth", name: "Net worth", group: "linc", Icon: TrendingUp, sizes: ["medium", "small"], linc: true, Show: NetWorthWidget },
+  { kind: "linc-accounts", name: "Accounts", group: "linc", Icon: Landmark, sizes: ["large", "medium"], linc: true, Show: AccountsWidget },
+  { kind: "linc-transactions", name: "Transactions", group: "linc", Icon: ArrowLeftRight, sizes: ["large", "medium"], linc: true, Show: TransactionsWidget },
+  { kind: "openclaw", name: "OpenClaw", group: "openclaw", offeredAs: "Chat", sizes: ["large", "medium"], Show: OpenClawWidget },
 ];
