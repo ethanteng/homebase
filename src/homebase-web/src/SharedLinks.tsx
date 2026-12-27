@@ -126,7 +126,7 @@ export default function SharedLinks({ isAdmin, open, openFile, onSeen, onOpenSet
             <Link2 size={38} />
             <h2>Nothing shared yet</h2>
             <p>
-              To share, tick files or folders in My files and choose Share. Whoever you send the link to
+              To share, select files or folders in My files and choose Share. Whoever you send the link to
               can open them without an account.
             </p>
           </div>

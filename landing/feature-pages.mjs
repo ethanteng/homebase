@@ -385,8 +385,8 @@ export const PAGES = {
         "Your name, the kind of meeting, and the times you’re free. Not what fills the rest of your day, and not which calendars you use."
       ],
       [
-        "Is Uncloud a calendar provider?",
-        "No. Your events stay with Google, iCloud or whoever you use now, and you add and change them there. Uncloud brings them together, keeps a copy on your Mac, and adds booking."
+        "Do I need a Google or iCloud calendar?",
+        "No. Everyone gets a calendar in Uncloud, kept on your Mac, to add events to. You can also connect the calendars you have, and see them all together. You change those events where they are now."
       ],
       [
         "Which calendars can I connect?",

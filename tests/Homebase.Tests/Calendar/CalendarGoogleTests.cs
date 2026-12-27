@@ -195,7 +195,7 @@ public sealed class CalendarGoogleTests : IAsyncDisposable
         var owner = await _home.OwnerAsync(host);
         var address = _home.Google.Approve(Page(await StartAsync(owner)), TestGoogle.Write);
 
-        Assert.Contains("boxes for your calendars ticked", await ProblemAsync(await FinishAsync(owner, address)));
+        Assert.Contains("boxes for your calendars checked", await ProblemAsync(await FinishAsync(owner, address)));
         Assert.Single(_home.Google.Revoked);
         Assert.Empty(await AccountsAsync(owner));
     }

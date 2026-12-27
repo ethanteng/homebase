@@ -1473,7 +1473,7 @@ function ExportSteps({
             and sign in.
           </li>
           <li>
-            Choose <strong>Request a copy of your data</strong>, tick <strong>iCloud Photos</strong> and{" "}
+            Choose <strong>Request a copy of your data</strong>, check <strong>iCloud Photos</strong> and{" "}
             <strong>iCloud Drive files and documents</strong>, and choose the largest size.
           </li>
           <li>Apple emails you when it’s ready. This can take a few days.</li>
@@ -1489,7 +1489,7 @@ function ExportSteps({
             and sign in.
           </li>
           <li>
-            Choose <strong>Deselect all</strong>, tick <strong>Drive</strong> and <strong>Google Photos</strong>,
+            Choose <strong>Deselect all</strong>, check <strong>Drive</strong> and <strong>Google Photos</strong>,
             then choose <strong>Next step</strong>.
           </li>
           <li>

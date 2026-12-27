@@ -56,7 +56,7 @@ plugged into it.
 - Add files and folders from the computer or phone you're using, by choosing them in **Add files** or
   dropping them onto **My files**. Add a folder again and only what's new or changed in it is sent.
 - Add files from Dropbox, or from folders and drives on the host, all from the same **Add files**
-  button: everything at once, a whole folder, or any mix of files and folders you tick, with how big
+  button: everything at once, a whole folder, or any mix of files and folders you select, with how big
   it all is shown before you start.
 - Add your photos and files from iCloud and Google, from a download of your account. Photos are
   sorted into a folder for each year.
@@ -73,8 +73,15 @@ plugged into it.
   off whenever you like. Nobody needs an account to open one.
 - See how much room is left on the host at a glance, on every page.
 - Sync folders on your own computers with your space.
-- Get back a file deleted on a synced laptop for 30 days afterwards.
+- Get back a file deleted on a synced laptop for 30 days afterward.
 - Add and manage everyone in the household from one screen.
+- Read and answer all your email accounts in one place, with a copy of your mail kept at home.
+- See all your calendars in one schedule, add events, and let people book time with you from a link.
+- Chat in channels and direct messages, with threads, reactions and GIFs, and invite guests by link.
+- Use it all from [Uncloud Mobile](https://apps.apple.com/us/app/uncloud-mobile/id6822618981) on an iPhone or iPad,
+  which can also back up the phone's photos and videos.
+- Let Claude, ChatGPT or another AI app look things up in your mail, notes and files, if you choose to.
+- Add an external drive for more space.
 - Keep the household's passwords on the host, in Bitwarden's free apps, and bring them over from
   the password manager or browser you use now. See [Keep your passwords](#keep-your-passwords).
 - Back everyone's files up offsite every night, encrypted, and restore from any night's backup
@@ -82,7 +89,7 @@ plugged into it.
 
 ### What isn't ready yet
 
-- **The app is Mac only for now.**
+- **The computer app is for Mac**, with an `uncloud` command for Linux computers. There's none for Windows yet.
 - **The host has to stay on and awake.** On a Mac, Uncloud keeps it from going to sleep while
   it's the host (**Keep This Mac Awake**, under the **U** in the menu bar), and has a desktop Mac
   start up again by itself after a power cut. A laptop still sleeps when its lid is closed. Uncloud
@@ -140,7 +147,7 @@ macOS asks for an administrator's password, once. That's what keeps everyone's f
 the host: Uncloud runs in an account of its own, which nobody signs in to, and everyone's files
 belong to that account (see [Who can see what](#keeping-your-files-safe)). It also means Uncloud
 starts with the Mac, before anyone signs in, though with FileVault on somebody has to unlock the
-Mac first after it restarts. Leave **Keep this Mac awake** ticked: a Mac that's asleep can't hand
+Mac first after it restarts. Leave **Keep this Mac awake** checked: a Mac that's asleep can't hand
 anybody their files. Your browser then opens: carry on from
 [step 3](#3-make-your-account). Step 4 is already done.
 
@@ -314,12 +321,12 @@ its file when you move or rename it in Uncloud.
 The sidebar and the top of every page show how much room is left on the host, and how much of it is
 yours. They turn amber, then red, when it runs low.
 
-**New folder** makes an empty folder in the one you have open. Tick the box beside files and
-folders to **Copy to…**, **Move to…** or **Delete** them, or tick one to **Rename…** it. A file's
+**New folder** makes an empty folder in the one you have open. Check the box beside files and
+folders to **Copy to…**, **Move to…** or **Delete** them, or check one to **Rename…** it. A file's
 details have the same buttons. Or drag them: drop files and folders onto a folder in the list, or
 onto one of the folders above in the path at the top, to move them there. Hold **Option** (**Ctrl**
-on Windows) as you drop to copy them instead. Dragging one you've ticked brings everything else
-ticked along. Nothing is ever overwritten: if the folder you choose already has something with the
+on Windows) as you drop to copy them instead. Dragging one you've selected brings everything else
+selected along. Nothing is ever overwritten: if the folder you choose already has something with the
 same name, the new arrival gets a new one, like `notes 2.txt`, and Uncloud tells you. Renaming to a
 name that's already taken, or making a folder with one, is refused instead.
 A folder that syncs with one of your computers can't be moved, renamed or deleted until you stop
@@ -365,7 +372,7 @@ reached is kept on the phone, and saved once it can be.
 Good to know:
 
 - The first time you change a note from Evernote or Notion, it's kept in Uncloud's simpler layout from then
-  on. Colours, columns, callout boxes and Notion's toggles don't carry over: their text does, as ordinary text
+  on. Colors, columns, callout boxes and Notion's toggles don't carry over: their text does, as ordinary text
   or a quote. **Edit** says what yours will lose before you change anything.
 - The note as it was before you started on it goes to the **Trash**, so you can get it back for 30 days.
   Putting one back puts it beside the note, as `Name 2.html`.
@@ -387,7 +394,7 @@ listed, and for each you choose:
 - **Commenter**: they can also comment on it, or on words they pick in it. A to-do list has no comments, so it has
   only Viewer and Editor.
 - **Editor**: they can also change it, and download it. In a notebook they can change every note and add new ones. In
-  a list they can tick things off, and add, change and delete them.
+  a list they can check things off, and add, change and delete them.
 
 Under them is **Anyone with the link**, for people with no account. See
 [Share files by link](#share-files-by-link).
@@ -417,21 +424,21 @@ Your lists are beside them: click one to see everything in it, with its day if i
   another day or a list. Or open a list and type at the foot of it to add one with no day.
 - **Times and repeats** are under the day: click it, then choose a **Time**, or how often to **Repeat** it, such
   as every Wednesday or every 2 weeks on Tuesday and Friday. One that repeats comes back on its next day when you
-  tick it. However many you missed, there's one. **Skip to…** under **⋯** leaves one out. A time is only shown:
-  nothing reminds you of it.
+  check it off. However many you missed, there's one. **Skip to…** under **⋯** leaves one out.
+- **One with a time reminds you** then: in your browser while Uncloud is open, and on your iPhone.
 - **To move one that repeats**, give it another day. That's for **Just this one**, and the next is still when it
   would have been. Choose **All of them** under the month to move the rest too. Dragging one moves only that one.
 - **Put them in order** by dragging the handle that appears when you point at one, up and down, to another day or
   to another list. On a phone, use **Move up** and **Move down** under **⋯**.
-- Tick one when it's done. It stays where it is until you leave the page, in case that was a mistake. To see
-  everything you've completed, where it was, click **Completed**. Untick one there to have it back.
+- Check one off when it's done. It stays where it is until you leave the page, in case that was a mistake. To see
+  everything you've completed, where it was, click **Completed**. Uncheck one there to have it back.
 - Click a to-do in a list to change what it says. Point at it for its day, and **⋯** to move or delete it. On a
   phone, they're all under **⋯**.
 - A to-do from a note has the note's name beside it. Click that to open the note, where you can change what it
   says. Taking its day away takes it off this page, and leaves it in the note.
 - **New list** makes another list. Point at it for **⋯**, which shares, renames or deletes it, and for a handle to
-  drag it into the order you like. Share Groceries with somebody as an **Editor**, and either of you can tick things
-  off in the shop.
+  drag it into the order you like. Share Groceries with somebody as an **Editor**, and either of you can check things
+  off at the store.
 - **Archive** a list, also under **⋯**, to put it out of sight with everything in it. It's under **Archived**,
   below the lists, until you put it back.
 
@@ -439,11 +446,11 @@ In the iPhone app, tap one to change it, or hold it and drag to move it up or do
 delete it, and right to skip one that repeats. Swipe a list left to archive it. **Show Completed** is under **•••**.
 
 A list is a file in a **To-dos** folder in **My files**, as a note is. To-dos in no list are in one there too,
-called **To-dos**. There are no reminders yet, and no giving a to-do to somebody.
+called **To-dos**. You can't give a to-do to somebody yet.
 
 ### Share files with people here
 
-To share files or folders with somebody else on your Uncloud, tick them in **My files** (or open a file's
+To share files or folders with somebody else on your Uncloud, select them in **My files** (or open a file's
 details) and choose **Share…**. Everybody is listed, and for each you choose:
 
 - **Viewer**: they can look, and download nothing. What Uncloud can't show, such as a zip, they can't open.
@@ -462,14 +469,14 @@ Good to know:
 - What an Editor deletes goes to the owner's **Trash**, for them to restore.
 - **Copy to…** and **Move to…** go between your files and a folder you can edit. Whatever you move, whoever had it
   keeps the original in their **Trash**.
-- Tick something and choose **Remove from Shared with me** to take it off your list. Its owner still has it.
+- Select something and choose **Remove from Shared with me** to take it off your list. Its owner still has it.
 - A share goes with a file that's moved or renamed in Uncloud, and ends when it's deleted.
 - Notes, notebooks and to-do lists you share from **My files** are in **Shared with me** and in **Notes** or **To-dos** too.
   Shared from **Notes** or **To-dos**, they're only there.
 
 ### Share files by link
 
-To let somebody without an account see files of yours, such as holiday photos for a grandparent, tick them in **My
+To let somebody without an account see files of yours, such as holiday photos for a grandparent, select them in **My
 files** (or open a file's details) and choose **Share…**. Beside **Anyone with the link**, choose what people with it
 can do, as in Google Docs:
 
@@ -487,12 +494,12 @@ can do, as in Google Docs:
 
 Click **Copy link**, and send it however you like. Whoever has it can open it
 without an account. A link to a folder shows everything in it, including what you add later. Things
-ticked together share one link. When a note links to your other notes or files, **Include them** has the link
+selected together share one link. When a note links to your other notes or files, **Include them** has the link
 open those too, from the note.
 
 **Shared links**, in the sidebar, lists every link you've made. From there, or from **Share…** again,
 you can copy a link, change what it allows, or turn it off, after which it stops working
-straight away. Something you've shared has a small link beside its name in **My files**.
+right away. Something you've shared has a small link beside its name in **My files**.
 
 **Comments.** The first time somebody with a link comments, they're asked for their name, and their
 browser remembers it. Nobody checks it, so each comment says it came through a link. Comments belong
@@ -577,8 +584,8 @@ when you're at the host, or **Uncloud computer** from anywhere else.
 
 Click **Add** next to a file or folder to bring just that. To bring more at once, the row above the
 list shows how big everything in the folder you're looking at is — all of Dropbox, at its top — and
-**Add all** brings the lot. Or tick any of the files and folders and **Add selected** brings just
-those, together; the same row keeps a running total of what you've ticked. Uncloud checks it fits
+**Add all** brings the lot. Or select any of the files and folders and **Add selected** brings just
+those, together; the same row keeps a running total of what you've selected. Uncloud checks it fits
 first, and the space left is shown at the top of every page. You can close the page while it runs;
 **My files** shows how far it has got, and **Stop** ends it early and keeps whatever has already
 arrived.
@@ -600,7 +607,7 @@ files, and Uncloud can add those.
 **From iCloud:**
 
 1. Go to [privacy.apple.com](https://privacy.apple.com) and sign in.
-2. Choose **Request a copy of your data**, tick **iCloud Photos** and **iCloud Drive files and
+2. Choose **Request a copy of your data**, check **iCloud Photos** and **iCloud Drive files and
    documents**, and choose the largest size.
 3. Apple emails you when it's ready. This can take a few days.
 4. Download all the zip files. In Uncloud, click **Add files**, then **iCloud**, and add them all at
@@ -609,7 +616,7 @@ files, and Uncloud can add those.
 **From Google:**
 
 1. Go to [takeout.google.com](https://takeout.google.com) and sign in.
-2. Choose **Deselect all**, tick **Drive** and **Google Photos**, then choose **Next step**.
+2. Choose **Deselect all**, check **Drive** and **Google Photos**, then choose **Next step**.
 3. Choose **50 GB**, then **Create export**. Google emails you when it's ready.
 4. Download all the zip files. In Uncloud, click **Add files**, then **Google**, and add them all at
    once.
@@ -621,7 +628,7 @@ Everything goes into a folder called **iCloud** or **Google** in **My files**:
   that syncs with Uncloud.
 - **iCloud Drive** or **Drive** has your files and folders. Google Docs, Sheets and Slides come as
   Word, Excel and PowerPoint files.
-- **Recently Deleted** or **Trash** has photos that were in the bin.
+- **Recently Deleted** or **Trash** has photos that were in the trash.
 
 Good to know:
 
@@ -808,7 +815,7 @@ fits together is in [docs/vault.md](docs/vault.md).)
 2. In **Settings → Passwords**, turn on **Password vault**. Its address appears after a few seconds.
 3. In **People**, click each person who wants a vault, yourself included, turn on **Passwords**
    beside their name, and enter the email address they'll sign in to Bitwarden with. Nothing is ever sent
-   to it, so any address they recognise will do.
+   to it, so any address they recognize will do.
 
 **Make your vault:** click **Passwords** in the sidebar. It shows the server address and the email
 address you were given. Click **Make your account**, and in the web vault that opens, enter that
@@ -895,12 +902,12 @@ still to come.
 the host's menu bar: it says whether Uncloud is running, and warns if the host could go to sleep
 or stay off. Uncloud starts again by itself if it stops or gets stuck, and when the Mac restarts —
 but if FileVault is on, only once somebody has signed in at the Mac after the restart, so a power
-cut while everyone's away keeps it down until somebody does. From anywhere, **Settings → This Mac**
+cut while everyone's away keeps it down until somebody does. From anywhere, **Settings → Overview**
 lists what could stop it. From Terminal, check the window from step 2 is still open,
 and start it again if the computer restarted.
 
 **macOS didn't ask for my password.** On some Macs, macOS won't show its password prompt to an app
-in the menu bar, and answers as though it had been cancelled. Uncloud then offers **Finish in
+in the menu bar, and answers as though it had been canceled. Uncloud then offers **Finish in
 Terminal**: a Terminal window opens and asks for the same password there, and the Uncloud window
 carries on by itself once it's done. What macOS answered is in the app's log,
 `~/Library/Application Support/Uncloud/uncloud.log`.
@@ -911,7 +918,7 @@ change, so nobody can swap in something that reads everyone's files. Choose **Up
 
 **Adding files from the host's folders says the Uncloud app isn't open.** Uncloud's own account
 can't read your folders, which is what keeps it private, so the app reads them for it. Open
-Uncloud on the host, and leave **Open at Login** ticked.
+Uncloud on the host, and leave **Open at Login** checked.
 
 **Uncloud on the host still runs as me.** A host set up before Uncloud had an account of its own
 asks once whether to move. To move later, click the **U** and choose **Keep Everyone's Files

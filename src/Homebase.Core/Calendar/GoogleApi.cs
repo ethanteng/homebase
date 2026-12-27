@@ -170,7 +170,7 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
     }
 
     internal const string Unticked =
-        "Google didn’t give Uncloud access to your calendars. Connect Google again, and leave the boxes for your calendars ticked on its page.";
+        "Google didn’t give Uncloud access to your calendars. Connect Google again, and leave the boxes for your calendars checked on its page.";
 
     internal static JsonElement Json(string body)
     {
