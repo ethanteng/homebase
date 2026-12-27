@@ -291,7 +291,18 @@ button { font: inherit; color: inherit; }
 .storage-art { position: relative; padding-bottom: 23%; }
 .family-photo { width: 90%; aspect-ratio: 3 / 2; rotate: -1deg; }
 .storage-app { position: absolute; right: 8%; bottom: 0; width: 70%; rotate: 2deg; }
-.storage-phone { position: absolute; right: 0; bottom: -4%; width: 21%; rotate: 5deg; }
+.storage-phone {
+  position: absolute;
+  right: 0;
+  bottom: -4%;
+  width: 28%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  object-position: top;
+  border: clamp(1px, 0.27vw, 4px) solid var(--ink);
+  border-radius: 0.75rem;
+  rotate: 5deg;
+}
 
 .security-clipping { position: relative; width: min(82%, 24rem); margin: 1rem auto; color: var(--ink); }
 .security-clipping::before {
@@ -519,7 +530,7 @@ button { font: inherit; color: inherit; }
   .storage-art, .email-art { grid-column: span 8; margin-left: -4rem; }
   .storage-art { padding-bottom: 19%; }
   .storage-app { width: 64%; }
-  .storage-phone { width: 19%; }
+  .storage-phone { width: 26%; }
   .security-clipping { grid-area: 1 / 1 / auto / span 4; width: 100%; margin-inline: 0; }
   #passwords .problem-copy { grid-column: 6 / span 7; }
   #passwords .relief-copy { grid-area: 1 / 1 / auto / span 4; }
