@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Homebase.Core;
 using Homebase.Core.Sync;
@@ -269,6 +270,10 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            using var changing = await ChangingAsync(cancellationToken);
+            // Disconnected while this waited.
+            if ((await syncthing.DevicesAsync(cancellationToken)).All(device => device.DeviceId != hostDeviceId))
+                throw new LibraryException("This computer isn’t connected to an Uncloud.", "not_found");
             var kept = await syncthing.FoldersAsync(cancellationToken);
             var path = Offerable(folder, kept.Select(known => known.Path));
             var id = OfferedFrom(await syncthing.DeviceIdAsync(cancellationToken)) + Guid.NewGuid().ToString("N")[..12];
@@ -292,19 +297,25 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     }
 
     /// <summary>Stops keeping a folder offered from here in step. Null when it isn't one. Its files stay on both sides.</summary>
-    /// <returns>Where it is, and whether the host has it too, and so still lists it.</returns>
-    public async Task<(string Path, bool OnHost)?> WithdrawAsync(string folder, string hostDeviceId, CancellationToken cancellationToken)
+    /// <returns>
+    /// Where it is, whether the host is known to have all of it, and whether it may still list it. Not knowing is never
+    /// taken for having it all, since somebody may delete the files here going by that.
+    /// </returns>
+    public async Task<(string Path, bool AllOnHost, bool MayBeListed)?> WithdrawAsync(string folder, string hostDeviceId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            using var changing = await ChangingAsync(cancellationToken);
             var path = Real(folder);
             if ((await syncthing.FoldersAsync(cancellationToken)).FirstOrDefault(known => IsOffered(known) && Trim(known.Path) == path) is not { } found)
                 return null;
             var progress = await syncthing.ProgressAsync(found.Id, hostDeviceId, cancellationToken);
             await syncthing.RemoveFolderAsync(found.Id, cancellationToken);
             logger?.LogInformation("Stopped keeping {Folder} at {Path}", found.Id, path);
-            return (path, progress is not { State: SyncthingProgress.NotSharing });
+            return (path,
+                found.State == "idle" && progress is { State: SyncthingProgress.Valid, NeedItems: 0, NeedBytes: 0, NeedDeletes: 0 },
+                progress is not { State: SyncthingProgress.NotSharing });
         }
         finally
         {
@@ -351,22 +362,60 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
     }
 
     /// <summary>
-    /// A path with every link on the way followed, so what's checked, shown and kept is where the files are, and
-    /// nothing later follows one.
+    /// Where a path leads, a step at a time as the system goes: a link is followed before the <c>..</c> after it, which
+    /// is the folder above where it led and not above the link. So what's checked, shown and kept is where the files
+    /// are, and nothing later follows a link.
     /// </summary>
-    private static string Real(string path) => Real(Trim(path), 0);
-
-    private static string Real(string path, int followed)
+    private static string Real(string path)
     {
-        // As many as Linux follows.
-        if (followed > 40) throw new LibraryException($"{path} has too many links on the way to it.");
-        var at = Path.GetPathRoot(path)!;
-        foreach (var part in path[at.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        var from = Path.IsPathRooted(path) ? path : Path.Combine(Environment.CurrentDirectory, path);
+        var root = Path.GetPathRoot(from)!;
+        var at = root;
+        var ahead = new Stack<string>(Steps(from).Reverse());
+        var followed = 0;
+        while (ahead.TryPop(out var step))
         {
-            var next = Path.Combine(at, part);
-            at = new FileInfo(next).LinkTarget is { } target ? Real(Trim(Path.GetFullPath(target, at)), followed + 1) : next;
+            if (step == ".") continue;
+            if (step == "..")
+            {
+                at = Path.GetDirectoryName(at) ?? root;
+                continue;
+            }
+            var next = Path.Combine(at, step);
+            if (new FileInfo(next).LinkTarget is not { } target)
+            {
+                at = next;
+                continue;
+            }
+            // As many as Linux follows.
+            if (++followed > 40) throw new LibraryException($"{path} has too many links on the way to it.");
+            if (Path.IsPathRooted(target)) at = root;
+            foreach (var part in Steps(target).Reverse()) ahead.Push(part);
         }
         return at;
+
+        static IEnumerable<string> Steps(string path) =>
+            path[(Path.GetPathRoot(path) ?? "").Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    /// <summary>How long one command waits for another to finish changing which folders sync.</summary>
+    private static readonly TimeSpan ChangingPatience = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Holds the folders of this computer's own for one change at a time, whichever process makes it: each command is
+    /// one of its own, and two that looked before either had added its folder could sync one inside the other.
+    /// </summary>
+    private async Task<FileStream> ChangingAsync(CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(paths.AppData);
+        var file = Path.Combine(paths.AppData, "folders.lock");
+        var since = Stopwatch.StartNew();
+        while (true)
+        {
+            try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (since.Elapsed < ChangingPatience) { await Task.Delay(100, cancellationToken); }
+            catch (IOException) { throw new LibraryException("Something else is changing which folders sync. Try again in a moment.", "busy"); }
+        }
     }
 
     private async Task<SyncthingFolder> AddAsync(PairedFolder place, string path, string hostDeviceId, CancellationToken cancellationToken)
@@ -570,9 +619,10 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         {
             var progress = await syncthing.ProgressAsync(folder.Id, hostDeviceId, cancellationToken);
             if (progress is { State: SyncthingProgress.NotSharing }) waiting.Add(folder.Id);
-            else if (progress is { NeedItems: > 0 } or { NeedBytes: > 0 } or { NeedDeletes: > 0 }) busy = true;
+            // Just offered, the host hasn't said yet whether it has it.
+            else if (progress is not { State: SyncthingProgress.Valid, NeedItems: 0, NeedBytes: 0, NeedDeletes: 0 }) busy = true;
         }
-        var summary = busy ? "Syncing…" : waiting.Count == folders.Count ? "Connected — waiting to be started in Uncloud" : "Up to date";
+        var summary = busy ? "Syncing…" : waiting.Count > 0 ? "Waiting for a folder to be started in Uncloud" : "Up to date";
         return new ComputerStatus(true, busy, summary, folders) { Waiting = waiting };
     }
 
@@ -590,6 +640,7 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            using var changing = await ChangingAsync(cancellationToken);
             foreach (var folder in await syncthing.FoldersAsync(cancellationToken))
                 await syncthing.RemoveFolderAsync(folder.Id, cancellationToken);
             if ((await syncthing.DevicesAsync(cancellationToken)).Any(device => device.DeviceId == hostDeviceId))

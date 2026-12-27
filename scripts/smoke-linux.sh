@@ -249,9 +249,14 @@ has "$said" "projects  (/home/ada/work/projects)" || fail "It didn't say what to
 ada 'uncloud sync ~/notes'
 if ada 'uncloud sync ~/work'; then fail "It took a folder around one it has."; fi
 if ada 'uncloud sync ~'; then fail "It took the folder with its own key in it."; fi
+# At the same moment, one inside the other: only one of them can be taken.
+# shellcheck disable=SC2016 # For the shell over there.
+ada 'mkdir -p ~/both/inner; uncloud sync ~/both & a=$!; uncloud sync ~/both/inner & b=$!; ok=0; wait $a && ok=$((ok+1)); wait $b && ok=$((ok+1))
+     for folder in ~/both ~/both/inner; do uncloud unsync $folder; done >~/stopped; rm -r ~/both; test $ok = 1' || fail "It took two folders at once, one inside the other."
+if has "$(ada 'cat ~/stopped')" "in Uncloud."; then fail "It said files nobody started syncing are in Uncloud."; fi
 offers() { [[ "$(api GET /api/sync | jq -r '[.offers[].label] | sort | join(" ")')" == "$1" ]]; }
 until_true 30 "The host was never offered them." offers "notes projects"
-until_true 10 "It doesn't say it's waiting." says "Connected — waiting to be started in Uncloud"
+until_true 10 "It doesn't say it's waiting." says "Waiting for a folder to be started in Uncloud"
 has "$(ada 'uncloud status')" "/home/ada/notes — click Start syncing" || fail "It doesn't say what's waiting."
 # For longer than it takes to notice a folder was stopped, across a restart of the service.
 # shellcheck disable=SC2016 # For the shell over there.
@@ -260,16 +265,17 @@ sleep 65
 until_true 10 "It gave up waiting for them to be started." offers "notes projects"
 start() { api POST /api/sync/folders/accept -d "$(api GET /api/sync | jq -c --arg label "$1" '.offers[] | select(.label == $label) | {folderId, path: .label}')" >/dev/null; }
 start projects
-start notes
 until_true 60 "Its folder didn't reach the host." docker exec "$name-host" grep -qx from-server "$root/projects/plan.txt"
 docker exec "$name-host" sh -c "echo from-host >'$root/projects/reply.txt'"
 until_true 60 "The host's change didn't reach its folder." ada 'grep -qx from-host ~/work/projects/reply.txt'
+until_true 30 "With one folder still waiting, it doesn't say so." says "Waiting for a folder to be started in Uncloud"
+start notes
 until_true 60 "Its other folder didn't reach the host." docker exec "$name-host" grep -qx note "$root/notes/a.txt"
 ada 'rm ~/work/projects/plan.txt'
 until_true 60 "A file deleted here is still on the host." docker exec "$name-host" test ! -e "$root/projects/plan.txt"
 until_true 30 "With its own folders it never said Up to date." says "Up to date"
 ada 'uncloud status'
-ada 'uncloud unsync ~/notes'
+has "$(ada 'uncloud unsync ~/notes')" "still here, and in Uncloud." || fail "It didn't say its files are in both places."
 ada 'echo later >~/notes/later.txt'
 # Time for a look or two, and for the host to offer it back.
 sleep 15

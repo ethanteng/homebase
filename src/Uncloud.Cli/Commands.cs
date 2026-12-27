@@ -287,12 +287,13 @@ internal sealed class Commands(
         if (!settings.IsPaired) return SayNotConnected();
         var stopped = await AskAsync(async sync => new { Folder = await sync.WithdrawAsync(folder, settings.HostDeviceId!, cancellationToken) });
         if (stopped is null) return SayNotRunning();
-        if (stopped.Folder is not var (path, onHost))
+        if (stopped.Folder is not var (path, allOnHost, mayBeListed))
         {
             errors.WriteLine($"That isn’t a folder you started with uncloud sync. To see those: uncloud status\nTo stop one in {paths.Files}, click Stop syncing beside it under Computers in Uncloud.");
             return Failed;
         }
-        output.WriteLine($"Stopped syncing {path}. Its files are still here{(onHost ? $", and in Uncloud.\nTo take it off the list there too, click Stop syncing beside {Path.GetFileName(path)} under Computers" : "")}.");
+        output.WriteLine($"Stopped syncing {path}. Its files are still here{(allOnHost ? ", and in Uncloud." : mayBeListed ? ". Uncloud may not have all of them." : ".")}"
+            + (mayBeListed ? $"\nIf Uncloud still lists {Path.GetFileName(path)} under Computers, click Stop syncing beside it there too." : ""));
         return Fine;
     }
 

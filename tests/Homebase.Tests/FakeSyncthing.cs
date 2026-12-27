@@ -91,13 +91,16 @@ public sealed class FakeSyncthing : ISyncthingApi
         return Task.CompletedTask;
     }
 
-    public Task AddFolderAsync(string id, string label, string path, IReadOnlyList<string> deviceIds, long? keepFree, CancellationToken cancellationToken)
+    /// <summary>Holds every folder add until it completes, as a slow Syncthing would.</summary>
+    public Task? HoldFolderAdds { get; set; }
+
+    public async Task AddFolderAsync(string id, string label, string path, IReadOnlyList<string> deviceIds, long? keepFree, CancellationToken cancellationToken)
     {
+        if (HoldFolderAdds is { } hold) await hold.WaitAsync(cancellationToken);
         if (Folders.ContainsKey(id)) throw new InvalidOperationException($"{id} added twice");
         var ignore = Path.Combine(path, SyncService.IgnoreFile);
         IgnoresWhenAdded[id] = File.Exists(ignore) ? File.ReadAllText(ignore) : null;
         Folders[id] = new SyncthingFolder(id, label, path, deviceIds, "idle", null, 0, 0, true, keepFree);
-        return Task.CompletedTask;
     }
 
     /// <summary>How many times a folder's free space has been changed, since changing it restarts the folder.</summary>
