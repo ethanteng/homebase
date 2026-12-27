@@ -33,12 +33,13 @@ test("marketing focuses on existing capabilities without roadmap claims", async 
   assert.match(renderFeature("chat"), /stored on your household/i);
 });
 
-test("IDrive backup is highlighted after setup on the homepage and on its dedicated page", async () => {
+test("IDrive backup closes the homepage's price section and is explained on its dedicated page", async () => {
+  const home=fs.readFileSync(__dirname+"/index.html","utf8");
+  const row=home.slice(home.indexOf('id="backup"'),home.indexOf("</main>"));
+  assert.match(row,/Optional backup with IDrive/);
+  assert.match(row,/<a href="\/backup">How backup works<\/a>/);
   const { FEATURE_SLUGS,renderFeature }=await import("./feature-pages.mjs");
   const { SLUGS,render }=await import("./acquisition-pages.mjs");
-  const home=fs.readFileSync(__dirname+"/index.html","utf8");
-  const setup = home.slice(home.indexOf('id="how"'));
-  assert.match(setup, /add <a href="\/backup">encrypted offsite backup with IDrive<\/a> separately/);
   const backup=renderFeature("backup");
   assert.match(backup, /If your Mac fails, get your Uncloud back/);
   assert.match(backup, /IDrive e2/);
@@ -63,13 +64,12 @@ test("Backup sits between Pricing and FAQ in the shared header", async () => {
   assert.match(nav, /href="\/backup" aria-current="page">Backup/);
 });
 
-test("the homepage leaves competitor comparisons to navigation and the dedicated comparison hub", async () => {
+test("the homepage leaves competitor comparisons to the dedicated comparison hub", async () => {
   const {renderComparisonOverview}=await import("./comparison-overview.mjs");
   const {renderFeature}=await import("./feature-pages.mjs");
   const home=fs.readFileSync(__dirname+"/index.html","utf8");
   const compact=renderComparisonOverview(false),full=renderComparisonOverview(true);
   assert.ok(!home.includes(compact));
-  assert.match(home,/href="\/compare"/);
   assert.match(home,/id="storage-heading"/);
   assert.ok(renderFeature("compare").includes(full));
   assert.match(compact,/Compare alternatives/);

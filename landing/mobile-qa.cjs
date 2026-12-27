@@ -123,11 +123,7 @@ async function assertHomepageImages(page) {
           await page.locator('.story-jumps a[href="#email"]').click();
           assert.equal(new URL(page.url()).hash, '#email');
 
-          const requirements = page.locator('.pricing-details details');
-          assert.equal(await requirements.getAttribute('open'), null);
-          await requirements.locator('summary').click();
-          assert.ok(await requirements.getAttribute('open') !== null);
-          await requirements.locator('summary').click();
+          assert.ok(await page.locator('.pricing-foot li').first().isVisible());
           await assertHomepageImages(page);
           interactions.push({width, menu: true, storyLinks: true, requirements: true});
 
