@@ -39,6 +39,7 @@ const entry = (name: string, isDirectory = true) => ({
 });
 
 let folders: ReturnType<typeof synced>[] = [];
+let offers: { folderId: string; label: string; deviceId: string; deviceName: string }[] = [];
 let sent: { method: string; path: string; body: unknown }[] = [];
 
 const json = (body: unknown) =>
@@ -46,6 +47,7 @@ const json = (body: unknown) =>
 
 beforeEach(() => {
   folders = [];
+  offers = [];
   sent = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
@@ -60,9 +62,10 @@ beforeEach(() => {
           indexedAt: "2026-10-01T00:00:00Z",
         }),
       );
+    if (path === "/sync/folders/accept") return Promise.resolve(json({}));
     if (path === "/sync/folders" && method === "POST") return Promise.resolve(json({}));
     return Promise.resolve(
-      json({ available: true, detail: null, hostDeviceId: "HOST", devices: [LAPTOP], folders, offers: [] }),
+      json({ available: true, detail: null, hostDeviceId: "HOST", devices: [LAPTOP], folders, offers }),
     );
   });
 });
@@ -115,5 +118,28 @@ describe("what stays in sync", () => {
     const choice = (await screen.findByLabelText("Folder to sync")) as HTMLSelectElement;
     expect(Array.from(choice.options, (option) => option.text)).toEqual(["Documents"]);
     expect(choice.value).toBe("Documents");
+  });
+
+  it.each([
+    [".config", "config"],
+    ["...odd", "odd"],
+    ["Photos", "Photos"],
+    ["v1.2", "v1.2"],
+    // Not a hidden name, and the server's to refuse.
+    ["../escape", "../escape"],
+  ])("keeps a computer's %s as %s", async (label, kept) => {
+    offers = [{ folderId: "from-laptop-1", label, deviceId: "LAPTOP", deviceName: LAPTOP.name }];
+    render(<SyncPanel me={ME} onSignOut={() => {}} />);
+
+    expect((await screen.findByLabelText(`Where to keep ${label}`)).getAttribute("placeholder")).toBe(kept);
+    fireEvent.click(screen.getByRole("button", { name: "Start syncing" }));
+
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        path: "/sync/folders/accept",
+        body: { folderId: "from-laptop-1", path: kept },
+      }),
+    );
   });
 });

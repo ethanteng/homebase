@@ -157,6 +157,9 @@ function Command({ text, label }: { text: string; label: string }) {
 
 /// `onOpenSettings` is for an admin, who can turn on Access from anywhere when other computers
 /// can't reach this Uncloud yet; anybody else is told who can.
+/** What an offered folder is called here unless somebody says otherwise. Nothing hidden is kept here, so .config is config. */
+const keptAs = (label: string) => label.replace(/^\.+(?=[^./\\])/, "").trim();
+
 export default function SyncPanel({
   me,
   onSignOut,
@@ -309,7 +312,7 @@ export default function SyncPanel({
 
   const accept = (folderId: string, label: string) =>
     run(folderId, async () => {
-      const path = offerPaths[folderId]?.trim() || label;
+      const path = offerPaths[folderId]?.trim() || keptAs(label);
       await api("/sync/folders/accept", {
         method: "POST",
         body: JSON.stringify({ folderId, path }),
@@ -722,7 +725,7 @@ export default function SyncPanel({
                           [offer.folderId]: event.target.value,
                         }))
                       }
-                      placeholder={offer.label}
+                      placeholder={keptAs(offer.label)}
                       aria-label={`Where to keep ${offer.label}`}
                       spellCheck={false}
                     />
