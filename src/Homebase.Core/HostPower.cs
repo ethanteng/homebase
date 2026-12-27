@@ -76,7 +76,7 @@ public static class HostPower
     /// </param>
     public static IReadOnlyList<PowerFinding> Findings(PowerState state, bool keptAwake, bool ownAccount)
     {
-        const string Menu = "On the Uncloud Mac, choose Keep This Mac Awake in the U menu.";
+        const string Menu = "On the Uncloud Mac, choose Keep This Mac Awake in the Uncloud menu.";
         var findings = new List<PowerFinding>();
         if (!keptAwake && !state.SleepDisabled && state.SleepMinutes is int minutes && minutes > 0)
         {

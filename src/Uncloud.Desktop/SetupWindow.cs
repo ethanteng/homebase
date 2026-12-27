@@ -936,7 +936,7 @@ public sealed class SetupWindow : Window
         var quit = _controller.RunsInOwnAccount ? "Quit Uncloud Menu" : "Quit Uncloud";
         _body.Children.Add(new TextBlock
         {
-            Text = $"Once it’s downloaded, choose {quit} from the U in the menu bar. Then open the download and drag Uncloud onto Applications, replacing the old one, and open Uncloud again. Your files and settings stay as they are.",
+            Text = $"Once it’s downloaded, choose {quit} from the Uncloud icon in the menu bar. Then open the download and drag Uncloud onto Applications, replacing the old one, and open Uncloud again. Your files and settings stay as they are.",
             TextWrapping = TextWrapping.Wrap
         });
         // Uncloud itself runs from a copy only an administrator can change, which follows the app

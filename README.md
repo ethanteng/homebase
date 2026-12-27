@@ -91,7 +91,7 @@ plugged into it.
 
 - **The computer app is for Mac**, with an `uncloud` command for Linux computers. There's none for Windows yet.
 - **The host has to stay on and awake.** On a Mac, Uncloud keeps it from going to sleep while
-  it's the host (**Keep This Mac Awake**, under the **U** in the menu bar), and has a desktop Mac
+  it's the host (**Keep This Mac Awake**, under the Uncloud icon in the menu bar), and has a desktop Mac
   start up again by itself after a power cut. A laptop still sleeps when its lid is closed. Uncloud
   starts again by itself after a restart, but with FileVault on, as it usually is, only once
   somebody has signed in at the Mac. **Settings** says what could stop the host staying on.
@@ -123,12 +123,12 @@ Macs in sync with it.
    click **Open**. Uncloud is signed and checked by Apple, so that's all it asks.
 
    After that it opens normally. Uncloud lives in the menu bar at the top of the screen, as a
-   **U**, not in the Dock.
+   cloud icon, not in the Dock.
 
 The app is about 100 MB to download because everything it needs is inside it: there is nothing
 else to install. These links always give you the latest build, and the app says when there's a
 newer one: a window offers the download once, and after that the menu says **Uncloud 0.… Is
-Available…** until you install it. Choose **Quit Uncloud** from the **U** (**Quit Uncloud Menu** on
+Available…** until you install it. Choose **Quit Uncloud** from its menu there (**Quit Uncloud Menu** on
 the host, which leaves Uncloud running for everyone), then drag the new one onto Applications,
 replacing the old one. If it ever won't open, what went wrong is in
 `~/Library/Application Support/Uncloud/uncloud.log`. On the host, Uncloud's own log is in
@@ -207,13 +207,13 @@ Uncloud more room or files are deleted; nothing is ever deleted to fit. Files a 
 at it too: they wait on the laptop, and **Computers** says how many are waiting for room.
 
 With the Mac app, you chose this when you set the host up. To keep everyone's files somewhere else
-later, click the **U** in the menu bar and choose **Use Another Folder…**. Pick a drive, or a folder
+later, click the Uncloud icon in the menu bar and choose **Use Another Folder…**. Pick a drive, or a folder
 outside your home folder. Uncloud opens it to its own account, which asks for an administrator's
 password, and tells you what to enter under **Settings**. A drive has to be formatted as APFS or
 Mac OS Extended: a drive formatted for Windows can't keep files private to one account.
 
 To keep everything where it is and only add room, connect a drive to the host and choose **Add a Drive…** from the
-**U** in the menu bar. Everyone gets a folder for it in **My files**, named after the drive. What's in it isn't synced
+Uncloud icon in the menu bar. Everyone gets a folder for it in **My files**, named after the drive. What's in it isn't synced
 to computers: open it on the web or an iPhone. Keep the drive connected, since nothing on it can be opened without it.
 You can add one drive.
 
@@ -238,7 +238,7 @@ Choose **Admin** only for another adult who should be able to add people and cha
 Open **Settings** and turn on **Access from anywhere**, then click **Approve in Tailscale**. You'll be taken to Tailscale, a free service Uncloud uses for
 its secure connection. Sign in or make an account.
 
-(With the app, **Access From Anywhere…** under the **U** in the menu bar opens this panel.)
+(With the app, **Access From Anywhere…** under the Uncloud icon in the menu bar opens this panel.)
 
 Tailscale then asks one more thing, also once: that you let this tailnet be reached from the
 public internet. Uncloud puts that in front of you too — the same row shows **Open in Tailscale**.
@@ -898,7 +898,7 @@ still to come.
 
 ## Questions and problems
 
-**I can't reach Uncloud.** Check that the host is on and awake. With the app, click the **U** in
+**I can't reach Uncloud.** Check that the host is on and awake. With the app, click the Uncloud icon in
 the host's menu bar: it says whether Uncloud is running, and warns if the host could go to sleep
 or stay off. Uncloud starts again by itself if it stops or gets stuck, and when the Mac restarts —
 but if FileVault is on, only once somebody has signed in at the Mac after the restart, so a power
@@ -921,12 +921,12 @@ can't read your folders, which is what keeps it private, so the app reads them f
 Uncloud on the host, and leave **Open at Login** checked.
 
 **Uncloud on the host still runs as me.** A host set up before Uncloud had an account of its own
-asks once whether to move. To move later, click the **U** and choose **Keep Everyone's Files
+asks once whether to move. To move later, click the Uncloud icon in the menu bar and choose **Keep Everyone's Files
 Private…**. Accounts, files and synced computers carry on as they are. If everyone's files were in
 your home folder, they move to `/Library/Application Support/Uncloud/Files`, which only Uncloud can
 open.
 
-**My laptop isn't syncing.** Click the **U** in the laptop's menu bar. It says whether it's up to
+**My laptop isn't syncing.** Click the Uncloud icon in the laptop's menu bar. It says whether it's up to
 date, syncing, paused, or can't reach Uncloud. If it can't, check that the host is on, and that
 the laptop can open Uncloud's address in a browser.
 
