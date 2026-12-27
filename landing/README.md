@@ -156,7 +156,7 @@ Every page says plainly what Uncloud does, what it needs and what it costs, in s
 - State a password company’s breach as that company described it, with its date and a source, and say what it says wasn’t taken. In 2026 neither 1Password nor LastPass lost vaults by their accounts; only LastPass in 2022 did. Don’t call Uncloud “unhackable” or say it can’t be reached from the internet: Passwords needs Access from anywhere.
 - Keep “self-hosted” out of headlines; most buyers don’t know the term.
 - Say “emails” and “chats”, plural, when listing what Uncloud keeps (the app’s own Mail and Chat stay singular where the help names them on screen).
-- Say “your phone”, not “the iPhone”, and keep general claims general: “your email provider”, not Gmail, for clearing space. Name Gmail, iCloud and the rest only as accounts Uncloud connects to.
+- Say “your phone”, not “the iPhone”, and keep general claims general: “your email provider”, not Gmail, for clearing space. Name Gmail, iCloud and the rest only as accounts Uncloud connects to. The exception is photo backup, which only iPhones and iPads have: the homepage names iCloud and the iPhone there, because running out of iCloud space is what people say they have. Say it replaces keeping photos in iCloud, never iCloud itself: it doesn’t back up the device, or bring over edits and albums.
 - Skip examples narrower than the point (“family and friends can be invited from a link”, not a grandparent or a sitter).
 
 ## Search and sharing assets
