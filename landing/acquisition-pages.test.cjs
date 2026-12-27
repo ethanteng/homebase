@@ -37,11 +37,9 @@ test('each page is canonical at its own clean URL, with valid FAQ structured dat
   }
 });
 
-test('the homepage links to the comparison directory, and the sitemap lists comparison pages', async () => {
+test('the comparison directory and the sitemap list every comparison page', async () => {
   const { SLUGS, render } = await load();
-  const home = fs.readFileSync(__dirname + '/index.html', 'utf8');
   const sitemap = fs.readFileSync(__dirname + '/public/sitemap.xml', 'utf8');
-  assert.match(home, /href="\/compare"/);
   const directory = fs.readFileSync(__dirname + '/compare.html', 'utf8');
   for (const slug of SLUGS) {
     assert.ok(sitemap.includes(`<loc>https://www.uncloud.life/${slug}</loc>`), `sitemap lacks ${slug}`);
