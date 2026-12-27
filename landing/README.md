@@ -295,6 +295,7 @@ The Calendar page leads with booking links. The homepage’s booking vignette us
 ### Homepage media sources
 
 - The three lifestyle photographs in `screens/home-album/` are the original Lovable-generated images from the design revision above.
+- `screens/photo-backup-ios.webp` shows the Photos tab in Uncloud Mobile. It was captured in an iPhone simulator with a sample camera roll using the homepage lifestyle photos.
 - Sample photos in the Uncloud captures: [Alexey Avilov](https://www.pexels.com/photo/lakeside-wooden-house-with-view-of-mountains-9956964/) and [Osman Özavcı](https://www.pexels.com/photo/scenic-mountain-cabin-in-a-pine-forest-landscape-33955830/) via Pexels. Credits retained here rather than in the visible homepage footer.
 - Calendar and booking captures (`calendar-desktop.webp`, `calendar-mobile.webp`, `booking-phone.webp`): the web app itself, with the made-up Taylor household’s calendars.
 - Bitwarden desktop and mobile screenshots: official [Bitwarden brand repository](https://github.com/bitwarden/brand/tree/main/screenshots), `mac app-vault.png` and `mobile-ios-myvault.png`. These are the vendor's example images, not Uncloud account screenshots. Bitwarden is a registered trademark of Bitwarden Inc.; Uncloud is not affiliated with Bitwarden.
