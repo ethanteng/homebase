@@ -110,13 +110,27 @@ internal static class ChatGuestEndpoints
                 }
             }
             var name = ChatGuests.Name(request.Name);
+            var email = string.IsNullOrWhiteSpace(request.Email) ? null : ChatGuests.Email(request.Email);
             if (!guests.Count(invitation)) throw NotOpen();
-            var session = guests.Create(name, invitation.CreatedBy);
+            ChatGuestSession session;
+            try
+            {
+                session = guests.Create(name, invitation.CreatedBy, email);
+            }
+            catch (LibraryException refused)
+            {
+                // Nobody joined, so the place goes back. An address somebody else gave is a guess that found one, and
+                // counts as a wrong password does, so joining isn't a way to look for them.
+                guests.Uncount(invitation);
+                if (refused.Code == "conflict") throttle.RecordFailure(null, context.Connection.RemoteIpAddress?.ToString());
+                throw;
+            }
             try
             {
                 var (joined, _) = chat.JoinByInvitation(Caller(session), invitation.Conversation);
                 Issue(context, session);
-                return Results.Ok(new { conversation = joined.Id, guest = true });
+                // Their link to come back by, which the page shows them before their channel.
+                return Results.Ok(new { conversation = joined.Id, guest = true, link = BackLink(context, session), reachable = reachable() });
             }
             catch
             {
@@ -129,6 +143,14 @@ internal static class ChatGuestEndpoints
 
         // Coming back by a guest's own link, on another device or a browser that forgot them.
         app.MapPost("/api/chat/back/{token}", (string token, HttpContext context, ChatGuests guests, LoginThrottle throttle) =>
+            ComeBack(context, throttle, () => guests.Back(token),
+                "This link doesn’t work any more. Ask whoever invited you for a new invitation."));
+
+        // Or by the email address they gave when they joined, with no invitation needed.
+        app.MapPost("/api/chat/back", (ComeBackToChat request, HttpContext context, ChatGuests guests, LoginThrottle throttle) =>
+            ComeBack(context, throttle, () => guests.BackByEmail(request.Email), "Nobody here uses that email."));
+
+        static IResult ComeBack(HttpContext context, LoginThrottle throttle, Func<ChatGuestSession?> find, string nobody)
         {
             // Somebody signed in to Uncloud on this browser has their chat there. A guest's cookie set now would sit
             // unseen until they signed out, and then make this browser the guest without anybody choosing that.
@@ -136,15 +158,17 @@ internal static class ChatGuestEndpoints
                 return Results.Ok(new { name = (string?)null, account = signedIn.Account.DisplayName });
             var address = context.Connection.RemoteIpAddress?.ToString();
             throttle.RequireAllowed(null, address);
-            if (guests.Back(token) is not { } session)
+            if (find() is not { } session)
             {
                 throttle.RecordFailure(null, address);
-                throw new LibraryException(
-                    "This link doesn’t work any more. Ask whoever invited you for a new invitation.", "not_found");
+                throw new LibraryException(nobody, "not_found");
             }
             Issue(context, session);
             return Results.Ok(new { name = (string?)session.Guest.Name, account = (string?)null });
-        });
+        }
+
+        string? BackLink(HttpContext context, ChatGuestSession session) =>
+            session.Guest.BackToken is { } back ? $"{linkBase(context.Request)}/c/back/{back}" : null;
 
         // ───────────── A guest's own ─────────────
 
@@ -155,7 +179,7 @@ internal static class ChatGuestEndpoints
                 kind = "guest",
                 id = guest.Guest.Id,
                 name = guest.Guest.Name,
-                link = guest.Guest.BackToken is { } back ? $"{linkBase(context.Request)}/c/back/{back}" : null,
+                link = BackLink(context, guest),
                 reachable = reachable()
             }
             : (object)new { kind = "account", id = asker.Caller.Id, name = asker.Caller.Name }));
@@ -240,6 +264,7 @@ internal static class ChatGuestEndpoints
                     invitedBy = guest.InvitedBy is { } by ? names.GetValueOrDefault(by) : null,
                     guest.CreatedAt,
                     guest.SeenAt,
+                    guest.HasEmailRecovery,
                     channels = channels.GetValueOrDefault(guest.Id) ?? []
                 }).ToList(),
                 invitations = guests.Invitations().Where(invitation => invitation.IsOpen(now)).Select(invitation => new
@@ -258,6 +283,11 @@ internal static class ChatGuestEndpoints
         {
             guests.Turn(request.On);
             return Results.Ok(new { on = guests.On });
+        });
+        app.MapDelete("/api/host/chat/guests/{id}/email-recovery", (string id, ChatGuests guests) =>
+        {
+            guests.RevokeEmailRecovery(id);
+            return Results.Ok(new { revoked = true });
         });
         app.MapDelete("/api/host/chat/guests/{id}", (string id, ChatService chat) =>
         {
@@ -310,6 +340,8 @@ internal static class ChatGuestEndpoints
         new("Only guests sign in here. You’re signed in to Uncloud.", "invalid");
 }
 
-public sealed record JoinChat(string? Name = null);
+/// <param name="Email">An address to come back by, if they gave one. Nothing is ever sent to it.</param>
+public sealed record JoinChat(string? Name = null, string? Email = null);
+public sealed record ComeBackToChat(string? Email = null);
 public sealed record NewChatInvitation(string? Lasts = null, int? MaxPeople = null);
 public sealed record TurnChatGuests(bool On);

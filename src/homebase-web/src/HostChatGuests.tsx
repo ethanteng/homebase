@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link2Off, UserMinus } from "lucide-react";
+import { Link2Off, MailX, UserMinus } from "lucide-react";
 import { api, SignedOutError } from "./api";
 import { invitationEnds, invitationJoined } from "./chatApi";
 import type { ChatHostGuests } from "./chatApi";
@@ -96,20 +96,38 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
             </>
           }
           action={
-            <button
-              type="button"
-              className="button secondary"
-              aria-label={`Remove ${guest.name}`}
-              disabled={busy}
-              onClick={() => {
-                if (!window.confirm(`Remove ${guest.name}? They’ll be removed from every channel and won’t be able to sign in again. Their messages stay.`))
-                  return;
-                void act(() => api(`/host/chat/guests/${guest.id}`, { method: "DELETE" }));
-              }}
-            >
-              <UserMinus size={16} />
-              Remove
-            </button>
+            <>
+              {guest.hasEmailRecovery && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  aria-label={`Turn off email sign-in for ${guest.name}`}
+                  disabled={busy}
+                  onClick={() => {
+                    if (!window.confirm(`Turn off email sign-in for ${guest.name}? They’ll be signed out everywhere and can sign in again with their personal link.`))
+                      return;
+                    void act(() => api(`/host/chat/guests/${guest.id}/email-recovery`, { method: "DELETE" }));
+                  }}
+                >
+                  <MailX size={16} />
+                  Turn off email sign-in
+                </button>
+              )}
+              <button
+                type="button"
+                className="button secondary"
+                aria-label={`Remove ${guest.name}`}
+                disabled={busy}
+                onClick={() => {
+                  if (!window.confirm(`Remove ${guest.name}? They’ll be removed from every channel and won’t be able to sign in again. Their messages stay.`))
+                    return;
+                  void act(() => api(`/host/chat/guests/${guest.id}`, { method: "DELETE" }));
+                }}
+              >
+                <UserMinus size={16} />
+                Remove
+              </button>
+            </>
           }
         />
       ))}

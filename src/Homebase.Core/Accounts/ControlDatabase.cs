@@ -275,12 +275,13 @@ public sealed class ControlDatabase(string directory)
                 CREATE INDEX IF NOT EXISTS ix_mail_devices_user ON mail_devices(user_id);
                 -- Guests asked into a channel by link (docs/chat.md, Guests): people without an account, who reach
                 -- nothing but the channels they're in. Each has a link of their own to come back by, found by its
-                -- hash and kept sealed under host.key only so they can see it again.
+                -- hash and kept sealed under host.key only so they can see it again. One who gave an email address can
+                -- come back by that too: only its hash is kept, and no two guests have the same one.
                 CREATE TABLE IF NOT EXISTS chat_guests (
                     id TEXT PRIMARY KEY, display_name TEXT NOT NULL,
                     invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
                     created_at TEXT NOT NULL, seen_at TEXT NOT NULL,
-                    back_hash TEXT NOT NULL UNIQUE, back_token BLOB NOT NULL
+                    back_hash TEXT NOT NULL UNIQUE, back_token BLOB NOT NULL, email_hash TEXT
                 );
                 -- A guest's sign-ins, one for each browser, apart from accounts' sessions. Only hashes are kept.
                 CREATE TABLE IF NOT EXISTS chat_guest_sessions (
@@ -462,7 +463,7 @@ public sealed class ControlDatabase(string directory)
                     answers TEXT, folder TEXT, expires_at TEXT,
                     UNIQUE (user_id, id)
                 );
-                PRAGMA user_version = 25;
+                PRAGMA user_version = 26;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
@@ -473,6 +474,7 @@ public sealed class ControlDatabase(string directory)
             MoreForApps(connection);
             NotesInFiles(connection);
             LinkedToo(connection);
+            GuestEmails(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
             if (!OperatingSystem.IsWindows() && File.Exists(_path))
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -624,6 +626,30 @@ public sealed class ControlDatabase(string directory)
         using var migrate = connection.CreateCommand();
         migrate.Transaction = transaction;
         migrate.CommandText = "ALTER TABLE share_links ADD COLUMN linked TEXT NOT NULL DEFAULT '[]'";
+        migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Chat's guests from before they could give an email address have none, and come back by their links as they did.
+    /// The index is made here, not with the table, since a host from then has no column for it until now.
+    /// </summary>
+    private static void GuestEmails(SqliteConnection connection)
+    {
+        using var made = connection.CreateCommand();
+        made.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_chat_guests_email'";
+        if (Convert.ToInt64(made.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        made.Transaction = transaction;
+        if (Convert.ToInt64(made.ExecuteScalar()) > 0) return;
+        using var columns = connection.CreateCommand();
+        columns.Transaction = transaction;
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('chat_guests') WHERE name = 'email_hash'";
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = (Convert.ToInt64(columns.ExecuteScalar()) > 0 ? "" : "ALTER TABLE chat_guests ADD COLUMN email_hash TEXT;")
+            + "CREATE UNIQUE INDEX ix_chat_guests_email ON chat_guests(email_hash)";
         migrate.ExecuteNonQuery();
         transaction.Commit();
     }
