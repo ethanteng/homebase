@@ -309,7 +309,7 @@ and they're in.
 ### Joining
 
 - **`/c/<token>` is a page of its own** that needs no session, like `/s/<token>`, and isn't indexed. It
-  says which channel it is and who's asking, and asks for a name.
+  says which channel it is and who's asking, and asks for a name, and an email address if they like.
 - **A link that's been turned off, has run out, is full, or was never made** all answer the same:
   this invitation isn't open any more, so ask whoever sent it for another. Guests being turned off on
   the host answers the same way.
@@ -338,16 +338,27 @@ and they're in.
 ### Coming back
 
 A guest has no password, and Uncloud sends no mail of its own. So each guest has **a link of their own to come
-back by**, for their other devices, or for when their browser forgets them.
+back by**, and can come back by **their email address** if they gave one, for their other devices, or
+for when their browser forgets them.
 
-- **On their page, under Your link.** Opening it, at `/c/back/<token>`, signs that browser in as
-  them. It lasts as long as they do.
+- **Their link is shown right after they join**, before their channel, with **Share** and **Copy**,
+  and is on their page afterward, under **Your link**. Opening it, at `/c/back/<token>`, signs that
+  browser in as them. It lasts as long as they do.
+- **Their email address is asked for with their name, and can be left out.** **I've been here before**
+  on an invitation, open or not, and `/c` on a browser that isn't signed in, ask for it and sign that
+  browser in. Nothing is ever sent to it.
+- **Nobody checks the address is theirs**, so whoever knows this Uncloud's address and a guest's email
+  can come in as that guest: read their channels, and write as them. That was weighed and chosen in
+  December 2026, over a password beside it, and over it working only from the channel's invitation.
+  Looking for addresses is slowed as wrong passwords are.
+- **One guest to an address.** Somebody joining with one another guest gave is told so, not signed in
+  as them. It can't be changed or added later. Only its hash is kept, so nobody can read it back.
 - **Make a new link** replaces it and signs them out everywhere else, for when it's gone somewhere it
   shouldn't.
 - **Kept as invitations are**: its hash to find it by, and a copy sealed with `host.key` to show them
   again.
-- **Somebody who loses both** their browser's cookie and their link is asked in again, as a new guest.
-  The old one can be removed.
+- **Somebody who loses** their browser's cookie and their link, and gave no address, is asked in again,
+  as a new guest. The old one can be removed.
 
 ### What a guest can reach
 
@@ -370,7 +381,7 @@ back by**, for their other devices, or for when their browser forgets them.
   messages stay, under their name, with **Guest** beside it.
 - **Guests can be turned off for the host**, under **Settings**. That signs every guest out and turns
   every invitation off, and keeps their channels and messages. Turning guests on again lets the guests
-  who were there come back with their own links. Invitations stay off, since they may have travelled.
+  who were there come back with their own links or emails. Invitations stay off, since they may have travelled.
 - **Deleting an account** turns off the invitations it made. The guests it asked in stay.
 
 ### Keeping it from being abused
@@ -380,6 +391,8 @@ The figures here are where to start, and kept in one place to change.
 - **Looking for invitations**: an invitation page that doesn't exist counts as a failed sign-in does
   (`LoginThrottle`), per client address, so ten in fifteen minutes refuses more. Through the tunnel the
   client's own address is used, as it is for signing in.
+- **Looking for a guest's email**: an address no guest gave, or joining with one that another did,
+  counts the same way.
 - **Joining**: at most 20 people through one link in an hour.
 - **Writing**: a guest can send 30 messages a minute, replies included, react 60 times a minute, and
   attach up to 1 GB a day.
@@ -440,7 +453,8 @@ In the control database:
 
 ```sql
 chat_guests(id, display_name, invited_by → users.id ON DELETE SET NULL, created_at, seen_at,
-            back_hash, back_token)                     -- the link to come back by: its hash, and a sealed copy
+            back_hash, back_token,                     -- the link to come back by: its hash, and a sealed copy
+            email_hash)                                -- the address to come back by, if they gave one: unique
 chat_guest_sessions(token_hash, guest_id → chat_guests.id ON DELETE CASCADE,
                     created_at, expires_at, seen_at)
 chat_invitations(id, token_hash, token, conversation_id, created_by → users.id ON DELETE CASCADE,
@@ -518,8 +532,9 @@ For guests, with no session needed to start:
 | | |
 | --- | --- |
 | `GET /join/{token}` | What the invitation is to, who sent it, and who this browser is already. Built. |
-| `POST /join/{token}` | `{ name }`: joining, which signs this browser in as the guest. Built. |
-| `POST /back/{token}` | Coming back, which signs this browser in. Built. |
+| `POST /join/{token}` | `{ name, email? }`: joining, which signs this browser in as the guest. A new guest's answer has their link to come back by. Built. |
+| `POST /back/{token}` | Coming back by link, which signs this browser in. Built. |
+| `POST /back` | `{ email }`: coming back by the address they gave, which does the same. Built. |
 | `GET /me`, `POST /me/link`, `DELETE /me` | The guest's own: their link to come back by, a new one, and signing out. Built. |
 
 For administrators, under `/api/host/chat`, which only an administrator reaches: the channels and how

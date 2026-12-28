@@ -59,6 +59,7 @@ let sent: { method: string; path: string; body?: unknown }[];
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   sent = [];
   answer = () => undefined;
   navigation.replace = vi.fn();
@@ -104,14 +105,96 @@ describe("Joining by invitation", () => {
     };
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
     expect(await screen.findByRole("heading", { name: "Join #trip" })).toBeInTheDocument();
-    expect(screen.getByText(/Sam invited you to chat in #trip\. 3 people are in it\./)).toBeInTheDocument();
+    expect(screen.getByText(/Sam invited you to chat\./)).toBeInTheDocument();
     expect(screen.getByText("Spain in June")).toBeInTheDocument();
     const join = screen.getByRole("button", { name: "Join #trip" });
     expect(join).toBeDisabled();
     fireEvent.change(screen.getByLabelText("What should people call you?"), { target: { value: "Granny" } });
     fireEvent.click(join);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
-    expect(sent).toContainEqual({ method: "POST", path: `/chat/join/${TOKEN}`, body: { name: "Granny" } });
+    expect(sent).toContainEqual({ method: "POST", path: `/chat/join/${TOKEN}`, body: { name: "Granny", email: null } });
+  });
+
+  const invitation = { channel: { id: TRIP, name: "trip", topic: null, people: 2 }, from: "Sam", account: null, guest: null, joined: false };
+
+  it("takes an email to come back by, and shows a new guest their own link before their channel", async () => {
+    const link = `https://home.example/c/back/${"L".repeat(43)}`;
+    const copy = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText: copy } });
+    answer = (path, method) => {
+      if (path === `/chat/join/${TOKEN}`)
+        return json(method === "GET" ? invitation : { conversation: TRIP, guest: true, link, reachable: true });
+    };
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    fireEvent.change(await screen.findByLabelText("What should people call you?"), { target: { value: "Robin" } });
+    fireEvent.change(screen.getByLabelText("Email (optional)"), { target: { value: "robin@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join #trip" }));
+    expect(await screen.findByRole("heading", { name: "Save your link" })).toBeInTheDocument();
+    expect(sent).toContainEqual({ method: "POST", path: `/chat/join/${TOKEN}`, body: { name: "Robin", email: "robin@example.com" } });
+    expect(screen.getByText("Use it to come back to this conversation from any device. Keep it to yourself.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Your personal link")).toHaveValue(link);
+    // Nothing to share with here, so it isn't offered.
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(copy).toHaveBeenCalledWith(link);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open #trip" }));
+    expect(navigation.replace).toHaveBeenCalledWith("/c");
+    expect(window.localStorage.getItem("uncloud.chat.open")).toBe(TRIP);
+  });
+
+  it("brings somebody who's been here before back by their email, and says when nobody uses it", async () => {
+    answer = (path, method, body) => {
+      if (path === `/chat/join/${TOKEN}`) return json(method === "GET" ? invitation : { conversation: TRIP, guest: true });
+      if (path === "/chat/back")
+        return (body as { email: string }).email === "robin@example.com"
+          ? json({ name: "Robin", account: null })
+          : json({ detail: "Nobody here uses that email." }, 404);
+    };
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    const email = screen.getByLabelText("Your email");
+    fireEvent.change(email, { target: { value: "robyn@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open #trip" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nobody here uses that email.");
+    expect(navigation.replace).not.toHaveBeenCalled();
+    fireEvent.change(email, { target: { value: "robin@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open #trip" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+    expect(window.localStorage.getItem("uncloud.chat.open")).toBe(TRIP);
+  });
+
+  it("goes back to joining as someone new", async () => {
+    answer = (path) => (path === `/chat/join/${TOKEN}` ? json(invitation) : undefined);
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    fireEvent.click(screen.getByRole("button", { name: "Join as someone new" }));
+    expect(screen.getByLabelText("What should people call you?")).toBeInTheDocument();
+  });
+
+  it("lets a guest whose invitation has closed come back by email all the same", async () => {
+    answer = (path) => {
+      if (path === `/chat/join/${TOKEN}`) return json({ detail: "This invitation isn’t open any more." }, 404);
+      if (path === "/chat/back") return json({ name: "Robin", account: null });
+    };
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "robin@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open Chat" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+  });
+
+  it("asks for an email at /c on a browser that isn't signed in", async () => {
+    answer = (path) => {
+      if (path === "/chat/me") return json({ detail: "Sign in to Uncloud to continue." }, 401);
+      if (path === "/chat/back") return json({ name: "Robin", account: null });
+    };
+    render(<ChatGuestPage route={{ page: "home" }} />);
+    fireEvent.change(await screen.findByLabelText("Your email"), { target: { value: "robin@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open Chat" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+    expect(sent).toContainEqual({ method: "POST", path: "/chat/back", body: { email: "robin@example.com" } });
   });
 
   it("joins somebody signed in to Uncloud as themself, and opens the channel in Chat", async () => {
@@ -198,10 +281,22 @@ describe("A guest's own page", () => {
     expect(within(yours).getByText(/The old one doesn’t work any more/)).toBeInTheDocument();
   });
 
+  it("opens the channel a guest just arrived for, not only the list, and once", async () => {
+    window.sessionStorage.setItem("uncloud.chat.arriving", TRIP);
+    answer = (path) => {
+      if (path === "/chat/me") return json({ id: GUEST, name: "Robin", guest: true, link: null, reachable: true });
+      if (path === "/chat") return json(guestOverview());
+    };
+    const { container } = render(<ChatGuestPage route={{ page: "home" }} />);
+    await waitFor(() => expect(container.querySelector(".chat-layout")).toHaveClass("reading"));
+    expect(window.sessionStorage.getItem("uncloud.chat.arriving")).toBeNull();
+  });
+
   it("says how to come back to somebody not signed in", async () => {
     answer = () => json({ detail: "Sign in to Uncloud to continue." }, 401);
     render(<ChatGuestPage route={{ page: "home" }} />);
-    expect(await screen.findByRole("heading", { name: "You’re not signed in here" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.getByText("Or open your invitation or personal link.")).toBeInTheDocument();
   });
 });
 

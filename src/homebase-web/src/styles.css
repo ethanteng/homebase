@@ -8186,9 +8186,43 @@ dialog.side-sheet.mail-compose {
   width: 100%;
   text-align: left;
 }
-.chat-guest-form .button {
+.chat-guest-form > label:not(:first-child) {
+  margin-top: 8px;
+}
+.chat-guest-form .muted {
+  line-height: 1.5;
+}
+.chat-guest-form > .button {
+  margin-top: 8px;
+}
+.chat-guest-optional {
+  font-weight: 400;
+}
+.chat-guest-form .chat-guest-link {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 13px;
+}
+.chat-guest-keep {
+  display: flex;
+  gap: 10px;
+}
+.chat-guest-keep .button {
+  flex: 1;
+}
+.chat-guest-form .chat-guest-problem {
+  margin: 0;
+  color: var(--danger-text);
+}
+.chat-guest-form .path-input[aria-invalid="true"] {
+  border-color: var(--danger-text);
+}
+.chat-guest-other {
   align-self: center;
-  margin-top: 6px;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--accent-text);
+  font-size: 16px;
+  font-weight: 600;
 }
 .chat-guest-shell .header-actions .button {
   min-height: 38px;

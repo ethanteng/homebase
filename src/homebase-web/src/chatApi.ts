@@ -292,6 +292,14 @@ export interface ChatJoinInfo {
   joined: boolean;
 }
 
+/** Somebody joined, and, for a new guest, their link to come back by, to show them before their channel. */
+export interface ChatJoined {
+  conversation: string;
+  guest: boolean;
+  link?: string | null;
+  reachable?: boolean;
+}
+
 /** Who this browser is in Chat: a guest, with their link to come back by, or somebody with an account. */
 export type ChatMe =
   | { kind: "guest"; id: string; name: string; link: string | null; reachable: boolean }

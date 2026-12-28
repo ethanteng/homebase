@@ -37,7 +37,8 @@ public sealed record ChatGuestSession(ChatGuest Guest, string Token, DateTimeOff
 /// Guests, their sign-ins, and the invitations that ask them in, kept in the control database because they're about who
 /// people are (docs/chat.md, Where it's kept). A guest signs in with a cookie of their own, never an account's session,
 /// and has a link of their own to come back by. Both, like every invitation, are found by the hash of a random token,
-/// so an address is the whole of its key and a copy of the database opens nothing. Which channels a guest is in is the
+/// so an address is the whole of its key and a copy of the database opens nothing. A guest who gave an email address
+/// can come back by typing it, which nothing checks is theirs (docs/chat.md, Coming back). Which channels a guest is in is the
 /// chat's to say (<see cref="ChatService"/>); everything here is about whether they're anybody at all.
 /// </summary>
 public sealed partial class ChatGuests(ControlDatabase database, SecretProtector secrets, ChatOptions options)
@@ -46,6 +47,8 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     /// <summary>How stale a guest's sign-in may get before its expiry is pushed out again, as an account's is.</summary>
     private static readonly TimeSpan Refresh = TimeSpan.FromDays(1);
     public const int LongestName = 60;
+    /// <summary>As long as an email address can be.</summary>
+    public const int LongestEmail = 254;
     /// <summary>At most this many people join through one link in an hour (docs/chat.md, Keeping it from being abused).</summary>
     public const int JoinsAnHour = 20;
     /// <summary>The most people an invitation can be limited to, which is plenty for a family's group text.</summary>
@@ -56,6 +59,10 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     // 32 random bytes, as base64url: 43 characters. Anything else is no token of ours.
     [GeneratedRegex("^[A-Za-z0-9_-]{43}$")]
     private static partial Regex TokenPattern { get; }
+
+    // Enough to catch a slip. Nothing is sent to it, so whether it's a real address doesn't matter.
+    [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
+    private static partial Regex EmailPattern { get; }
 
     private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _joins = new(StringComparer.Ordinal);
 
@@ -210,19 +217,37 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
         return plain;
     }
 
-    /// <summary>A new guest, signed in on the browser that asked: the guest, and the token for its cookie.</summary>
-    public ChatGuestSession Create(string name, string? invitedBy)
+    /// <summary>
+    /// An email address as it's compared, however it was typed: without spaces around it, and in small letters.
+    /// </summary>
+    public static string Email(string? email)
+    {
+        var plain = (email ?? "").Trim().Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        if (plain.Length > LongestEmail || !EmailPattern.IsMatch(plain))
+            throw new LibraryException("Enter an email address, like robin@example.com.", "invalid");
+        return plain;
+    }
+
+    /// <summary>
+    /// A new guest, signed in on the browser that asked: the guest, and the token for its cookie. With an email address,
+    /// if they gave one, to come back by. One another guest gave already is refused, not taken as being them: somebody
+    /// joining says who they are, and doesn't expect to turn into whoever shares their address.
+    /// </summary>
+    public ChatGuestSession Create(string name, string? invitedBy, string? email = null)
     {
         var called = Name(name);
+        var address = string.IsNullOrWhiteSpace(email) ? null : Fingerprint(Email(email));
         var id = Ids.New();
         var back = NewToken();
         var now = Now;
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
+        if (address is not null && ReadGuests(connection, transaction, "WHERE email_hash = $email", ("$email", address)).Count > 0)
+            throw new LibraryException("A guest here already uses that email. If that’s you, choose “I’ve been here before.”", "conflict");
         Run(connection, transaction, """
-            INSERT INTO chat_guests(id, display_name, invited_by, created_at, seen_at, back_hash, back_token)
-            VALUES ($id, $name, $by, $now, $now, $hash, $token)
-            """, ("$id", id), ("$name", called), ("$by", invitedBy), ("$now", now.ToString("O")),
+            INSERT INTO chat_guests(id, display_name, invited_by, created_at, seen_at, back_hash, back_token, email_hash)
+            VALUES ($id, $name, $by, $now, $now, $hash, $token, $email)
+            """, ("$email", address), ("$id", id), ("$name", called), ("$by", invitedBy), ("$now", now.ToString("O")),
             ("$hash", Fingerprint(back)), ("$token", secrets.Seal(back, BackContext(id))));
         var session = NewSession(connection, transaction, id);
         transaction.Commit();
@@ -270,10 +295,22 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     /// <summary>Coming back by a guest's own link: a new sign-in for them, or null if it isn't anybody's, or guests are off.</summary>
     public ChatGuestSession? Back(string? token)
     {
-        if (token is null || !TokenPattern.IsMatch(token) || !On) return null;
+        if (token is null || !TokenPattern.IsMatch(token)) return null;
+        return Back("back_hash", Fingerprint(token));
+    }
+
+    /// <summary>
+    /// Coming back by the email address a guest gave when they joined: a new sign-in for them, or null if no guest gave
+    /// it, or guests are off. Knowing the address is all it takes, which was chosen knowingly (docs/chat.md, Coming back).
+    /// </summary>
+    public ChatGuestSession? BackByEmail(string? email) => Back("email_hash", Fingerprint(Email(email)));
+
+    private ChatGuestSession? Back(string column, string hash)
+    {
+        if (!On) return null;
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
-        var guest = ReadGuests(connection, transaction, "WHERE back_hash = $hash", ("$hash", Fingerprint(token))).FirstOrDefault();
+        var guest = ReadGuests(connection, transaction, $"WHERE {column} = $hash", ("$hash", hash)).FirstOrDefault();
         if (guest is null) return null;
         var session = NewSession(connection, transaction, guest.Id);
         Run(connection, transaction, "UPDATE chat_guests SET seen_at = $now WHERE id = $id", ("$id", guest.Id), ("$now", Now.ToString("O")));

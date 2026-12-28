@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
+using Homebase.Core.Accounts;
+using Homebase.Core.Chat;
 
 namespace Homebase.Tests;
 
@@ -200,6 +202,100 @@ public sealed class ChatGuestTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(laptop.GetAsync("/api/chat")));
         await OkAsync(laptop.PostAsync($"/api/chat/back/{Token(fresh.GetProperty("link").GetString()!)}", null));
         await OkAsync(laptop.GetAsync("/api/chat"));
+    }
+
+    private static Task<HttpResponseMessage> BackAsync(HttpClient client, string? email) =>
+        client.PostAsJsonAsync("/api/chat/back", new { email });
+
+    [Fact]
+    public async Task A_guest_comes_back_by_the_email_they_gave_with_no_invitation_and_joins_with_their_link()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var token = await InviteAsync(owner, trip);
+        var phone = app.Anonymous();
+        var joined = await OkAsync(phone.PostAsJsonAsync($"/api/chat/join/{token}", new { name = "Robin", email = " Robin@Example.com " }));
+        // The link the page shows them is the one that brings them back.
+        Assert.Equal((await OkAsync(phone.GetAsync("/api/chat/me"))).GetProperty("link").GetString(), joined.GetProperty("link").GetString());
+
+        // However it's typed, and as the same guest: what they wrote is theirs to edit.
+        await PostAsync(phone, trip, "Count me in");
+        var laptop = app.Anonymous();
+        Assert.Equal("Robin", (await OkAsync(BackAsync(laptop, "robin@example.COM"))).GetProperty("name").GetString());
+        Assert.Equal((await OkAsync(phone.GetAsync("/api/chat/me"))).GetProperty("id").GetString(),
+            (await OkAsync(laptop.GetAsync("/api/chat/me"))).GetProperty("id").GetString());
+        Assert.Equal(["Count me in"], await BodiesAsync(laptop, trip));
+        Assert.Single((await OkAsync(owner.GetAsync("/api/host/chat/guests"))).GetProperty("guests").EnumerateArray());
+
+        // Still only Chat's, and nobody is told the address.
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(laptop.GetAsync("/api/files")));
+        foreach (var page in new[] { "/api/host/chat/guests", "/api/chat", $"/api/chat/conversations/{trip}/messages" })
+            Assert.DoesNotContain("example.com", await (await owner.GetAsync(page)).Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+
+        // Somebody signed in to Uncloud stays themself.
+        Assert.Equal("owner", (await OkAsync(BackAsync(owner, "robin@example.com"))).GetProperty("account").GetString());
+
+        // Guests off, it opens nothing; on again, it does. Gone from their last channel, the address is free.
+        await OkAsync(owner.PutAsJsonAsync("/api/host/chat/guests", new { on = false }));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(BackAsync(app.Anonymous(), "robin@example.com")));
+        await OkAsync(owner.PutAsJsonAsync("/api/host/chat/guests", new { on = true }));
+        await OkAsync(BackAsync(laptop, "robin@example.com"));
+        await OkAsync(laptop.PostAsync($"/api/chat/conversations/{trip}/leave", null));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(BackAsync(app.Anonymous(), "robin@example.com")));
+        await OkAsync(app.Anonymous().PostAsJsonAsync($"/api/chat/join/{await InviteAsync(owner, trip)}", new { name = "Robin", email = "robin@example.com" }));
+    }
+
+    [Fact]
+    public async Task An_email_is_one_guest_s_and_looking_for_them_is_slowed()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var token = await InviteAsync(owner, trip, maxPeople: 2);
+        await OkAsync(app.Anonymous().PostAsJsonAsync($"/api/chat/join/{token}", new { name = "Robin", email = "robin@example.com" }));
+
+        // Somebody else joining with it is told so, not made Robin, and the place they'd have taken is still there.
+        var kai = app.Anonymous();
+        var refused = await kai.PostAsJsonAsync($"/api/chat/join/{token}", new { name = "Kai", email = "ROBIN@example.com" });
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("already uses that email", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(kai.GetAsync("/api/chat")));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            await StatusAsync(kai.PostAsJsonAsync($"/api/chat/join/{token}", new { name = "Kai", email = "not an address" })));
+        await OkAsync(kai.PostAsJsonAsync($"/api/chat/join/{token}", new { name = "Kai", email = "" }));
+
+        // A guest who gave none can't be reached by leaving it empty.
+        var stranger = app.Anonymous();
+        foreach (var nothing in new[] { null, "", "  ", "robin" })
+            Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(BackAsync(stranger, nothing)));
+
+        // Ten wrong ones, the one above among them, and then not even the right one for a while.
+        for (var tries = 0; tries < 9; tries++)
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(BackAsync(stranger, $"nobody{tries}@example.com")));
+        Assert.Equal((HttpStatusCode)429, await StatusAsync(BackAsync(stranger, "robin@example.com")));
+    }
+
+    [Fact]
+    public void Guests_from_before_emails_keep_their_links_and_new_ones_can_give_one()
+    {
+        var config = Directory.CreateDirectory(Path.Combine(_temporary, "Before")).FullName;
+        var secrets = new SecretProtector(config);
+        string back;
+        {
+            var database = new ControlDatabase(config);
+            back = new ChatGuests(database, secrets, new ChatOptions()).Create("Granny", null).Guest.BackToken!;
+            using var connection = database.Open();
+            using var command = connection.CreateCommand();
+            // As version 25 had it.
+            command.CommandText = "DROP INDEX ix_chat_guests_email; ALTER TABLE chat_guests DROP COLUMN email_hash; PRAGMA user_version = 25;";
+            command.ExecuteNonQuery();
+        }
+        var guests = new ChatGuests(new ControlDatabase(config), secrets, new ChatOptions());
+        Assert.Equal("Granny", guests.Back(back)!.Guest.Name);
+        var robin = guests.Create("Robin", null, "robin@example.com").Guest;
+        Assert.Equal(robin.Id, guests.BackByEmail("robin@example.com")!.Guest.Id);
+        Assert.Null(guests.BackByEmail("granny@example.com"));
     }
 
     [Fact]
