@@ -314,6 +314,7 @@ export interface ChatHostGuests {
     invitedBy: string | null;
     createdAt: string;
     seenAt: string;
+    hasEmailRecovery: boolean;
     channels: { id: string; name: string }[];
   }[];
   invitations: {

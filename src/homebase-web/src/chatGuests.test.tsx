@@ -120,15 +120,24 @@ describe("Joining by invitation", () => {
   it("takes an email to come back by, and shows a new guest their own link before their channel", async () => {
     const link = `https://home.example/c/back/${"L".repeat(43)}`;
     const copy = vi.fn(() => Promise.resolve());
+    let finishJoin!: (response: Response) => void;
+    const pendingJoin = new Promise<Response>((resolve) => { finishJoin = resolve; });
     vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText: copy } });
     answer = (path, method) => {
       if (path === `/chat/join/${TOKEN}`)
-        return json(method === "GET" ? invitation : { conversation: TRIP, guest: true, link, reachable: true });
+        return method === "GET" ? json(invitation) : pendingJoin;
     };
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
     fireEvent.change(await screen.findByLabelText("What should people call you?"), { target: { value: "Robin" } });
-    fireEvent.change(screen.getByLabelText("Email (optional)"), { target: { value: "robin@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Join #trip" }));
+    const email = screen.getByLabelText("Email (optional)");
+    expect(email).toHaveAccessibleDescription(/Anyone who knows this email address can sign in as you/);
+    fireEvent.change(email, { target: { value: "robin@example.com" } });
+    const submit = screen.getByRole("button", { name: "Join #trip" });
+    fireEvent.click(submit);
+    expect(screen.getByRole("button", { name: "I’ve been here before" })).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(sent).toHaveLength(1);
+    finishJoin(json({ conversation: TRIP, guest: true, link, reachable: true }));
     expect(await screen.findByRole("heading", { name: "Save your link" })).toBeInTheDocument();
     expect(sent).toContainEqual({ method: "POST", path: `/chat/join/${TOKEN}`, body: { name: "Robin", email: "robin@example.com" } });
     expect(screen.getByText("Use it to come back to this conversation from any device. Keep it to yourself.")).toBeInTheDocument();
@@ -162,6 +171,35 @@ describe("Joining by invitation", () => {
     fireEvent.change(email, { target: { value: "robin@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Open #trip" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+    expect(window.localStorage.getItem("uncloud.chat.open")).toBe(TRIP);
+  });
+
+  it.each([429, 500])("retries a failed channel join (%i) using the session already issued", async (status) => {
+    let finishSignIn!: (response: Response) => void;
+    const pendingSignIn = new Promise<Response>((resolve) => { finishSignIn = resolve; });
+    let attempts = 0;
+    answer = (path, method) => {
+      if (path === "/chat/back") return pendingSignIn;
+      if (path === `/chat/join/${TOKEN}`) {
+        if (method === "GET") return json(invitation);
+        if (attempts++ === 0) return json({ detail: "Please try again in a moment." }, status);
+        return json({ conversation: TRIP, guest: true });
+      }
+    };
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "robin@example.com" } });
+    const submit = screen.getByRole("button", { name: "Open #trip" });
+    fireEvent.click(submit);
+    expect(screen.getByRole("button", { name: "Join as someone new" })).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(sent).toHaveLength(1);
+    finishSignIn(json({ name: "Robin", account: null }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please try again in a moment.");
+    expect(navigation.replace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+    expect(sent.map(({ path }) => path)).toEqual(["/chat/back", `/chat/join/${TOKEN}`, `/chat/join/${TOKEN}`]);
     expect(window.localStorage.getItem("uncloud.chat.open")).toBe(TRIP);
   });
 
@@ -382,8 +420,9 @@ describe("Asking guests in", () => {
 });
 
 describe("Guests in Settings", () => {
-  it("lists every guest and invitation, and removes a guest or turns guests off", async () => {
+  it("lists guests and invitations, and can turn off email sign-in, remove a guest, or turn guests off", async () => {
     let on = true;
+    let hasEmailRecovery = true;
     answer = (path, method) => {
       if (path === "/host/chat/guests" && method === "GET")
         return json({
@@ -395,6 +434,7 @@ describe("Guests in Settings", () => {
               invitedBy: "Sam",
               createdAt: "2026-12-01T10:00:00Z",
               seenAt: "2026-12-05T10:00:00Z",
+              hasEmailRecovery,
               channels: [{ id: TRIP, name: "trip" }],
             },
           ],
@@ -406,6 +446,10 @@ describe("Guests in Settings", () => {
         on = false;
         return json({ on });
       }
+      if (path === `/host/chat/guests/${GUEST}/email-recovery` && method === "DELETE") {
+        hasEmailRecovery = false;
+        return json({ revoked: true });
+      }
       if (path === `/host/chat/guests/${GUEST}` || path === `/host/chat/invitations/${"i".repeat(32)}`) return json({});
     };
     render(<HostChatGuests onSignedOut={() => {}} />);
@@ -413,6 +457,9 @@ describe("Guests in Settings", () => {
     expect(screen.getByText(/#trip · invited by Sam · last here/)).toBeInTheDocument();
     expect(screen.getByText(/Made by Sam · works until it’s turned off · 2 joined/)).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: "Turn off email sign-in for Granny" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Turn off email sign-in for Granny" })).not.toBeInTheDocument());
+    expect(sent).toContainEqual({ method: "DELETE", path: `/host/chat/guests/${GUEST}/email-recovery`, body: undefined });
     fireEvent.click(screen.getByRole("button", { name: "Remove Granny" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "DELETE", path: `/host/chat/guests/${GUEST}`, body: undefined }));
     expect(screen.getByText("1 guest")).toBeInTheDocument();

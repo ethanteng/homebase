@@ -62,6 +62,7 @@ function Join({ token }: { token: string }) {
   const [email, setEmail] = useState("");
   const [before, setBefore] = useState(false);
   const [joined, setJoined] = useState<ChatJoined | null>(null);
+  const joining = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
@@ -88,6 +89,8 @@ function Join({ token }: { token: string }) {
   }, []);
 
   async function join() {
+    if (joining.current) return;
+    joining.current = true;
     setBusy(true);
     setProblem("");
     try {
@@ -99,6 +102,7 @@ function Join({ token }: { token: string }) {
       else arrive(answer.conversation, answer.guest);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Uncloud couldn’t do that.");
+      joining.current = false;
       setBusy(false);
     }
   }
@@ -108,7 +112,8 @@ function Join({ token }: { token: string }) {
     try {
       const answer = await api<ChatJoined>(`/chat/join/${encodeURIComponent(token)}`, { method: "POST", body: "{}" });
       arrive(answer.conversation, answer.guest);
-    } catch {
+    } catch (error) {
+      if (!(error instanceof ProblemError) || error.status !== 404) throw error;
       navigation.replace(account ? "/?chat" : "/c");
     }
   }
@@ -194,6 +199,7 @@ function Join({ token }: { token: string }) {
               maxLength={60}
               autoComplete="name"
               autoFocus
+              disabled={busy}
               onChange={(event) => setName(event.target.value)}
             />
             <label className="rename-label" htmlFor="chat-guest-email">
@@ -207,15 +213,17 @@ function Join({ token }: { token: string }) {
               maxLength={254}
               autoComplete="email"
               aria-describedby="chat-guest-email-why"
+              disabled={busy}
               onChange={(event) => setEmail(event.target.value)}
             />
             <p id="chat-guest-email-why" className="muted">
-              Use it to come back on any device. We won’t email you.
+              Use it to come back on any device. Anyone who knows this email address can sign in as you.
+              Uncloud won’t email you. Only a host administrator can turn off email sign-in later.
             </p>
             <button type="submit" className="button primary" disabled={busy || name.trim() === ""}>
               Join {channel}
             </button>
-            <button type="button" className="chat-guest-other" onClick={() => setBefore(true)}>
+            <button type="button" className="chat-guest-other" disabled={busy} onClick={() => setBefore(true)}>
               I’ve been here before
             </button>
           </form>
@@ -296,17 +304,28 @@ function ComeBack({
   children?: ReactNode;
 }) {
   const [email, setEmail] = useState("");
+  const [signedIn, setSignedIn] = useState<{ account: boolean } | null>(null);
+  const returning = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
   async function comeBack() {
+    if (returning.current) return;
+    returning.current = true;
     setBusy(true);
     setProblem("");
     try {
-      const back = await api<{ account: string | null }>("/chat/back", { method: "POST", body: JSON.stringify({ email }) });
-      await onBack(back.account !== null);
+      let identity = signedIn;
+      if (identity === null) {
+        const back = await api<{ account: string | null }>("/chat/back", { method: "POST", body: JSON.stringify({ email }) });
+        identity = { account: back.account !== null };
+        setSignedIn(identity);
+      }
+      // Retry opening the channel with the session already issued if that step fails.
+      await onBack(identity.account);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Uncloud couldn’t do that.");
+      returning.current = false;
       setBusy(false);
     }
   }
@@ -320,31 +339,36 @@ function ComeBack({
           void comeBack();
         }}
       >
-        <label className="rename-label" htmlFor="chat-back-email">
-          Your email
-        </label>
-        <input
-          id="chat-back-email"
-          className="path-input"
-          type="email"
-          value={email}
-          maxLength={254}
-          autoComplete="email"
-          autoFocus
-          aria-invalid={problem !== ""}
-          aria-describedby={problem ? "chat-back-problem" : undefined}
-          onChange={(event) => setEmail(event.target.value)}
-        />
+        {signedIn === null && (
+          <>
+            <label className="rename-label" htmlFor="chat-back-email">
+              Your email
+            </label>
+            <input
+              id="chat-back-email"
+              className="path-input"
+              type="email"
+              value={email}
+              maxLength={254}
+              autoComplete="email"
+              autoFocus
+              disabled={busy}
+              aria-invalid={problem !== ""}
+              aria-describedby={problem ? "chat-back-problem" : undefined}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </>
+        )}
         {problem && (
           <p id="chat-back-problem" className="chat-guest-problem" role="alert">
             {problem}
           </p>
         )}
-        <button type="submit" className="button primary" disabled={busy || email.trim() === ""}>
-          {open}
+        <button type="submit" className="button primary" disabled={busy || (signedIn === null && email.trim() === "")}>
+          {signedIn && problem ? "Try again" : open}
         </button>
-        {other && (
-          <button type="button" className="chat-guest-other" onClick={other.act}>
+        {other && signedIn === null && (
+          <button type="button" className="chat-guest-other" disabled={busy} onClick={other.act}>
             {other.label}
           </button>
         )}

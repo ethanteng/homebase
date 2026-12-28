@@ -247,6 +247,42 @@ public sealed class ChatGuestTests : IDisposable
     }
 
     [Fact]
+    public async Task An_administrator_can_revoke_email_recovery_without_removing_the_guest()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var invitation = await InviteAsync(owner, trip);
+        var phone = app.Anonymous();
+        const string email = "robin@example.com";
+        var joined = await OkAsync(phone.PostAsJsonAsync($"/api/chat/join/{invitation}", new { name = "Robin", email }));
+        await PostAsync(phone, trip, "Count me in");
+
+        var laptop = app.Anonymous();
+        await OkAsync(BackAsync(laptop, email));
+        var guest = (await OkAsync(owner.GetAsync("/api/host/chat/guests"))).GetProperty("guests")[0];
+        var id = guest.GetProperty("id").GetString();
+        Assert.True(guest.GetProperty("hasEmailRecovery").GetBoolean());
+        var revoke = $"/api/host/chat/guests/{id}/email-recovery";
+        var member = await app.AddUserAsync(owner, "member");
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(member.DeleteAsync(revoke)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(phone.DeleteAsync(revoke)));
+
+        await OkAsync(owner.DeleteAsync(revoke));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(phone.GetAsync("/api/chat")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(laptop.GetAsync("/api/chat")));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(BackAsync(app.Anonymous(), email)));
+
+        var remaining = (await OkAsync(owner.GetAsync("/api/host/chat/guests"))).GetProperty("guests")[0];
+        Assert.Equal(id, remaining.GetProperty("id").GetString());
+        Assert.False(remaining.GetProperty("hasEmailRecovery").GetBoolean());
+        await OkAsync(phone.PostAsync($"/api/chat/back/{Token(joined.GetProperty("link").GetString()!)}", null));
+        // Retrying revocation after a lost response does not end a fresh personal-link sign-in.
+        await OkAsync(owner.DeleteAsync(revoke));
+        Assert.Equal(["Count me in"], await BodiesAsync(phone, trip));
+    }
+
+    [Fact]
     public async Task An_email_is_one_guest_s_and_looking_for_them_is_slowed()
     {
         var (app, owner) = await StartAsync();

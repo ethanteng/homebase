@@ -15,7 +15,8 @@ namespace Homebase.Core.Chat;
 /// still works then; they just can't be shown it again, and can make a new one.
 /// </param>
 public sealed record ChatGuest(
-    string Id, string Name, string? InvitedBy, DateTimeOffset CreatedAt, DateTimeOffset SeenAt, string? BackToken);
+    string Id, string Name, string? InvitedBy, DateTimeOffset CreatedAt, DateTimeOffset SeenAt, string? BackToken,
+    bool HasEmailRecovery);
 
 /// <summary>A link that asks people into a channel, as many as it's sent to, until it ends, fills or is turned off.</summary>
 /// <param name="Token">What its address ends in, or null when it can't be read back any more (host.key replaced).</param>
@@ -256,7 +257,8 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
             ("$hash", Fingerprint(back)), ("$token", secrets.Seal(back, BackContext(id))));
         var session = NewSession(connection, transaction, id);
         transaction.Commit();
-        return new ChatGuestSession(new ChatGuest(id, called, invitedBy, now, now, back), session.Token, session.ExpiresAt, false);
+        return new ChatGuestSession(new ChatGuest(id, called, invitedBy, now, now, back, address is not null),
+            session.Token, session.ExpiresAt, false);
     }
 
     public ChatGuest? Find(string id)
@@ -270,6 +272,17 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     {
         using var connection = database.Open();
         return ReadGuests(connection, null, "").OrderBy(guest => guest.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Turns off email sign-in for one guest and ends their sessions. Their personal link still works.</summary>
+    public void RevokeEmailRecovery(string id)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (Run(connection, transaction, "UPDATE chat_guests SET email_hash = NULL WHERE id = $id AND email_hash IS NOT NULL",
+                ("$id", id)) > 0)
+            Run(connection, transaction, "DELETE FROM chat_guest_sessions WHERE guest_id = $id", ("$id", id));
+        transaction.Commit();
     }
 
     /// <summary>A guest gone: their sign-ins and their link to come back by stop working at once.</summary>
@@ -385,7 +398,8 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
         return (token, expires);
     }
 
-    private const string GuestColumns = "g.id, g.display_name, g.invited_by, g.created_at, g.seen_at, g.back_token";
+    private const string GuestColumns =
+        "g.id, g.display_name, g.invited_by, g.created_at, g.seen_at, g.back_token, g.email_hash IS NOT NULL";
 
     private List<ChatGuest> ReadGuests(SqliteConnection connection, SqliteTransaction? transaction, string where,
         params (string Name, object? Value)[] parameters) =>
@@ -397,7 +411,7 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
         var id = reader.GetString(at);
         return new ChatGuest(id, reader.GetString(at + 1), reader.IsDBNull(at + 2) ? null : reader.GetString(at + 2),
             DateTimeOffset.Parse(reader.GetString(at + 3)), DateTimeOffset.Parse(reader.GetString(at + 4)),
-            secrets.Open((byte[])reader[at + 5], BackContext(id)));
+            secrets.Open((byte[])reader[at + 5], BackContext(id)), reader.GetBoolean(at + 6));
     }
 
     private List<ChatInvitation> ReadInvitations(SqliteConnection connection, SqliteTransaction? transaction, string where,

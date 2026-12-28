@@ -264,6 +264,7 @@ internal static class ChatGuestEndpoints
                     invitedBy = guest.InvitedBy is { } by ? names.GetValueOrDefault(by) : null,
                     guest.CreatedAt,
                     guest.SeenAt,
+                    guest.HasEmailRecovery,
                     channels = channels.GetValueOrDefault(guest.Id) ?? []
                 }).ToList(),
                 invitations = guests.Invitations().Where(invitation => invitation.IsOpen(now)).Select(invitation => new
@@ -282,6 +283,11 @@ internal static class ChatGuestEndpoints
         {
             guests.Turn(request.On);
             return Results.Ok(new { on = guests.On });
+        });
+        app.MapDelete("/api/host/chat/guests/{id}/email-recovery", (string id, ChatGuests guests) =>
+        {
+            guests.RevokeEmailRecovery(id);
+            return Results.Ok(new { revoked = true });
         });
         app.MapDelete("/api/host/chat/guests/{id}", (string id, ChatService chat) =>
         {

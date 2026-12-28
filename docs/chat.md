@@ -377,6 +377,8 @@ for when their browser forgets them.
 - **Anybody in a channel can take a guest out of it.** An administrator can take a guest out of
   everything from **Settings**, under **Guests**, which lists every guest with their channels, who
   asked them in and when they were last there, and every invitation.
+- **Turn off email sign-in** in the guest list signs that guest out everywhere and removes email as a
+  sign-in option. The guest can still use their personal link and keeps their channels and messages.
 - **A guest in no channel is gone**: their sessions and their link to come back stop working. Their
   messages stay, under their name, with **Guest** beside it.
 - **Guests can be turned off for the host**, under **Settings**. That signs every guest out and turns
@@ -538,8 +540,8 @@ For guests, with no session needed to start:
 | `GET /me`, `POST /me/link`, `DELETE /me` | The guest's own: their link to come back by, a new one, and signing out. Built. |
 
 For administrators, under `/api/host/chat`, which only an administrator reaches: the channels and how
-much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`, and
-`PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
+much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`,
+`DELETE /guests/{id}/email-recovery`, and `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
 has it. The guests and invitations are `GET /guests`, and an invitation turned off is
 `DELETE /invitations/{id}`. Built. `GET /gifs` says whether this host can have GIFs, whether they're
