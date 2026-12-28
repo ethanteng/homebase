@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import HostBackup, { forgetUnsaved, page } from "./HostBackup";
-import type { BackupAccount, BackupCheck, BackupRebuild, BackupStatus } from "./api";
+import type { BackupAccount, BackupCheck, BackupPlan, BackupRebuild, BackupStatus } from "./api";
 
 /**
  * Uncloud Backup in Settings: joining with an invite, the password shown once and only put away
@@ -85,9 +85,10 @@ describe("backing up offsite", () => {
     });
     await show();
 
+    fireEvent.click(screen.getByRole("button", { name: "Enter your code" }));
     const join = screen.getByRole("button", { name: "Turn on backup" }) as HTMLButtonElement;
     expect(join.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "  K7QM-3XPD-9TWA-HF2R " } });
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "  K7QM-3XPD-9TWA-HF2R " } });
     await act(async () => {
       fireEvent.click(join);
     });
@@ -122,7 +123,8 @@ describe("backing up offsite", () => {
         ? new Promise<Response>((resolve) => (answer = resolve))
         : fetch(url, init));
     const first = await show();
-    fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enter your code" }));
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
     fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
 
     // Settings closed before the answer came.
@@ -156,7 +158,8 @@ describe("backing up offsite", () => {
       "POST /api/host/backup/account": () => json({ password: SHOWN_ONCE, kit: { password: SHOWN_ONCE, recovery: RECOVERY, household: "h1", madeAt: "2026-10-15T12:00:00Z" }, account: ready }, 201),
     });
     await show();
-    fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enter your code" }));
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
@@ -189,7 +192,8 @@ describe("backing up offsite", () => {
     const saved: string[] = [];
     vi.stubGlobal("URL", { ...URL, createObjectURL: (blob: Blob) => (void blob.text().then((text) => saved.push(text)), "blob:kit"), revokeObjectURL: () => {} });
     await show();
-    fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enter your code" }));
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
@@ -201,7 +205,7 @@ describe("backing up offsite", () => {
     });
     expect(saved[0]).toContain(`Backup password: ${SHOWN_ONCE}`);
     expect(saved[0]).toContain(`Recovery token:  ${RECOVERY}`);
-    expect(saved[0]).toContain("Restore from a recovery kit");
+    expect(saved[0]).toContain("Use your recovery kit");
   });
 
   it("says when there's no recovery kit yet, and makes one, asking first before replacing one", async () => {
@@ -249,7 +253,7 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore from a recovery kit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use your recovery kit" }));
     fireEvent.change(screen.getByLabelText("Recovery token"), { target: { value: ` ${RECOVERY} ` } });
     fireEvent.change(screen.getByLabelText("Backup password"), { target: { value: SHOWN_ONCE } });
     await act(async () => {
@@ -417,7 +421,7 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore from a recovery kit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use your recovery kit" }));
     fireEvent.change(screen.getByLabelText("Recovery token"), { target: { value: RECOVERY } });
     fireEvent.change(screen.getByLabelText("Backup password"), { target: { value: "not it" } });
     await act(async () => {
@@ -444,7 +448,8 @@ describe("backing up offsite", () => {
     });
     expect(changed).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enter your code" }));
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
@@ -466,13 +471,14 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "AAAA-AAAA-AAAA-AAAA" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enter your code" }));
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "AAAA-AAAA-AAAA-AAAA" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
 
     expect(screen.getByRole("alert").textContent).toMatch(/isn't one Uncloud Backup knows/);
-    expect(screen.getByLabelText("Invite code")).toBeTruthy();
+    expect(screen.getByLabelText("Code")).toBeTruthy();
     expect(screen.queryByText(/password/)).toBeNull();
   });
 
@@ -640,5 +646,208 @@ describe("backing up offsite", () => {
     const view = await show();
 
     expect(view.container.innerHTML).toBe("");
+  });
+});
+
+describe("paying for backup", () => {
+  const GB = 1024 ** 3;
+  const PAY = "https://checkout.stripe.test/pay";
+  const waiting: BackupAccount = {
+    ...notJoined, checkout: { url: PAY, tb: 2, billed: "month", startedAt: "2026-12-27T12:00:00Z" },
+  };
+  const plan: BackupPlan = {
+    tb: 1, billed: "year", state: "active", renewsAt: "2027-12-27T18:00:00Z", endsAt: null, keptUntil: null, payBy: null,
+    usedBytes: 612 * GB, full: false,
+  };
+  const tab = () => {
+    const opened = { opener: {}, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(opened as unknown as Window);
+    return opened;
+  };
+  const planned = (changes: Partial<BackupPlan>) => {
+    const account = { ...ready, plan: { ...plan, ...changes } };
+    return host({
+      "GET /api/host/backup/account": () => json(account),
+      "GET /api/host/backup": () => json({ ...never, configured: true }),
+      "POST /api/host/backup/plan": () => json(account),
+      "POST /api/host/backup/plan/portal": () => json({ url: "https://billing.stripe.test/plan" }),
+    });
+  };
+
+  it("suggests a size that fits, and opens payment for the one chosen in another tab", async () => {
+    let account = notJoined;
+    const asked = host({
+      "GET /api/host/backup/account": () => json(account),
+      "GET /api/host/backup": () => json(never),
+      "GET /api/host/storage": () => json({ uncloudBytes: 1000 * GB, added: { usedBytes: 100 * GB } }),
+      "POST /api/host/backup/checkout": () => {
+        account = waiting;
+        return json({ url: PAY, account }, 201);
+      },
+      "POST /api/host/backup/checkout/check": () => json({ state: "open", justJoined: false, account }),
+      "DELETE /api/host/backup/checkout": () => {
+        account = notJoined;
+        return json(account);
+      },
+    });
+    const opened = tab();
+    await show();
+
+    expect(screen.getByText(/so 2 TB is enough/)).toBeTruthy();
+    expect((screen.getByLabelText(/^2 TB/) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("$109 a year")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Monthly"));
+    fireEvent.click(screen.getByLabelText(/^3 TB/));
+    expect(screen.getByText("$17 a month")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+    });
+
+    expect(asked.find((request) => request.route === "POST /api/host/backup/checkout")?.body).toEqual({ tb: 3, billed: "month" });
+    expect(opened.location.href).toBe(PAY);
+    expect(screen.getByText("Waiting for your payment")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open payment again" }).getAttribute("href")).toBe(PAY);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    expect(screen.getByRole("button", { name: "Continue to payment" })).toBeTruthy();
+  });
+
+  it("closes the tab and says why when payment can't be started", async () => {
+    host({
+      "GET /api/host/backup/account": () => json(notJoined),
+      "GET /api/host/backup": () => json(never),
+      "POST /api/host/backup/checkout": () => json({ detail: "Checkout isn’t available." }, 409),
+    });
+    const opened = tab();
+    await show();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+    });
+    expect(opened.close).toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Checkout isn’t available.");
+  });
+
+  it("shows the recovery kit once it's paid, even if Settings was closed and opened meanwhile", async () => {
+    let account = waiting;
+    let answer!: (response: Response) => void;
+    const asked = host({
+      "GET /api/host/backup/account": () => json(account),
+      "GET /api/host/backup": () => json({ ...never, configured: account.joined }),
+      "POST /api/host/backup/kit": () =>
+        json({ kit: { password: SHOWN_ONCE, recovery: RECOVERY, household: "h1", madeAt: "2026-12-27T12:01:00Z" }, account: ready }, 201),
+    });
+    const others = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url.endsWith("/checkout/check") ? new Promise<Response>((resolve) => (answer = resolve)) : others(url, init));
+    const first = await show();
+    expect(screen.getByText("Waiting for your payment")).toBeTruthy();
+    first.unmount();
+
+    account = { ...ready, recoveryKitMadeAt: null };
+    await show();
+    await act(async () => {
+      answer(json({ state: "paid", justJoined: true, account }));
+    });
+
+    expect(screen.getByLabelText("Your backup’s password").textContent).toBe(SHOWN_ONCE);
+    expect(asked.filter((request) => request.route === "POST /api/host/backup/kit")).toHaveLength(1);
+  });
+
+  it("leaves the kit alone when some other window was the one that joined", async () => {
+    let account = waiting;
+    const asked = host({
+      "GET /api/host/backup/account": () => json(account),
+      "GET /api/host/backup": () => json({ ...never, configured: account.joined }),
+      "POST /api/host/backup/checkout/check": () => {
+        account = ready;
+        return json({ state: "paid", justJoined: false, account });
+      },
+    });
+    await show();
+    expect(screen.getByText("Recovery kit")).toBeTruthy();
+    expect(asked.some((request) => request.route === "POST /api/host/backup/kit")).toBe(false);
+  });
+
+  it.each([
+    ["expired", /nothing was charged/],
+    ["failed", /didn’t go through/],
+  ])("clears a %s checkout after the bank payment was processing", async (terminal, message) => {
+    let state = "processing";
+    const account = () => state === terminal ? notJoined : waiting;
+    host({
+      "GET /api/host/backup/account": () => json(account()),
+      "GET /api/host/backup": () => json(never),
+      "POST /api/host/backup/checkout/check": () =>
+        json({ state, justJoined: false, account: account() }),
+    });
+    await show();
+    expect(screen.getByText("Your payment is on its way")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+
+    state = terminal;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(screen.getByRole("alert").textContent).toMatch(message);
+    expect(screen.getByRole("button", { name: "Continue to payment" })).toBeTruthy();
+  });
+
+  it("shows the plan, how much is used and when it renews, and opens Stripe's page for it", async () => {
+    const asked = planned({});
+    const opened = tab();
+    await show();
+    expect(screen.getByText("1 TB, $49 a year")).toBeTruthy();
+    expect(screen.getByText("612 GB used. Renews December 27, 2027.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Manage plan" }));
+    });
+    expect(opened.location.href).toBe("https://billing.stripe.test/plan");
+    expect(asked.find((request) => request.route.endsWith("/portal"))?.body).toEqual({});
+  });
+
+  it.each([
+    [{ full: true }, "Your backup is full", "Add storage", "size", true],
+    [{ state: "past_due", payBy: "2027-01-10T18:00:00Z" }, "Update your card by January 10, 2027 to keep backing up.", "Update card", "card", false],
+    [{ state: "unpaid" }, "Your payment didn’t go through", "Update card", "card", true],
+    [{ state: "canceling", endsAt: "2027-12-27T18:00:00Z", keptUntil: "2028-01-26T18:00:00Z" }, "Backup stops December 27, 2027", "Keep my plan", undefined, false],
+  ] as [Partial<BackupPlan>, string, string, string | undefined, boolean][])("says what a plan needs: %j", async (changes, said, action, open, held) => {
+    const asked = planned(changes);
+    tab();
+    await show();
+    expect(screen.getByText(said)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(held);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: action }));
+    });
+    expect(asked.find((request) => request.route.endsWith("/portal"))?.body).toEqual(open ? { open } : {});
+  });
+
+  it("points a full backup of the largest size to us", async () => {
+    planned({ tb: 5, full: true });
+    await show();
+    expect(screen.getByRole("link", { name: "Contact us" }).getAttribute("href")).toMatch(/^mailto:hello@uncloud\.life/);
+  });
+
+  it("offers the plans again once one has ended, with what's kept still there to restore", async () => {
+    planned({ state: "ended", renewsAt: null, endsAt: "2027-12-27T18:00:00Z", keptUntil: "2028-01-26T18:00:00Z" });
+    await show();
+    expect(screen.getByText("Backup has stopped")).toBeTruthy();
+    expect(screen.getByText(/You can restore until January 26, 2028/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue to payment" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Manage plan" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows no plan to a household that joined with an invite", async () => {
+    host({
+      "GET /api/host/backup/account": () => json({ ...ready, plan: null }),
+      "GET /api/host/backup": () => json({ ...never, configured: true }),
+      "POST /api/host/backup/plan": () => json({ ...ready, plan: null }),
+    });
+    await show();
+    expect(screen.queryByText("Plan")).toBeNull();
+    expect((screen.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

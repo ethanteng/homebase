@@ -47,6 +47,7 @@
     <link rel="stylesheet" href="./backup-pricing.css" />
     <script type="module" src="./main.js"></script>
     <script type="module" src="./navigation.js"></script>
+    <script type="module" src="./backup-pricing.js"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -78,7 +79,7 @@
             <p class="story-topic">Uncloud Backup</p>
             <h1 id="offer-heading"><span>$49 a year</span> <em>to keep it all safe.</em></h1>
             <p>One nightly backup for your whole household, kept away from home and encrypted so only you can read it.</p>
-            <a class="home-button" href="/help#offsite-backup">Add backup</a>
+            <a class="home-button" id="add-backup" href="/help#offsite-backup">Add backup</a>
             <p class="offer-needs">Needs Uncloud, $99 once.</p>
           </div>
           <div class="price-list">
@@ -147,6 +148,31 @@
           </div>
         </div>
       </section>
+
+      <!-- Opened by "Add backup" (backup-pricing.js), with the prices in the table above. -->
+      <dialog class="add-backup" aria-labelledby="add-heading">
+        <form action="/backup-checkout" method="post">
+          <div class="add-top">
+            <h2 id="add-heading">Add backup</h2>
+            <button class="add-close" type="button" aria-label="Close">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="add-size">
+            <button type="button" data-step="-1" aria-label="Less storage">−</button>
+            <output aria-live="polite">1 TB</output>
+            <button type="button" data-step="1" aria-label="More storage">+</button>
+            <input type="hidden" name="tb" value="1" />
+          </div>
+          <fieldset class="add-billed">
+            <legend class="sr-only">How often to pay</legend>
+            <label><input class="sr-only" type="radio" name="billed" value="month" /><span>Monthly</span></label>
+            <label><input class="sr-only" type="radio" name="billed" value="year" checked /><span>Annual</span></label>
+          </fieldset>
+          <p class="add-price" aria-live="polite"><strong>$49 a year</strong><span>2 months free</span></p>
+          <button class="home-button" type="submit">Continue to payment</button>
+        </form>
+      </dialog>
     </main>
 
     <footer class="site-footer">

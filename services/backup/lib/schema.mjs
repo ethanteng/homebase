@@ -195,6 +195,60 @@ export const migrations = [
       alter table alerts add column severity integer, add column critical boolean not null default false;
     `,
   },
+  {
+    name: "010_subscriptions",
+    sql: `
+      -- What a household pays for (plans.mjs). A row is made when a checkout starts, and is worth
+      -- nothing until paid_at. What Stripe says about it is read from Stripe and copied here.
+      create table subscriptions (
+        id uuid primary key default gen_random_uuid(),
+        created_at timestamptz not null,
+        -- Bought with real money. A purchase made in Stripe's test mode never opens a live service.
+        live boolean not null,
+        household_id uuid references households (id),
+        -- Started by a host already in a household, whose plan ended or that joined with an invite.
+        renewal boolean not null default false,
+        -- What a purchase is claimed with: a secret the host that started it holds, or a code.
+        claim_hash text unique,
+        code_hash text unique,
+        code_sent_at timestamptz,
+        claimed_at timestamptz,
+        checkout_session text unique,
+        looked_at timestamptz,
+        stripe_customer text,
+        stripe_subscription text unique,
+        email text,
+        tb integer not null,
+        billed text not null check (billed in ('month', 'year')),
+        status text not null default 'checkout',
+        paid_at timestamptz,
+        period_ends_at timestamptz,
+        cancel_at timestamptz,
+        past_due_since timestamptz,
+        ended_at timestamptz,
+        synced_at timestamptz
+      );
+      create index subscriptions_household on subscriptions (household_id);
+
+      -- The quota a household's plan gives it, and the one iDrive was last told. Null for a household
+      -- that joined with an invite, which keeps the one its account was made with.
+      alter table households
+        add column quota_gb integer,
+        add column quota_set_gb integer,
+        add column disabled_at timestamptz;
+    `,
+  },
+  {
+    name: "011_plan_reconciliation",
+    sql: `
+      alter table subscriptions
+        add column code_tried_at timestamptz,
+        add column sync_tried_at timestamptz;
+      alter table households
+        add column plan_tried_at timestamptz,
+        add column disable_pending boolean not null default false;
+    `,
+  },
 ];
 
 // Any number will do, as long as nothing else in the database takes the same advisory lock.

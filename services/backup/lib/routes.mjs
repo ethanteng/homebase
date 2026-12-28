@@ -1,12 +1,15 @@
 // What each endpoint does, given { db, idrive, env, now }. The files under api/ hand these the real
 // ones; the tests hand them PGlite, a pretend iDrive and a clock.
 
-import { authenticateHost } from "./hosts.mjs";
-import { body, carries, json, needDatabase, needIdrive, ServiceError } from "./http.mjs";
+import { codeSender } from "./code-email.mjs";
+import { authenticateHost, checkJoining } from "./hosts.mjs";
+import { bearer, body, carries, failure, json, needDatabase, needIdrive, needStripe, ServiceError } from "./http.mjs";
 import { createInvite, listInvites, redeemInvite } from "./invites.mjs";
 import { createInstallCode, ledgerToken, listInstallCodes, recordPurchase, recordUse, setRevoked } from "./install-codes.mjs";
+import { abandon, claim, codeFor, currentPlan, describePlan, handleEvent, portal, standing, startCheckout } from "./plans.mjs";
 import { abandonRecovery, confirmRecovery, issueRecovery, recoverHost, removeRevokedKeys } from "./recovery.mjs";
 import { advanceSetup, BUDGET, describe, issueHostKey, timeForKey } from "./setup.mjs";
+import { verifiedEvent } from "./stripe.mjs";
 
 function operatorOnly(request, env) {
   if (!carries(request, env.OPERATOR_TOKEN)) {
@@ -94,12 +97,123 @@ export async function recordUseRoute(request, { db, env, now }) {
 }
 
 /**
- * POST /api/hosts { invite, name }: a host joining with an invite code. It gets its household and
- * a credential it keeps and sends with everything after, shown this once.
+ * POST /api/hosts { invite, name, credential? }: a host joining with an invite, or with the code a
+ * plan came with. It gets its household, and keeps the credential to send with everything after.
  */
-export async function registerHostRoute(request, { db, now }) {
-  const { invite, name } = await body(request);
-  return json(201, await redeemInvite(needDatabase(db), { code: invite, name, now }));
+export async function registerHostRoute(request, { db, stripe = null, now }) {
+  const { invite, name, credential } = await body(request);
+  return json(201, await redeemInvite(needDatabase(db), { code: invite, name, credential, live: stripe?.live, now }));
+}
+
+/**
+ * POST /api/checkout/start, from the price list's form (tb, billed): on to Stripe. Somebody is
+ * looking at this, so what goes wrong is a page, not JSON.
+ */
+export async function buyRoute(request, { db, stripe, now }) {
+  try {
+    const form = await request.formData().catch(() => new FormData());
+    const { url } = await startCheckout(needDatabase(db), needStripe(stripe), { tb: form.get("tb"), billed: form.get("billed"), now });
+    return new Response(null, { status: 303, headers: { location: url, "cache-control": "no-store" } });
+  } catch (error) {
+    return new Response(UNAVAILABLE, {
+      status: failure(error).status,
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
+    });
+  }
+}
+
+const UNAVAILABLE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout isn’t available | Uncloud</title>
+<style>
+  body { margin: 0; padding: 64px 20px; background: #f7fafd; color: #172033; font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 12px; }
+  a { color: #1a66d8; }
+</style>
+</head>
+<body>
+<main>
+<h1>Checkout isn’t available right now</h1>
+<p>Nothing was charged. Please try again in a few minutes, or email <a href="mailto:hello@uncloud.life">hello@uncloud.life</a>.</p>
+<p><a href="https://www.uncloud.life/backup-pricing">Back to prices</a></p>
+</main>
+</body>
+</html>
+`;
+
+/** POST /api/checkout/code { session }: what the page after paying shows (lib/plans.mjs). */
+export async function purchaseCodeRoute(request, { db, stripe, now }) {
+  const { session } = await body(request);
+  return json(200, await codeFor(needDatabase(db), needStripe(stripe), session, now));
+}
+
+/**
+ * POST /api/checkout { tb, billed, claim }: a checkout started from a host's Settings. The host
+ * makes the claim, a secret, and asks about the checkout with it. One already in a household sends
+ * its credential too, and the plan is then that household's.
+ */
+export async function checkoutRoute(request, { db, stripe, now }) {
+  const { tb, billed, claim: secret } = await body(request);
+  if (typeof secret !== "string") throw new ServiceError(400, "bad_request", "A host's checkout needs a claim.");
+  needDatabase(db);
+  const host = bearer(request) ? await settledHost(request, db, now) : null;
+  return json(201, await startCheckout(db, needStripe(stripe), { tb, billed, claim: secret, household: host?.household, now }));
+}
+
+/**
+ * POST /api/checkout/claim { claim, name, credential }: how a host's checkout stands. Once it's paid,
+ * a host with no household yet is answered 201 with its place in one.
+ */
+export async function claimRoute(request, { db, idrive, stripe, now }) {
+  const { claim: secret, name, credential } = await body(request);
+  checkJoining({ name, credential });
+  const { state, registration } = await claim(needDatabase(db), needStripe(stripe), idrive, { claim: secret, name, credential, now });
+  // Older hosts clear the pending checkout on "expired". Newer ones can say why it ended.
+  if (state === "failed") return json(200, { state: "expired", reason: "payment_failed" });
+  return json(registration ? 201 : 200, { state, ...registration });
+}
+
+/** POST /api/checkout/cancel { claim }: a host giving up on a checkout nobody has paid. */
+export async function cancelCheckoutRoute(request, { db, stripe, now }) {
+  const { claim: secret } = await body(request);
+  return json(200, await abandon(needDatabase(db), needStripe(stripe), secret, now));
+}
+
+/** GET /api/host/plan: the plan this host's household is on, or null if it joined with an invite. */
+export async function planRoute(request, { db, idrive, now }) {
+  const host = await theHost(request, db, now);
+  return json(200, { plan: await describePlan(db, idrive, host.household, now) });
+}
+
+/** POST /api/host/plan/portal { open? }: Stripe's page for changing the plan, its `card` or its `size`. */
+export async function portalRoute(request, { db, stripe, now }) {
+  const host = await settledHost(request, db, now);
+  const { open } = await body(request);
+  return json(200, await portal(db, needStripe(stripe), host.household, open));
+}
+
+/**
+ * POST /api/stripe/webhook: Stripe saying something has happened. Answers 500 until it has been
+ * dealt with, and Stripe goes on sending it for three days.
+ */
+export async function stripeRoute(request, { db, idrive, stripe, env, now, fetchImpl = fetch }) {
+  needStripe(stripe);
+  const payload = Buffer.from(await request.arrayBuffer());
+  const event = verifiedEvent(payload, request.headers.get("stripe-signature"), stripe.webhookSecret, now);
+  if (!event) throw new ServiceError(400, "bad_signature", "Stripe didn't sign that.");
+  await handleEvent(needDatabase(db), { stripe, idrive, sendCode: codeSender(env, fetchImpl), now }, event);
+  return json(200, { received: true });
+}
+
+/** The host, once it's in its household for good: one still trying a recovery kit doesn't handle its money. */
+async function settledHost(request, db, now) {
+  const host = await theHost(request, db, now);
+  if (host.provisional) throw new ServiceError(409, "recovering", "Finish taking the lost host's place first.");
+  return host;
 }
 
 async function theHost(request, db, now) {
@@ -190,8 +304,9 @@ export async function listHouseholdsRoute(request, { db, env, now }) {
     select households.*,
       (select count(*) from hosts where household_id = households.id and revoked_at is null)::int as hosts
     from households order by created_at desc`);
+  const plans = await Promise.all(rows.map((household) => currentPlan(db, household.id)));
   return json(200, {
-    households: rows.map((household) => ({
+    households: rows.map((household, index) => ({
       id: household.id,
       createdAt: new Date(household.created_at).toISOString(),
       hosts: household.hosts,
@@ -199,6 +314,10 @@ export async function listHouseholdsRoute(request, { db, env, now }) {
       region: household.region,
       bucket: household.bucket,
       setup: describe(household, now),
+      plan: plans[index] && {
+        tb: plans[index].tb, billed: plans[index].billed, state: standing(plans[index], now), subscription: plans[index].stripe_subscription,
+      },
+      closed: Boolean(household.disabled_at),
     })),
   });
 }

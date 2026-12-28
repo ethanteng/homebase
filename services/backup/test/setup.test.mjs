@@ -333,6 +333,8 @@ test("the operator sees every household and why its setup is stuck, and nobody e
         failures: 1,
         triedAt: NOW.toISOString(),
       },
+      plan: null,
+      closed: false,
     }]);
   });
 });

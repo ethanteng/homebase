@@ -1,5 +1,6 @@
 import { ready } from "./db.mjs";
 import { alertEmailCredentials } from "./alerts.mjs";
+import { portalSetting, stripeSettings } from "./stripe.mjs";
 
 // Whether the service is set up, for whoever is setting it up: which of what it needs is in place,
 // whether its database answers, and whether its tables are up to date. It's open to anybody, so it
@@ -21,6 +22,16 @@ export async function checkHealth(env, db, { deadline = 8_000 } = {}) {
     mailtrapToken: Boolean(token),
     alertAddress: Boolean(to),
   };
+  // Apart from the rest: backups go on without them, and only buying a plan doesn't.
+  const { key, webhookSecret, monthly, yearly, codeSecret } = stripeSettings(env);
+  const payments = {
+    stripeKey: Boolean(key),
+    webhookSecret: Boolean(webhookSecret),
+    prices: Boolean(monthly && yearly),
+    codeSecret: Boolean(codeSecret),
+    // Without it, "Manage plan" opens the Stripe account's default portal.
+    portal: Boolean(portalSetting(env)),
+  };
   let database = "not set up";
   let tables = null;
   if (db) {
@@ -35,6 +46,7 @@ export async function checkHealth(env, db, { deadline = 8_000 } = {}) {
     service: "uncloud-backup",
     ready: Object.values(configured).every(Boolean) && tables === "current",
     configured,
+    payments,
     database,
     tables,
   };

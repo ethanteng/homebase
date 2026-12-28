@@ -9,8 +9,8 @@ It's the Vercel project **uncloud-backup**, separate from the landing page's, so
 other project's environment. It deploys from this folder of this repository: a push that changes
 nothing here doesn't deploy it.
 
-So far: its tables, invites, hosts joining with one, setting up each household's storage, and the
-nightly checks, with an email to the operator when they find something.
+So far: its tables, taking payment through Stripe, invites, hosts joining, setting up each
+household's storage, and the nightly checks, with an email to the operator when they find something.
 
 ## What's here
 
@@ -50,9 +50,27 @@ nightly checks, with an email to the operator when they find something.
   is every invite and what became of it. It's `api/operator/install-codes.js` and
   `api/operator/invites.js` underneath. The token is kept in the page only while it's
   open, and the page may load nothing but its own files nor be framed (`headers` in `vercel.json`).
-- `api/hosts.js`: a host joining. `POST { "invite": "K7QM-3XPD-9TWA-HF2R", "name": "Mac mini" }`
-  uses the invite once, makes the household and the host, and answers with the host's credential,
-  shown this once. The host keeps it and sends it as a bearer token from then on.
+- `api/checkout/start.js`: buying on the website. `/backup-pricing`'s form is sent here, through
+  www.uncloud.life's `/backup-checkout`, with `tb` and `billed` (`month` or `year`), and goes on to
+  Stripe's page.
+- `api/checkout/code.js`: `POST { "session": "cs_…" }` answers with how that purchase stands and, once
+  it's paid, its code. `/backup-ready` asks it, through `/backup-code`. Codes are made from the
+  session with `BACKUP_CODE_SECRET`, so only their hashes are kept.
+- `api/checkout.js`, `api/checkout/claim.js`, `api/checkout/cancel.js`: buying in Settings. The first
+  starts a checkout with the host's secret and answers with Stripe's address; the second says how it
+  stands and, once it's paid, makes the household; the third gives up on one nobody has paid.
+- `api/host/plan.js`: `GET` with a host's credential: what its household pays for, how much of it is used,
+  and whether backups may go on. `api/host/plan/portal.js` makes the address of Stripe's page for
+  changing it.
+- `api/stripe/webhook.js`: where Stripe reports payments and changes. Only events with the right
+  signature are heard.
+- `lib/plans.mjs`: the rules for all of that. `lib/stripe.mjs`: the few calls to Stripe it needs.
+  `lib/code-email.mjs`: the email with a purchase's code.
+- `api/hosts.js`: a host joining with a code, from a purchase or an invite. `POST { "invite":
+  "K7QM-3XPD-9TWA-HF2R", "name": "Mac mini", "credential": "…" }` uses the code once and makes the
+  household and the host. The credential is the host's own, sent as a bearer token from then on; the same
+  code with the same credential gets the same answer again. A host too old to send one is given one,
+  shown this once.
 - `api/host.js`: `GET` with that credential says which host and household it is, so a host can tell
   its credential still works.
 - `api/host/recovery.js`: `POST` with a host's credential makes its household a new recovery token,
@@ -76,7 +94,8 @@ nightly checks, with an email to the operator when they find something.
 - `api/cron/nightly.js`: Vercel Cron's nightly calls, every minute from 10:00 to 10:59 UTC
   (`vercel.json`). It only lets Vercel in, by the cron secret.
 - `lib/nightly.mjs`: what a call does: whatever is left of the night's work, as far as its minute goes.
-  Once it's all done, the rest of the hour's calls find nothing to do.
+  Once it's all done, the rest of the hour's calls find nothing to do. With Stripe set up, one
+  call in three leaves the checks alone and only sees to plans.
 - `lib/household-check.mjs`, `lib/restic.mjs`: looking over a household's bucket: its protection, read
   back and put right, whether its backup has been hidden, and the locks on what's in it.
 - `lib/deletion-check.mjs`: trying whether a host's key can destroy a version whose lock has run out,
@@ -131,6 +150,32 @@ in the Vercel dashboard under the **uncloud-backup** project:
    they are. `ALERT_EMAIL_FROM` is optional, `hello@uncloud.life` without it; its domain has to be
    verified at Mailtrap. `MAILTRAP_INBOX_ID`, also optional, keeps them in Mailtrap's sandbox instead
    of sending them.
+
+7. **Payments.** Without the first five of these, nobody can pay: the website and Settings say so, and
+   everything else works. Mark them **Sensitive**, for Production:
+
+   | Variable | Value |
+   | --- | --- |
+   | `STRIPE_SECRET_KEY` | A restricted key of its own, with **Checkout Sessions: Write**, **Subscriptions: Read** and **Customer portal: Write**. |
+   | `STRIPE_WEBHOOK_SECRET` | The signing secret of the endpoint below (`whsec_…`). |
+   | `STRIPE_BACKUP_PRICE_MONTHLY`, `STRIPE_BACKUP_PRICE_YEARLY` | The two `price_…` ids of the Uncloud Backup product. Their amounts must match [`pricing.md`](../../landing/pricing.md#uncloud-backup). |
+   | `BACKUP_CODE_SECRET` | A long random value, from `openssl rand -base64 32`. Changing it changes the code of every purchase nobody has used yet. |
+   | `STRIPE_CUSTOMER_PORTAL_ID` | The customer portal configuration below (`bpc_…`). Without it, **Manage plan** opens the account's default portal, which is for other products. |
+
+   In Stripe:
+
+   - **Webhook.** Add an endpoint at `https://backup.uncloud.life/api/stripe/webhook` for
+     `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+     `customer.subscription.updated` and `customer.subscription.deleted`.
+   - **Customer portal.** The account's default portal is for other products, so backup has a
+     configuration of its own, whose id is `STRIPE_CUSTOMER_PORTAL_ID`. It lets customers update their
+     payment method, cancel at the end of the period, and change between both prices and from 1 to 5 TB.
+     Changing a real plan there hasn't been tried. If the portal can't open at changing the size, "Add
+     storage" opens its first page.
+   - **Failed payments.** Set retries to about two weeks and then cancel the subscription.
+
+   Try it in a Stripe sandbox first, on a deployment with a database of its own: a live service turns test
+   payments away.
 
 Then redeploy, and `/api/health` on the production address should say `"ready": true`.
 

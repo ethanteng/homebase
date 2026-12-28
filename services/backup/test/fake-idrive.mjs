@@ -58,7 +58,8 @@ export function fakeIdrive({
     regions: () => doing("regions", () => ({ regions })),
     users: (email) => doing("users", () => ({
       users: [...users.values()].filter((u) => !email || u.email === email).map((u) => ({
-        email: u.email, storage_quota: u.quota, enforce_quota: u.enforce_quota, read_only_mode: false,
+        email: u.email, storage_quota: u.quota, enforce_quota: u.enforce_quota,
+        storage_used: u.used ?? 0, read_only_mode: Boolean(u.enforce_quota && (u.used ?? 0) > u.quota * 1e9),
       })),
     })),
     createUser: (details) => doing("createUser", () => {
@@ -66,6 +67,12 @@ export function fakeIdrive({
       users.set(details.email, { ...details, storage: new Map(), keys: [] });
       return { user_created: true };
     }),
+    editUser: ({ email, ...changes }) => doing("editUser", () => {
+      Object.assign(user("/edit_user", email), changes);
+      return { user_edited: true };
+    }),
+    disableUser: (email) => doing("disableUser", () => { user("/disable_user", email).disabled = true; return { disabled: true }; }),
+    enableUser: (email) => doing("enableUser", () => { user("/enable_user", email).disabled = false; return { enabled: true }; }),
     enableUserRegion: (email, key) => doing("enableUserRegion", () => {
       const found = user("/enable_user_region", email);
       if (found.storage.has(key)) throw refused("/enable_user_region", "region_already_enabled", 409);

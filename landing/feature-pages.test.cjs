@@ -45,7 +45,7 @@ test("IDrive backup closes the homepage's price section and is explained on its 
   assert.match(backup, /IDrive e2/);
   assert.match(backup, /class="backup-diagram"/);
   assert.match(backup, /id="recovery"/);
-  assert.match(backup, /Restore from a recovery kit/);
+  assert.match(backup, /Use your recovery kit/);
   assert.match(backup, /Rebuild from the backup/);
   assert.match(backup, /successful backup, not changes made after it/);
   assert.match(backup, /Optional offsite backup, managed through Uncloud/);

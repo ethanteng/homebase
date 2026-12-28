@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Where Stripe returns somebody who bought a backup (services/backup/lib/plans.mjs). Its address
+         finds their code, so it carries no measurement, and tells no other site where it was. -->
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7fafd" />
+    <title>Turn on your backup | Uncloud</title>
+    <link rel="icon" type="image/png" href="./uncloud.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,300..700,0..100,0..1;1,9..144,300..700,0..100,0..1&amp;family=Figtree:wght@400..700&amp;family=Caveat:wght@500..600&amp;display=swap" />
+    <link rel="stylesheet" href="./homepage-story.css" />
+    <link rel="stylesheet" href="./backup-pricing.css" />
+    <script type="module" src="./navigation.js"></script>
+    <script type="module" src="./backup-ready.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="home-wrap header-line">
+        <a class="home-wordmark" href="/" aria-label="Uncloud home">
+          <img src="./uncloud.png" alt="" width="36" height="36" />
+          <span>uncloud</span>
+        </a>
+        <nav class="site-nav" aria-label="Main">
+          <button class="site-nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav-items" hidden>
+            <svg class="menu-open" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <svg class="menu-close" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            <span class="sr-only">Menu</span>
+          </button>
+          <div class="site-nav-items" id="site-nav-items">
+            <a href="/backup">How backup works</a>
+            <a href="/faq">FAQ</a>
+            <a class="home-button header-buy" href="/#early-access">Get Uncloud</a>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="backup-offer backup-ready" aria-labelledby="ready-heading">
+        <div class="home-wrap backup-columns">
+          <div class="offer-copy" role="status">
+            <p class="story-topic">Uncloud Backup</p>
+            <h1 id="ready-heading"><span>You’re paid up.</span> <em>Now turn it on.</em></h1>
+            <p id="ready-said">We’ve emailed you this code too.</p>
+            <a class="home-button" id="ready-back" href="/backup-pricing" hidden>Back to prices</a>
+          </div>
+          <div class="price-list" id="ready-steps">
+            <ol class="ready-steps">
+              <li><strong>Open Uncloud</strong><p>Go to Settings, then Backup.</p></li>
+              <li>
+                <strong>Enter your code</strong><p>It works once, for your household.</p>
+                <p class="ready-code"><code id="ready-code">In your email</code><button id="ready-copy" type="button" hidden>Copy</button></p>
+              </li>
+              <li><strong>Save your recovery kit</strong><p>You need it to get everything back on a new Mac.</p></li>
+            </ol>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="home-wrap home-footer">
+        <div class="footer-brand">
+          <a class="home-wordmark" href="/" aria-label="Uncloud home">
+            <img src="./uncloud.png" alt="" width="28" height="28" loading="lazy" />
+            <span>uncloud</span>
+          </a>
+          <span class="hand">your life, at home</span>
+        </div>
+        <nav aria-label="Footer">
+          <a class="partners-link" href="/help">Help</a>
+          <a href="/about">About</a>
+          <a href="/hardware">Storage</a>
+          <a href="/partners">Partners</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+        </nav>
+        <small>© 2026 Baud Studios</small>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -3711,6 +3711,41 @@ tbody tr.drop-target,
   border-color: var(--accent);
   background: var(--selected);
 }
+/* Choosing a backup plan: the sizes in rows, each with what it costs. */
+.plan-panel {
+  align-items: stretch;
+  gap: 16px;
+}
+.plan-head,
+.plan-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.plan-panel .plan-sizes {
+  gap: 8px;
+  margin: 0;
+}
+.plan-sizes .allotment-choice {
+  min-height: 52px;
+  gap: 12px;
+  font-size: 17px;
+}
+.plan-sizes input[type="radio"] {
+  width: 20px;
+  height: 20px;
+}
+.plan-price {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.plan-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
 /* What Access from anywhere is needed for: ticked while it's on. */
 .needs-list {
   display: flex;

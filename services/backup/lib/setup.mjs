@@ -15,7 +15,8 @@ import { endpointFor, errorLabel, SIGNING_REGION, untilWorks } from "./s3.mjs";
 
 /**
  * Each household's quota, in GB, enforced: past it, the account turns read-only, so backups stop and
- * restores still work. A beta figure, until there's pricing.
+ * restores still work. For a household that joined with an invite; one with a plan has the quota the
+ * plan gives it (plans.mjs).
  */
 export const QUOTA_GB = 1000;
 
@@ -203,7 +204,7 @@ async function makeAccount(household, { reseller, accountEmail }) {
         password: unknowable(),
         first_name: "Uncloud",
         last_name: "Household",
-        quota: QUOTA_GB,
+        quota: household.quota_gb ?? QUOTA_GB,
         enforce_quota: true,
         email_notification: false,
       });

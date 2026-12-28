@@ -18,6 +18,7 @@ test("with nothing set up, health says so and isn't ready", async () => {
     configured: {
       resellerToken: false, operatorToken: false, cronSecret: false, database: false, mailtrapToken: false, alertAddress: false,
     },
+    payments: { stripeKey: false, webhookSecret: false, prices: false, codeSecret: false, portal: false },
     database: "not set up",
     tables: null,
   });

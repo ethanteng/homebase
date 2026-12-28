@@ -78,6 +78,197 @@ public sealed class BackupAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task A_code_isnt_lost_with_the_answer_to_joining()
+    {
+        var service = new FakeBackupService { AnswerDrops = true };
+        var account = Account(service);
+
+        await Assert.ThrowsAsync<LibraryException>(() => account.JoinAsync(Invite, "Mac mini", CancellationToken.None));
+        Assert.False(account.Joined);
+        Assert.DoesNotContain(service.Credential!, Kept());
+
+        // Even after a restart, trying again is the same host asking.
+        account = Account(service);
+        await account.JoinAsync(Invite, "Mac mini", CancellationToken.None);
+
+        Assert.True(account.Joined);
+        await account.RefreshStorageAsync(CancellationToken.None);
+        Assert.NotNull(account.Target);
+    }
+
+    [Fact]
+    public async Task Paying_from_here_joins_once_its_paid_and_leaves_the_kit_to_be_asked_for()
+    {
+        var service = new FakeBackupService();
+        var account = Account(service);
+
+        var started = await account.StartCheckoutAsync(2, "year", CancellationToken.None);
+
+        Assert.Equal("https://checkout.stripe.test/pay", started.Url);
+        Assert.Equal((2, "year"), (account.Status.Checkout!.Tb, account.Status.Checkout.Billed));
+        Assert.Matches("^[A-Za-z0-9_-]{43}$", service.Claim!);
+        Assert.DoesNotContain(service.Claim!, Kept());
+        Assert.Null(service.Requests[0].Authorization);
+        // One at a time, whichever way in.
+        foreach (var other in new Func<Task>[]
+                 {
+                     () => account.StartCheckoutAsync(1, "month", CancellationToken.None),
+                     () => account.JoinAsync(Invite, null, CancellationToken.None),
+                     () => account.RecoverAsync("RCVRY-1", "password", null, _ => Task.FromResult<bool?>(true), CancellationToken.None)
+                 })
+            Assert.Equal("conflict", (await Assert.ThrowsAsync<LibraryException>(other)).Code);
+
+        Assert.Equal(("open", false), await Checked(account));
+        service.Checkout = "processing";
+        Assert.Equal(("processing", false), await Checked(account));
+        Assert.False(account.Joined);
+
+        // Paid, and the answer saying so is lost: asking again gets the same place.
+        service.Checkout = "paid";
+        service.AnswerDrops = true;
+        await Assert.ThrowsAsync<LibraryException>(() => account.CheckCheckoutAsync(CancellationToken.None));
+        Assert.NotNull(account.Status.Checkout);
+        Assert.Equal(("paid", true), await Checked(account));
+
+        Assert.True(account.Joined);
+        Assert.Null(account.Status.RecoveryKitMadeAt);
+        Assert.Matches(Code, (await account.MakeKitAsync(CancellationToken.None)).Password);
+        Assert.Null(account.Status.Checkout);
+        Assert.Equal(("paid", false), await Checked(account));
+
+        static async Task<(string, bool)> Checked(BackupAccount account)
+        {
+            var answer = await account.CheckCheckoutAsync(CancellationToken.None);
+            return (answer.State, answer.JustJoined);
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_bank_payment_clears_the_checkout_and_allows_a_retry()
+    {
+        var service = new FakeBackupService();
+        var account = Account(service);
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        service.Checkout = "processing";
+        Assert.Equal("processing", (await account.CheckCheckoutAsync(CancellationToken.None)).State);
+        Assert.NotNull(account.Status.Checkout);
+
+        service.Checkout = "failed";
+        Assert.Equal("failed", (await account.CheckCheckoutAsync(CancellationToken.None)).State);
+        Assert.Null(account.Status.Checkout);
+        Assert.False(account.Joined);
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        Assert.NotNull(account.Status.Checkout);
+    }
+
+    [Fact]
+    public async Task A_payment_nobody_is_watching_still_joins()
+    {
+        var service = new FakeBackupService();
+        var clock = new Clock();
+        var account = new BackupAccount(new ControlDatabase(Config), new SecretProtector(Config),
+            new BackupServiceClient(new HttpClient(service), new Uri("https://backup.test/")),
+            NullLogger<BackupAccount>.Instance, clock);
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        service.Checkout = "paid";
+
+        // Somebody asked just now, and will again: the answer is theirs.
+        await account.CheckUnwatchedCheckoutAsync(CancellationToken.None);
+        Assert.False(account.Joined);
+
+        clock.Now += TimeSpan.FromMinutes(3);
+        service.Unreachable = true;
+        await account.CheckUnwatchedCheckoutAsync(CancellationToken.None);
+        Assert.NotNull(account.Status.Checkout);
+        service.Unreachable = false;
+        await account.CheckUnwatchedCheckoutAsync(CancellationToken.None);
+
+        Assert.True(account.Joined);
+        Assert.Null(account.Status.RecoveryKitMadeAt);
+        Assert.Null(service.Recovery);
+    }
+
+    [Fact]
+    public async Task A_payment_given_up_on_is_forgotten_unless_it_went_through()
+    {
+        var service = new FakeBackupService();
+        var account = Account(service);
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        await account.CancelCheckoutAsync(CancellationToken.None);
+        Assert.Null(account.Status.Checkout);
+        await account.CancelCheckoutAsync(CancellationToken.None);
+
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        service.Checkout = "expired";
+        Assert.Equal("expired", (await account.CheckCheckoutAsync(CancellationToken.None)).State);
+        Assert.Null(account.Status.Checkout);
+
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        service.Checkout = "paid";
+        var refused = await Assert.ThrowsAsync<LibraryException>(() => account.CancelCheckoutAsync(CancellationToken.None));
+        Assert.Equal("already_paid", refused.Code);
+        Assert.True((await account.CheckCheckoutAsync(CancellationToken.None)).JustJoined);
+    }
+
+    [Theory]
+    [InlineData(0, "month")]
+    [InlineData(6, "year")]
+    [InlineData(1, "week")]
+    [InlineData(1, null)]
+    public async Task Only_what_is_sold_can_be_paid_for(int tb, string? billed)
+    {
+        var service = new FakeBackupService();
+        await Assert.ThrowsAsync<LibraryException>(() => Account(service).StartCheckoutAsync(tb, billed, CancellationToken.None));
+        Assert.Empty(service.Requests);
+    }
+
+    [Fact]
+    public async Task The_plan_is_kept_as_last_heard_and_an_ended_one_is_renewed_for_the_same_household()
+    {
+        var service = new FakeBackupService();
+        var account = Account(service);
+        await account.JoinAsync(Invite, "Mac mini", CancellationToken.None);
+        Assert.Null(await account.RefreshPlanAsync(CancellationToken.None));
+        Assert.False(account.Stopped);
+
+        service.Plan = new { tb = 1, billed = "year", state = "active", renewsAt = "2027-12-27T00:00:00Z", usedBytes = 612_000_000_000, full = true };
+        var plan = await account.RefreshPlanAsync(CancellationToken.None);
+        Assert.Equal(new BackupPlan(1, "year", "active", DateTimeOffset.Parse("2027-12-27T00:00:00Z"), UsedBytes: 612_000_000_000, Full: true), plan);
+        Assert.True(account.Stopped);
+        service.Plan = new { tb = 1, billed = "year", state = "active", usedBytes = (long?)null };
+        Assert.True((await account.RefreshPlanAsync(CancellationToken.None))!.Full);
+        Assert.True(Account(service).Stopped);
+        Assert.Equal("https://billing.stripe.test/plan", await account.PortalAsync("size", CancellationToken.None));
+        service.PortalUrl = "javascript:alert(1)";
+        await Assert.ThrowsAsync<LibraryException>(() => account.PortalAsync(null, CancellationToken.None));
+
+        service.Plan = new { tb = 1, billed = "year", state = "ended", keptUntil = "2028-01-26T00:00:00Z", full = false };
+        await account.RefreshPlanAsync(CancellationToken.None);
+        service.Unreachable = true;
+        await Assert.ThrowsAsync<LibraryException>(() => account.RefreshPlanAsync(CancellationToken.None));
+        Assert.True(Account(service).Stopped);
+        service.Unreachable = false;
+
+        await account.StartCheckoutAsync(3, "month", CancellationToken.None);
+        Assert.Equal($"Bearer {service.Credential}", service.Requests[^1].Authorization);
+        service.Checkout = "paid";
+        service.Plan = new { tb = 3, billed = "month", state = "active", full = false };
+        var (state, justJoined) = await account.CheckCheckoutAsync(CancellationToken.None);
+
+        Assert.Equal("paid", state);
+        Assert.False(justJoined);
+        Assert.Equal(3, account.Status.Plan!.Tb);
+        Assert.False(account.Stopped);
+        Assert.Equal("household-1", account.Status.Household);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse("2026-12-27T12:00:00Z");
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
     public async Task What_the_host_kept_is_no_use_without_its_host_key()
     {
         var service = new FakeBackupService();
@@ -556,6 +747,12 @@ internal sealed class FakeBackupService : HttpMessageHandler
     public int Abandoned { get; private set; }
     public TimeSpan RetryAfter { get; set; } = TimeSpan.Zero;
     public bool Unreachable { get; set; }
+    /// <summary>The service does what's asked, and the answer never arrives.</summary>
+    public bool AnswerDrops { get; set; }
+    /// <summary>How the checkout under way stands, and the secret it's claimed with.</summary>
+    public string Checkout { get; set; } = "open";
+    public string? Claim { get; private set; }
+    public object? Plan { get; set; }
     public string? Credential { get; private set; }
     public List<string> Secrets { get; } = [];
     public List<Request> Requests { get; } = [];
@@ -571,14 +768,29 @@ internal sealed class FakeBackupService : HttpMessageHandler
 
         switch (path)
         {
-            case "/api/hosts" when body.GetProperty("invite").GetString() == "K7QM-3XPD-9TWA-HF2R" && Credential is null:
-                Credential = "credential-" + Guid.NewGuid().ToString("N");
-                return Answer(HttpStatusCode.Created, new
-                {
-                    household = new { id = "household-1" },
-                    host = new { id = "host-1", name = body.GetProperty("name").GetString() },
-                    credential = Credential
-                });
+            // The same credential again is the same host, asking after an answer it never got.
+            case "/api/hosts" when body.GetProperty("invite").GetString() == "K7QM-3XPD-9TWA-HF2R" && Its(body):
+                return LetIn(body);
+            case "/api/checkout":
+                Claim = body.GetProperty("claim").GetString();
+                Checkout = "open";
+                return Answer(HttpStatusCode.Created, new { url = "https://checkout.stripe.test/pay", expiresAt = "2026-12-28T12:00:00Z" });
+            case "/api/checkout/claim" when Claim is null || body.GetProperty("claim").GetString() != Claim:
+                return Answer(HttpStatusCode.NotFound, new { error = new { code = "no_checkout", message = "That isn't a checkout Uncloud Backup knows." } });
+            case "/api/checkout/claim" when Checkout == "paid" && !Renewing && Its(body):
+                return LetIn(body);
+            case "/api/checkout/claim" when Checkout == "failed":
+                return Answer(HttpStatusCode.OK, new { state = "expired", reason = "payment_failed" });
+            case "/api/checkout/claim":
+                return Answer(HttpStatusCode.OK, new { state = Checkout });
+            case "/api/checkout/cancel" when Checkout == "paid":
+                return Answer(HttpStatusCode.Conflict, new { error = new { code = "already_paid", message = "That payment has gone through, so it can't be canceled here." } });
+            case "/api/checkout/cancel":
+                return Answer(HttpStatusCode.OK, new { state = "expired" });
+            case "/api/host/plan" when request.Method == HttpMethod.Get && request.Headers.Authorization?.Parameter == Credential:
+                return Answer(HttpStatusCode.OK, new { plan = Plan });
+            case "/api/host/plan/portal" when request.Headers.Authorization?.Parameter == Credential:
+                return Answer(HttpStatusCode.OK, new { url = PortalUrl });
             case "/api/hosts":
                 return Answer(HttpStatusCode.Forbidden, new { error = new { code = "invite_invalid", message = InvalidInvite } });
             case "/api/hosts/recover" when Recovery is not null && body.GetProperty("recovery").GetString() == Recovery:
@@ -639,6 +851,28 @@ internal sealed class FakeBackupService : HttpMessageHandler
             default:
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
+    }
+
+    public string PortalUrl { get; set; } = "https://billing.stripe.test/plan";
+    private bool Renewing => Requests.Any(asked => asked is { Path: "/api/checkout", Authorization: not null });
+
+    private bool Its(JsonElement body) => Credential is null || body.GetProperty("credential").GetString() == Credential;
+
+    private HttpResponseMessage LetIn(JsonElement body)
+    {
+        Credential = body.GetProperty("credential").GetString();
+        if (AnswerDrops)
+        {
+            AnswerDrops = false;
+            throw new HttpRequestException("The connection was closed.");
+        }
+        return Answer(HttpStatusCode.Created, new
+        {
+            state = "paid",
+            household = new { id = "household-1" },
+            host = new { id = "host-1", name = body.GetProperty("name").GetString() },
+            credential = Credential
+        });
     }
 
     private static HttpResponseMessage Answer(HttpStatusCode status, object body) =>

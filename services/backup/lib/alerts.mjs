@@ -19,6 +19,8 @@ const KINDS = {
   deletion: "a host's key can destroy old versions",
   setup: "a household's setup keeps failing",
   unchecked: "a check isn't getting done",
+  removal: "a backup is due to be removed",
+  "paid twice": "a household is paying twice",
 };
 
 const DAY = 86_400_000;
@@ -72,20 +74,26 @@ export function alertEmailCredentials(env) {
   return { token: text(env.MAILTRAP_TOKEN), to: text(env.ALERT_EMAIL_TO) };
 }
 
-/** Where alerts go, from the environment, or null until both the address and the token are there. */
-export function alertEmail(env) {
-  const { token, to } = alertEmailCredentials(env);
-  if (!token || !to) return null;
+/** How the service sends email, from the environment, or null until there's a token to send with. */
+export function mailer(env) {
+  const token = text(env.MAILTRAP_TOKEN);
+  if (!token) return null;
   const inbox = text(env.MAILTRAP_INBOX_ID);
   return {
     token,
-    to,
     from: text(env.ALERT_EMAIL_FROM) || FROM,
     // An inbox id routes to Mailtrap's sandbox, which keeps mail instead of delivering it, to try it out.
     url: inbox
       ? `https://sandbox.api.mailtrap.io/api/send/${encodeURIComponent(inbox)}`
       : "https://send.api.mailtrap.io/api/send",
   };
+}
+
+/** Where alerts go, from the environment, or null until both the address and the token are there. */
+export function alertEmail(env) {
+  const { to } = alertEmailCredentials(env);
+  const settings = mailer(env);
+  return to && settings ? { ...settings, to } : null;
 }
 
 /**
@@ -136,11 +144,12 @@ export function message(alerts) {
   };
 }
 
-async function send({ subject, text }, { url, token, from, to }, fetchImpl) {
+/** Sends one email, or throws. */
+export async function send({ subject, text, html, category = "backup-alert" }, { url, token, from, to }, fetchImpl) {
   const response = await fetchImpl(url, {
     method: "POST",
     headers: { "Api-Token": token, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: { email: from, name: "Uncloud Backup" }, to: [{ email: to }], subject, text, category: "backup-alert" }),
+    body: JSON.stringify({ from: { email: from, name: "Uncloud Backup" }, to: [{ email: to }], subject, text, ...(html ? { html } : {}), category }),
     signal: AbortSignal.timeout(SEND_TIMEOUT),
   });
   if (!response.ok) {

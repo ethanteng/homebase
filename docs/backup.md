@@ -19,7 +19,8 @@ goes by the runs. What is still open is listed at the end.
 | Protecting history | Object lock in **compliance** mode on every household's bucket, 30 days, plus a rule that expires old versions 30 days after they're replaced. |
 | Who holds what | The reseller token and a full-access key live only in the backup service. The host holds a key for its one bucket, and no more. |
 | Over quota, unpaid | The account turns read-only: backups stop, restores still work. |
-| Cancelling | `remove_user`, after a delay, with an alert. |
+| Paying | A Stripe subscription per household, by the TB, bought on the website or in Settings. |
+| Canceling | Restores for 30 more days, then the account is disabled and the operator told. Only a person removes it. |
 | Where the service runs | A Vercel project of its own, separate from the landing page's. |
 
 ## The shape of it
@@ -226,7 +227,8 @@ Something hidden is told with the day it's cleared for good, which is how long t
 **A night is an hour of calls**, one a minute from 10:00 UTC, because a function has a minute. Each
 takes whatever is left to check, three households at a time, and a check that isn't finished is
 picked up where it stopped. One that fails is tried twice more that night, minutes apart, and holds up
-no other. Each household is looked at with a full-access key made for it and removed after.
+no other. Each household is looked at with a full-access key made for it and removed after. Once
+plans are sold, one call in three is for them alone, since a check needs most of a call to begin.
 
 ### Locks pushed further out
 
@@ -272,7 +274,7 @@ only the token's hash. The kit is shown once, with a button to download it as a 
 Settings says when the kit in use was made, or that there isn't one yet; a host that joined
 before kits existed makes one there.
 
-On a new computer, "Restore from a recovery kit" in Settings takes the token and the password, and
+On a new computer, "Use your recovery kit" in Settings takes the token and the password, and
 recovery is two steps, so a mistyped password never costs the household the host it has. The
 token lets the new computer in **provisionally**, with a credential of its own, and the
 household's storage to try the password on; the household's other computers stay until it confirms.
@@ -305,14 +307,46 @@ do. Whether to offer an opt-in recovery copy held by Uncloud is undecided.
   household over quota, or whose payment has failed, can still restore. That makes read-only, not
   disabling the account, the first response to both. In the spike an account over its quota stayed
   that way for the three days it was watched, refusing every write and serving every read.
-- **Cancelling** ends with `disable_user` then `remove_user`, which removes the account and its
+- **What's bought sets the quota**: 1,000 GB for each TB. A household that isn't paid up gets a quota
+  of 1 GB instead, which is what turns its account read-only. The host doesn't wait to be refused:
+  it asks the service how its plan stands (`GET /api/host/plan`) before each nightly backup, and
+  doesn't start one while the plan is full, unpaid or ended.
+- **A payment that fails** changes nothing for 14 days, while Stripe tries the card again and Settings asks
+  for a new one. After that the account is read-only until it's paid.
+- **A plan that's been canceled** runs to the end of what's been paid for. Then backups stop, and
+  restores go on for 30 days (`KEEP_DAYS` in `services/backup/lib/plans.mjs`). After that the night
+  disables the account (`disable_user`), which can be undone, and tells the operator. Buying again
+  from Settings opens the same backup again.
+- **Removing an account** is `remove_user`, by a person, after that. It removes the account and its
   data at once: 9.3 to 16.5 seconds in the spike, locked data included, which iDrive confirms is how
   it's meant to work. Because it ignores object
   lock, it is the one thing that can destroy a backup, and it's the reseller token that can do it.
-  So the service only removes an account after a delay, and alerts on every removal. The token
-  goes nowhere but the service.
+  So the service never removes a household's account by itself. The token goes nowhere but the
+  service.
 
 ## Usage and billing
+
+A household pays through one Stripe subscription, whose quantity is its number of TB, from 1 to 5. The
+prices are in [`landing/pricing.md`](../landing/pricing.md#uncloud-backup). There are two ways to buy:
+
+- **In Settings → Backup.** The host makes a secret, starts a checkout with it
+  (`POST /api/checkout`) and opens Stripe's page. It keeps the secret, sealed, and asks every few
+  seconds whether it's been paid (`POST /api/checkout/claim`), or every minute if nobody has the page open. Once
+  it has, the household is made and backup is on: there's no code to type.
+- **On `/backup-pricing`.** The buyer gets a code, on the page after paying and by email, and
+  enters it in Settings → Backup, as with an operator's invite.
+
+If a purchase made in Settings hasn't been claimed an hour after it's paid, because the host was
+off, say, the buyer is emailed a code for it too, so money is never taken for nothing. Paying twice for
+one household raises an alert for the operator to refund.
+
+Stripe tells the service about payments and changes (`POST /api/stripe/webhook`), but events come
+late, twice and out of order, so one only says which subscription to look at: what's kept is what Stripe answers
+when asked. The night asks again about anything whose time has come. A payment made in Stripe's
+test mode never opens a backup on the live service. Changing the size or the card, and canceling, happen on Stripe's
+own page, which **Manage plan** in Settings opens.
+
+### What iDrive reports and charges
 
 `/users` (`storage_used`), `usage_stats` (by day) and `bucket_stats` all agree with what the bucket
 holds once they catch up, which took up to 8.5 hours. Right after a backup they report nothing, and
@@ -334,8 +368,11 @@ reseller API answers `payment_failed`, so one lapsed card would touch every hous
 restic is carried with the app and run by the server as a child process, as Syncthing is. Its
 pinned binary comes from `scripts/fetch-restic.sh`.
 
-- **Joining.** An administrator pastes an invite code (`POST /api/host/backup/account`). The host
-  registers with the service, makes the password its backup is encrypted with, and answers with
+- **Joining.** An administrator pays in Settings (`POST /api/host/backup/checkout`), or enters the
+  code from a purchase or an invite (`POST /api/host/backup/account`). The host
+  registers with the service, with a credential it made and kept beforehand, so an answer that got
+  lost can be asked for again. A host that joins by paying shows its recovery kit when somebody
+  next has the page open, never while nobody's looking. With a code, it makes the password its backup is encrypted with, and answers with
   it straight away, once, for the administrator to keep: nothing that could fail or be given up on
   comes before it. Then it asks for the household's storage in the background, at once and as
   often as the service says until it's ready, whether or not nightly backups are on. Backups start
@@ -435,25 +472,26 @@ A Vercel project of its own, **uncloud-backup**, deploying from `services/backup
 token is in no other project's environment and no deployment of the landing page can reach it.
 
 - **Postgres**, from Vercel's marketplace, for households, hosts, the state of each setup job,
-  and invite codes.
-- **Functions** for: redeeming an invite and registering a host; handing a host its endpoint,
+  invite codes, and what each household has bought.
+- **Functions** for: starting a checkout and claiming it, and hearing from Stripe; redeeming a code and registering a host; handing a host its endpoint,
   bucket and key; replacing a host's key; and the rollback. Each setup step finishes within a
   function's time, the longest seen being 44 seconds, and a job resumes where it stopped.
 - **Vercel Cron** for the nightly work: checking every bucket's protection ("What the service
-  watches"), and, to come, reading usage and carrying out delayed removals.
+  watches"), and how each plan stands, closing backups whose plan ended 30 days ago.
 - **Email** to the operator, through Mailtrap, as the landing project sends its own.
 - **The reseller client** is `tools/idrive-spike/reseller.mjs`, written to become this.
 
-In the beta, households join with an invite code. The operator makes one, which is kept only as a
-hash and works once; a host uses it to make its household and itself, and gets a credential of its
-own, kept only as a hash too, which it sends with everything after. Billing, and Uncloud accounts,
+Households join by paying ("Usage and billing"), or with an invite code, which pays for nothing
+and is for people the operator chooses. The operator makes one, which is kept only as a
+hash and works once; a host uses it to make its household and itself. Either way the host has a
+credential of its own, kept only as a hash too, which it sends with everything after. Uncloud accounts
 come later.
 
 A household's storage is set up when its host first asks for it (`POST /api/host/storage`). Each
 request takes the setup as far as a function's time allows, from wherever it stopped, and answers
 202 until it's done; then the host gets its key. A lease on the household keeps two requests from
 setting it up at once. The account is `household-<id>@uncloud.life`, with a password nobody keeps
-and, in the beta, a quota of 1,000 GB. The bucket is `uncloud-<household>`. The service's key is
+and a quota of what the household has bought, or 1,000 GB if it was invited. The bucket is `uncloud-<household>`. The service's key is
 made for each go and removed when it's done, so the service holds no key to anybody's bucket between
 requests. The operator sees every household's setup, and the last thing that went wrong with it, at
 `GET /api/operator/households`.
@@ -480,7 +518,7 @@ Requests that need a checksum (lock settings, retention, versioning, lifecycle) 
   - Is 100 users a limit, or can a reseller pay for more, as its FAQ says?
   - What are the reseller API's rate limits? It says there are some.
   - The governance bypass and the 405 to a HEAD are still there, though both were said to be fixed.
-- **Pricing**, and how long a cancelled household's data is kept before removal.
+- **How long an ended plan's backup is kept.** 30 days for now, which hasn't been decided.
 - **An opt-in recovery copy held by Uncloud**, or none.
 
 ## What's left
@@ -504,10 +542,8 @@ this is what's not yet *done*.
 
 ### Small fixes found along the way
 
-- [ ] **Registration safe to retry.** If the service registers a host but the answer is lost, the
-  invite is spent and the host has no credential. The host could make its credential itself and
-  send it, so the service recognises a retry with the same invite and credential (the open thread
-  on #122).
+- [x] **Registration safe to retry.** The host makes its credential itself and sends it, so the
+  service recognizes a retry with the same code and credential.
 - [ ] **A forgiving invite field.** Take a code pasted with its quotes or in its whole JSON line, not
   only the bare code.
 - [ ] **The uncloud-backup project's ignore rule.** `ignoreCommand` in `services/backup/vercel.json`
@@ -523,8 +559,8 @@ this is what's not yet *done*.
 
 - [ ] **Rolling back** a compromised bucket: lift the delete markers placed since, and copy back
   what was overwritten, with the service's key ("Rolling back").
-- [ ] **Delayed removal** of a cancelled household: `disable_user`, then `remove_user` after the
-  delay, alerting on each.
+- [x] **Closing** a household whose plan has ended: `disable_user` after 30 days, with an alert.
+- [ ] **Removing** it: `remove_user` is still done by hand in iDrive's console.
 
 ### Phase 2, getting it back
 
@@ -546,7 +582,9 @@ this is what's not yet *done*.
 
 ### Phases 3 and 4
 
-- [ ] Uncloud accounts, billing, read-only on failed payments, pricing.
+- [x] Billing, pricing, and read-only on failed payments. Not yet tried against Stripe itself.
+- [ ] Uncloud accounts.
+- [ ] Paying from the iPhone app.
 - [ ] More than 100 households, whichever way iDrive says that works ("One account per household").
 - [ ] Regular kit checks, a kit per administrator, a region per household, verifying the backup on
   a schedule, and the opt-in recovery copy if there is one.
