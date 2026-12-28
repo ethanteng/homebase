@@ -10,7 +10,7 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1190.0",
+    "@aws-sdk/client-s3": "^3.1194.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
