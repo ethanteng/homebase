@@ -150,7 +150,7 @@ in the Vercel dashboard under the **uncloud-backup** project:
    verified at Mailtrap. `MAILTRAP_INBOX_ID`, also optional, keeps them in Mailtrap's sandbox instead
    of sending them.
 
-7. **Payments.** Without all five of these, nobody can pay: the website and Settings say so, and
+7. **Payments.** Without the first five of these, nobody can pay: the website and Settings say so, and
    everything else works. Mark them **Sensitive**, for Production:
 
    | Variable | Value |
@@ -159,16 +159,18 @@ in the Vercel dashboard under the **uncloud-backup** project:
    | `STRIPE_WEBHOOK_SECRET` | The signing secret of the endpoint below (`whsec_…`). |
    | `STRIPE_BACKUP_PRICE_MONTHLY`, `STRIPE_BACKUP_PRICE_YEARLY` | The two `price_…` ids of the Uncloud Backup product. Their amounts must match [`pricing.md`](../../landing/pricing.md#uncloud-backup). |
    | `BACKUP_CODE_SECRET` | A long random value, from `openssl rand -base64 32`. Changing it changes the code of every purchase nobody has used yet. |
+   | `STRIPE_CUSTOMER_PORTAL_ID` | The customer portal configuration below (`bpc_…`). Without it, **Manage plan** opens the account's default portal, which is for other products. |
 
    In Stripe:
 
    - **Webhook.** Add an endpoint at `https://backup.uncloud.life/api/stripe/webhook` for
      `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
      `customer.subscription.updated` and `customer.subscription.deleted`.
-   - **Customer portal.** Let customers update their payment method, cancel at the end of the period,
-     and change plan, with both prices and quantities. Whether the portal can change these graduated prices
-     hasn't been tried. If it can't, "Add storage" opens the portal's first page, and sizes have to be changed in
-     Stripe by hand.
+   - **Customer portal.** The account's default portal is for other products, so backup has a
+     configuration of its own, whose id is `STRIPE_CUSTOMER_PORTAL_ID`. It lets customers update their
+     payment method, cancel at the end of the period, and change between both prices and from 1 to 5 TB.
+     Changing a real plan there hasn't been tried. If the portal can't open at changing the size, "Add
+     storage" opens its first page.
    - **Failed payments.** Set retries to about two weeks and then cancel the subscription.
 
    Try it in a Stripe sandbox first, on a deployment with a database of its own: a live service turns test

@@ -364,6 +364,18 @@ test("Stripe's portal opens where it's wanted, or at its first page when it can'
   }, { portalRefuses: true });
 });
 
+test("backup's own portal is the one that opens, when there is one", async () => {
+  const env = {
+    STRIPE_SECRET_KEY: "rk_test_1", STRIPE_WEBHOOK_SECRET: "w", STRIPE_BACKUP_PRICE_MONTHLY: "m",
+    STRIPE_BACKUP_PRICE_YEARLY: "y", BACKUP_CODE_SECRET: "c",
+  };
+  const asked = [];
+  const fetchImpl = async (_url, { body }) => { asked.push(Object.fromEntries(new URLSearchParams(body))); return Response.json({}); };
+  await connectStripe({ ...env, STRIPE_CUSTOMER_PORTAL_ID: " bpc_1 " }, { fetchImpl }).portal({ customer: "cus_1" });
+  await connectStripe(env, { fetchImpl }).portal({ customer: "cus_1" });
+  assert.deepEqual(asked, [{ configuration: "bpc_1", customer: "cus_1" }, { customer: "cus_1" }]);
+});
+
 test("payments need every setting, and are asked for as Stripe wants them", async () => {
   const env = {
     STRIPE_SECRET_KEY: "rk_test_1", STRIPE_WEBHOOK_SECRET: "w", STRIPE_BACKUP_PRICE_MONTHLY: "m",

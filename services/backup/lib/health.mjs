@@ -1,6 +1,6 @@
 import { ready } from "./db.mjs";
 import { alertEmailCredentials } from "./alerts.mjs";
-import { stripeSettings } from "./stripe.mjs";
+import { portalSetting, stripeSettings } from "./stripe.mjs";
 
 // Whether the service is set up, for whoever is setting it up: which of what it needs is in place,
 // whether its database answers, and whether its tables are up to date. It's open to anybody, so it
@@ -29,6 +29,8 @@ export async function checkHealth(env, db, { deadline = 8_000 } = {}) {
     webhookSecret: Boolean(webhookSecret),
     prices: Boolean(monthly && yearly),
     codeSecret: Boolean(codeSecret),
+    // Without it, "Manage plan" opens the Stripe account's default portal.
+    portal: Boolean(portalSetting(env)),
   };
   let database = "not set up";
   let tables = null;

@@ -34,9 +34,16 @@ export function stripeSettings(env) {
   };
 }
 
+/**
+ * Which of the account's portals backup uses (`bpc_…`). Without one it's the account's default, so
+ * payments don't wait for it.
+ */
+export const portalSetting = (env) => text(env.STRIPE_CUSTOMER_PORTAL_ID);
+
 /** The service's way into Stripe, or null until everything taking a payment needs is there. */
 export function connectStripe(env = process.env, { fetchImpl = fetch } = {}) {
   const settings = stripeSettings(env);
+  const configuration = portalSetting(env);
   if (Object.values(settings).some((value) => !value)) return null;
 
   async function call(method, path, form, headers = {}) {
@@ -67,7 +74,7 @@ export function connectStripe(env = process.env, { fetchImpl = fetch } = {}) {
     session: (session) => call("GET", `/checkout/sessions/${id(session)}`),
     expireSession: (session) => call("POST", `/checkout/sessions/${id(session)}/expire`, {}),
     subscription: (subscription) => call("GET", `/subscriptions/${id(subscription)}`),
-    portal: (form) => call("POST", "/billing_portal/sessions", form),
+    portal: (form) => call("POST", "/billing_portal/sessions", configuration ? { configuration, ...form } : form),
   };
 }
 
