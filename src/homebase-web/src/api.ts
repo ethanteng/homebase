@@ -357,7 +357,7 @@ export interface BackupPlan {
   keptUntil: string | null;
   payBy: string | null;
   usedBytes: number | null;
-  full: boolean;
+  full: boolean | null;
 }
 
 /// A payment under way, and where to go on with it.
@@ -370,7 +370,7 @@ export interface BackupCheckout {
 
 /// How a payment stands, and whether this very asking is what let the host in, so has a kit to ask for.
 export interface BackupPayment {
-  state: "open" | "processing" | "expired" | "paid";
+  state: "open" | "processing" | "expired" | "failed" | "paid";
   justJoined: boolean;
   account: BackupAccount;
 }

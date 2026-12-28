@@ -28,7 +28,7 @@ export class ResellerError extends Error {
 export function createReseller({ token, baseUrl = RESELLER_API, fetchImpl = fetch, onCall } = {}) {
   if (!token) throw new Error("No reseller token.");
 
-  async function call(method, path, body) {
+  async function call(method, path, body, signal) {
     const started = performance.now();
     let status = 0;
     let answer = null;
@@ -41,6 +41,7 @@ export function createReseller({ token, baseUrl = RESELLER_API, fetchImpl = fetc
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
       });
       status = response.status;
       answer = parse(await response.text());
@@ -56,13 +57,13 @@ export function createReseller({ token, baseUrl = RESELLER_API, fetchImpl = fetc
 
   return {
     regions: () => call("GET", "/regions"),
-    users: (email) => call("GET", email ? `/users?email=${encodeURIComponent(email)}` : "/users"),
+    users: (email, signal) => call("GET", email ? `/users?email=${encodeURIComponent(email)}` : "/users", undefined, signal),
     // The API takes the password base64-encoded.
     createUser: ({ password, ...user }) =>
       call("PUT", "/create_user", { ...user, password: Buffer.from(password, "utf8").toString("base64") }),
-    editUser: (changes) => call("POST", "/edit_user", changes),
-    disableUser: (email) => call("POST", "/disable_user", { email }),
-    enableUser: (email) => call("POST", "/enable_user", { email }),
+    editUser: (changes, signal) => call("POST", "/edit_user", changes, signal),
+    disableUser: (email, signal) => call("POST", "/disable_user", { email }, signal),
+    enableUser: (email, signal) => call("POST", "/enable_user", { email }, signal),
     removeUser: (email) => call("POST", "/remove_user", { email }),
     enableUserRegion: (email, region) => call("POST", "/enable_user_region", { email, region }),
     listUserRegions: (email) => call("POST", "/list_user_regions", { email }),

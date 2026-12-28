@@ -144,6 +144,24 @@ public sealed class BackupAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_bank_payment_clears_the_checkout_and_allows_a_retry()
+    {
+        var service = new FakeBackupService();
+        var account = Account(service);
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        service.Checkout = "processing";
+        Assert.Equal("processing", (await account.CheckCheckoutAsync(CancellationToken.None)).State);
+        Assert.NotNull(account.Status.Checkout);
+
+        service.Checkout = "failed";
+        Assert.Equal("failed", (await account.CheckCheckoutAsync(CancellationToken.None)).State);
+        Assert.Null(account.Status.Checkout);
+        Assert.False(account.Joined);
+        await account.StartCheckoutAsync(1, "month", CancellationToken.None);
+        Assert.NotNull(account.Status.Checkout);
+    }
+
+    [Fact]
     public async Task A_payment_nobody_is_watching_still_joins()
     {
         var service = new FakeBackupService();
@@ -217,6 +235,9 @@ public sealed class BackupAccountTests : IDisposable
         var plan = await account.RefreshPlanAsync(CancellationToken.None);
         Assert.Equal(new BackupPlan(1, "year", "active", DateTimeOffset.Parse("2027-12-27T00:00:00Z"), UsedBytes: 612_000_000_000, Full: true), plan);
         Assert.True(account.Stopped);
+        service.Plan = new { tb = 1, billed = "year", state = "active", usedBytes = (long?)null };
+        Assert.True((await account.RefreshPlanAsync(CancellationToken.None))!.Full);
+        Assert.True(Account(service).Stopped);
         Assert.Equal("https://billing.stripe.test/plan", await account.PortalAsync("size", CancellationToken.None));
         service.PortalUrl = "javascript:alert(1)";
         await Assert.ThrowsAsync<LibraryException>(() => account.PortalAsync(null, CancellationToken.None));
@@ -758,6 +779,8 @@ internal sealed class FakeBackupService : HttpMessageHandler
                 return Answer(HttpStatusCode.NotFound, new { error = new { code = "no_checkout", message = "That isn't a checkout Uncloud Backup knows." } });
             case "/api/checkout/claim" when Checkout == "paid" && !Renewing && Its(body):
                 return LetIn(body);
+            case "/api/checkout/claim" when Checkout == "failed":
+                return Answer(HttpStatusCode.OK, new { state = "expired", reason = "payment_failed" });
             case "/api/checkout/claim":
                 return Answer(HttpStatusCode.OK, new { state = Checkout });
             case "/api/checkout/cancel" when Checkout == "paid":

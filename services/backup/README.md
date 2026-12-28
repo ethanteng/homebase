@@ -163,7 +163,7 @@ in the Vercel dashboard under the **uncloud-backup** project:
    In Stripe:
 
    - **Webhook.** Add an endpoint at `https://backup.uncloud.life/api/stripe/webhook` for
-     `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+     `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
      `customer.subscription.updated` and `customer.subscription.deleted`.
    - **Customer portal.** Let customers update their payment method, cancel at the end of the period,
      and change plan, with both prices and quantities. Whether the portal can change these graduated prices

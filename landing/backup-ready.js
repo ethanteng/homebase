@@ -45,6 +45,8 @@ async function start() {
       return say("You’re all set.", "Your backup is on.", "This code has been used, so there’s nothing left to do here.");
     case "processing":
       return say("Your payment", "is on its way.", "We’ll email your code when it arrives. A bank payment can take a few days.");
+    case "failed":
+      return say("Your payment", "didn’t go through.", "You can go back and try again.", { back: true });
     case "open":
     case "expired":
     case "unknown":

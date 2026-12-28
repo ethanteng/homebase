@@ -172,6 +172,8 @@ export async function claimRoute(request, { db, idrive, stripe, now }) {
   const { claim: secret, name, credential } = await body(request);
   checkJoining({ name, credential });
   const { state, registration } = await claim(needDatabase(db), needStripe(stripe), idrive, { claim: secret, name, credential, now });
+  // Older hosts clear the pending checkout on "expired". Newer ones can say why it ended.
+  if (state === "failed") return json(200, { state: "expired", reason: "payment_failed" });
   return json(registration ? 201 : 200, { state, ...registration });
 }
 

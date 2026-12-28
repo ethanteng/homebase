@@ -14,9 +14,9 @@ export function fakeStripe({ live = true, now, portalRefuses = false } = {}) {
   const subscriptions = new Map();
   const calls = [];
   const portals = [];
-  const refused = (path) => new StripeError("POST", path, 400, { code: "invalid", message: "No." });
+  const refused = (operation) => new StripeError(operation, 400);
   const found = (map, id) => {
-    if (!map.has(id)) throw new StripeError("GET", id, 404, { code: "resource_missing", message: "No such thing." });
+    if (!map.has(id)) throw new StripeError("read a Stripe resource", 404);
     return structuredClone(map.get(id));
   };
   return {
@@ -36,13 +36,13 @@ export function fakeStripe({ live = true, now, portalRefuses = false } = {}) {
     async session(id) { calls.push("session"); return found(sessions, id); },
     async expireSession(id) {
       calls.push("expireSession");
-      if (sessions.get(id).status !== "open") throw refused("/expire");
+      if (sessions.get(id).status !== "open") throw refused("expire a checkout");
       sessions.get(id).status = "expired";
       return structuredClone(sessions.get(id));
     },
     async subscription(id) { calls.push("subscription"); return found(subscriptions, id); },
     async portal(form) {
-      if (portalRefuses && form["flow_data[type]"] === "subscription_update") throw refused("/billing_portal/sessions");
+      if (portalRefuses && form["flow_data[type]"] === "subscription_update") throw refused("open the billing portal");
       portals.push(form);
       return { url: `https://billing.stripe.com/p/${portals.length}` };
     },
