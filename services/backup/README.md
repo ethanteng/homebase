@@ -94,7 +94,8 @@ household's storage, and the nightly checks, with an email to the operator when 
 - `api/cron/nightly.js`: Vercel Cron's nightly calls, every minute from 10:00 to 10:59 UTC
   (`vercel.json`). It only lets Vercel in, by the cron secret.
 - `lib/nightly.mjs`: what a call does: whatever is left of the night's work, as far as its minute goes.
-  Once it's all done, the rest of the hour's calls find nothing to do.
+  Once it's all done, the rest of the hour's calls find nothing to do. With Stripe set up, one
+  call in three leaves the checks alone and only sees to plans.
 - `lib/household-check.mjs`, `lib/restic.mjs`: looking over a household's bucket: its protection, read
   back and put right, whether its backup has been hidden, and the locks on what's in it.
 - `lib/deletion-check.mjs`: trying whether a host's key can destroy a version whose lock has run out,

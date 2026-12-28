@@ -227,7 +227,8 @@ Something hidden is told with the day it's cleared for good, which is how long t
 **A night is an hour of calls**, one a minute from 10:00 UTC, because a function has a minute. Each
 takes whatever is left to check, three households at a time, and a check that isn't finished is
 picked up where it stopped. One that fails is tried twice more that night, minutes apart, and holds up
-no other. Each household is looked at with a full-access key made for it and removed after.
+no other. Each household is looked at with a full-access key made for it and removed after. Once
+plans are sold, one call in three is for them alone, since a check needs most of a call to begin.
 
 ### Locks pushed further out
 

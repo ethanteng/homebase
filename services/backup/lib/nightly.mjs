@@ -21,14 +21,20 @@ import { BUDGET, describe, problemIn } from "./setup.mjs";
 /** How often a setup has failed before it's the operator's business, and how lately it was tried. */
 const SETUP_FAILURES = 3;
 const SETUP_TRIED_WITHIN = 2 * 86_400_000;
-const PLAN_WINDOW = 20_000;
+/**
+ * One call in this many is for plans alone. The checks need most of a call to begin (GO_NEEDS and
+ * TRYING_NEEDS), so the two can't share one: a call cut short for plans would never check anything.
+ */
+const PLANS_EVERY = 3;
+/** Kept back for a plan that's waiting on Stripe or iDrive when its time is up. */
+const PLAN_FINISHES = 10_000;
 
 export async function nightly({ db, idrive, stripe = null, env = {}, now = new Date(), until = Date.now() + BUDGET, fetchImpl = fetch }) {
   if (!db || !idrive) return { ran: [] };
   // Each job is on its own: one that fails, or iDrive not answering one, stops no other.
-  const job = async (name, work, deadline = until + 5_000) => {
+  const job = async (name, work) => {
     try {
-      return { job: name, ...(await before(deadline, work)) };
+      return { job: name, ...(await before(until + 5_000, work)) };
     } catch (error) {
       console.error(`The night's ${name}: ${problemIn(error)}`);
       return { job: name, stopped: true };
@@ -38,19 +44,20 @@ export async function nightly({ db, idrive, stripe = null, env = {}, now = new D
     await job("lapsed recoveries", async () => ({ retired: await retireLapsedRecoveries(db, now) })),
     await job("revoked keys", () => removeRevokedKeys(db, idrive, { now })),
   ];
-  // The storage checks can resume where they stopped on the next cron call.
-  const checksUntil = stripe ? until - Math.min(PLAN_WINDOW, Math.max(0, (until - Date.now()) / 2)) : until;
+  const checking = !stripe || now.getUTCMinutes() % PLANS_EVERY !== PLANS_EVERY - 1;
   const [tidied, ...checked] = await Promise.all([
     tidying(),
-    job("household checks", () => checkHouseholds(db, idrive, { now, until: checksUntil }), checksUntil + 5_000),
-    job("deletion check", () => checkDeletion(db, idrive, { now, until: checksUntil }), checksUntil + 5_000),
+    ...(checking ? [
+      job("household checks", () => checkHouseholds(db, idrive, { now, until })),
+      job("deletion check", () => checkDeletion(db, idrive, { now, until })),
+    ] : []),
   ]);
   const stuck = await job("stuck", () => findStuck(db, now));
   const alerts = await job("alerts", () => sendAlerts(db, env, { now, fetchImpl }));
-  // Deliver the existing alerts before plan work starts. New plan alerts are sent on the next call.
-  const planUntil = Math.min(until, Date.now() + PLAN_WINDOW);
-  const plans = Date.now() >= planUntil ? { job: "plans", stopped: true }
-    : await job("plans", () => checkPlans(db, { stripe, idrive, sendCode: codeSender(env, fetchImpl), now, until: planUntil }), planUntil);
+  // After the alerts, so nothing slow here holds them up. What it finds is sent by the next call.
+  const plans = await job("plans", () => checkPlans(db, {
+    stripe, idrive, sendCode: codeSender(env, fetchImpl), now, until: until - PLAN_FINISHES,
+  }));
   return { ran: [...tidied, ...checked, stuck, alerts, plans] };
 }
 

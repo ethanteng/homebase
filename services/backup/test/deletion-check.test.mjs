@@ -5,7 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { at, quietly, result, withHouseholds } from "./nights.mjs";
+import { fakeStripe } from "./fake-stripe.mjs";
 import { hostStorageRoute } from "../lib/routes.mjs";
+import { BUDGET } from "../lib/setup.mjs";
 
 const own = (idrive) => [...idrive.users.values()].filter((user) => user.email.startsWith("household-deletion-check-"));
 const bucketOf = (idrive) => [...idrive.buckets].find(([name]) => name.startsWith("uncloud-deletion-check-"))[1];
@@ -151,4 +153,22 @@ test("making its account the first time can take several calls, and isn't begun 
     assert.equal(idrive.count("CreateBucket"), 1);
     assert.deepEqual(inbox, []);
   }, slow);
+});
+
+test("selling plans leaves both checks the time they need, and the plans get theirs", async () => {
+  await withHouseholds(1, async ({ call }) => {
+    const stripe = fakeStripe({ now: at(0) });
+    const next = (minute) => call(at(0, minute), { stripe, until: Date.now() + BUDGET });
+    const first = await next(0);
+    assert.equal(result(first, "deletion check").result, "held");
+    assert.equal(result(first, "household checks").finished, 1);
+  });
+  // However long the checks take, one call in three is the plans' own.
+  await withHouseholds(1, async ({ db, call }) => {
+    const stripe = fakeStripe({ now: at(0) });
+    const done = await call(at(0, 2), { stripe, until: Date.now() + BUDGET });
+    assert.ok(result(done, "plans"));
+    assert.equal(result(done, "deletion check"), undefined);
+    assert.equal((await db.query("select * from checks where finished_night is not null")).rows.length, 0);
+  });
 });
