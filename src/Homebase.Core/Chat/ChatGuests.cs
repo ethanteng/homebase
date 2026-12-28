@@ -64,7 +64,7 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
     private static partial Regex EmailPattern { get; }
 
-    private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _joins = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, LinkedList<DateTimeOffset>> _joins = new(StringComparer.Ordinal);
 
     private DateTimeOffset Now => options.Clock.GetUtcNow();
 
@@ -180,10 +180,10 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     public bool Count(ChatInvitation invitation)
     {
         var now = Now;
-        var recent = _joins.GetOrAdd(invitation.Id, _ => new Queue<DateTimeOffset>());
+        var recent = _joins.GetOrAdd(invitation.Id, _ => new LinkedList<DateTimeOffset>());
         lock (recent)
         {
-            while (recent.Count > 0 && now - recent.Peek() >= TimeSpan.FromHours(1)) recent.Dequeue();
+            while (recent.First is { } oldest && now - oldest.Value >= TimeSpan.FromHours(1)) recent.RemoveFirst();
             if (recent.Count >= JoinsAnHour) return false;
             using var connection = database.Open();
             var counted = Run(connection, null, """
@@ -191,19 +191,24 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
                 WHERE id = $id AND turned_off_at IS NULL AND (expires_at IS NULL OR expires_at > $now)
                   AND (max_people IS NULL OR joined < max_people)
                 """, ("$id", invitation.Id), ("$now", now.ToString("O"))) > 0;
-            if (counted) recent.Enqueue(now);
+            if (counted) recent.AddLast(now);
             return counted;
         }
     }
 
     /// <summary>
     /// Takes back a join counted through an invitation when the person didn't end up in the channel after all, so a link
-    /// for a number of people doesn't lose a place.
+    /// for a number of people doesn't lose a place, nor the hour one of the joins it allows.
     /// </summary>
     public void Uncount(ChatInvitation invitation)
     {
-        using var connection = database.Open();
-        Run(connection, null, "UPDATE chat_invitations SET joined = joined - 1 WHERE id = $id AND joined > 0", ("$id", invitation.Id));
+        var recent = _joins.GetOrAdd(invitation.Id, _ => new LinkedList<DateTimeOffset>());
+        lock (recent)
+        {
+            using var connection = database.Open();
+            Run(connection, null, "UPDATE chat_invitations SET joined = joined - 1 WHERE id = $id AND joined > 0", ("$id", invitation.Id));
+            if (recent.Count > 0) recent.RemoveLast();
+        }
     }
 
     // ───────────────────────────── Guests ─────────────────────────────

@@ -406,6 +406,16 @@ public sealed class ChatGuestTests : IDisposable
         guests.Uncount(invitation);
         Assert.Equal(0, guests.Invitation(invitation.Id)!.Joined);
         await JoinAsync(app.Anonymous(), invitation.Token!, "Kit");
+
+        // And the hour its join: any number taken back leave all it allows, and no more.
+        var open = guests.Invite(trip, await IdAsync(owner), TimeSpan.FromDays(1), maxPeople: null);
+        for (var tries = 0; tries <= Homebase.Core.Chat.ChatGuests.JoinsAnHour; tries++)
+        {
+            Assert.True(guests.Count(open));
+            guests.Uncount(open);
+        }
+        for (var joins = 0; joins < Homebase.Core.Chat.ChatGuests.JoinsAnHour; joins++) Assert.True(guests.Count(open));
+        Assert.False(guests.Count(open));
     }
 
     [Fact]
