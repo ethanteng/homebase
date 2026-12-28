@@ -432,6 +432,21 @@ test("the night sends operator alerts before asking Stripe about pending checkou
   });
 });
 
+test("the night catches a change to a yearly plan that Stripe's message about never arrived", async () => {
+  await withService(async ({ stripe, call, household, night }) => {
+    const { token, subscription, account } = await household(1, "year");
+    const item = stripe.subscriptions.get(subscription).items.data[0];
+    stripe.change(subscription, { items: { data: [{ ...item, quantity: 3 }] } });
+    await night(after(1));
+    assert.equal(account.quota, 3000);
+    assert.equal((await call(planRoute, undefined, { token, now: after(1) })).plan.tb, 3);
+    // Once a night is enough, however many calls the night has.
+    const asked = stripe.calls.filter((name) => name === "subscription").length;
+    await night(new Date(after(1).getTime() + 10 * 60_000));
+    assert.equal(stripe.calls.filter((name) => name === "subscription").length, asked);
+  });
+});
+
 test("a household that joined with an invite has no plan until it buys one", async () => {
   await withService(async ({ db, stripe, idrive, hear, call, night }) => {
     const { code } = await createInvite(db, { now: NOW });

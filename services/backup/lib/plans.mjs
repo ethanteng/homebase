@@ -497,9 +497,9 @@ export async function portal(db, stripe, household, what) {
 }
 
 /**
- * The night's part: codes nobody has been sent, subscriptions Stripe should have said something
- * about, quotas iDrive hasn't been told, and backups whose plan ended long enough ago. Those are
- * closed, which can be undone, and the operator is told: only a person removes one.
+ * The night's part: codes nobody has been sent, what Stripe says of every plan in case a message
+ * about it was missed, quotas iDrive hasn't been told, and backups whose plan ended long enough
+ * ago. Those are closed, which can be undone, and the operator is told: only a person removes one.
  */
 export async function checkPlans(db, { stripe, idrive, sendCode, now, until }) {
   const did = { codes: 0, checkouts: 0, looked: 0, settled: 0, closed: 0 };
@@ -533,12 +533,12 @@ export async function checkPlans(db, { stripe, idrive, sendCode, now, until }) {
            and (code_tried_at is null or code_tried_at <= $3) returning id`, id)
           && await emailCode(db, stripe, id, sendCode, now)) did.codes += 1;
       });
+    // Every plan, once a night: a missed upgrade would otherwise wait for a yearly plan to renew.
     await enqueue(
       `select id, stripe_subscription from subscriptions where live = $1 and paid_at is not null and ended_at is null
-         and (period_ends_at < $2 or cancel_at < $2 or past_due_since is not null) and synced_at < $3
-         and (sync_tried_at is null or sync_tried_at <= $4)
-       order by sync_tried_at nulls first, synced_at, id limit $5`,
-      [stripe.live, now, new Date(now.getTime() - DAY / 2), retryAt, PLAN_BATCH], async ({ id, stripe_subscription: subscription }) => {
+         and synced_at < $2 and (sync_tried_at is null or sync_tried_at <= $3)
+       order by sync_tried_at nulls first, synced_at, id limit $4`,
+      [stripe.live, new Date(now.getTime() - DAY / 2), retryAt, PLAN_BATCH], async ({ id, stripe_subscription: subscription }) => {
         if (await take(
           `update subscriptions set sync_tried_at = $2 where id = $1 and ended_at is null
            and (sync_tried_at is null or sync_tried_at <= $3) returning id`, id)) {
