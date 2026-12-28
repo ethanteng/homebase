@@ -195,6 +195,45 @@ test("a host's purchase it never came back for has its code emailed that night",
   });
 });
 
+test("the night finds payments without a webhook or poll and delivers unclaimed codes", async () => {
+  await withService(async ({ db, stripe, sent, buy, call, night }) => {
+    const { session: website } = await buy();
+    await call(checkoutRoute, { tb: 1, billed: "month", claim: secret() });
+    const host = [...stripe.sessions.keys()].at(-1);
+    for (const session of [website, host]) stripe.pay(session);
+
+    await night(after(1));
+    assert.equal((await db.query("select id from subscriptions where paid_at is not null")).rows.length, 2);
+    await night(new Date(after(1).getTime() + 60_000));
+    assert.ok(sent.some((email) => email.text.includes(purchaseCode(website, stripe.codeSecret))));
+    assert.ok(!sent.some((email) => email.text.includes(purchaseCode(host, stripe.codeSecret))));
+    await night(new Date(after(1).getTime() + 3_601_000));
+    assert.equal(sent.filter((email) => email.text.includes(purchaseCode(website, stripe.codeSecret))).length, 1);
+    assert.equal(sent.filter((email) => email.text.includes(purchaseCode(host, stripe.codeSecret))).length, 1);
+  });
+});
+
+test("a failed bank payment clears the pending checkout without letting stale events undo a payment", async () => {
+  await withService(async ({ stripe, hear, call }) => {
+    const claim = secret();
+    await call(checkoutRoute, { tb: 1, billed: "month", claim });
+    const [session] = stripe.sessions.keys();
+    const asking = { claim, name: "Mac mini", credential: secret() };
+    const complete = stripe.pay(session, { settles: false });
+    const failed = { ...complete, type: "checkout.session.async_payment_failed" };
+    assert.deepEqual(await call(claimRoute, asking), { status: 200, state: "processing" });
+    await hear(failed);
+    await hear(complete);
+    assert.deepEqual(await call(claimRoute, asking), { status: 200, state: "expired", reason: "payment_failed" });
+    assert.deepEqual(await call(purchaseCodeRoute, { session }), { status: 200, state: "failed" });
+
+    // If Stripe later says it was paid, that answer wins even when the failure event is replayed.
+    stripe.pay(session);
+    await hear(failed);
+    assert.equal((await call(claimRoute, asking)).state, "paid");
+  });
+});
+
 test("a checkout can be given up on until it's paid for", async () => {
   await withService(async ({ stripe, call }) => {
     const claim = secret();
@@ -313,6 +352,7 @@ test("a canceled plan runs out, can be restored from for a while, then is closed
     const closing = after(365 + KEEP_DAYS + 1);
     await night(closing);
     assert.equal(account.disabled, true);
+    await night(new Date(closing.getTime() + 60_000));
     assert.ok(sent.some((email) => email.subject.includes("due to be removed") && email.text.includes(id)));
     assert.equal((await db.query("select * from checks where household_id = $1", [id])).rows.length, 0);
 
@@ -323,9 +363,72 @@ test("a canceled plan runs out, can be restored from for a while, then is closed
     assert.equal(stripe.sessions.get(session).customer, stripe.sessions.get([...stripe.sessions.keys()][0]).customer);
     await hear(stripe.pay(session), closing);
     assert.deepEqual([account.disabled, account.quota], [false, 2000]);
+    assert.equal((await db.query("select id from alerts where household_id = $1 and kind = 'removal' and cleared_at is null", [id])).rows.length, 0);
     assert.deepEqual(await call(claimRoute, { claim, credential: token }, { now: closing }), { status: 200, state: "paid" });
     assert.equal((await plan(closing)).tb, 2);
     await assert.rejects(call(checkoutRoute, { tb: 1, billed: "month", claim: secret() }, { token }), refused("has_plan"));
+  });
+});
+
+test("renewal reopens storage even when closing it lost the provider response", async () => {
+  await withService(async ({ db, stripe, idrive, hear, call, household, night }) => {
+    const { id, token, subscription, account } = await household();
+    await hear(stripe.change(subscription, { status: "canceled", ended_at: NOW.getTime() / 1000 }));
+    const disable = idrive.reseller.disableUser;
+    idrive.reseller.disableUser = async (email) => {
+      await disable(email);
+      throw new Error("The response was lost.");
+    };
+    const closing = after(KEEP_DAYS + 1);
+    await night(closing);
+    assert.equal(account.disabled, true);
+    const saved = (await db.query("select disabled_at, disable_pending from households where id = $1", [id])).rows[0];
+    assert.deepEqual(saved, { disabled_at: null, disable_pending: true });
+
+    await call(checkoutRoute, { tb: 1, billed: "month", claim: secret() }, { token, now: closing });
+    await hear(stripe.pay([...stripe.sessions.keys()].at(-1)), closing);
+    assert.deepEqual([account.disabled, account.quota], [false, 1000]);
+    assert.equal((await db.query("select disable_pending from households where id = $1", [id])).rows[0].disable_pending, false);
+    assert.equal((await db.query("select id from alerts where household_id = $1 and kind = 'removal' and cleared_at is null", [id])).rows.length, 0);
+  });
+});
+
+test("the night reopens a paid account even when its recorded quota already matches", async () => {
+  await withService(async ({ db, idrive, household, night }) => {
+    const { id, account } = await household();
+    await idrive.reseller.disableUser(account.email);
+    await db.query("update households set disabled_at = $2 where id = $1", [id, NOW]);
+    assert.equal(account.disabled, true);
+    await night(after(1));
+    assert.deepEqual([account.disabled, account.quota], [false, 1000]);
+  });
+});
+
+test("plan lookups distinguish unavailable IDrive usage from having free space", async () => {
+  await withService(async ({ idrive, call, household }) => {
+    const { token } = await household();
+    const users = idrive.reseller.users;
+    idrive.reseller.users = async () => { throw new Error("IDrive timed out."); };
+    const { plan } = await call(planRoute, undefined, { token });
+    assert.equal(plan.usedBytes, null);
+    assert.ok(!Object.hasOwn(plan, "full"));
+    idrive.reseller.users = users;
+    assert.equal((await call(planRoute, undefined, { token })).plan.full, false);
+  });
+});
+
+test("the night sends operator alerts before asking Stripe about pending checkouts", async () => {
+  await withService(async ({ db, stripe, sent, buy, night }) => {
+    const { session } = await buy();
+    await db.query("insert into alerts (kind, said, first_at, last_at) values ('setup', 'Needs attention', $1, $1)", [NOW]);
+    const read = stripe.session;
+    stripe.session = (id) => {
+      assert.equal(id, session);
+      assert.ok(sent.some((email) => email.text.includes("Needs attention")));
+      return read(id);
+    };
+    const { ran } = await night(after(1));
+    assert.equal(ran.find(({ job }) => job === "plans").checkouts, 1);
   });
 });
 
@@ -392,7 +495,23 @@ test("payments need every setting, and are asked for as Stripe wants them", asyn
   assert.equal(headers["idempotency-key"], "key-1");
   assert.equal(headers["stripe-version"], "2026-12-16.endive");
   assert.equal(body, "mode=subscription");
-  const failing = connectStripe(env, { fetchImpl: async () => Response.json({ error: { message: "No such price" } }, { status: 400 }) });
-  await assert.rejects(failing.session("cs"), /answered 400: No such price/);
   await assert.rejects(buyRoute(asking({}), { db: null, stripe: null, now: NOW }).then(async (r) => { throw new Error(String(r.status)); }), /503/);
+});
+
+test("Stripe errors don't print request paths, provider messages, or transport details", async () => {
+  const env = {
+    STRIPE_SECRET_KEY: "rk_test_1", STRIPE_WEBHOOK_SECRET: "w", STRIPE_BACKUP_PRICE_MONTHLY: "m",
+    STRIPE_BACKUP_PRICE_YEARLY: "y", BACKUP_CODE_SECRET: "c",
+  };
+  const session = "cs_live_private_checkout";
+  const rejected = connectStripe(env, {
+    fetchImpl: async () => Response.json({ error: { message: `No checkout ${session}` } }, { status: 404 }),
+  });
+  await assert.rejects(rejected.session(session), (error) => {
+    assert.equal(error.status, 404);
+    assert.equal(error.message, "Stripe could not read a checkout (HTTP 404).");
+    return true;
+  });
+  const unreachable = connectStripe(env, { fetchImpl: async (url) => { throw new Error(`Couldn't reach ${url}`); } });
+  await assert.rejects(unreachable.session(session), { message: "Stripe could not read a checkout." });
 });

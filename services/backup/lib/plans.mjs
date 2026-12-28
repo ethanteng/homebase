@@ -11,9 +11,10 @@
 // says which subscription to look at, and what's written down is what Stripe answers then.
 
 import { createHash, createHmac } from "node:crypto";
-import { clear, raise } from "./alerts.mjs";
+import { raise } from "./alerts.mjs";
 import { ServiceError } from "./http.mjs";
 import { joinAs, newHousehold, registeredAs } from "./hosts.mjs";
+import { listIn } from "./reseller.mjs";
 import { problemIn } from "./setup.mjs";
 
 /** The mark on everything sold here. The same Stripe account sells Uncloud Home (api/checkout.js). */
@@ -34,6 +35,9 @@ export const KEEP_DAYS = 30;
 const DAY = 86_400_000;
 /** How often a checkout nobody has paid yet is looked up at Stripe, however often it's asked about. */
 const LOOK_EVERY = 5_000;
+const PLAN_RETRY = 5 * 60_000;
+const PLAN_BATCH = 20;
+const IDRIVE_TIMEOUT = 8_000;
 const SITE = "https://www.uncloud.life";
 /** Tells this checkout from others in Stripe's dashboard. */
 const INTEGRATION = "uncloud-backup-qhvtzkwm";
@@ -121,14 +125,20 @@ export async function startCheckout(db, stripe, { tb, billed, claim = null, hous
 /**
  * Looks a checkout up at Stripe and, if it's been paid, writes the purchase down. Doing it again
  * changes nothing. Answers with how the checkout stands: `open`, `processing` (a bank payment that
- * takes days), `expired` or `paid`, or null when it wasn't for a backup.
+ * takes days), `failed`, `expired` or `paid`, or null when it wasn't for a backup.
  */
-export async function fulfil(db, stripe, sessionId, now) {
+export async function fulfil(db, stripe, sessionId, now, { paymentFailed = false } = {}) {
   const session = await stripe.session(sessionId);
   if (session?.metadata?.product !== PRODUCT || session.livemode !== stripe.live) return null;
   if (session.status === "expired") return { state: "expired" };
   if (session.status !== "complete") return { state: "open" };
-  if (!PAID.has(session.payment_status)) return { state: "processing" };
+  if (!PAID.has(session.payment_status)) {
+    if (!paymentFailed) return { state: "processing" };
+    await db.query(
+      "update subscriptions set status = 'failed' where checkout_session = $1 and live = $2 and paid_at is null",
+      [session.id, stripe.live]);
+    return { state: "failed" };
+  }
 
   const id = session.metadata.purchase;
   const purchase = await db.transaction(async (tx) => {
@@ -138,6 +148,8 @@ export async function fulfil(db, stripe, sessionId, now) {
       [id, now, stripe.live]);
     // Held while Stripe is asked, so of two at once the one that writes last asked last.
     const { rows: [held] } = await tx.query("select * from subscriptions where id = $1 for update", [id]);
+    // A renewal and closing storage must agree on which plan the household is on.
+    if (held.household_id) await tx.query("select id from households where id = $1 for update", [held.household_id]);
     await tx.query(
       `update subscriptions set checkout_session = $2, code_hash = $3, stripe_customer = $4, email = $5,
          stripe_subscription = $6, paid_at = coalesce(paid_at, $7),
@@ -145,7 +157,9 @@ export async function fulfil(db, stripe, sessionId, now) {
        where id = $1`,
       [id, session.id, codeHash(session.id, stripe.codeSecret), idOf(session.customer),
         session.customer_details?.email ?? null, idOf(session.subscription), now]);
-    return copyFrom(tx, held, await stripe.subscription(idOf(session.subscription)), now);
+    const written = await copyFrom(tx, held, await stripe.subscription(idOf(session.subscription)), now);
+    if (written.household_id && backsUp(written, now)) await clearRemoval(tx, written.household_id, now);
+    return written;
   });
   return { state: "paid", purchase };
 }
@@ -182,7 +196,11 @@ export async function sync(db, stripe, subscription, now) {
   return db.transaction(async (tx) => {
     const { rows: [held] } = await tx.query(
       "select * from subscriptions where stripe_subscription = $1 and live = $2 for update", [subscription, stripe.live]);
-    return held ? copyFrom(tx, held, await stripe.subscription(subscription), now) : null;
+    if (!held) return null;
+    if (held.household_id) await tx.query("select id from households where id = $1 for update", [held.household_id]);
+    const written = await copyFrom(tx, held, await stripe.subscription(subscription), now);
+    if (written.household_id && backsUp(written, now)) await clearRemoval(tx, written.household_id, now);
+    return written;
   });
 }
 
@@ -217,9 +235,12 @@ export async function describePlan(db, idrive, household, now) {
   const state = standing(plan, now);
   const { rows: [{ account_email: email }] } = await db.query("select account_email from households where id = $1", [household]);
   // How much is used is worth saying, but not worth failing to say the rest for.
-  const user = email && idrive
-    ? await idrive.reseller.users(email).then((answer) => answer?.users?.find((one) => one.email === email), () => null)
-    : null;
+  const users = email && idrive
+    ? await idrive.reseller.users(email, AbortSignal.timeout(IDRIVE_TIMEOUT))
+      .then((answer) => listIn(answer, "users"), () => [])
+    : [];
+  const user = users.find((one) => one?.email === email);
+  const full = typeof user?.read_only_mode === "boolean" ? user.read_only_mode : undefined;
   const ends = plan.ended_at ?? plan.cancel_at;
   return {
     tb: plan.tb,
@@ -230,7 +251,8 @@ export async function describePlan(db, idrive, household, now) {
     keptUntil: ends ? iso(days(ends, KEEP_DAYS)) : null,
     payBy: state === "past_due" ? iso(days(plan.past_due_since, GRACE_DAYS)) : null,
     usedBytes: Number.isFinite(user?.storage_used) ? user.storage_used : null,
-    full: backsUp(plan, now) && user?.read_only_mode === true,
+    // Omitting an unknown reading also lets hosts that expect a boolean keep parsing the plan.
+    full: backsUp(plan, now) ? full : false,
   };
 }
 
@@ -239,21 +261,65 @@ export async function describePlan(db, idrive, household, now) {
  * iDrive is told, so of two at once the last to tell it is the last to have looked.
  */
 export async function settle(db, idrive, household, now) {
-  await db.transaction(async (tx) => {
+  await reconcileHousehold(db, idrive, household, now);
+}
+
+async function clearRemoval(tx, household, now) {
+  // A removal notice that hasn't been sent is no longer actionable after the plan is renewed.
+  await tx.query(
+    "update alerts set cleared_at = $2, untold = false where household_id = $1 and kind = 'removal' and cleared_at is null",
+    [household, now]);
+}
+
+const expiredRetention = (plan, now) => plan.ended_at && days(plan.ended_at, KEEP_DAYS) <= now;
+
+async function reconcileHousehold(db, idrive, household, now, { close = false } = {}) {
+  if (close && idrive) {
+    // Commit the attempt before the provider call. A renewal can then reopen storage even if
+    // IDrive disabled it but we lost the response or couldn't commit disabled_at.
+    await db.transaction(async (tx) => {
+      const { rows: [held] } = await tx.query("select * from households where id = $1 for update", [household]);
+      if (!held?.account_email || held.disabled_at || held.disable_pending) return;
+      const plan = await currentPlan(tx, household);
+      if (plan && expiredRetention(plan, now)) {
+        await tx.query("update households set disable_pending = true where id = $1", [household]);
+      }
+    });
+  }
+  return db.transaction(async (tx) => {
     const { rows: [held] } = await tx.query("select * from households where id = $1 for update", [household]);
     const plan = await currentPlan(tx, household);
-    if (!plan) return;
+    if (!held || !plan) return {};
     const quota = quotaFor(plan, now);
-    await tx.query("update households set quota_gb = $2 where id = $1", [household, quota]);
-    // With no account yet, it's made with that quota (setup.mjs).
-    if (!held.account_email || !idrive) return;
-    if (held.disabled_at && backsUp(plan, now)) {
-      await idrive.reseller.enableUser(held.account_email);
-      await tx.query("update households set disabled_at = null where id = $1", [household]);
+    if (held.quota_gb !== quota) {
+      await tx.query("update households set quota_gb = $2 where id = $1", [household, quota]);
     }
-    if (held.quota_set_gb === quota) return;
-    await idrive.reseller.editUser({ email: held.account_email, quota, enforce_quota: true });
-    await tx.query("update households set quota_set_gb = $2 where id = $1", [household, quota]);
+    const closing = expiredRetention(plan, now) && held.account_email;
+    if (!closing) await clearRemoval(tx, household, now);
+    // With no account yet, it's made with that quota (setup.mjs).
+    if (!held.account_email || !idrive) return {};
+    let settled = false;
+    const reopening = (held.disabled_at || held.disable_pending) && backsUp(plan, now);
+    if (reopening) {
+      await idrive.reseller.enableUser(held.account_email, AbortSignal.timeout(IDRIVE_TIMEOUT));
+      await tx.query("update households set disabled_at = null, disable_pending = false where id = $1", [household]);
+      settled = true;
+    }
+    if (held.quota_set_gb !== quota && (!held.disabled_at || reopening)) {
+      await idrive.reseller.editUser({ email: held.account_email, quota, enforce_quota: true }, AbortSignal.timeout(IDRIVE_TIMEOUT));
+      await tx.query("update households set quota_set_gb = $2 where id = $1", [household, quota]);
+      settled = true;
+    }
+    if (!close || !closing || (!held.disable_pending && !held.disabled_at)) return { settled };
+    if (!held.disabled_at) {
+      await idrive.reseller.disableUser(held.account_email, AbortSignal.timeout(IDRIVE_TIMEOUT));
+      await tx.query("update households set disabled_at = $2, disable_pending = false where id = $1", [household, now]);
+      // There's no looking over a bucket nobody can reach. It's added again if the backup is opened again.
+      await tx.query("delete from checks where household_id = $1", [household]);
+    }
+    await raise(tx, { household, kind: "removal",
+      said: `Its plan ended more than ${KEEP_DAYS} days ago, so its backup is closed. It's kept, and paid for, until you remove it.` }, now);
+    return { settled, closed: !held.disabled_at };
   });
 }
 
@@ -275,13 +341,16 @@ export async function handleEvent(db, { stripe, idrive, sendCode, now }, event) 
   const object = event.data?.object;
   switch (event.type) {
     case "checkout.session.completed":
+    case "checkout.session.async_payment_failed":
     case "checkout.session.async_payment_succeeded": {
       if (object?.metadata?.product !== PRODUCT) return;
-      const { purchase } = (await fulfil(db, stripe, object.id, now)) ?? {};
+      const { purchase } = (await fulfil(db, stripe, object.id, now, {
+        paymentFailed: event.type === "checkout.session.async_payment_failed",
+      })) ?? {};
       if (!purchase) return;
       await settleOrLater(db, idrive, purchase.household_id, now);
       // One started by a host is claimed by it. If it hasn't been in an hour, the night sends the code.
-      if (!purchase.claim_hash) await emailCode(db, stripe, purchase, sendCode, now);
+      if (!purchase.claim_hash) await emailCode(db, stripe, purchase.id, sendCode, now);
       return;
     }
     case "customer.subscription.updated":
@@ -292,11 +361,18 @@ export async function handleEvent(db, { stripe, idrive, sendCode, now }, event) 
   }
 }
 
-async function emailCode(db, stripe, purchase, sendCode, now) {
-  if (purchase.code_sent_at || purchase.claimed_at) return;
-  if (!purchase.email) return void console.error(`Purchase ${purchase.id} has no email address to send its code to.`);
-  await sendCode({ to: purchase.email, code: purchaseCode(purchase.checkout_session, stripe.codeSecret) });
-  await db.query("update subscriptions set code_sent_at = $2 where id = $1", [purchase.id, now]);
+async function emailCode(db, stripe, id, sendCode, now) {
+  return db.transaction(async (tx) => {
+    const { rows: [purchase] } = await tx.query("select * from subscriptions where id = $1 for update", [id]);
+    if (!purchase?.paid_at || purchase.code_sent_at || purchase.claimed_at || purchase.ended_at) return false;
+    if (!purchase.email) {
+      console.error(`Purchase ${id} has no email address to send its code to.`);
+      return false;
+    }
+    await sendCode({ to: purchase.email, code: purchaseCode(purchase.checkout_session, stripe.codeSecret) });
+    await tx.query("update subscriptions set code_sent_at = $2 where id = $1", [id, now]);
+    return true;
+  });
 }
 
 /** For the page after paying: the code, or why there isn't one to show. */
@@ -313,18 +389,25 @@ export async function codeFor(db, stripe, session, now) {
 }
 
 /** `fulfil`, but asking Stripe about the same checkout only every few seconds. */
-async function lookUp(db, stripe, purchase, now) {
+async function lookUp(db, stripe, purchase, now, retry = LOOK_EVERY) {
   const { rows: [due] } = await db.query(
     `update subscriptions set looked_at = $2
-     where id = $1 and checkout_session is not null and (looked_at is null or looked_at <= $3) returning id`,
-    [purchase.id, now, new Date(now.getTime() - LOOK_EVERY)]);
+     where id = $1 and checkout_session is not null and paid_at is null and status not in ('failed', 'expired')
+       and (looked_at is null or looked_at <= $3) returning id`,
+    [purchase.id, now, new Date(now.getTime() - retry)]);
   // Until it's paid, its status is how it stood when Stripe was last asked.
-  if (!due) return { state: purchase.status === "checkout" ? "open" : purchase.status };
-  const found = (await fulfil(db, stripe, purchase.checkout_session, now)) ?? { state: "open" };
-  if (found.state !== "paid") {
-    await db.query("update subscriptions set status = $2 where id = $1 and paid_at is null", [purchase.id, found.state]);
+  if (due) {
+    const found = await fulfil(db, stripe, purchase.checkout_session, now);
+    if (!found) throw new Error("Stripe returned a checkout outside this backup service.");
+    if (found.state === "paid") return found;
+    await db.query(
+      `update subscriptions set status = $2 where id = $1 and looked_at = $3 and paid_at is null
+       and status not in ('failed', 'expired')`,
+      [purchase.id, found.state, now]);
   }
-  return found;
+  const { rows: [latest] } = await db.query("select * from subscriptions where id = $1", [purchase.id]);
+  if (latest.paid_at) return { state: "paid", purchase: latest };
+  return { state: latest.status === "checkout" ? "open" : latest.status };
 }
 
 async function claimed(db, stripe, claim) {
@@ -372,6 +455,7 @@ export async function joinWith(tx, column, value, { name, credential, live = nul
 export async function abandon(db, stripe, secret, now) {
   const purchase = await claimed(db, stripe, secret);
   if (!purchase.paid_at && purchase.checkout_session) {
+    if (purchase.status === "failed" || purchase.status === "expired") return { state: purchase.status };
     try {
       await stripe.expireSession(purchase.checkout_session);
       return { state: "expired" };
@@ -417,50 +501,87 @@ export async function portal(db, stripe, household, what) {
  * about, quotas iDrive hasn't been told, and backups whose plan ended long enough ago. Those are
  * closed, which can be undone, and the operator is told: only a person removes one.
  */
-export async function checkPlans(db, { stripe, idrive, sendCode, now }) {
-  const did = { codes: 0, looked: 0, settled: 0, closed: 0 };
-  const each = async (rows, work) => {
-    for (const row of rows) {
-      try { await work(row); } catch (error) { console.error(`Plan ${row.id}:`, problemIn(error)); }
-    }
+export async function checkPlans(db, { stripe, idrive, sendCode, now, until }) {
+  const did = { codes: 0, checkouts: 0, looked: 0, settled: 0, closed: 0 };
+  const retryAt = new Date(now.getTime() - PLAN_RETRY);
+  const queues = [];
+  // The attempt is recorded before remote I/O. A slow or failing item goes behind fresh work.
+  const enqueue = async (sql, args, work) => {
+    if (Date.now() >= until) return;
+    const { rows } = await db.query(sql, args);
+    queues.push({ rows, work });
   };
+  const take = async (sql, id) => (await db.query(sql, [id, now, retryAt])).rows.length > 0;
   if (stripe) {
-    const { rows: unsent } = await db.query(
-      `select * from subscriptions where live = $1 and code_sent_at is null and claimed_at is null and ended_at is null
-         and email is not null and paid_at < $2 order by paid_at limit 20`, [stripe.live, new Date(now.getTime() - 3_600_000)]);
-    await each(unsent, async (row) => { await emailCode(db, stripe, row, sendCode, now); did.codes += 1; });
-    const { rows: due } = await db.query(
-      `select * from subscriptions where live = $1 and paid_at is not null and ended_at is null
+    await enqueue(
+      `select id, checkout_session from subscriptions where live = $1 and paid_at is null
+         and checkout_session is not null and status not in ('failed', 'expired') and created_at <= $2
+         and (looked_at is null or looked_at <= $2)
+       order by looked_at nulls first, created_at, id limit $3`, [stripe.live, retryAt, PLAN_BATCH], async (row) => {
+        const { state, purchase } = await lookUp(db, stripe, row, now, PLAN_RETRY);
+        if (state === "paid") await settleOrLater(db, idrive, purchase.household_id, now);
+        did.checkouts += 1;
+      });
+    await enqueue(
+      `select id from subscriptions where live = $1 and code_sent_at is null and claimed_at is null and ended_at is null
+         and email is not null and paid_at is not null and (claim_hash is null or paid_at < $2)
+         and (code_tried_at is null or code_tried_at <= $3)
+       order by code_tried_at nulls first, paid_at, id limit $4`,
+      [stripe.live, new Date(now.getTime() - 3_600_000), retryAt, PLAN_BATCH], async ({ id }) => {
+        if (await take(
+          `update subscriptions set code_tried_at = $2 where id = $1 and code_sent_at is null
+           and (code_tried_at is null or code_tried_at <= $3) returning id`, id)
+          && await emailCode(db, stripe, id, sendCode, now)) did.codes += 1;
+      });
+    await enqueue(
+      `select id, stripe_subscription from subscriptions where live = $1 and paid_at is not null and ended_at is null
          and (period_ends_at < $2 or cancel_at < $2 or past_due_since is not null) and synced_at < $3
-       order by synced_at limit 20`, [stripe.live, now, new Date(now.getTime() - DAY / 2)]);
-    await each(due, async (row) => { await sync(db, stripe, row.stripe_subscription, now); did.looked += 1; });
+         and (sync_tried_at is null or sync_tried_at <= $4)
+       order by sync_tried_at nulls first, synced_at, id limit $5`,
+      [stripe.live, now, new Date(now.getTime() - DAY / 2), retryAt, PLAN_BATCH], async ({ id, stripe_subscription: subscription }) => {
+        if (await take(
+          `update subscriptions set sync_tried_at = $2 where id = $1 and ended_at is null
+           and (sync_tried_at is null or sync_tried_at <= $3) returning id`, id)) {
+          const plan = await sync(db, stripe, subscription, now);
+          await settleOrLater(db, idrive, plan?.household_id, now);
+          did.looked += 1;
+        }
+      });
   }
-  const { rows: twice } = await db.query(
-    `select household_id from subscriptions where paid_at is not null and ended_at is null and household_id is not null
-     group by household_id having count(*) > 1`);
-  for (const { household_id: household } of twice) await raise(db, { household, ...PAID_TWICE }, now);
-  await db.query("update alerts set cleared_at = $1 where kind = 'paid twice' and cleared_at is null and last_at < $1", [now]);
-  const { rows: households } = await db.query(
-    "select * from households where id in (select household_id from subscriptions where paid_at is not null)");
-  await each(households, async (row) => {
-    const plan = await currentPlan(db, row.id);
-    if (row.account_email && row.quota_set_gb !== quotaFor(plan, now)) {
-      await settle(db, idrive, row.id, now);
-      did.settled += 1;
+  await enqueue(
+    `select id from households where (plan_tried_at is null or plan_tried_at <= $1)
+       and exists (select 1 from subscriptions where household_id = households.id and paid_at is not null)
+     order by plan_tried_at nulls first, id limit $2`, [retryAt, PLAN_BATCH], async ({ id }) => {
+      if (!await take(
+        `update households set plan_tried_at = $2 where id = $1
+         and (plan_tried_at is null or plan_tried_at <= $3) returning id`, id)) return;
+      const { rows } = await db.query(
+        "select id from subscriptions where household_id = $1 and paid_at is not null and ended_at is null limit 2", [id]);
+      if (rows.length > 1) await raise(db, { household: id, ...PAID_TWICE }, now);
+      else await db.query(
+        "update alerts set cleared_at = $2 where household_id = $1 and kind = 'paid twice' and cleared_at is null",
+        [id, now]);
+      const { settled, closed } = await reconcileHousehold(db, idrive, id, now, { close: true });
+      if (settled) did.settled += 1;
+      if (closed) did.closed += 1;
+    });
+  // Take a turn from each queue so a backlog of one kind can't hold up the other kinds.
+  // Rotate the first queue each cron minute in case one slow item uses the rest of this call.
+  if (!queues.length) return did;
+  const first = Math.floor(now.getTime() / 60_000) % queues.length;
+  queues.push(...queues.splice(0, first));
+  const slots = Math.max(...queues.map(({ rows }) => rows.length));
+  for (let slot = 0; slot < slots; slot += 1) {
+    for (const { rows, work } of queues) {
+      if (Date.now() >= until) return did;
+      const row = rows[slot];
+      if (!row) continue;
+      try {
+        await work(row);
+      } catch (error) {
+        console.error(`Plan ${row.id}:`, problemIn(error));
+      }
     }
-    if (!plan.ended_at || days(plan.ended_at, KEEP_DAYS) > now || !row.account_email) {
-      await clear(db, { household: row.id, kinds: ["removal"], since: now }, now);
-      return;
-    }
-    if (!row.disabled_at) {
-      await idrive.reseller.disableUser(row.account_email);
-      await db.query("update households set disabled_at = $2 where id = $1", [row.id, now]);
-      // There's no looking over a bucket nobody can reach. It's added again if the backup is opened again.
-      await db.query("delete from checks where household_id = $1", [row.id]);
-      did.closed += 1;
-    }
-    await raise(db, { household: row.id, kind: "removal",
-      said: `Its plan ended more than ${KEEP_DAYS} days ago, so its backup is closed. It's kept, and paid for, until you remove it.` }, now);
-  });
+  }
   return did;
 }

@@ -238,6 +238,17 @@ export const migrations = [
         add column disabled_at timestamptz;
     `,
   },
+  {
+    name: "011_plan_reconciliation",
+    sql: `
+      alter table subscriptions
+        add column code_tried_at timestamptz,
+        add column sync_tried_at timestamptz;
+      alter table households
+        add column plan_tried_at timestamptz,
+        add column disable_pending boolean not null default false;
+    `,
+  },
 ];
 
 // Any number will do, as long as nothing else in the database takes the same advisory lock.

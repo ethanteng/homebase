@@ -12,12 +12,10 @@ const TIMEOUT = 8_000;
 const TOLERANCE_SECONDS = 300;
 
 export class StripeError extends Error {
-  constructor(method, path, status, error) {
-    // Stripe's message names the problem (a deleted price, a missing permission) and no secret.
-    super(`${method} ${path} answered ${status}: ${String(error?.message ?? "no message").slice(0, 300)}`);
+  constructor(operation, status) {
+    super(`Stripe could not ${operation}${status ? ` (HTTP ${status})` : ""}.`);
     this.name = "StripeError";
     this.status = status;
-    this.code = error?.code;
   }
 }
 
@@ -46,21 +44,29 @@ export function connectStripe(env = process.env, { fetchImpl = fetch } = {}) {
   const configuration = portalSetting(env);
   if (Object.values(settings).some((value) => !value)) return null;
 
-  async function call(method, path, form, headers = {}) {
-    const response = await fetchImpl(API + path, {
-      method,
-      headers: {
-        authorization: `Bearer ${settings.key}`,
-        "stripe-version": VERSION,
-        ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}),
-        ...headers,
-      },
-      body: form ? new URLSearchParams(form).toString() : undefined,
-      signal: AbortSignal.timeout(TIMEOUT),
-    });
-    const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new StripeError(method, path.split("?")[0], response.status, answer?.error);
-    return answer;
+  async function call(operation, method, path, form, headers = {}) {
+    try {
+      const response = await fetchImpl(API + path, {
+        method,
+        headers: {
+          authorization: `Bearer ${settings.key}`,
+          "stripe-version": VERSION,
+          ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}),
+          ...headers,
+        },
+        body: form ? new URLSearchParams(form).toString() : undefined,
+        signal: AbortSignal.timeout(TIMEOUT),
+      });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw new StripeError(operation, response.status);
+      }
+      return await response.json();
+    } catch (error) {
+      // Transport and decoding errors can also describe the request or response.
+      if (error instanceof StripeError) throw error;
+      throw new StripeError(operation);
+    }
   }
 
   const id = encodeURIComponent;
@@ -70,11 +76,11 @@ export function connectStripe(env = process.env, { fetchImpl = fetch } = {}) {
     webhookSecret: settings.webhookSecret,
     codeSecret: settings.codeSecret,
     // Asked again with the same key, Stripe answers with the session it already made.
-    createSession: (form, key) => call("POST", "/checkout/sessions", form, { "idempotency-key": key }),
-    session: (session) => call("GET", `/checkout/sessions/${id(session)}`),
-    expireSession: (session) => call("POST", `/checkout/sessions/${id(session)}/expire`, {}),
-    subscription: (subscription) => call("GET", `/subscriptions/${id(subscription)}`),
-    portal: (form) => call("POST", "/billing_portal/sessions", configuration ? { configuration, ...form } : form),
+    createSession: (form, key) => call("create a checkout", "POST", "/checkout/sessions", form, { "idempotency-key": key }),
+    session: (session) => call("read a checkout", "GET", `/checkout/sessions/${id(session)}`),
+    expireSession: (session) => call("expire a checkout", "POST", `/checkout/sessions/${id(session)}/expire`, {}),
+    subscription: (subscription) => call("read a subscription", "GET", `/subscriptions/${id(subscription)}`),
+    portal: (form) => call("open the billing portal", "POST", "/billing_portal/sessions", configuration ? { configuration, ...form } : form),
   };
 }
 

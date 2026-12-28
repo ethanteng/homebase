@@ -279,4 +279,4 @@ export function PlanRow({ plan, busy, onOpen }: { plan: BackupPlan; busy: boolea
 
 /** Whether the plan takes nothing new, so backing up waits. As BackupPlan.Stopped says on the host. */
 export const stopped = (account: BackupAccount) =>
-  account.plan != null && (account.plan.full || account.plan.state === "unpaid" || account.plan.state === "ended");
+  account.plan != null && (account.plan.full === true || account.plan.state === "unpaid" || account.plan.state === "ended");

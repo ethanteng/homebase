@@ -30,18 +30,18 @@ public sealed record BackupRegistration(
 /// </summary>
 public sealed record BackupPlan(
     int Tb, string Billed, string State, DateTimeOffset? RenewsAt = null, DateTimeOffset? EndsAt = null,
-    DateTimeOffset? KeptUntil = null, DateTimeOffset? PayBy = null, long? UsedBytes = null, bool Full = false)
+    DateTimeOffset? KeptUntil = null, DateTimeOffset? PayBy = null, long? UsedBytes = null, bool? Full = null)
 {
     /// <summary>Whether the storage takes nothing new: it's full, or isn't being paid for. Restoring still works.</summary>
-    public bool Stopped => Full || State is "unpaid" or "ended";
+    public bool Stopped => Full == true || State is "unpaid" or "ended";
 }
 
 /// <summary>Where to pay for a plan, and until when.</summary>
 public sealed record BackupCheckout(string Url, DateTimeOffset? ExpiresAt);
 
 /// <summary>
-/// How a checkout stands: <c>open</c>, <c>processing</c> (a bank payment on its way), <c>expired</c> or
-/// <c>paid</c>, with this host's place in a new household if that's what was paid for.
+/// How a checkout stands: <c>open</c>, <c>processing</c> (a bank payment on its way), <c>expired</c>,
+/// <c>failed</c> or <c>paid</c>, with this host's place in a new household if that's what was paid for.
 /// </summary>
 public sealed record BackupClaim(string State, BackupRegistration? Registration);
 
@@ -89,7 +89,10 @@ public sealed class BackupServiceClient(HttpClient http, Uri service)
         if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created))
             throw await RefusalAsync(response, "check on the payment", cancellationToken);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-        return new BackupClaim(body.GetProperty("state").GetString()!,
+        var state = body.GetProperty("state").GetString()!;
+        if (state == "expired" && body.TryGetProperty("reason", out var reason) && reason.GetString() == "payment_failed")
+            state = "failed";
+        return new BackupClaim(state,
             response.StatusCode == HttpStatusCode.Created ? Registration(body) : null);
     }
 
@@ -545,7 +548,7 @@ public sealed class BackupAccount(
             JoinedHeld(registration);
             return new CheckoutAnswer("paid", true);
         }
-        if (answer.State is not ("paid" or "expired")) return new CheckoutAnswer(answer.State, false);
+        if (answer.State is not ("paid" or "expired" or "failed")) return new CheckoutAnswer(answer.State, false);
         database.RemoveSetting(CheckoutKey);
         if (answer.State == "paid")
         {
@@ -588,6 +591,8 @@ public sealed class BackupAccount(
     {
         if (Load() is not { } saved) return null;
         var plan = await service.PlanAsync(Credential(saved), cancellationToken);
+        if (plan is { Full: null } && saved.Plan?.Full is { } lastKnown)
+            plan = plan with { Full = lastKnown };
         Save(saved with { Plan = plan });
         return plan;
     }

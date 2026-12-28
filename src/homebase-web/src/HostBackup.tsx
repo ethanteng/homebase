@@ -354,6 +354,7 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
       }
       setAccount(now.account);
       if (now.state === "expired") setError("That payment wasn’t finished, so nothing was charged.");
+      if (now.state === "failed") setError("That payment didn’t go through. You can try again.");
       if (now.state === "paid") setStatus(await api<BackupStatus>("/host/backup"));
     } catch (failure) {
       // Out of reach says nothing about the payment. If the host has given up on it, there's something to say.

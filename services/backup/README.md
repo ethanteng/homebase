@@ -164,7 +164,7 @@ in the Vercel dashboard under the **uncloud-backup** project:
    In Stripe:
 
    - **Webhook.** Add an endpoint at `https://backup.uncloud.life/api/stripe/webhook` for
-     `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+     `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
      `customer.subscription.updated` and `customer.subscription.deleted`.
    - **Customer portal.** The account's default portal is for other products, so backup has a
      configuration of its own, whose id is `STRIPE_CUSTOMER_PORTAL_ID`. It lets customers update their

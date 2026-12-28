@@ -770,23 +770,27 @@ describe("paying for backup", () => {
     expect(asked.some((request) => request.route === "POST /api/host/backup/kit")).toBe(false);
   });
 
-  it("says when a payment wasn't finished, and when a bank's is on its way", async () => {
+  it.each([
+    ["expired", /nothing was charged/],
+    ["failed", /didn’t go through/],
+  ])("clears a %s checkout after the bank payment was processing", async (terminal, message) => {
     let state = "processing";
+    const account = () => state === terminal ? notJoined : waiting;
     host({
-      "GET /api/host/backup/account": () => json(state === "expired" ? notJoined : waiting),
+      "GET /api/host/backup/account": () => json(account()),
       "GET /api/host/backup": () => json(never),
       "POST /api/host/backup/checkout/check": () =>
-        json({ state, justJoined: false, account: state === "expired" ? notJoined : waiting }),
+        json({ state, justJoined: false, account: account() }),
     });
     await show();
     expect(screen.getByText("Your payment is on its way")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
 
-    state = "expired";
+    state = terminal;
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
-    expect(screen.getByRole("alert").textContent).toMatch(/nothing was charged/);
+    expect(screen.getByRole("alert").textContent).toMatch(message);
     expect(screen.getByRole("button", { name: "Continue to payment" })).toBeTruthy();
   });
 
