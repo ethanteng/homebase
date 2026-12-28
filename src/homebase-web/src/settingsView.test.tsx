@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import SettingsView, { attentionOf } from "./SettingsView";
 import type { Summary, SettingsSection } from "./SettingsView";
-import type { BackupAccount, BackupStatus, HostPower, RemoteAccessState, VaultState } from "./api";
+import type { BackupAccount, BackupPlan, BackupStatus, HostPower, RemoteAccessState, VaultState } from "./api";
 
 /**
  * Settings as a whole: its menu of sections, and the overview that says how this Uncloud stands
@@ -197,6 +197,20 @@ describe("what needs attention", () => {
     expect(items.map((item) => [item.title, item.detail, item.section])).toEqual([
       ["The last backup missed some files", message, "backup"],
     ]);
+  });
+
+  it("says when the plan needs something, rather than that the backup it stopped didn't work", () => {
+    const plan: BackupPlan = {
+      tb: 1, billed: "year", state: "active", renewsAt: null, endsAt: null, keptUntil: null, payBy: null, usedBytes: null, full: true,
+    };
+    const failed: BackupStatus = { ...backedUp, lastOutcome: "Failed" };
+    const said = (changes: Partial<BackupPlan>) =>
+      attentionOf({ ...empty, backupAccount: { ...account, recoveryKitMadeAt: "2026-12-07T02:20:00Z", plan: { ...plan, ...changes } }, backup: failed })
+        .map((item) => item.title);
+    expect(said({})).toEqual(["Your backup is full"]);
+    expect(said({ full: false, state: "ended" })).toEqual(["Backup has stopped"]);
+    // Somebody chose to stop: that's nothing to be reminded of.
+    expect(said({ full: false, state: "canceling" })).toEqual(["The last backup didn’t work"]);
   });
 
   it("doesn't ask to turn Backup on while it's already joined and still getting ready", () => {

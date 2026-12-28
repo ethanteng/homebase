@@ -13,15 +13,19 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { api, formatSize, SignedOutError } from "./api";
+import { ChoosePlan, claimTab, PlanRow, PlanTrouble, stopped, WaitingForPayment } from "./BackupPlan";
+import type { Billed } from "./BackupPlan";
 import { SettingRow, SettingsGroup, StatusLine } from "./Settings";
 import type {
   BackupAccount,
   BackupCheck,
   BackupJoined,
   BackupKit,
+  BackupPayment,
   BackupRebuild,
   BackupSnapshots,
   BackupStatus,
+  HostStorage,
 } from "./api";
 
 /** How often it looks again while something is under way: storage being set up, or a backup running. */
@@ -60,15 +64,18 @@ interface ShownKit {
  * closed mid-join, or before Done, would otherwise take it with it. Reopening Settings picks both
  * up again.
  */
-const unsaved: { joining: Promise<BackupJoined> | null; kit: ShownKit | null } = {
+const unsaved: { joining: Promise<BackupJoined> | null; kit: ShownKit | null; paying: Promise<BackupPayment> | null } = {
   joining: null,
   kit: null,
+  // A look at how a payment stands, which may come back having joined.
+  paying: null,
 };
 
 /** Only for the tests, which start each one afresh. */
 export function forgetUnsaved() {
   unsaved.joining = null;
   unsaved.kit = null;
+  unsaved.paying = null;
 }
 
 // Asks before the page is left or reloaded while a kit is still to be kept or on its way, whatever page is open by then.
@@ -91,7 +98,7 @@ function kitText(kit: ShownKit) {
     "",
     "Keep this somewhere safe, away from the computer Uncloud runs on.",
     "If that computer is lost, set Uncloud up on another, then in Settings,",
-    "under Backup, choose “Restore from a recovery kit” and type both in.",
+    "under Backup, choose “Use your recovery kit” and type both in.",
     "Making a new kit replaces this one, and this one stops working.",
     "",
   ].join("\n");
@@ -99,8 +106,8 @@ function kitText(kit: ShownKit) {
 
 /**
  * Uncloud Backup: an encrypted copy of everyone's files here, and of this Uncloud itself, kept
- * offsite. Whoever looks after Uncloud joins with an invite, keeps the password the backup is
- * encrypted with, and from then on sees how the backups are going.
+ * offsite. Whoever looks after Uncloud pays for a plan, or enters the code one came with, keeps the
+ * password the backup is encrypted with, and from then on sees how the backups are going.
  */
 interface Props {
   /** When this Uncloud comes to have backups, so My files can offer them. */
@@ -121,7 +128,13 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
   const [copied, setCopied] = useState<{ what: "password" | "recovery"; how: "copied" | "select" } | null>(null);
   const [busy, setBusy] = useState(unsaved.joining !== null);
   const [error, setError] = useState("");
-  // Taking a lost Uncloud's place with its kit, instead of joining with an invite.
+  // Entering a code from the website or an invite, instead of paying from here.
+  const [coding, setCoding] = useState(false);
+  // How much everyone keeps here, for which size of plan to suggest.
+  const [used, setUsed] = useState<number | null>(null);
+  // A bank payment that has been made and hasn't arrived.
+  const [processing, setProcessing] = useState(false);
+  // Taking a lost Uncloud's place with its kit, instead of starting a backup of its own.
   const [recovering, setRecovering] = useState(false);
   const [recovery, setRecovery] = useState("");
   const [kitPassword, setKitPassword] = useState("");
@@ -158,8 +171,54 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
   // A join started before Settings was last closed: its answer is shown here once it comes.
   useEffect(() => {
     if (unsaved.joining) void finishJoining(unsaved.joining);
+    if (unsaved.paying) void settlePayment(unsaved.paying);
     // Only on opening: a join started from here is finished by join() itself.
   }, []);
+
+  // A payment made in another tab is noticed here, by asking until it's settled.
+  const paying = account?.checkout != null;
+  useEffect(() => {
+    if (!paying) return;
+    const look = () => {
+      unsaved.paying ??= api<BackupPayment>("/host/backup/checkout/check", { method: "POST" });
+      void settlePayment(unsaved.paying);
+    };
+    const timer = window.setInterval(look, UNDER_WAY_EVERY);
+    window.addEventListener("focus", look);
+    look();
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, [paying]);
+
+  // The plan is asked for on opening, and again on coming back from Stripe's page for it.
+  const joined = account?.joined === true;
+  useEffect(() => {
+    if (!joined) return;
+    const look = () => {
+      api<BackupAccount>("/host/backup/plan", { method: "POST" })
+        .then(setAccount)
+        .catch(() => {
+          // What was last heard of it stands.
+        });
+    };
+    window.addEventListener("focus", look);
+    look();
+    return () => window.removeEventListener("focus", look);
+  }, [joined]);
+
+  const choosing = account !== null && !account.joined;
+  useEffect(() => {
+    if (!choosing) return;
+    const controller = new AbortController();
+    api<HostStorage>("/host/storage", { signal: controller.signal })
+      .then((storage) => setUsed(storage.uncloudBytes + (storage.added?.usedBytes ?? 0)))
+      .catch(() => {
+        // A size can be chosen without being suggested.
+      });
+    return () => controller.abort();
+  }, [choosing]);
 
   // Said once, when backups go from not set up to set up while this is open: not on every look,
   // and not again for each new callback a parent hands down.
@@ -255,6 +314,84 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
       setError(failure instanceof Error ? failure.message : "Couldn’t join Uncloud Backup.");
     } finally {
       if (unsaved.joining === joining) unsaved.joining = null;
+      setBusy(false);
+    }
+  }
+
+  async function startPaying(tb: number, billed: Billed) {
+    const tab = claimTab();
+    setBusy(true);
+    setError("");
+    setProcessing(false);
+    try {
+      const started = await api<{ url: string; account: BackupAccount }>("/host/backup/checkout", {
+        method: "POST",
+        body: JSON.stringify({ tb, billed }),
+      });
+      setAccount(started.account);
+      // Where the browser wouldn't open a tab, the button that does is what's shown next.
+      if (tab) tab.location.href = started.url;
+    } catch (failure) {
+      tab?.close();
+      setError(failure instanceof Error ? failure.message : "Couldn’t start a payment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function settlePayment(looking: Promise<BackupPayment>) {
+    try {
+      const now = await looking;
+      setProcessing(now.state === "processing");
+      if (now.justJoined) {
+        // Asked for only by the look that joined, so no other window's kit is replaced by this one's.
+        unsaved.joining ??= api<{ kit: BackupKit; account: BackupAccount }>("/host/backup/kit", { method: "POST" }).then(
+          (made) => ({ password: made.kit.password, kit: made.kit, account: made.account }),
+        );
+        setAccount(now.account);
+        void finishJoining(unsaved.joining);
+        return;
+      }
+      setAccount(now.account);
+      if (now.state === "expired") setError("That payment wasn’t finished, so nothing was charged.");
+      if (now.state === "paid") setStatus(await api<BackupStatus>("/host/backup"));
+    } catch (failure) {
+      // Out of reach says nothing about the payment. If the host has given up on it, there's something to say.
+      const left = await api<BackupAccount>("/host/backup/account").catch(() => null);
+      if (left && !left.checkout) {
+        setAccount(left);
+        setError(failure instanceof Error ? failure.message : "Couldn’t check on the payment.");
+      }
+    } finally {
+      if (unsaved.paying === looking) unsaved.paying = null;
+    }
+  }
+
+  async function stopPaying() {
+    setBusy(true);
+    setError("");
+    try {
+      setAccount(await api<BackupAccount>("/host/backup/checkout", { method: "DELETE" }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t cancel the payment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Stripe's page for the plan, or for only its card or its size. */
+  async function openPlan(open?: "card" | "size") {
+    const tab = claimTab();
+    setBusy(true);
+    setError("");
+    try {
+      const { url } = await api<{ url: string }>("/host/backup/plan/portal", { method: "POST", body: JSON.stringify({ open }) });
+      if (tab) tab.location.href = url;
+      else window.location.assign(url);
+    } catch (failure) {
+      tab?.close();
+      setError(failure instanceof Error ? failure.message : "Couldn’t open your plan.");
+    } finally {
       setBusy(false);
     }
   }
@@ -517,7 +654,7 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
                 setError("");
               }}
             >
-              Use an invite code instead
+              Back
             </button>
           </div>
         </div>
@@ -525,16 +662,29 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
     );
   }
 
-  if (!account.joined && !status.configured) {
+  const waiting = account.checkout && (
+    <WaitingForPayment
+      checkout={account.checkout}
+      processing={processing}
+      busy={busy}
+      onCancel={() => void stopPaying()}
+    />
+  );
+
+  if (!account.joined && !status.configured && waiting)
+    return (
+      <>
+        {failure}
+        <SettingsGroup>{waiting}</SettingsGroup>
+      </>
+    );
+
+  if (!account.joined && !status.configured && coding)
     return (
       <SettingsGroup>
         <div className="settings-panel">
-          <h3>Offsite backup is off</h3>
-          <p className="field-help">
-            Keep an encrypted copy of everyone’s files offsite, updated every night. During the trial
-            you need an invite code.
-          </p>
-          <label htmlFor="backup-invite">Invite code</label>
+          <h3>Enter your code</h3>
+          <label htmlFor="backup-invite">Code</label>
           <input
             id="backup-invite"
             className="path-input"
@@ -551,12 +701,54 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
             </p>
           )}
           {failure}
-          <button type="button" className="button primary" disabled={busy || !invite.trim()} onClick={join}>
-            {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
-            Turn on backup
-          </button>
-          <p className="field-help">
-            Replacing a lost Uncloud?{" "}
+          <div className="backup-actions">
+            <button type="button" className="button primary" disabled={busy || !invite.trim()} onClick={join}>
+              {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
+              Turn on backup
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => {
+                setCoding(false);
+                setError("");
+              }}
+            >
+              Back
+            </button>
+          </div>
+        </div>
+      </SettingsGroup>
+    );
+
+  if (!account.joined && !status.configured)
+    return (
+      <>
+        <ChoosePlan
+          title="Add backup"
+          used={used}
+          busy={busy}
+          failure={failure}
+          onContinue={(tb, billed) => void startPaying(tb, billed)}
+        />
+        <p className="field-help plan-others">
+          <span>
+            Paid on our website?{" "}
+            <button
+              type="button"
+              className="link-button"
+              disabled={busy}
+              onClick={() => {
+                setCoding(true);
+                setError("");
+              }}
+            >
+              Enter your code
+            </button>
+          </span>
+          <span>
+            Lost your old Uncloud?{" "}
             <button
               type="button"
               className="link-button"
@@ -566,13 +758,12 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
                 setError("");
               }}
             >
-              Restore from a recovery kit
+              Use your recovery kit
             </button>
-          </p>
-        </div>
-      </SettingsGroup>
+          </span>
+        </p>
+      </>
     );
-  }
 
   if (account.joined && account.storage !== "ready")
     return (
@@ -599,10 +790,29 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
     );
 
   const restorable = (keptBackups?.length ?? 0) > 0;
+  const plan = account.plan ?? null;
+  // The same household again, with everything it has backed up.
+  const renewing = plan?.state === "ended" && !waiting;
   return (
     <>
-      {failure}
+      {!renewing && failure}
+      {renewing && (
+        <SettingsGroup>
+          <PlanTrouble plan={plan} busy={busy} onOpen={(part) => void openPlan(part)} />
+        </SettingsGroup>
+      )}
+      {renewing && (
+        <ChoosePlan
+          title="Start backing up again"
+          used={plan.usedBytes}
+          busy={busy}
+          failure={failure}
+          onContinue={(tb, billed) => void startPaying(tb, billed)}
+        />
+      )}
       <SettingsGroup>
+        {waiting}
+        {plan && !waiting && !renewing && <PlanTrouble plan={plan} busy={busy} onOpen={(part) => void openPlan(part)} />}
         {rebuild && <Rebuilding rebuild={rebuild} slow={slow} />}
         {account.paused && !rebuilding && (
           <StatusLine
@@ -629,14 +839,15 @@ export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
             </small>
           </StatusLine>
         )}
+        {plan && plan.state !== "ended" && <PlanRow plan={plan} busy={busy} onOpen={() => void openPlan()} />}
         <SettingRow
           label="Last backup"
-          value={<LastBackup status={status} />}
+          value={<LastBackup status={status} stopped={stopped(account)} />}
           action={
             <button
               type="button"
               className="button secondary"
-              disabled={busy || rebuilding || status.running || account.paused}
+              disabled={busy || rebuilding || status.running || account.paused || stopped(account)}
               onClick={() => void backUpNow()}
             >
               {status.running ? <LoaderCircle size={16} className="spin" /> : <CloudUpload size={16} />}
@@ -866,7 +1077,7 @@ function LastCheck({ check }: { check: BackupCheck }) {
 }
 
 /** How the last backup went, and the last one that worked if that wasn't it. */
-function LastBackup({ status }: { status: BackupStatus }) {
+function LastBackup({ status, stopped }: { status: BackupStatus; stopped: boolean }) {
   if (status.running)
     return (
       <span role="status">
@@ -876,7 +1087,7 @@ function LastBackup({ status }: { status: BackupStatus }) {
       </span>
     );
   if (!status.lastOutcome)
-    return <State detail="The first backup starts within a few minutes.">Not backed up yet</State>;
+    return <State detail={stopped ? null : "The first backup starts within a few minutes."}>Not backed up yet</State>;
   const finished = status.lastFinished ? when.format(new Date(status.lastFinished)) : "";
   const whole =
     status.totalFiles != null && status.totalBytes != null

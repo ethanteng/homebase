@@ -43,7 +43,7 @@ const FOUND_HERE = ["bucket", "config", "snapshots", "long locks", "short locks"
 /** Checks households until they're all done for tonight or time is short. One that fails stops no other. */
 export async function checkHouseholds(db, idrive, { now, until }) {
   await db.query(`insert into checks (id, household_id, added_at)
-    select id::text, id, $1 from households where ready_at is not null on conflict do nothing`, [now]);
+    select id::text, id, $1 from households where ready_at is not null and disabled_at is null on conflict do nothing`, [now]);
   const done = { finished: 0, unfinished: 0, failed: 0 };
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     while (Date.now() + GO_NEEDS <= until) {

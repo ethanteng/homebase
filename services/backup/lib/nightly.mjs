@@ -3,6 +3,8 @@ import { before, uncheckedSince } from "./checks.mjs";
 import { checkDeletion } from "./deletion-check.mjs";
 import { checkHouseholds } from "./household-check.mjs";
 import { removeRevokedKeys, retireLapsedRecoveries } from "./recovery.mjs";
+import { codeSender } from "./code-email.mjs";
+import { checkPlans } from "./plans.mjs";
 import { BUDGET, describe, problemIn } from "./setup.mjs";
 
 // The service's nightly work, run by Vercel Cron every minute for an hour (vercel.json). Each call
@@ -12,15 +14,15 @@ import { BUDGET, describe, problemIn } from "./setup.mjs";
 // - looks over every household's bucket (household-check.mjs);
 // - tries whether a host's key can destroy a version whose lock has run out (deletion-check.mjs);
 // - looks for households whose setup keeps failing, and checks that aren't getting done;
+// - puts right what a missed message from Stripe left behind, and closes backups whose plan ended
+//   long enough ago (plans.mjs);
 // - emails the operator what any of it found (alerts.mjs).
-//
-// Reading usage and carrying out removals come next (docs/backup.md).
 
 /** How often a setup has failed before it's the operator's business, and how lately it was tried. */
 const SETUP_FAILURES = 3;
 const SETUP_TRIED_WITHIN = 2 * 86_400_000;
 
-export async function nightly({ db, idrive, env = {}, now = new Date(), until = Date.now() + BUDGET, fetchImpl = fetch }) {
+export async function nightly({ db, idrive, stripe = null, env = {}, now = new Date(), until = Date.now() + BUDGET, fetchImpl = fetch }) {
   if (!db || !idrive) return { ran: [] };
   // Each job is on its own: one that fails, or iDrive not answering one, stops no other.
   const job = async (name, work) => {
@@ -44,6 +46,7 @@ export async function nightly({ db, idrive, env = {}, now = new Date(), until = 
     ran: [
       ...tidied,
       ...checked,
+      await job("plans", () => checkPlans(db, { stripe, idrive, sendCode: codeSender(env, fetchImpl), now })),
       await job("stuck", () => findStuck(db, now)),
       await job("alerts", () => sendAlerts(db, env, { now, fetchImpl })),
     ],

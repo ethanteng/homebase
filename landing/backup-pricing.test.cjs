@@ -39,3 +39,34 @@ test('the price list is built, canonical and in the sitemap, and its links lead 
   }
   for (const [, file] of page.matchAll(/src="\.\/(screens\/[^"]+)"/g)) assert.ok(fs.existsSync(`${__dirname}/${file}`), file);
 });
+
+test('"Add backup" sends a size and how to pay to the checkout, and works without JavaScript', () => {
+  const dialog = page.match(/<dialog class="add-backup"[\s\S]*?<\/dialog>/)[0];
+  assert.match(page, /<a class="home-button" id="add-backup" href="\/help#offsite-backup">Add backup<\/a>/);
+  assert.match(dialog, /<form action="\/backup-checkout" method="post">/);
+  assert.match(dialog, /name="tb" value="1"/);
+  assert.match(dialog, /name="billed" value="month"/);
+  assert.match(dialog, /name="billed" value="year" checked/);
+  assert.match(dialog, /<strong>\$49 a year<\/strong>/);
+  const { rewrites } = JSON.parse(read('../vercel.json'));
+  const to = (source) => rewrites.find((rewrite) => rewrite.source === source)?.destination;
+  assert.equal(to('/backup-checkout'), 'https://backup.uncloud.life/api/checkout/start');
+  assert.equal(to('/backup-code'), 'https://backup.uncloud.life/api/checkout/code');
+  assert.match(read('public/robots.txt'), /^Disallow: \/backup-checkout$/m);
+});
+
+test('the service sells the sizes the page lists, and brings buyers back to a page that is built', () => {
+  const plans = read('../services/backup/lib/plans.mjs');
+  const sizes = [...page.matchAll(/<th scope="row">(\d) TB<\/th>/g)];
+  assert.equal(Number(plans.match(/LARGEST_TB = (\d+)/)[1]), sizes.length);
+  assert.ok(plans.includes('/backup-ready?session={CHECKOUT_SESSION_ID}'));
+  assert.ok(read('../src/homebase-web/vite.landing.config.ts').includes('"backup-ready"'));
+});
+
+test('the page after paying is kept out of search and measurement, since its address finds the code', () => {
+  const ready = read('backup-ready.html');
+  assert.match(ready, /<meta name="robots" content="noindex" \/>/);
+  assert.match(ready, /<meta name="referrer" content="no-referrer" \/>/);
+  assert.doesNotMatch(ready, /googletagmanager|dataLayer|main\.js/);
+  assert.ok(!read('public/sitemap.xml').includes('/backup-ready'));
+});

@@ -341,6 +341,38 @@ export interface BackupAccount {
   recoveryKitMadeAt: string | null;
   // A host that opened a lost one's backup doesn't add to it until it's resumed.
   paused: boolean;
+  // What the household pays for, as last heard. Nothing for one that joined with an invite.
+  plan?: BackupPlan | null;
+  // A payment that has been started here and isn't finished.
+  checkout?: BackupCheckout | null;
+}
+
+/// The plan a household pays for, as Uncloud Backup's service describes it.
+export interface BackupPlan {
+  tb: number;
+  billed: "month" | "year";
+  state: "active" | "canceling" | "past_due" | "unpaid" | "ended";
+  renewsAt: string | null;
+  endsAt: string | null;
+  keptUntil: string | null;
+  payBy: string | null;
+  usedBytes: number | null;
+  full: boolean;
+}
+
+/// A payment under way, and where to go on with it.
+export interface BackupCheckout {
+  url: string;
+  tb: number;
+  billed: "month" | "year";
+  startedAt: string;
+}
+
+/// How a payment stands, and whether this very asking is what let the host in, so has a kit to ask for.
+export interface BackupPayment {
+  state: "open" | "processing" | "expired" | "paid";
+  justJoined: boolean;
+  account: BackupAccount;
 }
 
 /// What gets a household's backup back when its host is gone. Shown once each time one is made.

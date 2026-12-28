@@ -39,7 +39,7 @@ Decided December 27, 2026. USD, one price for the whole household, on top of the
 
 Each TB after the first adds $6 a month or $60 a year. Paying yearly saves at least two months at every size, which is what “2 months free” means. Above 5 TB, the page asks people to get in touch. There is no unlimited tier, because the storage behind it is paid for by the TB.
 
-Backup can’t be paid for yet. Before linking to the page, build billing, give each household the storage it pays for, and look again at the homepage’s “No subscription costs” and the Terms’ “it isn’t a backup”.
+It’s paid for by a Stripe subscription, bought on `/backup-pricing` or in Settings → Backup ([Backup checkout](README.md#backup-checkout)). The prices are in four places that must agree: Stripe, the table on `/backup-pricing`, `BackupPlan.tsx` in the web app, and here. Before linking to the page, set up payments, and look again at the homepage’s “No subscription costs” and the Terms, which say nothing yet about renewals, canceling or refunds for backup, and say Uncloud “isn’t a backup”.
 
 ## Subscription savings picker
 

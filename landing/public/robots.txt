@@ -1,7 +1,8 @@
 User-agent: *
 Allow: /
-# /buy starts a Stripe checkout; there is nothing there to index.
+# /buy and /backup-checkout start a Stripe checkout; there is nothing there to index.
 Disallow: /buy
+Disallow: /backup-checkout
 Disallow: /api/
 
 Sitemap: https://www.uncloud.life/sitemap.xml

@@ -25,6 +25,7 @@ import type { HostApps as AppsState } from "./appsApi";
 import type { ChatGifState, ChatHostGuests } from "./chatApi";
 import type { BridgeState } from "./HostProtonBridge";
 import HostApps from "./HostApps";
+import { stopped, troubleWith } from "./BackupPlan";
 import HostBackup from "./HostBackup";
 import HostChatGifs from "./HostChatGifs";
 import HostChatGuests from "./HostChatGuests";
@@ -153,12 +154,28 @@ export function attentionOf(summary: Summary): Attention[] {
       detail: "Connect it to the Uncloud computer.",
       action: "Open Storage",
     });
+  const planTrouble = account?.plan
+    ? account.plan.state === "ended"
+      ? { title: "Backup has stopped", detail: "Choose a plan to start backing up again." }
+      : account.plan.state === "canceling" && !account.plan.full
+        ? null
+        : troubleWith(account.plan)
+    : null;
   if (account?.joined && account.paused)
     items.push({
       key: "backup-paused",
       section: "backup",
       title: "Backups are paused",
       detail: "This Uncloud isn’t adding to the backup it was restored from yet.",
+      action: "Open Backup",
+    });
+  // A backup that didn't work because the plan is full or unpaid is put right there, not by trying again.
+  else if (account?.joined && account.plan && planTrouble)
+    items.push({
+      key: "backup-plan",
+      section: "backup",
+      title: planTrouble.title,
+      detail: planTrouble.detail,
       action: "Open Backup",
     });
   else if (backup?.configured && !backup.running && backup.lastOutcome && FAILED.has(backup.lastOutcome))
@@ -483,13 +500,15 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
           : { tone: "off", text: "Off" }
         : account?.paused
           ? { tone: "warn", text: "Paused" }
-          : backup.lastOutcome && FAILED.has(backup.lastOutcome)
-            ? { tone: "warn", text: "Last one failed" }
-            : backup.lastOutcome === "Partial"
-              ? { tone: "warn", text: "Missed some files" }
-              : kitMissing
-                ? { tone: "warn", text: "No recovery kit" }
-                : { tone: "ok", text: "On" },
+          : account && stopped(account)
+            ? { tone: "warn", text: "Stopped" }
+            : backup.lastOutcome && FAILED.has(backup.lastOutcome)
+              ? { tone: "warn", text: "Last one failed" }
+              : backup.lastOutcome === "Partial"
+                ? { tone: "warn", text: "Missed some files" }
+                : kitMissing
+                  ? { tone: "warn", text: "No recovery kit" }
+                  : { tone: "ok", text: "On" },
     });
   }
 

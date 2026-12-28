@@ -85,7 +85,7 @@ plugged into it.
 - Keep the household's passwords on the host, in Bitwarden's free apps, and bring them over from
   the password manager or browser you use now. See [Keep your passwords](#keep-your-passwords).
 - Back everyone's files up offsite every night, encrypted, and restore from any night's backup
-  (a trial, for now, that needs an invite code).
+  (optional, and [paid for by the TB](landing/pricing.md#uncloud-backup)).
 
 ### What isn't ready yet
 
@@ -97,8 +97,7 @@ plugged into it.
   somebody has signed in at the Mac. **Settings** says what could stop the host staying on.
 - **There are no storage limits per person**, and a folder somebody shares with you doesn't sync with your
   computers: only your own files do.
-- **Offsite backup is a trial.** Joining needs an invite code. Otherwise Uncloud keeps one copy of
-  everything. [Set up a backup](#keeping-your-files-safe).
+- **Uncloud on its own keeps one copy of everything.** Offsite backup is optional and paid for separately. [Set up a backup](#keeping-your-files-safe).
 - **No Google Drive, iCloud, Evernote or Notion sign-in.** For Google Drive and iCloud, download your
   account and add it (see [Photos and files from iCloud and Google](#photos-and-files-from-icloud-and-google)),
   or use the folder their app keeps on the host. For Evernote, export your notebooks: see
@@ -847,7 +846,7 @@ are saved once it's back. The offsite backup includes the vault.
 
 ## Keeping your files safe
 
-**Uncloud is not a backup.** It keeps one copy of everything, on one drive. If that drive fails
+**Uncloud on its own is not a backup.** It keeps one copy of everything, on one drive. If that drive fails
 or the computer is stolen, the files are gone. Syncing a laptop doesn't protect you either,
 because a deletion syncs just like a new file does.
 
@@ -861,13 +860,14 @@ Before you rely on Uncloud:
   `/Library/Application Support/Uncloud` (Time Machine does), or
   `~/Library/Application Support/Homebase` if you run Uncloud from Terminal.
 
-**Offsite backup (trial).** Uncloud is testing a backup of its own: an encrypted copy of everyone's
-files, kept offsite and updated every night. During the trial, joining needs an invite code. In
-**Settings → Backup**, enter the code and click **Turn on backup**. Uncloud then shows a **recovery
+**Offsite backup.** Uncloud Backup is optional: an encrypted copy of everyone's
+files, kept offsite and updated every night, for a monthly or yearly price. In
+**Settings → Backup**, choose how much storage you need and click **Continue to payment**, or
+**Enter your code** if you paid on the website. Uncloud then shows a **recovery
 kit**, a backup password and a recovery token, only once: click **Download kit** and keep it
 away from the host, because it's the only way to get everything back if the host is lost. Once
 backups run, everyone has **Backups** in the sidebar, where they pick a date and **Restore** their own
-files; newer files aren't overwritten. To rebuild a lost host, set up a new one and choose **Restore from a
+files; newer files aren't overwritten. To rebuild a lost host, set up a new one and choose **Use your
 recovery kit** under **Backup** in Settings. The [design](docs/backup.md) says how it works and what's
 still to come.
 

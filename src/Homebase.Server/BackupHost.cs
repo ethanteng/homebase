@@ -16,6 +16,9 @@ public sealed class BackupHost(BackupService backups, BackupAccount account, ICo
     /// <summary>How long after the service couldn't be reached it's asked again.</summary>
     private static readonly TimeSpan Unreachable = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long a host whose plan takes nothing new waits before asking whether it does now.</summary>
+    private static readonly TimeSpan Stopped = TimeSpan.FromHours(1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Turning nightly backups off leaves backing up by hand, so a host that has joined still
@@ -29,6 +32,8 @@ public sealed class BackupHost(BackupService backups, BackupAccount account, ICo
             {
                 if (!backups.IsConfigured)
                 {
+                    // Paid for with Settings closed since, this host still joins.
+                    await account.CheckUnwatchedCheckoutAsync(stoppingToken);
                     await account.NapAsync(account.Joined ? await AskForStorageAsync(stoppingToken) : Unconfigured, stoppingToken);
                     continue;
                 }
@@ -44,6 +49,12 @@ public sealed class BackupHost(BackupService backups, BackupAccount account, ICo
                 var next = BackupSchedule.Next(now, TimeZoneInfo.Local, hour, status.LastSucceeded, status.LastStarted);
                 logger.LogInformation("The next backup is at {Next}", next);
                 await Task.Delay(next - now, stoppingToken);
+                if (await StoppedAsync(stoppingToken))
+                {
+                    logger.LogWarning("Not backing up: the plan for Uncloud Backup is full, or isn't paid for");
+                    await account.NapAsync(Stopped, stoppingToken);
+                    continue;
+                }
                 // One already running, started from Settings, is the one for tonight.
                 try { await backups.RunAsync(stoppingToken); }
                 catch (Exception error) when (error is not OperationCanceledException)
@@ -55,6 +66,21 @@ public sealed class BackupHost(BackupService backups, BackupAccount account, ICo
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
+    }
+
+    /// <summary>
+    /// Whether the household's plan takes nothing new, asked before each night's backup. When the
+    /// service can't be asked, it's as it last said.
+    /// </summary>
+    private async Task<bool> StoppedAsync(CancellationToken stoppingToken)
+    {
+        if (!account.Joined) return false;
+        try { await account.RefreshPlanAsync(stoppingToken); }
+        catch (LibraryException error)
+        {
+            logger.LogWarning("Couldn't ask about this household's plan: {Message}", error.Message);
+        }
+        return account.Stopped;
     }
 
     /// <summary>Asks once, and says how long to wait before looking again.</summary>

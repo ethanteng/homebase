@@ -14,6 +14,8 @@
   ],
   "rewrites": [
     { "source": "/buy", "destination": "/api/checkout" },
+    { "source": "/backup-checkout", "destination": "https://backup.uncloud.life/api/checkout/start" },
+    { "source": "/backup-code", "destination": "https://backup.uncloud.life/api/checkout/code" },
     { "source": "/video", "destination": "/api/video" },
     { "source": "/video/embed", "destination": "/api/video?embed=1" },
     { "source": "/video/captions", "destination": "/api/video?captions=1" }

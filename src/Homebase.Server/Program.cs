@@ -669,7 +669,8 @@ app.Use(async (context, next) =>
                 "host_key" => 500,
                 "not_configured" or "unavailable" or "busy" or "conflict"
                     or "provider_unconfigured" or "provider_disconnected" or "provider_auth" or "provider_failed"
-                    or "invalid_device" or "no_devices" or "sync_unavailable" or "sync_failed" => 409,
+                    or "invalid_device" or "no_devices" or "sync_unavailable" or "sync_failed"
+                    or "already_paid" or "already_claimed" or "no_checkout" => 409,
                 "unsupported" => 501,
                 _ => 400
             }, library.Message),
@@ -2315,6 +2316,8 @@ app.MapPost("/api/host/backup", (BackupService backups, BackupAccount account, I
         return Results.Problem("Backups aren't set up on this Uncloud yet.", statusCode: 409);
     if (account.Paused)
         return Results.Problem("Backing up is paused while you restore from the backup. Resume backing up first.", statusCode: 409);
+    if (account.Stopped)
+        return Results.Problem("New backups are paused until your plan is sorted out. You can still restore everything.", statusCode: 409);
     // One already running is the one asked for: a second wouldn't back up anything the first won't.
     backups.TryStart(lifetime.ApplicationStopping);
     return Results.Accepted("/api/host/backup", backups.Status);
@@ -2356,6 +2359,37 @@ app.MapPost("/api/host/backup/account", async (JoinBackup request, BackupAccount
     var joined = await account.JoinAsync(request.Invite, request.Name, cancellationToken);
     return Results.Created("/api/host/backup/account", new { password = joined.Password, kit = joined.Kit, account = joined.Account });
 });
+
+// Paying for a plan. It's paid at Stripe, in a tab of its own, so this answers with where. The host
+// then waits: whoever is paying keeps asking how it stands, and the one told that it has just joined
+// asks for the recovery kit.
+app.MapPost("/api/host/backup/checkout", async (StartCheckout request, BackupAccount account, CancellationToken cancellationToken) =>
+{
+    var started = await account.StartCheckoutAsync(request.Tb ?? 0, request.Billed, cancellationToken);
+    return Results.Created("/api/host/backup/account", new { url = started.Url, account = account.Status });
+});
+
+app.MapPost("/api/host/backup/checkout/check", async (BackupAccount account, CancellationToken cancellationToken) =>
+{
+    var (state, justJoined) = await account.CheckCheckoutAsync(cancellationToken);
+    return Results.Ok(new { state, justJoined, account = account.Status });
+});
+
+app.MapDelete("/api/host/backup/checkout", async (BackupAccount account, CancellationToken cancellationToken) =>
+{
+    await account.CancelCheckoutAsync(cancellationToken);
+    return Results.Ok(account.Status);
+});
+
+// The plan as it is now, asked of the service, and the way to Stripe's page for changing it.
+app.MapPost("/api/host/backup/plan", async (BackupAccount account, CancellationToken cancellationToken) =>
+{
+    await account.RefreshPlanAsync(cancellationToken);
+    return Results.Ok(account.Status);
+});
+
+app.MapPost("/api/host/backup/plan/portal", async (OpenPlan request, BackupAccount account, CancellationToken cancellationToken) =>
+    Results.Ok(new { url = await account.PortalAsync(request.Open, cancellationToken) }));
 
 // A new recovery kit: the backup's password, and a recovery token in place of any before it.
 // Shown this once; whoever looks after the host keeps it somewhere away from this computer.
@@ -2887,6 +2921,8 @@ public static class Sources
 public sealed record ImportRequest(string? RemotePath, string? Label, string? Source, IReadOnlyList<string>? RemotePaths = null);
 public sealed record AddPlace(string? Path, string? Name);
 public sealed record JoinBackup(string? Invite, string? Name);
+public sealed record StartCheckout(int? Tb, string? Billed);
+public sealed record OpenPlan(string? Open);
 public sealed record RecoverBackup(string? Recovery, string? Password, string? Name);
 public sealed record RebuildFromBackup(string? Snapshot, bool? Confirm);
 public sealed record RestoreFromBackup(IReadOnlyList<string>? Paths);

@@ -38,7 +38,7 @@ export function recoverySteps() {
   <ol class="backup-steps">
     <li><span class="backup-step-number">1</span><div><h3>Turn on Uncloud Backup</h3><p>In Settings → Backup, enable offsite backup and keep your Mac online until the first backup succeeds.</p></div></li>
     <li><span class="backup-step-number">2</span><div><h3>Keep your recovery kit somewhere safe</h3><p>Save the backup password and recovery token somewhere safe, separate from your Mac.</p></div></li>
-    <li><span class="backup-step-number">3</span><div><h3>Install Uncloud on a replacement Mac</h3><p>Choose enough storage. In Settings → Backup → Restore from a recovery kit, enter your kit.</p></div></li>
+    <li><span class="backup-step-number">3</span><div><h3>Install Uncloud on a replacement Mac</h3><p>Choose enough storage. In Settings → Backup, click Use your recovery kit and enter it.</p></div></li>
     <li><span class="backup-step-number">4</span><div><h3>Rebuild your personal cloud</h3><p>Choose Rebuild from the backup to recover your household accounts and backed-up data. Reconnect synced computers as needed.</p></div></li>
   </ol>
   <p class="backup-recovery-note">Recovery restores a successful backup, not changes made after it. Large libraries may take time to download. <a href="/help#offsite-backup">See the setup and recovery guide →</a></p>

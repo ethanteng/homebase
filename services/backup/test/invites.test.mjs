@@ -43,6 +43,7 @@ test("the tables are made once, however many times an instance asks", async () =
       "select table_name from information_schema.tables where table_schema = 'public'");
     assert.deepEqual(tables.map((row) => row.table_name).sort(), [
       "alerts", "checks", "hosts", "households", "install_codes", "invites", "schema_migrations", "service_storage",
+      "subscriptions",
     ]);
   } finally {
     await db.close();

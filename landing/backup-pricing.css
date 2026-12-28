@@ -53,3 +53,45 @@
 @media (min-width: 1024px) {
   .backup-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Choosing a size and how to pay. */
+.add-backup {
+  width: min(27.5rem, 100% - 2.5rem);
+  padding: 1.75rem;
+  border: 0;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 40px 70px -30px #0b1a33;
+}
+.add-backup::backdrop { background: #0b1a33a6; }
+.add-backup form { display: grid; gap: 1.5rem; }
+.add-top, .add-size { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.add-top h2 { font-size: 2.125rem; line-height: 1.1; }
+.add-backup button { cursor: pointer; }
+.add-close { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-right: -0.625rem; border: 0; background: none; color: var(--muted); }
+.add-size button { width: 3.25rem; height: 3.25rem; border: 1.5px solid #152b4e4d; border-radius: 50%; background: var(--paper); font-size: 1.625rem; line-height: 1; }
+.add-size button:hover { background: var(--ice); }
+.add-size button[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.add-size output { font-size: 2.375rem; font-weight: 600; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.add-billed { display: flex; gap: 0.25rem; min-width: 0; margin: 0; padding: 0.25rem; border: 0; border-radius: 999px; background: var(--ice); }
+.add-billed label { position: relative; flex: 1; cursor: pointer; }
+.add-billed span { display: grid; place-items: center; min-height: 2.875rem; padding-inline: 1rem; border-radius: 999px; font-weight: 600; }
+.add-billed :checked + span { background: var(--blue); color: var(--paper); }
+.add-billed :focus-visible + span { outline: 3px solid var(--blue); outline-offset: 3px; }
+.add-price { display: grid; justify-items: center; gap: 0.25rem; color: var(--muted); }
+.add-price strong { color: var(--ink); font-size: 1.625rem; font-weight: 600; line-height: 1.2; }
+.add-backup .home-button { justify-content: center; width: 100%; border: 0; font-size: 1.125rem; }
+
+/* After paying. */
+.backup-ready h1 > * { display: block; }
+.backup-ready .backup-columns:has(> .price-list[hidden]) { grid-template-columns: none; }
+.ready-steps { display: grid; gap: 1.75rem; padding: 0; list-style: none; counter-reset: steps; }
+.ready-steps li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); align-items: baseline; counter-increment: steps; }
+.ready-steps li::before { content: counter(steps); grid-row: span 3; color: var(--blue); font: 400 2.5rem/1 var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; }
+.ready-steps strong { font-size: 1.25rem; font-weight: 600; }
+.ready-steps p { grid-column: 2; margin-top: 0.25rem; color: var(--muted); font-size: 1.0625rem; }
+.ready-steps .ready-code { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; margin-top: 0.875rem; }
+.ready-code code { padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--base); color: var(--ink); font: 1.125rem/1.4 ui-monospace, Menlo, monospace; letter-spacing: 0.04em; }
+.ready-code button { min-height: 3rem; padding-inline: 1.125rem; border: 1.5px solid var(--blue); border-radius: 999px; background: var(--paper); color: var(--blue); font-weight: 600; cursor: pointer; }
+.backup-ready [hidden] { display: none; }
