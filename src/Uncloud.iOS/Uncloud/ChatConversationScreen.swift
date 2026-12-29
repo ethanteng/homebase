@@ -693,11 +693,15 @@ struct ChatComposer: View {
     /// What was typed to ask, up to the caret, gives way to what's inserted, and the caret goes on after it; what was
     /// after the caret stays.
     private func insert(_ inserted: String, from start: Int, to caret: Int) {
-        let next = String(text.prefix(start)) + inserted + String(text.dropFirst(caret))
+        let beforeCaret = String(text.prefix(start)) + inserted
+        let next = beforeCaret + String(text.dropFirst(caret))
+        // Joining the strings can merge characters on either side of the insertion.
+        let boundary = String.Index(utf16Offset: beforeCaret.utf16.count, in: next)
+        let insertionPoint = next.indices.first { $0 >= boundary } ?? next.endIndex
         chosen = ChatMentions.keep(chosen, from: text, to: next)
         inserting = true
         text = next
-        selection = TextSelection(insertionPoint: next.index(next.startIndex, offsetBy: start + inserted.count))
+        selection = TextSelection(insertionPoint: insertionPoint)
     }
 
     private func startEditing(_ message: ChatMessage, keepingDraft: Bool) {
