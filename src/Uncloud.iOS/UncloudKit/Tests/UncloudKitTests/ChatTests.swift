@@ -295,6 +295,11 @@ struct ChatTests {
         #expect(last("Hi :thumbsup", "Hi :thumbs up:") == "👍 for :thumbs up:")
         #expect(last("Hi :thumbsup", "Hi :thumbs up", "Hi :thumbs up:") == "👍 for :thumbs up:")
         #expect(last("Hi :rofl", "Hi :roof", "Hi :roof:") == "🤣 for :roof:")
+        // Another name put in its place is the one that counts, pasted or typed.
+        #expect(last("Hi :smile", "Hi :heart:") == "❤️ for :heart:")
+        #expect(last("Hi :smile", "Hi :heart", "Hi :heart:") == "❤️ for :heart:")
+        #expect(last("Hi :smile", "Hi :h", "Hi :he", "Hi :hea", "Hi :hear", "Hi :heart", "Hi :heart:") == "❤️ for :heart:")
+        #expect(last("Hi :smile", "Hi :q", "Hi :q:") == nil)
         // Not once the writing goes on, and not a name somebody changed their mind about.
         #expect(last("Hi :thumbsup", "Hi :thumbs up ", "Hi :thumbs up o", "Hi :thumbs up o:") == nil)
         #expect(last("Hi :thumbsup", "Hi :thumbsup ", "Hi :thumbsup:") == "👍 for :thumbsup:")

@@ -83,6 +83,11 @@ public struct ChatEmojiNames: Sendable {
         /// After each change, with the text before the caret: the emoji whose whole name that ends with, and the name as
         /// it now stands, colons and all.
         public mutating func changed(_ before: String, in names: ChatEmojiNames) -> (emoji: String, typed: String)? {
+            // A name that's there to see comes first: somebody may have put it in place of the one they typed.
+            if let closed = names.closed(in: before) {
+                name = nil
+                return closed
+            }
             if let name, before.hasPrefix(name.after) {
                 let now = String(before.dropFirst(name.after.count))
                 if now.hasSuffix(":"), let emoji = names.named(name.typed) {
@@ -101,12 +106,13 @@ public struct ChatEmojiNames: Sendable {
             } else {
                 name = nil
             }
-            return names.closed(in: before)
+            return nil
         }
 
-        /// It's neither what was typed with more after it nor with some of it taken away, and is still at its last word.
+        /// It's neither what was typed with more after it nor with some of it taken away, and is still at its last word. A
+        /// single letter is somebody typing over the name, not a correction of it.
         private static func isCorrected(_ word: String, from typed: String) -> Bool {
-            guard let last = word.last, !last.isWhitespace, !word.contains(":") else { return false }
+            guard word.count > 1, let last = word.last, !last.isWhitespace, !word.contains(":") else { return false }
             return !word.hasPrefix(typed) && !typed.hasPrefix(word)
         }
     }
