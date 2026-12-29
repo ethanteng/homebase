@@ -107,6 +107,7 @@ describe("Joining by invitation", () => {
     expect(await screen.findByRole("heading", { name: "Join #trip" })).toBeInTheDocument();
     expect(screen.getByText(/Sam invited you to chat\./)).toBeInTheDocument();
     expect(screen.getByText("Spain in June")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Chat by Uncloud · uncloud.life" })).toHaveAttribute("href", "https://www.uncloud.life/");
     const join = screen.getByRole("button", { name: "Join #trip" });
     expect(join).toBeDisabled();
     fireEvent.change(screen.getByLabelText("What should people call you?"), { target: { value: "Granny" } });
@@ -298,6 +299,8 @@ describe("A guest's own page", () => {
     expect(within(list).queryByText("Find channels")).not.toBeInTheDocument();
     expect(within(list).queryByText("Direct messages")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New channel" })).not.toBeInTheDocument();
+    // What it's made with, opened beside the chat rather than in place of it.
+    expect(screen.getByRole("link", { name: "Chat by Uncloud · uncloud.life" })).toHaveAttribute("target", "_blank");
     expect(screen.queryByRole("button", { name: "New message" })).not.toBeInTheDocument();
 
     // Their details: who's there and leaving, never renaming or asking anybody else in.

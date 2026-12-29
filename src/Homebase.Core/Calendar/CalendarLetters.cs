@@ -51,6 +51,8 @@ internal static class CalendarLetters
             (Kind.Changed, _) => $"{who} has changed {title}.",
             _ => $"{who} has cancelled {title}.",
         };
+        // What it was made with, as the booking page says at its foot. Words only: a picture would be one more thing attached.
+        var with = booked ? "Booked with" : "Sent with";
         // Whoever booked it knows who's coming.
         var guests = booked ? [] : main.Guests.Where(guest => !guest.Organizer).Select(guest => guest.Name ?? guest.Email).OfType<string>().ToList();
         List<string?> lines =
@@ -60,13 +62,15 @@ internal static class CalendarLetters
             main.Notes, main.Notes is null ? null : "",
             guests.Count > 0 ? $"Guests: {string.Join(", ", guests)}" : null,
         ];
-        var text = string.Join("\r\n", lines.OfType<string>()).Trim() + "\r\n";
+        var text = string.Join("\r\n", lines.OfType<string>()).Trim() + $"\r\n\r\n{with} Uncloud · uncloud.life\r\n";
         static string E(string words) => WebUtility.HtmlEncode(words);
         var html = new StringBuilder("<div style=\"font-family: -apple-system, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5\">");
         html.Append("<p><strong>").Append(E(said)).Append("</strong></p>");
         html.Append("<p>").Append(string.Join("<br>", ((string?[])[day, time, main.Repeats ? "Repeats" : null, main.Location]).OfType<string>().Select(E))).Append("</p>");
         if (main.Notes is { } notes) html.Append("<p>").Append(E(notes).ReplaceLineEndings("<br>")).Append("</p>");
         if (guests.Count > 0) html.Append("<p style=\"color: #4f5766\">Guests: ").Append(E(string.Join(", ", guests))).Append("</p>");
+        html.Append("<p style=\"margin: 28px 0 0; padding-top: 14px; border-top: 1px solid #e3e6eb; font-size: 13px; color: #4f5766\">").Append(with)
+            .Append(" <strong>Uncloud</strong> · <a href=\"https://www.uncloud.life/\" style=\"color: #4f5766\">uncloud.life</a></p>");
         return (subject, text, html.Append("</div>").ToString());
     }
 

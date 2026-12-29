@@ -561,7 +561,8 @@ An event of Uncloud's own can have guests (`OwnGuests`, `CalendarPost`). Built f
   any mail app shows Yes, No and Maybe. What they answer comes back to that account, and the event shows it. An answer is taken only
   from the address it was sent to, and only one newer than the last; not from mail in Junk or Trash, nor from mail that the server it
   came to says failed its checks of who sent it (DMARC, or SPF with no DKIM signature). Somebody else would also need the event's own
-  name for it, which only its guests are sent.
+  name for it, which only its guests are sent. The last thing it says is *Sent with Uncloud · uncloud.life*, as does an
+  email that it's changed or off. It's words only, since a picture would be one more thing attached.
 - **From which address**, when the person has more than one account or alias that can send: **Send invitations from**. It's kept,
   and its replies are read wherever they come in. Once it's disconnected, what's sent goes from the first address there is.
 - **Everybody's invited to all of it.** Who's invited to one that repeats is who's invited to every time of it, however many of them a
@@ -580,6 +581,7 @@ An event of Uncloud's own can have guests (`OwnGuests`, `CalendarPost`). Built f
   says of itself in Uncloud's own words, as if it were an invitation from somebody at home, is left out as it's kept.
 - **Bookers**: a meeting booked into the person's own calendar is emailed from their Mail account, whoever booked it and whoever they
   invited, as **Booked**, **Moved** and **Cancelled**, at the times they were offered. Its notes have their link, to change or cancel it.
+  These end with *Booked with Uncloud · uncloud.life*, as the booking page does.
 
 Guests are in the event's own iCalendar text, the person as `ORGANIZER` and each guest as an `ATTENDEE`, with who somebody at home is
 (`X-UNCLOUD-USER`) and when their answer was given. Somebody at home without an address is written as one at `uncloud.invalid`, which is

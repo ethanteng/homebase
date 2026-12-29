@@ -317,7 +317,8 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   above it, hidden, or behind a link can be named. A link turned off, one that never was, and one
   whose owner is turned off all answer the same `404`. Everything under `/s` and `/api/shared` is
   sent with `X-Robots-Tag: noindex`, and like every page with `Referrer-Policy: no-referrer`, so an
-  address isn't passed on to anywhere a shared page links to. What a link's level doesn't allow is
+  address isn't passed on to anywhere a shared page links to. At the foot of the page is a quiet credit,
+  *Shared from Uncloud · uncloud.life*, as booking pages and guests' chat have. What a link's level doesn't allow is
   refused there with `403`, whatever the page shows: downloads on a Viewer or Commenter link
   (`/download`, `/zip`, and `/page-file?download=true`), comments on a Viewer link, and saving pages on
   anything but an Editor link. Changes through a link need the same `X-Homebase-Request: 1` header and
