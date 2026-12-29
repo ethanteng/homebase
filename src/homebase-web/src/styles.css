@@ -8229,23 +8229,35 @@ dialog.side-sheet.mail-compose {
   padding: 0 14px;
   font-size: 14px;
 }
-/* A guest's page has no sidebar, a header of its own instead of the app's, and the credit where the room under the
-   chat was, so the whole of it fits the window. */
+/* Let the signed-in guest's chat fill the space between the header and the credit. On very short
+   screens, the page can scroll so the chat still has room for its messages and composer. */
+.chat-guest-shell-wide {
+  display: grid;
+  grid-template-rows: auto minmax(min-content, 1fr) auto;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+.chat-guest-shell-wide > main {
+  display: flex;
+}
 .chat-guest-shell .chat-content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   padding-bottom: 0;
 }
 .chat-guest-shell .page-credit {
   padding-block: 4px;
 }
 .chat-guest-shell .chat-layout {
-  height: calc(100vh - 206px);
-  height: calc(100dvh - 206px);
+  flex: 1;
+  /* The message history scrolls inside the layout and doesn't set its intrinsic height. */
+  height: auto;
+  min-height: 320px;
+  contain: size;
 }
 @media (max-width: 820px) {
-  .chat-guest-shell .chat-layout {
-    height: calc(100vh - 203px);
-    height: calc(100dvh - 203px);
-  }
   .chat-guest-shell .header-actions .button span {
     display: none;
   }

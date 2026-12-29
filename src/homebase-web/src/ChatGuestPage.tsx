@@ -22,7 +22,7 @@ function Frame({ actions, wide = false, children }: { actions?: ReactNode; wide?
   return (
     <PublicFrame
       actions={actions}
-      className="chat-guest-shell"
+      className={wide ? "chat-guest-shell chat-guest-shell-wide" : "chat-guest-shell"}
       content={wide ? "main-content mail-content chat-content" : undefined}
       footer={<Credit>Chat by</Credit>}
     >
