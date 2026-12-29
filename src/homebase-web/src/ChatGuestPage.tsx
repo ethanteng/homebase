@@ -5,6 +5,7 @@ import { api, ProblemError, SignedOutError } from "./api";
 import type { ChatJoined, ChatJoinInfo, ChatMe } from "./chatApi";
 import Chat from "./Chat";
 import { CopyLink } from "./ChatInvite";
+import Credit from "./Credit";
 import { StatusLine } from "./Settings";
 import PublicFrame from "./PublicFrame";
 import type { GuestRoute } from "./chatGuestRoute";
@@ -19,7 +20,12 @@ export const navigation = { replace: (url: string) => window.location.replace(ur
 
 function Frame({ actions, wide = false, children }: { actions?: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
-    <PublicFrame actions={actions} className="chat-guest-shell" content={wide ? "main-content mail-content chat-content" : undefined}>
+    <PublicFrame
+      actions={actions}
+      className="chat-guest-shell"
+      content={wide ? "main-content mail-content chat-content" : undefined}
+      footer={<Credit>Chat by</Credit>}
+    >
       {children}
     </PublicFrame>
   );

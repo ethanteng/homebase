@@ -17,6 +17,7 @@ import { api, formatSize, sharedPath, sharedUrl } from "./api";
 import type { SharedLinkInfo, SharedListing } from "./api";
 import { Commented } from "./CommentsPanel";
 import { sharedComments } from "./comments";
+import Credit from "./Credit";
 import { useFolderSizes } from "./folderSizes";
 import { PlaceContext, takePlace } from "./Later";
 import { EntryIcon, Preview, Viewer } from "./Preview";
@@ -75,6 +76,7 @@ function Frame({ children, host }: { children: ReactNode; host: string }) {
           {children}
         </div>
       </main>
+      <Credit>Shared from</Credit>
     </div>
   );
 }

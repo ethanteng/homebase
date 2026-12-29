@@ -564,7 +564,8 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   download and **Save to My files**.
 - **On a narrow window**, the list or the conversation, with a way back to the list.
 - **For guests**, `/c` is the same conversation without the rest of Uncloud: their channels, if
-  they're in more than one, and their link to come back by.
+  they're in more than one, and their link to come back by. At the foot of it, and of the pages for
+  joining and coming back, is a quiet credit, *Chat by Uncloud · uncloud.life*, as booking pages have.
 - **Threads**: **Reply in thread** beside each message, and the replies under one, open the thread
   in a column on the right beside the conversation (layout A, chosen in December 2026 over the thread
   in place of the conversation or opened under the message), and on a narrow window in its place. A

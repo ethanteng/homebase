@@ -6,26 +6,10 @@ import { dayIn, lengthWords, newRequest, placeWords, timeIn, whenIn, zones } fro
 import type { BookedMeeting, BookingOffer, BookingPerson, BookingPlace, BookingRoute } from "./bookingApi";
 import { webAddress } from "./calendarApi";
 import { addDays, addMonths, dateOf, dayWords, daysFrom, firstWeekday, monthPage, monthWords, weekdayWords, zoneHere } from "./calendarTime";
+import Credit from "./Credit";
 import PublicFrame from "./PublicFrame";
 
 const problem = (failure: unknown) => (failure instanceof Error ? failure.message : "Uncloud didn’t respond. Try again.");
-
-/** Where somebody who wonders what they've just booked with finds out. */
-const UNCLOUD = "https://www.uncloud.life/";
-
-/** The quiet credit at the foot of every booking page. It opens beside the page, so nothing half filled in is lost. */
-function Credit() {
-  return (
-    <footer className="booking-credit">
-      <a href={UNCLOUD} target="_blank" rel="noopener noreferrer">
-        <img src="/uncloud.png" width="18" height="18" alt="" />
-        <span>
-          Booked with <strong>Uncloud</strong> · uncloud.life
-        </span>
-      </a>
-    </footer>
-  );
-}
 
 /**
  * Booking somebody (docs/calendar.md, The booking page), for whoever has the link, at /book: a person's page, one
@@ -47,7 +31,7 @@ export default function BookPage({ route }: { route: BookingRoute }) {
     return () => window.removeEventListener("popstate", back);
   }, []);
   return (
-    <PublicFrame className="booking-shell" footer={<Credit />}>
+    <PublicFrame className="booking-shell" footer={<Credit>Booked with</Credit>}>
       {at.route.page === "person" ? (
         <Person name={at.route.name} />
       ) : at.route.page === "type" ? (

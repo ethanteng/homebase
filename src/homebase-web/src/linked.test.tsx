@@ -125,6 +125,7 @@ describe("a link in a shared note", () => {
     host(link(`${HERE}a`, "So far") + link(`${HERE}pdf`, "Quote") + link(`${HERE}zip`, "Archive") + link(`${HERE}b`, "Diary"));
     render(<SharedPage token="T" />);
     await click(await screen.findByRole("link", { name: "Quote" }));
+    expect(screen.getByRole("link", { name: "Shared from Uncloud · uncloud.life" })).toHaveAttribute("href", "https://www.uncloud.life/");
     expect(opened).toEqual(["/api/shared/T/file?path=a.pdf+%282%29"]);
     await click(screen.getByRole("link", { name: "Archive" }));
     expect(await screen.findByText("This can’t be shown here, and only editors can download it.")).toBeInTheDocument();
