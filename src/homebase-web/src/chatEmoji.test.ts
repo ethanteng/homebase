@@ -51,4 +51,25 @@ describe("emoji typed by name", () => {
     const phone = readFileSync("../Uncloud.iOS/UncloudKit/Sources/UncloudKit/Resources/emojiNames.json", "utf8");
     expect(JSON.parse(phone)).toEqual(names);
   });
+
+  it("preserves emoji names in fenced code and URLs", () => {
+    for (const before of [
+      '  ```js\nconst marker = "```";\n',
+      '```\ncode\n  ``` ',
+      'See https://github.com/search?q=',
+      'See (https://example.com/wiki/Item_(name)?q=',
+    ]) {
+      expect(askingForEmoji(`${before}:wa`), before).toBeNull();
+      expect(closedEmoji(`${before}:wave:`), before).toBeNull();
+    }
+    for (const before of [
+      'A fence marker looks like ```\n',
+      '```\ncode\n  ```\n',
+      'See (https://example.com) ',
+      'Search https://example.com?q=example and then ',
+    ]) {
+      expect(askingForEmoji(`${before}:wa`), before).toEqual({ query: "wa", start: before.length });
+      expect(closedEmoji(`${before}:wave:`), before).toEqual({ name: "wave", start: before.length });
+    }
+  });
 });

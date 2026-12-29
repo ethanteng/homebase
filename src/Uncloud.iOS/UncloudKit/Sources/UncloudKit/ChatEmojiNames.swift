@@ -123,8 +123,7 @@ public struct ChatEmojiNames: Sendable {
         name(endingIn: Array(text), atLeast: 2)
     }
 
-    /// The name after the last colon, unless that colon follows a word, a number or another colon, as in 10:30, https://
-    /// and "note:", or is in code.
+    /// The name after the last colon, unless it follows a word, a number or another colon, or appears in code or a link.
     private static func name(endingIn text: [Character], atLeast shortest: Int) -> (String, Int)? {
         guard let at = text.lastIndex(of: ":") else { return nil }
         let name = text[(at + 1)...]
@@ -133,14 +132,20 @@ public struct ChatEmojiNames: Sendable {
             let previous = text[at - 1]
             if previous.isLetter || previous.isNumber || ":)]/\\\"'”’".contains(previous) { return nil }
         }
-        return inCode(String(text[..<at])) ? nil : (String(name), at)
+        return inCodeOrLink(String(text[..<at])) ? nil : (String(name), at)
     }
 
-    /// What's typed next is code, between backticks, where a colon is only a colon.
-    private static func inCode(_ before: String) -> Bool {
-        if before.components(separatedBy: "```").count % 2 == 0 { return true }
-        let line = before.components(separatedBy: "\n").last ?? ""
-        return line.replacingOccurrences(of: "```", with: "").components(separatedBy: "`").count % 2 == 0
+    private static let urlPrefix = try! NSRegularExpression(
+        pattern: #"https?://(?:[^\s<>()]|\([^\s<>()]*\))*$"#, options: .caseInsensitive
+    )
+
+    /// Preserve literal colons in code and links. A fence line itself can contain code.
+    private static func inCodeOrLink(_ before: String) -> Bool {
+        let lines = before.components(separatedBy: "\n")
+        let line = lines.last ?? ""
+        if ChatMarkup.isCodeFence(line) || lines.dropLast().filter(ChatMarkup.isCodeFence).count % 2 == 1 { return true }
+        if line.replacingOccurrences(of: "```", with: "").components(separatedBy: "`").count % 2 == 0 { return true }
+        return urlPrefix.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
     }
 
     /// Slack's names have hyphens where others have underscores, and either will do.

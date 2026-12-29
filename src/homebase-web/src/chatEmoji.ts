@@ -1,5 +1,7 @@
 /** Emoji typed by name in what somebody's writing, as :wave: for 👋 (docs/chat.md, Messages). */
 
+import { isCodeFence } from "./chatText";
+
 /** An emoji by its names, the best known first and Unicode's own last, with its five skin tones if it has them. */
 export type NamedEmoji = [emoji: string, names: string, tones?: string[]];
 
@@ -27,31 +29,33 @@ export function loadEmojiNames(): Promise<NamedEmoji[]> {
 /** How many are offered at once. */
 const MOST = 6;
 
-// Not after a word, a number or another colon, so 10:30, https://… and "note:" ask for nothing; straight after another
+// Not after a word, a number or another colon, so 10:30 and "note:" ask for nothing; straight after another
 // emoji is fine.
 const BEFORE = String.raw`(?<![\p{L}\p{N}:)\]/\\"'])`;
 const NAME = String.raw`[\p{L}\p{N}_+-]`;
 // Two characters before anything's offered, so :D and :p stay as they are.
 const ASKING = new RegExp(`${BEFORE}:(${NAME}{2,40})$`, "u");
 const CLOSED = new RegExp(`${BEFORE}:(${NAME}{1,60}):$`, "u");
+const URL_PREFIX = /https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*$/i;
 
-/** What's typed is code, between backticks, where a colon is only a colon. */
-function inCode(before: string): boolean {
-  if ((before.split("```").length - 1) % 2 === 1) return true;
-  const line = before.slice(before.lastIndexOf("\n") + 1).replaceAll("```", "");
-  return (line.split("`").length - 1) % 2 === 1;
+/** Preserve literal colons in code and links. A fence line itself can contain code. */
+function inCodeOrLink(before: string): boolean {
+  const lines = before.split("\n");
+  const line = lines.pop()!;
+  if (isCodeFence(line) || lines.filter(isCodeFence).length % 2 === 1) return true;
+  return (line.replaceAll("```", "").split("`").length - 1) % 2 === 1 || URL_PREFIX.test(line);
 }
 
 /** The start of an emoji's name, when that's what's just before the caret, and where its colon is. */
 export function askingForEmoji(before: string): { query: string; start: number } | null {
   const typed = ASKING.exec(before);
-  return typed && !inCode(before) ? { query: typed[1], start: typed.index } : null;
+  return typed && !inCodeOrLink(before.slice(0, typed.index)) ? { query: typed[1], start: typed.index } : null;
 }
 
 /** An emoji's name with a colon at each end, just before the caret. */
 export function closedEmoji(before: string): { name: string; start: number } | null {
   const typed = CLOSED.exec(before);
-  return typed && !inCode(before) ? { name: typed[1], start: typed.index } : null;
+  return typed && !inCodeOrLink(before.slice(0, typed.index)) ? { name: typed[1], start: typed.index } : null;
 }
 
 /** Slack's names have hyphens where others have underscores, and either will do. */

@@ -27,21 +27,24 @@ public enum ChatMarkup {
         (`[^`\n]+`)|<@([0-9a-f]{32})>|\*\*([^*\n]+)\*\*|(?<![\p{L}\p{N}_])_([^_\n]+)_(?![\p{L}\p{N}_])|(https?://(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?\]'"]|\([^\s<>()]*\)))
         """#)
 
+    static func isCodeFence(_ line: String) -> Bool {
+        line.trimmingCharacters(in: .whitespaces).hasPrefix("```")
+    }
+
     /// A message's text as blocks of lines.
     public static func blocks(_ body: String) -> [ChatBlock] {
         let lines = body.components(separatedBy: "\n")
         var blocks: [ChatBlock] = []
         var index = 0
-        func fence(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespaces).hasPrefix("```") }
         func quoted(_ line: String) -> Bool { line.hasPrefix(">") }
         while index < lines.count {
             let line = lines[index]
-            if fence(line) {
+            if isCodeFence(line) {
                 var code: [String] = []
                 let first = String(line.trimmingCharacters(in: .whitespaces).dropFirst(3))
                 if !first.isEmpty { code.append(first) }
                 index += 1
-                while index < lines.count && !fence(lines[index]) {
+                while index < lines.count && !isCodeFence(lines[index]) {
                     code.append(lines[index])
                     index += 1
                 }
@@ -61,7 +64,7 @@ public enum ChatMarkup {
                 continue
             }
             var plain: [[ChatSpan]] = []
-            while index < lines.count && !fence(lines[index]) && !quoted(lines[index]) {
+            while index < lines.count && !isCodeFence(lines[index]) && !quoted(lines[index]) {
                 plain.append(spans(lines[index]))
                 index += 1
             }

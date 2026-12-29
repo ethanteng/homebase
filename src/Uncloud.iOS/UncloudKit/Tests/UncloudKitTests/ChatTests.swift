@@ -320,4 +320,28 @@ struct ChatTests {
             #expect(ChatEmojiNames.asking(in: text) == nil, "\(text)")
         }
     }
+
+    @Test func keepsEmojiNamesInFencedCodeAndLinks() async throws {
+        let names = try #require(await ChatEmojiNames.load())
+        for before in [
+            "  ```js\nconst marker = \"```\";\n",
+            "```\ncode\n  ``` ",
+            "See https://github.com/search?q=",
+            "See (https://example.com/wiki/Item_(name)?q=",
+        ] {
+            #expect(ChatEmojiNames.asking(in: before + ":wa") == nil, "\(before)")
+            var typing = ChatEmojiNames.Typing()
+            #expect(typing.changed(before + ":wave", in: names) == nil, "\(before)")
+            #expect(typing.changed(before + ":wave:", in: names) == nil, "\(before)")
+        }
+        for before in [
+            "A fence marker looks like ```\n",
+            "```\ncode\n  ```\n",
+            "See (https://example.com) ",
+            "Search https://example.com?q=example and then ",
+        ] {
+            #expect(try #require(ChatEmojiNames.asking(in: before + ":wa")) == ("wa", before.count))
+            #expect(try #require(names.closed(in: before + ":wave:")) == ("👋", ":wave:"))
+        }
+    }
 }
