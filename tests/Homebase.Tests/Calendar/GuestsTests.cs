@@ -82,6 +82,14 @@ public sealed class GuestsTests : IAsyncDisposable
         })];
     }
 
+    /// <summary>What it was made with is the last thing an email says, in words and in HTML, and never in the event itself.</summary>
+    private static void Made(string with, MimeMessage message)
+    {
+        Assert.EndsWith($"\n\n{with} Uncloud · uncloud.life", message.TextBody!.ReplaceLineEndings("\n").TrimEnd());
+        Assert.EndsWith($">{with} <strong>Uncloud</strong> · <a href=\"https://www.uncloud.life/\" style=\"color: #4f5766\">uncloud.life</a></p></div>", message.HtmlBody!.TrimEnd());
+        Assert.DoesNotContain("uncloud.life", message.BodyParts.OfType<TextPart>().Single(part => part.ContentType.IsMimeType("text", "calendar")).Text);
+    }
+
     private static string[] Answers(JsonElement whole) =>
         [.. whole.GetProperty("guests").EnumerateArray().Select(guest => $"{(guest.GetProperty("name").ValueKind == JsonValueKind.String ? Text(guest, "name") : Text(guest, "email"))} {Text(guest, "answer")}")];
 
@@ -101,6 +109,7 @@ public sealed class GuestsTests : IAsyncDisposable
         Assert.Equal(_mail.Address, first.Message.From.Mailboxes.Single().Address);
         Assert.Contains("owner has invited you to Dinner with the Parks.", first.Message.TextBody);
         Assert.Contains("6:00 PM – 8:00 PM (Los Angeles time)", first.Message.TextBody);
+        Made("Sent with", first.Message);
         Assert.Contains("METHOD:REQUEST", first.Ics);
         Assert.Contains($"ORGANIZER;CN=\"owner\":mailto:{_mail.Address}", first.Ics);
         Assert.Contains("BEGIN:VTIMEZONE", first.Ics);
@@ -123,6 +132,7 @@ public sealed class GuestsTests : IAsyncDisposable
             sent.Skip(2).Select(each => (each.Method, each.To, each.Subject)).Order());
         Assert.Contains("SEQUENCE:2", sent.Skip(2).Single(each => each.To == "dana@parkfamily.net").Ics);
         Assert.Contains("STATUS:CANCELLED", sent.Skip(2).Single(each => each.Method == "CANCEL").Ics);
+        Assert.All(sent, each => Made("Sent with", each.Message));
         // Dana is still Dana by name, and Jo, who wasn't named, is their address.
         Assert.Equal(["owner accepted", "Dana Park none", "jo@lindqvist.co none"], Answers(await EventAsync(owner, id)));
 
@@ -375,6 +385,7 @@ public sealed class GuestsTests : IAsyncDisposable
         Assert.Contains($"ORGANIZER;CN=\"owner\":mailto:{_mail.Address}", lee.Ics);
         Assert.Contains($"/book/manage/{Text(booked, "manage")}", lee.Message.TextBody);
         Assert.Contains("Coffee – Sam Rivera is booked.", lee.Message.TextBody);
+        Made("Booked with", lee.Message);
         // Its file is the same event as the invitation, so their calendar has it once.
         var file = await booker.GetStringAsync($"/api/book/manage/{Text(booked, "manage")}/calendar");
         var uid = lee.Ics.ReplaceLineEndings("\n").Split('\n').First(line => line.StartsWith("UID:", StringComparison.Ordinal));
@@ -390,6 +401,7 @@ public sealed class GuestsTests : IAsyncDisposable
         await Ok(await owner.PostAsJsonAsync($"/api/calendar/bookings/{Text(booking, "id")}/cancel", new { }));
         sent = await SentAsync(6);
         Assert.All(sent.Skip(4), each => Assert.Equal(("CANCEL", "Cancelled: Coffee – Sam Rivera, Tue, Mar 2, 11:00 AM"), (each.Method, each.Subject)));
+        Assert.All(sent, each => Made("Booked with", each.Message));
     }
 
     [Fact]
