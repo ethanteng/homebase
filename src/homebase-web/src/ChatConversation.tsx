@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject, SyntheticEvent } from "react";
 import {
   ArrowLeft,
   Archive,
@@ -43,8 +43,10 @@ import type {
 } from "./chatApi";
 import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatText";
 import type { Chosen } from "./chatText";
+import { askingForEmoji, closedEmoji, emojiNamed, findEmoji, loadEmojiNames } from "./chatEmoji";
+import type { FoundEmoji, NamedEmoji } from "./chatEmoji";
 import GifPicker from "./ChatGifPicker";
-import { EmojiPicker, Reactions } from "./ChatReactions";
+import { chosenTone, EmojiPicker, Reactions } from "./ChatReactions";
 import { lookUp } from "./giphy";
 import { keepHere } from "./unsaved";
 import type { Looked } from "./giphy";
@@ -873,7 +875,7 @@ function EditBox({
   const [text, setText] = useState(start.text);
   const chosen = useRef(start.chosen);
   const field = useRef<HTMLTextAreaElement>(null);
-  const picker = useMentions(field, text, setText, candidates, chosen);
+  const picker = useSuggestions(field, text, setText, candidates, chosen);
   useEffect(() => {
     const element = field.current;
     if (!element) return;
@@ -890,6 +892,8 @@ function EditBox({
           aria-label="Edit message"
           value={text}
           rows={Math.min(8, text.split("\n").length)}
+          onFocus={picker.ready}
+          onSelect={picker.selectionChanged}
           onChange={(event) => picker.changed(event.target.value)}
           onKeyDown={(event) => {
             if (picker.key(event)) return;
@@ -954,7 +958,7 @@ export function Composer({
   const [choosingGif, setChoosingGif] = useState(false);
   const typed = useRef(text);
   typed.current = text;
-  const picker = useMentions(field, text, setText, candidates, chosen);
+  const picker = useSuggestions(field, text, setText, candidates, chosen);
 
   useEffect(() => {
     if (text) drafts.set(draftKey, { text, chosen: chosen.current });
@@ -1097,6 +1101,8 @@ export function Composer({
           placeholder={placeholder}
           value={text}
           rows={Math.min(8, Math.max(1, text.split("\n").length))}
+          onFocus={picker.ready}
+          onSelect={picker.selectionChanged}
           onChange={(event) => picker.changed(event.target.value)}
           onPaste={paste}
           onKeyDown={(event) => {
@@ -1135,23 +1141,27 @@ export function Composer({
 }
 
 /**
- * Suggestions as somebody types @ and the start of a name: the people in the conversation whose
- * names start that way, or have a word that does. Choosing one puts @Name in what's written, and
+ * Suggestions as somebody types. For @ and the start of a name, the people in the conversation whose
+ * names start that way, or have a word that does: choosing one puts @Name in what's written, and
  * remembers who it is and where, so just that @Name is sent as a mention of them. Whatever's typed
- * after keeps those places up to date.
+ * after keeps those places up to date. For : and the start of an emoji's name, the emoji called that,
+ * and a name typed out with a colon at each end becomes its emoji without choosing.
  */
-function useMentions(
+function useSuggestions(
   field: RefObject<HTMLTextAreaElement | null>,
   text: string,
   setText: (text: string) => void,
   candidates: ChatPerson[],
   chosen: RefObject<Chosen[]>,
 ) {
-  const [asked, setAsked] = useState<{ query: string; start: number } | null>(null);
+  const [asked, setAsked] = useState<{ for: "people" | "emoji"; query: string; start: number; end: number } | null>(null);
   const [highlighted, setHighlighted] = useState(0);
+  const [emoji, setEmoji] = useState<NamedEmoji[] | null>(null);
+  const caretTo = useRef<number | null>(null);
 
-  const matches = useMemo(() => {
+  const matches = useMemo((): (ChatPerson | FoundEmoji)[] => {
     if (asked === null) return [];
+    if (asked.for === "emoji") return emoji ? findEmoji(emoji, asked.query, chosenTone()) : [];
     const query = asked.query.toLocaleLowerCase();
     return candidates
       .filter((person) => {
@@ -1159,46 +1169,77 @@ function useMentions(
         return name.startsWith(query) || name.split(/\s+/).some((word) => word.startsWith(query));
       })
       .slice(0, 6);
-  }, [asked, candidates]);
+  }, [asked, candidates, emoji]);
 
-  function changed(value: string) {
-    chosen.current = keepChosen(chosen.current, text, value);
-    setText(value);
-    const caret = field.current?.selectionStart ?? value.length;
-    const typed = /(?:^|\s)@([^\s@]{0,30})$/.exec(value.slice(0, caret));
-    if (typed) {
-      setAsked({ query: typed[1], start: caret - typed[1].length - 1 });
-      setHighlighted(0);
-    } else setAsked(null);
+  /** Emoji's names are on their way from when somebody goes to write, to be there by the time one's typed. */
+  function ready() {
+    // Without them, a name stays as it was typed.
+    if (emoji === null) loadEmojiNames().then(setEmoji, () => {});
   }
 
-  function choose(person: ChatPerson) {
-    if (asked === null) return;
-    const element = field.current;
-    const caret = element?.selectionStart ?? text.length;
-    const inserted = `@${person.name} `;
-    const next = text.slice(0, asked.start) + inserted + text.slice(caret);
-    // What was typed to ask, from the @ to the caret, gives way to the name.
-    const moved = inserted.length - (caret - asked.start);
+  function changed(value: string) {
+    const now = keepChosen(chosen.current, text, value);
+    const caret = field.current?.selectionStart ?? value.length;
+    const before = value.slice(0, caret);
+    const closed = emoji && value.length > text.length ? closedEmoji(before) : null;
+    const named = closed && emojiNamed(emoji!, closed.name, chosenTone());
+    if (closed && named) return put(value, now, closed.start, caret, named);
+    chosen.current = now;
+    setText(value);
+    const person = /(?:^|\s)@([^\s@]{0,30})$/.exec(before);
+    const asking = person ? null : askingForEmoji(before);
+    if (person) setAsked({ for: "people", query: person[1], start: caret - person[1].length - 1, end: caret });
+    else if (asking) setAsked({ for: "emoji", ...asking, end: caret });
+    else return setAsked(null);
+    setHighlighted(0);
+  }
+
+  /** Puts something in place of what was typed to ask for it, in `value`, with the caret after it. */
+  function put(value: string, people: Chosen[], start: number, end: number, inserted: string, person?: ChatPerson) {
+    const moved = inserted.length - (end - start);
     chosen.current = [
-      ...chosen.current.flatMap((one) =>
-        one.at + 1 + one.name.length <= asked.start ? [one] : one.at >= caret ? [{ ...one, at: one.at + moved }] : [],
+      ...people.flatMap((one) =>
+        one.at + 1 + one.name.length <= start ? [one] : one.at >= end ? [{ ...one, at: one.at + moved }] : [],
       ),
-      { at: asked.start, name: person.name, id: person.id },
+      ...(person ? [{ at: start, name: person.name, id: person.id }] : []),
     ];
-    setText(next);
+    setText(value.slice(0, start) + inserted + value.slice(end));
     setAsked(null);
-    window.requestAnimationFrame(() => {
-      if (!element) return;
-      element.focus();
-      const at = asked.start + inserted.length;
-      element.setSelectionRange(at, at);
-    });
+    caretTo.current = start + inserted.length;
+  }
+
+  // The caret goes on after what was put in as soon as it's drawn, before anything else can be typed.
+  useLayoutEffect(() => {
+    const at = caretTo.current;
+    if (at === null) return;
+    caretTo.current = null;
+    field.current?.focus();
+    field.current?.setSelectionRange(at, at);
+  }, [field, text]);
+
+  function selectionChanged(event: SyntheticEvent<HTMLTextAreaElement>) {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    setAsked((current) => (current?.end === selectionStart && selectionStart === selectionEnd ? current : null));
+  }
+
+  function isCurrent(end: number) {
+    const input = field.current;
+    return input?.value === text && input.selectionStart === end && input.selectionEnd === end;
+  }
+
+  function choose(match: ChatPerson | FoundEmoji) {
+    if (asked === null || !isCurrent(asked.end)) return setAsked(null);
+    if ("emoji" in match) put(text, chosen.current, asked.start, asked.end, `${match.emoji} `);
+    else put(text, chosen.current, asked.start, asked.end, `@${match.name} `, match);
   }
 
   /** Arrow keys, Return and Tab choose among suggestions while they're showing; Escape puts them away. */
   function key(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     if (asked === null || matches.length === 0) return false;
+    if (!isCurrent(asked.end)) {
+      setAsked(null);
+      return false;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       setHighlighted((at) => (at + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
@@ -1219,24 +1260,32 @@ function useMentions(
 
   const list =
     asked !== null && matches.length > 0 ? (
-      <ul className="chat-mentions" role="listbox" aria-label="People to mention">
-        {matches.map((person, index) => (
+      <ul className="chat-mentions" role="listbox" aria-label={asked.for === "people" ? "People to mention" : "Emoji"}>
+        {matches.map((match, index) => (
           <li
-            key={person.id}
+            key={"emoji" in match ? match.emoji : match.id}
             role="option"
             aria-selected={index === highlighted}
             className={index === highlighted ? "chosen" : undefined}
             onMouseDown={(event) => {
               event.preventDefault();
-              choose(person);
+              choose(match);
             }}
           >
-            <Avatar person={person} small />
-            {person.name}
+            {"emoji" in match ? (
+              <>
+                <span className="chat-suggested-emoji">{match.emoji}</span>:{match.name}:
+              </>
+            ) : (
+              <>
+                <Avatar person={match} small />
+                {match.name}
+              </>
+            )}
           </li>
         ))}
       </ul>
     ) : null;
 
-  return { list, changed, key };
+  return { list, ready, changed, selectionChanged, key };
 }

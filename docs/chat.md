@@ -126,6 +126,12 @@ about a conversation checks that they're in it.
   stay.
 - **Links aren't fetched.** There are no previews of the pages messages link to, so nothing anybody
   writes, a guest included, makes the host fetch anything.
+- **Emoji by name.** `:wave:` turns into 👋 as its last colon is typed, and `:` with two letters
+  offers up to six to choose from. Slack's names work, Unicode's own do too, and a flag goes by its
+  country's code (`:flag-us:`). Nothing changes in code, or in `10:30`, `https://` or `:D`. What's kept
+  and sent is the emoji itself, so the host knows nothing of the names. They're in `emojiNames.json`,
+  the same file for the web and the iPhone, made by `scripts/emoji-names.py` from `emoji.json` and the
+  familiar names in `scripts/emoji-names.txt`. Built (`chatEmoji.ts`, `ChatEmojiNames.swift`).
 - **Mentions.** Typing `@` offers the people in the conversation. A mention is kept as `<@id>` and
   drawn with the person's name as it is now, so it survives the person being renamed. Mentioning
   everybody in a channel at once (`@channel`) is for later.
@@ -594,7 +600,7 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   and name, the day between days, the line where you'd read to, **Guest** beside a guest, and the same
   formatting, with pictures shown in place. Touch and hold a message for what can be done with it
   (below).
-- **Writing**: `@` offers the people in the conversation, and **+** attaches photos, which are sent as
+- **Writing**: `@` offers the people in the conversation, `:` offers emoji, and **+** attaches photos, which are sent as
   JPEG without where they were taken, or files. Each is sent to the host as it's added.
 - **Current while it's open** through the same `/changes`, and through [notifications](#notifications) when it
   isn't.

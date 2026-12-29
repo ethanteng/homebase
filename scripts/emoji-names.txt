@@ -1,0 +1,630 @@
+# The short names people know emoji by from Slack, GitHub and elsewhere, for typing :wave: in Chat (docs/chat.md,
+# Messages). Each line is an emoji and its names, the best known first. Every emoji can be typed by Unicode's own name
+# as well (:waving_hand:), and flags by their country's two letters (:flag_us:), so neither is written here. After
+# changing this, run scripts/emoji-names.py.
+
+# Smileys and emotion
+😀 grinning
+😃 smiley
+😄 smile
+😁 grin
+😆 laughing satisfied
+😅 sweat_smile
+🤣 rofl
+😂 joy
+🙂 slightly_smiling_face slight_smile
+🙃 upside_down_face
+😉 wink
+😊 blush
+😇 innocent
+🥰 smiling_face_with_3_hearts
+😍 heart_eyes
+🤩 star_struck
+😘 kissing_heart
+😗 kissing
+☺️ relaxed
+😚 kissing_closed_eyes
+😙 kissing_smiling_eyes
+😋 yum
+😛 stuck_out_tongue
+😜 stuck_out_tongue_winking_eye
+🤪 zany_face
+😝 stuck_out_tongue_closed_eyes
+🤑 money_mouth_face
+🤗 hugging_face hugs hug
+🤭 hand_over_mouth
+🤫 shushing_face shush
+🤔 thinking_face thinking
+🫡 salute
+🤐 zipper_mouth_face
+🤨 raised_eyebrow
+😐 neutral_face
+😑 expressionless
+😶 no_mouth
+😏 smirk
+😒 unamused
+🙄 rolling_eyes eye_roll
+😬 grimacing
+🙂‍↔️ shaking_head
+🙂‍↕️ nodding
+😌 relieved
+😔 pensive
+😪 sleepy
+🤤 drooling_face
+😴 sleeping
+😷 mask
+🤒 face_with_thermometer sick
+🤮 vomiting
+🤢 nauseated_face
+🥵 hot_face
+🥶 cold_face
+🥴 woozy_face
+😵 dizzy_face
+🤯 exploding_head mind_blown
+🤠 face_with_cowboy_hat cowboy
+🥳 partying_face
+😎 sunglasses
+🤓 nerd_face nerd
+🧐 monocle
+😕 confused
+😟 worried
+🙁 slightly_frowning_face slight_frown
+☹️ white_frowning_face
+😮 open_mouth
+😯 hushed
+😲 astonished
+😳 flushed
+🥺 pleading_face
+😦 frowning
+😧 anguished
+😨 fearful
+😰 cold_sweat
+😥 disappointed_relieved
+😢 cry
+😭 sob
+😱 scream
+😖 confounded
+😣 persevere
+😞 disappointed
+😓 sweat
+😩 weary
+😫 tired_face
+🥱 yawning_face yawn
+😤 triumph
+😡 rage pout
+😠 angry
+🤬 cursing swearing
+😈 smiling_imp
+👿 imp
+☠️ skull_and_crossbones
+💩 poop hankey
+🤡 clown
+👹 japanese_ogre
+👺 japanese_goblin
+👾 space_invader
+🤖 robot_face
+😺 smiley_cat
+😸 smile_cat
+😹 joy_cat
+😻 heart_eyes_cat
+😼 smirk_cat
+😽 kissing_cat
+🙀 scream_cat
+😿 crying_cat_face
+😾 pouting_cat
+🙈 see_no_evil
+🙉 hear_no_evil
+🙊 speak_no_evil
+💘 cupid
+💝 gift_heart
+💗 heartpulse
+💓 heartbeat
+❣️ heavy_heart_exclamation
+❤️ heart
+🩶 gray_heart
+💋 kiss
+💯 100
+💢 anger
+💥 boom
+💦 sweat_drops
+💨 dash
+💭 thought_balloon
+💤 zzz
+
+# People and body
+👋 wave
+🖐️ raised_hand_with_fingers_splayed
+✋ hand high_five
+🖖 spock_hand vulcan
+👌 ok_hand
+✌️ v peace
+🤞 fingers_crossed crossed_fingers
+🤟 i_love_you_hand_sign
+🤘 the_horns rock_on metal
+🤙 call_me_hand shaka
+👈 point_left
+👉 point_right
+👆 point_up_2
+🖕 middle_finger
+👇 point_down
+☝️ point_up
+👍 +1 thumbsup
+👎 -1 thumbsdown
+✊ fist
+👊 facepunch punch fist_bump
+👏 clap
+🙌 raised_hands hooray
+🤝 handshake
+🙏 pray please thank_you
+✍️ writing_hand
+💅 nail_care
+💪 muscle
+👁️ eye
+👄 lips
+👱 person_with_blond_hair
+🧔 bearded_person
+👴 older_man
+👵 older_woman
+🙍 person_frowning
+🙎 person_with_pouting_face
+🙅 no_good
+🙆 ok_woman
+💁 information_desk_person
+🙋 raising_hand
+🙇 bow
+🤦 facepalm face_palm
+🤦‍♂️ man_facepalming
+🤦‍♀️ woman_facepalming
+🤷 shrug
+🧑‍💻 developer
+👮 cop
+🕵️ sleuth_or_spy
+💂 guardsman
+👳 man_with_turban
+👲 man_with_gua_pi_mao
+👰 bride_with_veil
+👼 angel
+🎅 santa
+🤶 mrs_claus mother_christmas
+💆 massage
+💇 haircut
+🚶 walking
+🏃 runner running
+💃 dancer
+🕺 man_dancing
+👯 dancers
+🏌️ golfer
+🏄 surfer
+🚣 rowboat
+🏊 swimmer
+🏋️ weight_lifter
+🚴 bicyclist
+🚵 mountain_bicyclist
+🤸 cartwheel
+🤹 juggling
+🧘 meditation yoga
+🛀 bath
+🛌 sleeping_accommodation
+👫 couple
+👪 family
+💏 couplekiss
+💑 couple_with_heart
+🗣️ speaking_head_in_silhouette
+🫂 people_hugging
+
+# Animals and nature
+🐵 monkey_face
+🐶 dog
+🐕 dog2
+🐺 wolf
+🦊 fox_face
+🐱 cat
+🐈 cat2
+🦁 lion_face
+🐯 tiger
+🐅 tiger2
+🐴 horse
+🐎 racehorse
+🦄 unicorn_face
+🐮 cow
+🐄 cow2
+🐷 pig
+🐖 pig2
+🐑 sheep
+🐪 dromedary_camel
+🐫 camel
+🦒 giraffe_face
+🐭 mouse
+🐁 mouse2
+🐰 rabbit bunny
+🐇 rabbit2
+🐻 bear
+🐼 panda_face
+🐾 feet
+🐥 hatched_chick
+🕊️ dove_of_peace
+🐲 dragon_face
+🦖 t_rex
+🐳 whale
+🐋 whale2
+🐬 flipper
+🐚 shell
+🐝 bee
+🐞 ladybug
+🌼 blossom
+🍀 four_leaf_clover
+🌾 ear_of_rice
+🍃 leaves
+🎄 christmas_tree
+
+# Food and drink
+🍊 mandarin orange
+🍎 apple
+🍌 banana
+🥝 kiwifruit
+🌽 corn
+🍞 bread
+🥖 baguette
+🍖 meat_on_bone
+🥩 steak
+🍟 fries
+🌭 hotdog
+🍳 fried_egg
+🍲 stew
+🥫 canned_food
+🍱 bento
+🍚 rice
+🍛 curry
+🍜 ramen noodles
+🍠 sweet_potato
+🍥 fish_cake
+🍦 icecream
+🍨 ice_cream
+🍩 doughnut donut
+🎂 birthday
+🍰 cake
+🍫 chocolate_bar
+🥛 milk
+☕ coffee
+🍵 tea
+🍾 champagne
+🍸 cocktail
+🍺 beer
+🍻 beers cheers
+🥂 clinking_glasses
+🍽️ knife_fork_plate
+🍴 fork_and_knife
+🔪 hocho knife
+
+# Travel and places
+🌍 earth_africa
+🌎 earth_americas
+🌏 earth_asia
+🏖️ beach_with_umbrella beach
+🗾 japan
+🏠 house home
+🏡 house_with_garden
+🏢 office
+🗽 statue_of_liberty
+🌃 night_with_stars
+🌄 sunrise_over_mountains
+🌆 city_sunset
+🌇 city_sunrise
+♨️ hotsprings
+🚂 steam_locomotive
+🚃 railway_car
+🚄 bullettrain_side
+🚅 bullettrain_front
+🚆 train2
+🚋 train
+🚉 station
+🚍 oncoming_bus
+🚓 police_car
+🚗 car red_car
+🚙 blue_car
+🚚 truck
+🚲 bike
+🏎️ racing_car
+⛽ fuelpump
+🚨 rotating_light siren
+🚥 traffic_light
+🛑 octagonal_sign
+⛵ boat
+✈️ plane
+🛫 airplane_departure
+🛬 airplane_arriving
+🛸 flying_saucer ufo
+⌛ hourglass
+⏳ hourglass_flowing_sand
+🕛 clock12
+🕧 clock1230
+🕐 clock1
+🕜 clock130
+🕑 clock2
+🕝 clock230
+🕒 clock3
+🕞 clock330
+🕓 clock4
+🕟 clock430
+🕔 clock5
+🕠 clock530
+🕕 clock6
+🕡 clock630
+🕖 clock7
+🕢 clock730
+🕗 clock8
+🕣 clock830
+🕘 clock9
+🕤 clock930
+🕙 clock10
+🕥 clock1030
+🕚 clock11
+🕦 clock1130
+🌔 moon
+🌙 crescent_moon
+🌚 new_moon_with_face
+🌛 first_quarter_moon_with_face
+🌜 last_quarter_moon_with_face
+🌝 full_moon_with_face
+☀️ sunny
+⭐ star
+🌟 star2
+🌠 stars
+⛅ partly_sunny
+⛈️ thunder_cloud_and_rain
+🌤️ mostly_sunny
+🌧️ rain_cloud
+🌨️ snow_cloud
+🌩️ lightning
+🌪️ tornado_cloud
+🌬️ wind_blowing_face
+⚡ zap
+⛄ snowman_without_snow
+🔥 fire lit
+🌊 ocean
+
+# Activities
+🎃 jack_o_lantern
+🎉 tada party
+🎏 flags
+🎐 wind_chime
+🎑 rice_scene
+🎁 gift present
+🎖️ medal
+🥇 first_place_medal gold_medal
+🥈 second_place_medal silver_medal
+🥉 third_place_medal bronze_medal
+⚽ soccer
+🏈 football
+🏓 table_tennis_paddle_and_ball
+🏸 badminton_racquet_and_shuttlecock
+⛳ golf
+🎣 fishing_pole_and_fish
+🎽 running_shirt_with_sash
+🎿 ski
+🎯 dart
+🔫 gun
+🎱 8ball
+🎮 video_game
+🎰 slot_machine
+🎲 game_die dice
+🧩 jigsaw
+🪩 disco_ball
+♠️ spades
+♥️ hearts
+♦️ diamonds
+♣️ clubs
+🃏 black_joker
+🀄 mahjong
+🎨 art
+
+# Objects
+👓 eyeglasses
+🕶️ dark_sunglasses
+👔 necktie
+👕 shirt tshirt
+👚 womans_clothes
+🛍️ shopping_bags
+🎒 school_satchel
+👞 mans_shoe shoe
+👟 athletic_shoe sneaker
+👠 high_heel
+👡 sandal
+👢 boot
+👒 womans_hat
+🎩 tophat
+🎓 mortar_board graduation
+💎 gem
+🔇 mute
+🔈 speaker
+🔉 sound
+🔊 loud_sound
+📢 loudspeaker
+📣 mega
+🎤 microphone mic
+🎧 headphones
+🎵 musical_note
+🎶 notes
+🥁 drum_with_drumsticks
+📱 iphone
+📲 calling
+☎️ phone
+📞 telephone_receiver
+📠 fax
+💻 computer
+💽 minidisc
+📀 dvd
+💿 cd
+🎬 clapper
+📺 tv
+📼 vhs
+🔍 mag
+🔎 mag_right
+💡 bulb idea
+🏮 izakaya_lantern
+📖 book
+📄 page_facing_up
+💰 moneybag
+💴 yen
+💵 dollar
+💶 euro
+💷 pound
+✉️ email
+📤 outbox_tray
+📥 inbox_tray
+📫 mailbox
+📪 mailbox_closed
+📬 mailbox_with_mail
+📭 mailbox_with_no_mail
+✏️ pencil2
+🖊️ lower_left_ballpoint_pen
+📝 memo pencil
+📅 date
+📆 calendar
+📈 chart_with_upwards_trend
+📉 chart_with_downwards_trend
+🔒 lock
+🔓 unlock
+🔏 lock_with_ink_pen
+🔐 closed_lock_with_key
+🗑️ trash
+⛏️ pick
+🛠️ tools
+🏹 bow_and_arrow
+⚖️ scales
+🧪 test_tube
+📡 satellite_antenna
+🩹 bandaid
+🛒 shopping_trolley
+🚬 smoking
+🗿 moyai
+
+# Symbols
+🏧 atm
+🚮 put_litter_in_its_place
+♿ wheelchair
+🚹 mens
+🚺 womens
+🚾 wc
+⛔ no_entry
+🚫 no_entry_sign
+🚯 do_not_litter
+🔞 underage
+☢️ radioactive_sign
+☣️ biohazard_sign
+⬆️ arrow_up
+↗️ arrow_upper_right
+➡️ arrow_right
+↘️ arrow_lower_right
+⬇️ arrow_down
+↙️ arrow_lower_left
+⬅️ arrow_left
+↖️ arrow_upper_left
+↕️ arrow_up_down
+↔️ left_right_arrow
+↩️ leftwards_arrow_with_hook
+↪️ arrow_right_hook
+⤴️ arrow_heading_up
+⤵️ arrow_heading_down
+🔃 arrows_clockwise
+🔄 arrows_counterclockwise
+🔙 back
+🔚 end
+🔛 on
+🔜 soon
+🔝 top
+🔀 twisted_rightwards_arrows shuffle
+🔁 repeat
+🔂 repeat_one
+▶️ arrow_forward play
+⏩ fast_forward
+◀️ arrow_backward
+⏪ rewind
+🔼 arrow_up_small
+⏫ arrow_double_up
+🔽 arrow_down_small
+⏬ arrow_double_down
+📶 signal_strength
+✖️ heavy_multiplication_x
+➕ heavy_plus_sign
+➖ heavy_minus_sign
+➗ heavy_division_sign
+‼️ bangbang
+⁉️ interrobang
+❓ question
+❔ grey_question
+❕ grey_exclamation
+❗ exclamation
+♻️ recycle
+🔱 trident
+🔰 beginner
+⭕ o
+✅ white_check_mark
+☑️ ballot_box_with_check
+✔️ heavy_check_mark check
+❌ x
+❎ negative_squared_cross_mark
+➿ loop
+✴️ eight_pointed_black_star
+™️ tm
+#️⃣ hash
+*️⃣ keycap_star
+0️⃣ zero
+1️⃣ one
+2️⃣ two
+3️⃣ three
+4️⃣ four
+5️⃣ five
+6️⃣ six
+7️⃣ seven
+8️⃣ eight
+9️⃣ nine
+🔟 keycap_ten
+🔠 capital_abcd
+🔡 abcd
+🔢 1234
+🔣 symbols
+🔤 abc
+🅰️ a
+🆎 ab
+🅱️ b
+🆑 cl
+🆒 cool
+🆓 free
+ℹ️ information_source info
+🆔 id
+Ⓜ️ m
+🆕 new
+🆖 ng
+🅾️ o2
+🆗 ok
+🅿️ parking
+🆘 sos
+🆙 up
+🆚 vs
+㊗️ congratulations
+㊙️ secret
+🔴 red_circle
+🟢 large_green_circle
+🔵 large_blue_circle
+🔺 small_red_triangle
+🔻 small_red_triangle_down
+💠 diamond_shape_with_a_dot_inside
+
+# Flags
+🏁 checkered_flag
+🚩 triangular_flag_on_post red_flag
+🏴 waving_black_flag
+🏳️ waving_white_flag
+🏳️‍🌈 pride
+🇺🇸 us usa
+🇬🇧 gb uk
+🇨🇦 canada
+🇯🇵 jp
+🇫🇷 fr
+🇩🇪 de
+🇮🇹 it
+🇪🇸 es
+🇷🇺 ru
+🇨🇳 cn
+🇰🇷 kr

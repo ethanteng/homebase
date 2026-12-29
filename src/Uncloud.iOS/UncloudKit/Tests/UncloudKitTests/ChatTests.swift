@@ -266,4 +266,82 @@ struct ChatTests {
         let people = [ChatPerson(id: "1", name: "Jo Ann"), ChatPerson(id: "2", name: "Annie"), ChatPerson(id: "3", name: "Sam")]
         #expect(ChatMentions.suggestions(for: "an", among: people).map(\.name) == ["Jo Ann", "Annie"])
     }
+
+    @Test func turnsAnEmojisNameIntoTheEmoji() async throws {
+        let names = try #require(await ChatEmojiNames.load())
+        #expect(names.named("wave") == "👋")
+        #expect(names.named("+1") == "👍")
+        #expect(names.named("-1") == "👎")
+        #expect(names.named("Stuck-Out-Tongue") == "😛")
+        #expect(names.named("flag-us") == "🇺🇸")
+        #expect(names.named("notanemoji") == nil)
+
+        #expect(try #require(names.closed(in: "Hi :Wave:")) == ("👋", ":Wave:"))
+        #expect(try #require(names.closed(in: "👋:+1:")) == ("👍", ":+1:"))
+        for text in ["Hi :wave", "Hi :nothing:", "at 10:30:", "`:wave:", "a:wave:", ":", "::"] {
+            #expect(names.closed(in: text) == nil, "\(text)")
+        }
+    }
+
+    @Test func knowsAnEmojisNameTheKeyboardCorrects() async throws {
+        let names = try #require(await ChatEmojiNames.load())
+        /// What the last of these changes to the text turns into an emoji.
+        func last(_ changes: String...) -> String? {
+            var typing = ChatEmojiNames.Typing()
+            return changes.map { typing.changed($0, in: names).map { "\($0.emoji) for \($0.typed)" } }.last!
+        }
+        #expect(last("Hi :wav", "Hi :wave", "Hi :wave:") == "👋 for :wave:")
+        // Corrected with the colon, and just before it.
+        #expect(last("Hi :thumbsup", "Hi :thumbs up:") == "👍 for :thumbs up:")
+        #expect(last("Hi :thumbsup", "Hi :thumbs up", "Hi :thumbs up:") == "👍 for :thumbs up:")
+        #expect(last("Hi :rofl", "Hi :roof", "Hi :roof:") == "🤣 for :roof:")
+        // Another name put in its place is the one that counts, pasted or typed.
+        #expect(last("Hi :smile", "Hi :heart:") == "❤️ for :heart:")
+        #expect(last("Hi :smile", "Hi :heart", "Hi :heart:") == "❤️ for :heart:")
+        #expect(last("Hi :smile", "Hi :h", "Hi :he", "Hi :hea", "Hi :hear", "Hi :heart", "Hi :heart:") == "❤️ for :heart:")
+        #expect(last("Hi :smile", "Hi :q", "Hi :q:") == nil)
+        // Not once the writing goes on, and not a name somebody changed their mind about.
+        #expect(last("Hi :thumbsup", "Hi :thumbs up ", "Hi :thumbs up o", "Hi :thumbs up o:") == nil)
+        #expect(last("Hi :thumbsup", "Hi :thumbsup ", "Hi :thumbsup:") == "👍 for :thumbsup:")
+        #expect(last("Hi :wave", "Hi :wav", "Hi :wavx", "Hi :wavx:") == nil)
+        #expect(last(":wave", ":", ":t", ":t:") == nil)
+    }
+
+    @Test func offersEmojiAsAColonIsTyped() async throws {
+        let names = try #require(await ChatEmojiNames.load())
+        #expect(names.suggestions(for: "wa").first == ChatEmojiNames.Found(emoji: "👋", name: "wave"))
+        #expect(names.suggestions(for: "popper").map(\.emoji) == ["🎉"])
+        #expect(names.suggestions(for: "s").count == 6)
+
+        #expect(ChatEmojiNames.asking(in: "Hi Matthew :wa")! == ("wa", 11))
+        #expect(ChatEmojiNames.asking(in: "👋:ta")! == ("ta", 1))
+        #expect(ChatEmojiNames.asking(in: "`code` :wa") != nil)
+        for text in ["10:30", "https://example.com", "note:this", ":D", ":p", "a : b", "std::vector", "`:wa", "```\n:wa", "::wa"] {
+            #expect(ChatEmojiNames.asking(in: text) == nil, "\(text)")
+        }
+    }
+
+    @Test func keepsEmojiNamesInFencedCodeAndLinks() async throws {
+        let names = try #require(await ChatEmojiNames.load())
+        for before in [
+            "  ```js\nconst marker = \"```\";\n",
+            "```\ncode\n  ``` ",
+            "See https://github.com/search?q=",
+            "See (https://example.com/wiki/Item_(name)?q=",
+        ] {
+            #expect(ChatEmojiNames.asking(in: before + ":wa") == nil, "\(before)")
+            var typing = ChatEmojiNames.Typing()
+            #expect(typing.changed(before + ":wave", in: names) == nil, "\(before)")
+            #expect(typing.changed(before + ":wave:", in: names) == nil, "\(before)")
+        }
+        for before in [
+            "A fence marker looks like ```\n",
+            "```\ncode\n  ```\n",
+            "See (https://example.com) ",
+            "Search https://example.com?q=example and then ",
+        ] {
+            #expect(try #require(ChatEmojiNames.asking(in: before + ":wa")) == ("wa", before.count))
+            #expect(try #require(names.closed(in: before + ":wave:")) == ("👋", ":wave:"))
+        }
+    }
 }

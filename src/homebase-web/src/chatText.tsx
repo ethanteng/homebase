@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import type { ChatPerson } from "./chatApi";
 
+export function isCodeFence(line: string): boolean {
+  return line.trimStart().startsWith("```");
+}
+
 /**
  * A message's text, with the little formatting chat allows (docs/chat.md, Messages): **bold**,
  * _italics_, `code`, blocks of code between three backticks, > quotes, addresses made into links,
@@ -21,12 +25,12 @@ export function ChatText({
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
-    if (line.trimStart().startsWith("```")) {
+    if (isCodeFence(line)) {
       const code: string[] = [];
       const first = line.trimStart().slice(3);
       if (first) code.push(first);
       index++;
-      while (index < lines.length && !lines[index].trimStart().startsWith("```")) code.push(lines[index++]);
+      while (index < lines.length && !isCodeFence(lines[index])) code.push(lines[index++]);
       index++;
       blocks.push(
         <pre key={blocks.length} className="chat-code">
@@ -46,7 +50,7 @@ export function ChatText({
       continue;
     }
     const plain: string[] = [];
-    while (index < lines.length && !lines[index].trimStart().startsWith("```") && !/^>\s?/.test(lines[index]))
+    while (index < lines.length && !isCodeFence(lines[index]) && !/^>\s?/.test(lines[index]))
       plain.push(lines[index++]);
     blocks.push(
       <p key={blocks.length} className="chat-paragraph">

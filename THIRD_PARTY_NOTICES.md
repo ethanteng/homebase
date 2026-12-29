@@ -141,6 +141,8 @@ Chat's emoji: **Unicode emoji-test.txt 16.0**, © 2024 Unicode®, Inc., a Unicod
 under the Unicode License (https://www.unicode.org/license.txt; the agreement is reproduced in
 THIRD_PARTY_LICENSES.txt under Unicode). scripts/emoji-data.py makes src/homebase-web/src/emoji.json
 from it, keeping each emoji, its name and group, and its skin-tone forms, with Unicode's notice.
+scripts/emoji-names.py makes emojiNames.json from that, for the web app and the iPhone app
+(src/Uncloud.iOS/UncloudKit), with more names of Uncloud's own and the same notice.
 Source: https://unicode.org/Public/emoji/16.0/emoji-test.txt
 
 The weather's places: **GeoNames** (https://www.geonames.org/), **CC BY 4.0**, from cities15000.zip and
