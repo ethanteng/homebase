@@ -315,6 +315,47 @@ describe("Chat", () => {
     );
   });
 
+  it("offers emoji as somebody types : and a name, and turns a whole :name: into its emoji", async () => {
+    await show();
+    const box = (await screen.findByRole("textbox", { name: "Message #general" })) as HTMLTextAreaElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Hi Matthew :wav" } });
+    const suggestions = await screen.findByRole("listbox", { name: "Emoji" });
+    expect(within(suggestions).getAllByRole("option")[0]).toHaveTextContent("👋:wave:");
+    // Return chooses rather than sends.
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box).toHaveValue("Hi Matthew 👋 ");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "Hi Matthew 👋 :tada:" } });
+    expect(box).toHaveValue("Hi Matthew 👋 🎉");
+    // Taking a letter off, or a name nothing has, changes nothing.
+    fireEvent.change(box, { target: { value: "Hi Matthew 👋 :notanemoji:" } });
+    expect(box).toHaveValue("Hi Matthew 👋 :notanemoji:");
+  });
+
+  it("keeps a mention where it is when an emoji before it is typed out", async () => {
+    await show();
+    const box = (await screen.findByRole("textbox", { name: "Message #general" })) as HTMLTextAreaElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "@an" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.change(box, { target: { value: ":wa@Jo Ann ", selectionStart: 3 } });
+    box.setSelectionRange(3, 3);
+    await screen.findByRole("listbox", { name: "Emoji" });
+    fireEvent.change(box, { target: { value: ":wave:@Jo Ann ", selectionStart: 6 } });
+    expect(box).toHaveValue("👋@Jo Ann ");
+    // The caret's straight after the emoji already, for whatever's typed next.
+    expect(box.selectionStart).toBe(2);
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        path: `/chat/conversations/${GENERAL}/messages`,
+        body: { body: `👋<@${JO}>`, attachments: [] },
+      }),
+    );
+  });
+
   it("uploads a file as it's attached and sends it with the message", async () => {
     await show();
     const box = await screen.findByRole("textbox", { name: "Message #general" });

@@ -457,6 +457,9 @@ struct ChatComposer: View {
     @State private var inserting = false
     /// Where the caret is, for an @ typed before it, as the web app asks: nil when nothing's said, taken as the end.
     @State private var selection: TextSelection?
+    /// Emoji by name, once they're read.
+    @State private var emoji: ChatEmojiNames?
+    @State private var emojiTyping = ChatEmojiNames.Typing()
     @FocusState private var focused: Bool
 
     struct Waiting: Identifiable {
@@ -484,6 +487,25 @@ struct ChatComposer: View {
                                 HStack(spacing: 6) {
                                     ChatAvatar(person: person, size: 22)
                                     Text(person.name).font(.subheadline)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color(.secondarySystemFill), in: .capsule)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+            }
+            if !suggestedEmoji.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestedEmoji) { found in
+                            Button { choose(found) } label: {
+                                HStack(spacing: 6) {
+                                    Text(found.emoji).font(.title3)
+                                    Text(":\(found.name):").font(.subheadline)
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
@@ -596,6 +618,13 @@ struct ChatComposer: View {
         .onChange(of: text) { old, new in
             if inserting { inserting = false } else { chosen = ChatMentions.keep(chosen, from: old, to: new) }
         }
+        // An emoji's name typed out, :wave:, is that emoji. It's changed in the field itself, as the keyboard's own
+        // corrections are, and before the next key: changing `text` instead loses what's typed until the field catches up.
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification)) { typed in
+            guard focused, let field = typed.object as? UITextView, field.isFirstResponder else { return }
+            emoji?.replaceName(in: field, typing: &emojiTyping)
+        }
+        .task { emoji = await ChatEmojiNames.load() }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
@@ -642,17 +671,33 @@ struct ChatComposer: View {
         return ChatMentions.suggestions(for: asking.query, among: candidates)
     }
 
-    /// What was typed to ask, from the @ to the caret, gives way to the name, and the caret goes on after it; what was
-    /// after the caret stays.
+    /// The emoji called what's typed after a : just before the caret.
+    private var suggestedEmoji: [ChatEmojiNames.Found] {
+        guard let emoji, let asking = ChatEmojiNames.asking(in: String(text.prefix(caret))) else { return [] }
+        return emoji.suggestions(for: asking.query)
+    }
+
     private func choose(_ person: ChatPerson) {
         let caret = caret
         guard let asking = ChatMentions.asking(in: String(text.prefix(caret))) else { return }
-        let inserted = "@\(person.name) "
-        let next = String(text.prefix(asking.at)) + inserted + String(text.dropFirst(caret))
-        chosen = ChatMentions.keep(chosen, from: text, to: next) + [ChatChosen(at: asking.at, name: person.name, id: person.id)]
+        insert("@\(person.name) ", from: asking.at, to: caret)
+        chosen.append(ChatChosen(at: asking.at, name: person.name, id: person.id))
+    }
+
+    private func choose(_ found: ChatEmojiNames.Found) {
+        let caret = caret
+        guard let asking = ChatEmojiNames.asking(in: String(text.prefix(caret))) else { return }
+        insert("\(found.emoji) ", from: asking.at, to: caret)
+    }
+
+    /// What was typed to ask, up to the caret, gives way to what's inserted, and the caret goes on after it; what was
+    /// after the caret stays.
+    private func insert(_ inserted: String, from start: Int, to caret: Int) {
+        let next = String(text.prefix(start)) + inserted + String(text.dropFirst(caret))
+        chosen = ChatMentions.keep(chosen, from: text, to: next)
         inserting = true
         text = next
-        selection = TextSelection(insertionPoint: next.index(next.startIndex, offsetBy: asking.at + inserted.count))
+        selection = TextSelection(insertionPoint: next.index(next.startIndex, offsetBy: start + inserted.count))
     }
 
     private func startEditing(_ message: ChatMessage, keepingDraft: Bool) {
@@ -756,6 +801,19 @@ struct ChatComposer: View {
                 if let index = waiting.firstIndex(where: { $0.id == item.id }) { waiting[index].problem = ChatModel.words(error) }
             }
         }
+    }
+}
+
+private extension ChatEmojiNames {
+    /// Puts the emoji whose whole name has just been typed in place of its name, with the caret after it.
+    @MainActor func replaceName(in field: UITextView, typing: inout Typing) {
+        guard field.markedTextRange == nil, field.selectedRange.length == 0, field.undoManager?.isUndoing != true else { return }
+        let before = (field.text as NSString).substring(to: field.selectedRange.location)
+        guard let (emoji, name) = typing.changed(before, in: self),
+              let caret = field.selectedTextRange?.start,
+              let start = field.position(from: caret, offset: -name.utf16.count),
+              let range = field.textRange(from: start, to: caret) else { return }
+        field.replace(range, withText: emoji)
     }
 }
 

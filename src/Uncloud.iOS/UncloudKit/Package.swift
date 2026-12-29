@@ -10,7 +10,8 @@ let package = Package(
         .library(name: "UncloudKit", targets: ["UncloudKit"])
     ],
     targets: [
-        .target(name: "UncloudKit"),
+        // Emoji's names, which scripts/emoji-names.py writes.
+        .target(name: "UncloudKit", resources: [.process("Resources")]),
         .testTarget(name: "UncloudKitTests", dependencies: ["UncloudKit"]),
     ]
 )

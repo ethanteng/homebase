@@ -7546,6 +7546,10 @@ dialog.side-sheet.mail-compose {
   background: var(--nav-active-bg);
   color: var(--nav-active-text);
 }
+.chat-suggested-emoji {
+  font-size: 20px;
+  line-height: 1;
+}
 .chat-edit {
   display: flex;
   flex-direction: column;

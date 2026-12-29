@@ -48,6 +48,9 @@ function keep(key: string, value: unknown) {
   }
 }
 
+/** The skin tone last chosen in a picker, 1 to 5, or 0 for none. */
+export const chosenTone = () => stored<number>(TONE, 0);
+
 /**
  * The reactions under a message (docs/chat.md, Reactions): each emoji, how many chose it, and the
  * person's own marked. Clicking one adds theirs or takes it back; pointing at one says who.
@@ -202,7 +205,7 @@ export function EmojiPicker({
   const [data, setData] = useState<EmojiData | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
-  const [tone, setTone] = useState(() => stored<number>(TONE, 0));
+  const [tone, setTone] = useState(chosenTone);
   const recent = useMemo(() => stored<string[]>(RECENT, []), []);
 
   useEffect(() => {
