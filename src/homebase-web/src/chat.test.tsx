@@ -333,6 +333,27 @@ describe("Chat", () => {
     expect(box).toHaveValue("Hi Matthew 👋 :notanemoji:");
   });
 
+  it.each(["keyboard", "mouse"])("keeps the draft when an emoji suggestion becomes stale before %s selection", async (input) => {
+    await show();
+    const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message #general" });
+    fireEvent.focus(box);
+    const draft = "Hi :wa more text";
+    fireEvent.change(box, { target: { value: draft, selectionStart: 6, selectionEnd: 6 } });
+    const suggestions = await screen.findByRole("listbox", { name: "Emoji" });
+
+    if (input === "keyboard") {
+      box.setSelectionRange(draft.length, draft.length);
+      fireEvent.keyDown(box, { key: "Tab" });
+    } else {
+      box.setSelectionRange(0, 0);
+      fireEvent.mouseDown(within(suggestions).getAllByRole("option")[0]);
+    }
+
+    expect(box).toHaveValue(draft);
+    expect(screen.queryByRole("listbox", { name: "Emoji" })).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "" } });
+  });
+
   it("keeps a mention where it is when an emoji before it is typed out", async () => {
     await show();
     const box = (await screen.findByRole("textbox", { name: "Message #general" })) as HTMLTextAreaElement;

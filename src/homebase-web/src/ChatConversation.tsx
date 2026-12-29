@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject, SyntheticEvent } from "react";
 import {
   ArrowLeft,
   Archive,
@@ -893,6 +893,7 @@ function EditBox({
           value={text}
           rows={Math.min(8, text.split("\n").length)}
           onFocus={picker.ready}
+          onSelect={picker.selectionChanged}
           onChange={(event) => picker.changed(event.target.value)}
           onKeyDown={(event) => {
             if (picker.key(event)) return;
@@ -1101,6 +1102,7 @@ export function Composer({
           value={text}
           rows={Math.min(8, Math.max(1, text.split("\n").length))}
           onFocus={picker.ready}
+          onSelect={picker.selectionChanged}
           onChange={(event) => picker.changed(event.target.value)}
           onPaste={paste}
           onKeyDown={(event) => {
@@ -1152,7 +1154,7 @@ function useSuggestions(
   candidates: ChatPerson[],
   chosen: RefObject<Chosen[]>,
 ) {
-  const [asked, setAsked] = useState<{ for: "people" | "emoji"; query: string; start: number } | null>(null);
+  const [asked, setAsked] = useState<{ for: "people" | "emoji"; query: string; start: number; end: number } | null>(null);
   const [highlighted, setHighlighted] = useState(0);
   const [emoji, setEmoji] = useState<NamedEmoji[] | null>(null);
   const caretTo = useRef<number | null>(null);
@@ -1186,8 +1188,8 @@ function useSuggestions(
     setText(value);
     const person = /(?:^|\s)@([^\s@]{0,30})$/.exec(before);
     const asking = person ? null : askingForEmoji(before);
-    if (person) setAsked({ for: "people", query: person[1], start: caret - person[1].length - 1 });
-    else if (asking) setAsked({ for: "emoji", ...asking });
+    if (person) setAsked({ for: "people", query: person[1], start: caret - person[1].length - 1, end: caret });
+    else if (asking) setAsked({ for: "emoji", ...asking, end: caret });
     else return setAsked(null);
     setHighlighted(0);
   }
@@ -1215,16 +1217,29 @@ function useSuggestions(
     field.current?.setSelectionRange(at, at);
   }, [field, text]);
 
+  function selectionChanged(event: SyntheticEvent<HTMLTextAreaElement>) {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    setAsked((current) => (current?.end === selectionStart && selectionStart === selectionEnd ? current : null));
+  }
+
+  function isCurrent(end: number) {
+    const input = field.current;
+    return input?.value === text && input.selectionStart === end && input.selectionEnd === end;
+  }
+
   function choose(match: ChatPerson | FoundEmoji) {
-    if (asked === null) return;
-    const caret = field.current?.selectionStart ?? text.length;
-    if ("emoji" in match) put(text, chosen.current, asked.start, caret, `${match.emoji} `);
-    else put(text, chosen.current, asked.start, caret, `@${match.name} `, match);
+    if (asked === null || !isCurrent(asked.end)) return setAsked(null);
+    if ("emoji" in match) put(text, chosen.current, asked.start, asked.end, `${match.emoji} `);
+    else put(text, chosen.current, asked.start, asked.end, `@${match.name} `, match);
   }
 
   /** Arrow keys, Return and Tab choose among suggestions while they're showing; Escape puts them away. */
   function key(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     if (asked === null || matches.length === 0) return false;
+    if (!isCurrent(asked.end)) {
+      setAsked(null);
+      return false;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       setHighlighted((at) => (at + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
@@ -1272,5 +1287,5 @@ function useSuggestions(
       </ul>
     ) : null;
 
-  return { list, ready, changed, key };
+  return { list, ready, changed, selectionChanged, key };
 }
