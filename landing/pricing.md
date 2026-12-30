@@ -16,6 +16,7 @@ Original offer approved September 24, 2026; marketing updated for the personal-c
 | Email | Unified inbox and local copy for compatible accounts |
 | Calendar | One schedule of the calendars each person already has, and links people can book them from |
 | Chats | Household channels, direct messages and guest invitations |
+| Video calls | Encrypted calls in a browser for up to 10 people, two at once, with guests by link |
 | Notes | Read, edit and share imported Evernote and Notion content |
 | Backup | Optional Uncloud Backup: encrypted offsite storage and recovery via IDrive e2 |
 
@@ -94,6 +95,19 @@ Both are sold billed monthly or yearly. The pages use the yearly-billing price, 
 The homepage’s picker lists Evernote Starter at its monthly-billing price ($179.88 a year), like the storage plans beside it; the Evernote page uses the yearly-billing price on its own. Both are true of the same plan.
 
 Each page’s **What you can do with your notes** (or **pages**) table lists what Uncloud doesn’t do yet beside what it does, because these pages compete on keeping the notes a household already has, not on replacing a notes app. Evernote’s free plan allows 50 notes and 1 notebook on 1 device, and Notion has a free plan for individuals; the pages compare against the paid plans, which are what someone leaving would stop paying for.
+
+## Slack and Zoom pages
+
+Checked December 30, 2026 on each company’s own pricing page. USD, before tax. Both are sold billed monthly or yearly, and the pages use the yearly-billing price, the least a subscriber pays. `monthly` in `acquisition-pages.mjs` is the per-month equivalent.
+
+| Page | Plan | Per month, billed yearly | Billed monthly | Per year | 3 years | 5 years | 5 years minus $99 | Source |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Slack alternative | Slack Pro (4 people) | $29.00 ($7.25 each) | $35.00 ($8.75 each) | $348.00 | $1,044.00 | $1,740.00 | $1,641.00 | [Slack pricing](https://slack.com/pricing) |
+| Zoom alternative | Zoom Workplace Pro (1 host) | $14.16 | $16.99 | $169.92 | $509.76 | $849.60 | $750.60 | [Zoom pricing](https://zoom.us/pricing) |
+
+Slack is priced for four people because Slack for one person isn’t a comparison anybody would make. Slack’s introductory half price for new teams is not used. Both have free plans, which the pages say plainly: Slack’s shows 90 days of messages, with no guests or group calls, and Zoom’s ends meetings at 40 minutes, even with two people.
+
+Neither page says the other company trains AI on what’s said: Zoom’s terms say it doesn’t without permission, and Slack’s say the same of generative AI.
 
 ## Password manager pages
 

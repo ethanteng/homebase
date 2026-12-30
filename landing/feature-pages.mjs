@@ -356,7 +356,7 @@ export const PAGES = {
       ],
       [
         "Video or in person",
-        "A Google Meet made for each booking, your own video link, a phone call or a place."
+        "An Uncloud call or Google Meet made for each booking, your own video link, a phone call or a place."
       ],
       [
         "See every calendar together",
@@ -459,6 +459,73 @@ export const PAGES = {
       ]
     ]
   },
+  "video-calls": {
+    "label": "Video calls",
+    "title": "Private Video Calls for Your Household | Uncloud",
+    "description": "Video calls for family and friends, right in the browser and end-to-end encrypted. Guests join from a link, with no account or app. $99 once.",
+    "headline": "Video calls with the people you love.",
+    "lede": "Call your household, or anyone you send a link to. Calls open in a browser, so guests don’t need an account or an app.",
+    "cards": [
+      [
+        "A room that’s always there",
+        "Everyone has a room with a link that stays the same. Make more for a book club or a weekly family call. Guests ask to be let in."
+      ],
+      [
+        "Put a call on the calendar",
+        "Choose Uncloud call for an event and the link goes in the invitation. Booking links can give each meeting a call of its own."
+      ],
+      [
+        "Go from chat to a call",
+        "Start a call from a channel or direct message, and the people in it can join."
+      ],
+      [
+        "Nothing to install",
+        "Guests open your link on a computer or phone, type their name and join."
+      ],
+      [
+        "Share your screen",
+        "Show everyone your screen, or one window or tab, from a computer."
+      ],
+      [
+        "Encrypted from end to end",
+        "Each call has its own key, made on your Mac. Neither Uncloud nor LiveKit, the company that carries the calls, can see or hear them. Uncloud doesn’t record calls."
+      ]
+    ],
+    "detailTitle": "What a call needs.",
+    "detail": "An admin turns calls on in Settings. They need Access from anywhere, with your Mac awake and online. Up to 10 people can be on a call, and your household can have two calls going at once. Calls travel through LiveKit, a video company. It can’t see or hear them, but it does learn network addresses and when people join and leave.",
+    "links": [
+      [
+        "help#calls",
+        "Video calls help"
+      ],
+      [
+        "chat",
+        "Chats"
+      ],
+      [
+        "calendar",
+        "Calendar"
+      ]
+    ],
+    "faq": [
+      [
+        "Do guests need an account or an app?",
+        "No. They open your link in a browser on a computer or phone, type their name and join. Guests wait until someone from your household is on the call."
+      ],
+      [
+        "Who can see or hear my calls?",
+        "Only the people on them. Calls are end-to-end encrypted, with a key your Mac gives to the people who join. Uncloud and LiveKit, whose servers carry the calls, don’t have it."
+      ],
+      [
+        "Can someone with my link walk in?",
+        "Guests ask to be let in to a room, and you can turn them away. You can also change a room’s link so the old one stops working. The link in a calendar invitation lets people join without asking."
+      ],
+      [
+        "How many people can be on a call?",
+        "Up to 10. Your household can have two calls going at once."
+      ]
+    ]
+  },
   "backup": {
     "label": "Backup & recovery",
     "title": "Uncloud Backup with IDrive | Encrypted Offsite Recovery",
@@ -537,9 +604,9 @@ export const PAGES = {
   "personal-cloud": {
     "label": "Personal cloud",
     "title": "Your Household’s Personal Cloud | Uncloud",
-    "description": "Learn what a personal cloud is and how Uncloud turns a Mac into one for household files, notes, passwords, email, calendars and chats.",
+    "description": "Learn what a personal cloud is and how Uncloud turns a Mac into one for household files, notes, passwords, email, calendars, chats and calls.",
     "headline": "A personal cloud for everyday life.",
-    "lede": "One app for your household’s files, photos, notes, passwords, email, calendars and chats. On the Mac you already own.",
+    "lede": "One app for your household’s files, photos, notes, passwords, email, calendars, chats and video calls. On the Mac you already own.",
     "cards": [
       [
         "Files and photos",
@@ -570,6 +637,11 @@ export const PAGES = {
         "Chats",
         "Channels, direct messages, threads and guest invitations.",
         "chat"
+      ],
+      [
+        "Video calls",
+        "Encrypted calls in a browser. Guests join from a link.",
+        "video-calls"
       ],
       [
         "Backup with IDrive",
@@ -616,7 +688,7 @@ export const PAGES = {
     "lede": "Choose Uncloud to set up a household cloud on your Mac, Nextcloud for collaborative work, Umbrel for a home server you can extend with apps, or BeeStation for dedicated file and photo storage.",
     "cards": [],
     "detailTitle": "Already paying for cloud services?",
-    "detail": "Bring over the files, photos, notes and passwords you already have. See the migration and service comparisons below to find the workflows that fit your household.",
+    "detail": "Bring over the files, photos, notes and passwords you already have, and move your chats and calls. See the migration and service comparisons below to find the workflows that fit your household.",
     "links": [
       [
         "dropbox-alternative",
@@ -649,6 +721,14 @@ export const PAGES = {
       [
         "lastpass-alternative",
         "LastPass alternative"
+      ],
+      [
+        "slack-alternative",
+        "Slack alternative"
+      ],
+      [
+        "zoom-alternative",
+        "Zoom alternative"
       ],
       [
         "backup",
@@ -806,7 +886,7 @@ export const PAGES = {
       ],
       [
         "Build around everyday life",
-        "Uncloud has grown from file storage into a household personal cloud for notes, passwords, email, calendars and chats. The goal is to make owning your digital life a practical option."
+        "Uncloud has grown from file storage into a household personal cloud for notes, passwords, email, calendars, chats and video calls. The goal is to make owning your digital life a practical option."
       ]
     ],
     "detailTitle": "A small product with a clear purpose.",
@@ -844,7 +924,7 @@ export const PAGES = {
 export const FEATURE_SLUGS = Object.keys(PAGES);
 const ORIGIN = "https://www.uncloud.life";
 const TRACKING = "<!-- Only the public landing site sends measurement. Local/preview builds stay quiet. -->\n    <script>\n      window.dataLayer = window.dataLayer || [];\n      function gtag() { dataLayer.push(arguments); }\n      gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });\n      if (new URLSearchParams(location.search).get('measurement_debug') === '1') {\n        gtag('set', { debug_mode: true });\n      }\n      if (['uncloud.life', 'www.uncloud.life'].includes(location.hostname)) {\n        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\n        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],\n        j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=\n        'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);\n        })(window,document,'script','dataLayer','GTM-KS2XST5Z');\n      }\n    </script>";
-const FOOTER = "<footer class=\"site-footer\">\n        <nav class=\"compare-nav site-directory\" aria-label=\"Explore Uncloud\"><div><strong>Personal cloud</strong><a href=\"/personal-cloud\">Overview</a>\n<a href=\"/files\">Files</a>\n<a href=\"/photos\">Photos</a>\n<a href=\"/notes\">Notes</a>\n<a href=\"/passwords\">Passwords</a>\n<a href=\"/email\">Email</a>\n<a href=\"/calendar\">Calendar</a>\n<a href=\"/chat\">Chats</a>\n<a href=\"/backup\">Backup & recovery</a></div><div><strong>Compare</strong><a href=\"/compare\">All comparisons</a>\n<a href=\"/uncloud-vs-nextcloud\">Uncloud vs. Nextcloud</a>\n<a href=\"/uncloud-vs-umbrel\">Uncloud vs. Umbrel</a>\n<a href=\"/uncloud-vs-beestation\">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href=\"/dropbox-alternative\">Dropbox alternative</a>\n<a href=\"/google-drive-alternative\">Google Drive alternative</a>\n<a href=\"/icloud-alternative\">iCloud alternative</a>\n<a href=\"/onedrive-alternative\">OneDrive alternative</a>\n<a href=\"/evernote-alternative\">Evernote alternative</a>\n<a href=\"/notion-alternative\">Notion alternative</a>\n<a href=\"/1password-alternative\">1Password alternative</a>\n<a href=\"/lastpass-alternative\">LastPass alternative</a></div><div><strong>Resources</strong><a href=\"/switch\">Switching to Uncloud</a>\n<a href=\"/personal-cloud-software\">Personal cloud software</a>\n<a href=\"/mac-personal-cloud\">Personal cloud for Mac</a>\n<a href=\"/about\">About Uncloud</a><a href=\"/#pricing\">Pricing</a></div></nav>\n        <div class=\"footer-links\">\n          <a class=\"partners-link\" href=\"/help\">Help</a>\n          <a class=\"partners-link\" href=\"/faq\">FAQ</a>\n          <a class=\"partners-link\" href=\"/hardware\">Buy more storage</a>\n          <a class=\"partners-link\" href=\"/partners\">For Partners</a>\n          <span class=\"social-links\">\n            <a id=\"instagram-footer\" class=\"instagram-link\" href=\"https://www.instagram.com/uncloudlife/\" aria-label=\"Uncloud on Instagram\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><rect x=\"2.6\" y=\"2.6\" width=\"18.8\" height=\"18.8\" rx=\"5.4\"/><circle cx=\"12\" cy=\"12\" r=\"4.4\"/></g><circle cx=\"17.5\" cy=\"6.5\" r=\"1.35\" fill=\"currentColor\"/></svg>\n            </a>\n            <a id=\"x-footer\" class=\"x-link\" href=\"https://x.com/uncloudlife\" aria-label=\"Uncloud on X\">\n              <svg viewBox=\"-1.5 -1.5 27 27\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z\"/></svg>\n            </a>\n            <a id=\"youtube-footer\" class=\"youtube-link\" href=\"https://www.youtube.com/@Uncloud-life\" aria-label=\"Uncloud on YouTube\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/></svg>\n            </a>\n            <a id=\"github-footer\" class=\"github-link\" href=\"https://github.com/ethanteng/homebase\" aria-label=\"Uncloud on GitHub\">\n              <svg viewBox=\"0 0 16 16\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>\n            </a>\n          </span>\n        </div>\n        <div class=\"footer-legal\">\n          <p>© 2026 Baud Studios</p>\n          <a href=\"/privacy\">Privacy</a>\n          <a href=\"/terms\">Terms</a>\n        </div>\n      </footer>";
+const FOOTER = "<footer class=\"site-footer\">\n        __DIRECTORY__\n        <div class=\"footer-links\">\n          <a class=\"partners-link\" href=\"/help\">Help</a>\n          <a class=\"partners-link\" href=\"/faq\">FAQ</a>\n          <a class=\"partners-link\" href=\"/hardware\">Buy more storage</a>\n          <a class=\"partners-link\" href=\"/partners\">For Partners</a>\n          <span class=\"social-links\">\n            <a id=\"instagram-footer\" class=\"instagram-link\" href=\"https://www.instagram.com/uncloudlife/\" aria-label=\"Uncloud on Instagram\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><rect x=\"2.6\" y=\"2.6\" width=\"18.8\" height=\"18.8\" rx=\"5.4\"/><circle cx=\"12\" cy=\"12\" r=\"4.4\"/></g><circle cx=\"17.5\" cy=\"6.5\" r=\"1.35\" fill=\"currentColor\"/></svg>\n            </a>\n            <a id=\"x-footer\" class=\"x-link\" href=\"https://x.com/uncloudlife\" aria-label=\"Uncloud on X\">\n              <svg viewBox=\"-1.5 -1.5 27 27\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z\"/></svg>\n            </a>\n            <a id=\"youtube-footer\" class=\"youtube-link\" href=\"https://www.youtube.com/@Uncloud-life\" aria-label=\"Uncloud on YouTube\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/></svg>\n            </a>\n            <a id=\"github-footer\" class=\"github-link\" href=\"https://github.com/ethanteng/homebase\" aria-label=\"Uncloud on GitHub\">\n              <svg viewBox=\"0 0 16 16\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>\n            </a>\n          </span>\n        </div>\n        <div class=\"footer-legal\">\n          <p>© 2026 Baud Studios</p>\n          <a href=\"/privacy\">Privacy</a>\n          <a href=\"/terms\">Terms</a>\n        </div>\n      </footer>";
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 // FAQ answers show the support address as a link; the structured data keeps it as plain text.
 const linkEmail = (html) => html.replaceAll("hello@uncloud.life", '<a href="mailto:hello@uncloud.life">hello@uncloud.life</a>');
@@ -936,6 +1016,20 @@ const SCAN_HIGHLIGHTS = {
       "Attach files and save chat attachments to your storage."
     ]
   ],
+  "video-calls": [
+    [
+      "Join from a link",
+      "Guests open it in a browser. No account or app."
+    ],
+    [
+      "A room of your own",
+      "One link that stays the same, for each person at home."
+    ],
+    [
+      "End-to-end encrypted",
+      "Only the people on the call can see or hear it."
+    ]
+  ],
   "backup": [
     [
       "Automatic nightly backups",
@@ -992,6 +1086,10 @@ const DETAIL_LINKS = {
     "help#chats",
     "Chat help"
   ],
+  "video-calls": [
+    "help#calls",
+    "Video calls help"
+  ],
   "personal-cloud-software": [
     "compare",
     "Compare personal clouds"
@@ -1045,6 +1143,8 @@ const BOOKING_HERO = {
   copy: PAGES.calendar.lede
 };
 const CALENDAR_VIEW = '<figure class="pc-feature-art pc-feature-art--capture"><picture><source media="(max-width:620px)" srcset="./screens/calendar-mobile.webp" width="320" height="600" /><img src="./screens/calendar-desktop.webp" width="1060" height="600" alt="Uncloud Calendar: a week with work, family, kids and personal calendars together" loading="lazy" /></picture></figure>';
+// A real three-person call, with the homepage's photographs as its cameras.
+const CALLS_VIEW = '<figure class="pc-feature-art pc-feature-art--capture"><picture><source media="(max-width:620px)" srcset="./screens/calls-mobile.webp" width="320" height="600" /><img src="./screens/calls-desktop.webp" width="1060" height="600" alt="An Uncloud video call between three homes, with buttons to mute, stop video and share a screen" /></picture></figure>';
 const PRIVACY_ICONS = {
   cloud:'<path d="M6.5 19a5 5 0 1 1 1-9.9A6.2 6.2 0 0 1 19.2 9a5 5 0 0 1-.7 10z"/>',
   mac:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
@@ -1082,7 +1182,7 @@ export function renderFeature(slug) {
   const booking = slug === "calendar";
   const message = booking ? BOOKING_HERO : privacy;
   const detailImage = booking ? CALENDAR_VIEW : privacy ? productImage : "";
-  const image = slug === "backup" ? backupDiagram() : booking ? bookingPicture(bookingLink()) : privacy ? privacyGraphic(slug) : productImage;
+  const image = slug === "backup" ? backupDiagram() : booking ? bookingPicture(bookingLink()) : slug === "video-calls" ? CALLS_VIEW : privacy ? privacyGraphic(slug) : productImage;
   const macGuide = slug === "mac-personal-cloud";
   const cardMarkup = ([title,body,dest])=>'<article class="pc-card"><h3>'+((slug==="personal-cloud"||macGuide)&&dest?'<a class="feature-title-link" href="/'+esc(dest)+'">'+esc(title)+'</a>':esc(title))+'</h3><p>'+esc(body)+'</p></article>';
   const cards = (SCAN_HIGHLIGHTS[slug] || p.cards).map(cardMarkup).join("\n");

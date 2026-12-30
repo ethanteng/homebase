@@ -28,7 +28,7 @@ test('its FAQ structured data says exactly what the page shows', () => {
 });
 
 test('each service links to its own page, and every link within the page has somewhere to go', () => {
-  for (const [id, href] of [['dropbox', '/dropbox-alternative'], ['google', '/google-drive-alternative'], ['icloud', '/icloud-alternative'], ['other', '/onedrive-alternative']]) {
+  for (const [id, href] of [['dropbox', '/dropbox-alternative'], ['google', '/google-drive-alternative'], ['icloud', '/icloud-alternative'], ['slack', '/slack-alternative'], ['zoom', '/zoom-alternative'], ['other', '/onedrive-alternative']]) {
     const start = html.indexOf(`id="${id}"`);
     assert.ok(start > 0, `no #${id} section`);
     assert.ok(html.slice(start, html.indexOf('</section>', start)).includes(`href="${href}"`), `#${id} doesn't link to ${href}`);

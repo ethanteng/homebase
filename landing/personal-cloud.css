@@ -338,5 +338,6 @@ body{background:#fff}
 /* A capture comes with its own backdrop. */
 .pc-feature-art.pc-feature-art--capture{padding:0;border:0;background:none;overflow:hidden;border-radius:16px}
 .pc-feature-art--capture img{display:block;width:100%;height:auto}
-/* The overview's last card, its backup, underneath the features. */
-.pc-grid--closing>:last-child{grid-column:1/-1}
+/* The overview's last card, its backup, fills out the last row. */
+.pc-grid--closing>:last-child{grid-column:span 2}
+@media(max-width:950px){.pc-grid--closing>:last-child{grid-column:auto}}
