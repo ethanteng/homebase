@@ -30,6 +30,8 @@ final class CallsModel {
     @ObservationIgnored private let window = CallWindow()
     /// Moves on with whatever's done here, so a list asked for before it doesn't put back what was.
     @ObservationIgnored private var changes = 0
+    @ObservationIgnored private var latestLoad = 0
+    @ObservationIgnored private var ended = false
 
     init(client: UncloudClient, at: String?, onSignedOut: @escaping @MainActor (String) -> Void) {
         self.client = client
@@ -40,20 +42,24 @@ final class CallsModel {
     // MARK: The list
 
     func load() async {
+        guard !ended, !Task.isCancelled else { return }
+        latestLoad += 1
+        let load = latestLoad
         let before = changes
         do {
             let found = try await client.calls(on: CalendarDay(Date(), in: .current), zone: .current)
-            guard before == changes else { return }
+            guard !ended, !Task.isCancelled, load == latestLoad, before == changes else { return }
             page = found
             pageFailure = nil
         } catch {
+            guard !ended, !Task.isCancelled, load == latestLoad, before == changes else { return }
             guard let words = said(error) else { return }
             pageFailure = words
         }
     }
 
     func stayCurrent() async {
-        while !Task.isCancelled {
+        while !ended && !Task.isCancelled {
             await load()
             try? await Task.sleep(for: .seconds(8))
         }
@@ -61,12 +67,13 @@ final class CallsModel {
 
     /// A call there and then.
     func start() async {
-        guard !starting else { return }
+        guard !ended, !starting else { return }
         starting = true
         defer { starting = false }
         do {
             open(try await client.newCall())
         } catch {
+            guard !ended else { return }
             failure = said(error)
         }
     }
@@ -118,6 +125,7 @@ final class CallsModel {
 
     /// Shows a call's door, or the call if they're on it. On another one, they're asked first.
     func open(_ route: CallRoute, title: String? = nil) {
+        guard !ended else { return }
         if let current, !current.isGone {
             if current.route == route { return current.full = true }
             if current.isOn {
@@ -151,6 +159,7 @@ final class CallsModel {
 
     /// Signed out, or calls turned off here.
     func end() {
+        ended = true
         current?.leave()
         current = nil
         window.hide()
