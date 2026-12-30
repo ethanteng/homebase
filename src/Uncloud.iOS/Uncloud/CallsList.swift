@@ -18,7 +18,9 @@ struct CallsList: View {
 
     var body: some View {
         Group {
-            if let failure = calls.pageFailure {
+            if let page = calls.page {
+                list(page)
+            } else if let failure = calls.pageFailure {
                 ContentUnavailableView {
                     Label("Can’t Open Calls", systemImage: "video.slash")
                 } description: {
@@ -26,8 +28,6 @@ struct CallsList: View {
                 } actions: {
                     Button("Try Again") { Task { await calls.load() } }
                 }
-            } else if let page = calls.page {
-                list(page)
             } else {
                 ProgressView()
             }
@@ -35,7 +35,7 @@ struct CallsList: View {
         .navigationTitle("Calls")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New Room", systemImage: "plus") { sheet = .new }.disabled(calls.page == nil || calls.pageFailure != nil)
+                Button("New Room", systemImage: "plus") { sheet = .new }.disabled(calls.page == nil)
             }
         }
         .task(id: scenePhase == .active) {
@@ -61,6 +61,14 @@ struct CallsList: View {
 
     private func list(_ page: CallsPage) -> some View {
         List {
+            // Above what was there last, which one check that didn't get through is no reason to take away.
+            if let failure = calls.pageFailure {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
             Section {
                 Button { Task { await calls.start() } } label: {
                     // Not a label, whose picture a list gives the button's own color.

@@ -468,15 +468,18 @@ right, and the key has been taken out of `Uncloud-Info.plist` rather than answer
 - Once it's settled, put the key back with the answer, with `ITSEncryptionExportComplianceCode` if Apple gives a code, and it
   isn't asked again.
 
-**Privacy.** The listing says **Data Not Collected**. Calls are the first thing in the app that goes anywhere but the
-person's own Uncloud, so check that answer again before the first version with them. What there is to go by:
+**Privacy.** The listing says **Data Not Collected**, and `PrivacyInfo.xcprivacy` declares nothing collected. Two things in the
+app go somewhere other than the person's own Uncloud, so settle that answer before the first version with calls:
 
-- LiveKit passes on pictures and sound it can't open, and keeps none. It gets each person's network address, the kind of
-  device, when and how long they were on, and made-up names for them and the call. The [privacy
-  policy](https://www.uncloud.life/privacy) says so.
-- Apple counts data as collected when it's sent off the device and kept for longer than answering the request takes, by the
-  app's maker or by a company whose code is in it.
-- `PrivacyInfo.xcprivacy` declares nothing collected, and so do LiveKit's own. If the answer changes, change the app's too.
+- **Calls, to LiveKit.** It passes on pictures and sound it can't open, and keeps none. It does keep a record of each call:
+  when each person joined and left, their country, their kind of device and system, and how good the connection was, under
+  names made up for that call. Its docs say [events are kept for 60
+  days](https://docs.livekit.io/reference/api/projects/sessions/), and give no end for the rest.
+- **GIFs, to GIPHY.** What's searched for goes there straight from the phone (`Giphy.swift`), where a household has GIFs on.
+- Apple [counts data as collected](https://developer.apple.com/app-store/app-privacy-details/) when it's sent off the device
+  and kept for longer than answering the request takes, by the app's maker or by a company whose code is in it. By that,
+  LiveKit's record looks like something to declare, whatever LiveKit's own privacy files say.
+- The listing, `PrivacyInfo.xcprivacy` and the [privacy policy](https://www.uncloud.life/privacy) have to say the same.
 
 **What it asks for.** The camera, for calls and photos in notes, and the microphone, for calls. Each is asked for as it's first
 needed.
