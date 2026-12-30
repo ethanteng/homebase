@@ -66,19 +66,22 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
     /// What this phone is told of here: `all`, `mentions` or `none`. Nil for a conversation the person isn't in, or
     /// from a host from before notifications.
     public let notify: String?
+    /// What groups a channel with others (docs/chat.md, Tags). Nil from a host from before tags.
+    public let tags: [String]?
 
     public var isChannel: Bool { kind == "channel" }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, topic, everyone, archived, joined, people, readTo, unread, mentions, lastMessage,
-             lastMessageAt, closed, canArchive, canDelete, last, notify
+             lastMessageAt, closed, canArchive, canDelete, last, notify, tags
         case isPrivate = "private"
     }
 
     public init(id: String, kind: String = "channel", name: String? = nil, topic: String? = nil, isPrivate: Bool = false,
                 everyone: Bool = false, archived: Bool = false, joined: Bool = true, people: [String] = [], readTo: Int64 = 0,
                 unread: Int = 0, mentions: Int = 0, lastMessage: Int64 = 0, lastMessageAt: Date? = nil, closed: Bool = false,
-                canArchive: Bool = false, canDelete: Bool? = nil, last: ChatPreview? = nil, notify: String? = nil) {
+                canArchive: Bool = false, canDelete: Bool? = nil, last: ChatPreview? = nil, notify: String? = nil,
+                tags: [String]? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -98,6 +101,7 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
         self.canDelete = canDelete
         self.last = last
         self.notify = notify
+        self.tags = tags
     }
 
     /// What it's called: a channel's name, or for direct messages who else is in it.
@@ -524,15 +528,16 @@ extension UncloudClient {
         return try await send(json: People(people: people), "POST", "/api/chat/conversations/\(id)/people")
     }
 
-    /// A channel's name or topic, or whether it's archived; what's nil stays as it is.
-    public func changeChannel(_ id: String, name: String? = nil, topic: String? = nil, archived: Bool? = nil) async throws
-        -> ChatConversation {
+    /// A channel's name, topic or tags, or whether it's archived; what's nil stays as it is.
+    public func changeChannel(_ id: String, name: String? = nil, topic: String? = nil, archived: Bool? = nil,
+                              tags: [String]? = nil) async throws -> ChatConversation {
         struct Change: Encodable {
             let name: String?
             let topic: String?
             let archived: Bool?
+            let tags: [String]?
         }
-        return try await send(json: Change(name: name, topic: topic, archived: archived), "PATCH", "/api/chat/conversations/\(id)")
+        return try await send(json: Change(name: name, topic: topic, archived: archived, tags: tags), "PATCH", "/api/chat/conversations/\(id)")
     }
 
     /// What this phone is told of in a conversation: `all`, `mentions` or `none`.

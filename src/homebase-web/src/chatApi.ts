@@ -32,13 +32,15 @@ export interface ChatConversation {
   canArchive: boolean;
   /** Deleting it, with everything in it: an administrator's, for any channel but #general. */
   canDelete: boolean;
+  /** What groups it with other channels (docs/chat.md, Tags). A guest looking in is given only the ones that let them. */
+  tags: string[];
 }
 
 export interface ChatOverview {
   cursor: number;
   me: ChatPerson;
   conversations: ChatConversation[];
-  /** Open channels the person isn't in, to look in on and join. */
+  /** Open channels the person isn't in, to look in on and join: for a guest, those that share a tag with one of theirs. */
   channels: ChatConversation[];
   people: ChatPerson[];
   /** How many threads they follow have replies they haven't seen (docs/chat.md, Following a thread). */
@@ -338,4 +340,36 @@ export function invitationEnds(expiresAt: string | null): string {
 export function invitationJoined(joined: number, maxPeople: number | null): string {
   const people = (count: number) => `${count.toLocaleString()} ${count === 1 ? "person" : "people"}`;
   return maxPeople === null ? `${joined.toLocaleString()} joined` : `${joined.toLocaleString()} of ${people(maxPeople)} joined`;
+}
+
+const tagKey = (tag: string) => tag.toLowerCase();
+
+/** Whether two channels share a tag, whatever its case. */
+export const sharesTag = (tags: string[], others: string[]) =>
+  tags.some((tag) => others.some((other) => tagKey(tag) === tagKey(other)));
+
+/** A tag, and the channels that have it. */
+export interface ChatTagGroup {
+  tag: string;
+  channels: ChatConversation[];
+}
+
+/**
+ * The channels that share each tag of a channel the person is in, by tag: theirs and the open ones they aren't in alike.
+ * One with several tags is under each. Tags only on channels they aren't in are left to Find channels.
+ */
+export function tagGroups(overview: ChatOverview): ChatTagGroup[] {
+  const groups = new Map<string, ChatTagGroup>();
+  for (const channel of overview.conversations)
+    for (const tag of channel.tags) if (!groups.has(tagKey(tag))) groups.set(tagKey(tag), { tag, channels: [] });
+  for (const channel of [...overview.conversations, ...overview.channels])
+    for (const tag of channel.tags) groups.get(tagKey(tag))?.channels.push(channel);
+  for (const group of groups.values()) group.channels.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  return [...groups.values()].sort((a, b) => a.tag.localeCompare(b.tag));
+}
+
+/** Channels as a sentence names them, every one: "#meals, #gear and #trails". Who a tag lets in is never "and 3 more". */
+export function channelNames(channels: ChatConversation[]): string {
+  const names = channels.map((channel) => `#${channel.name}`);
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

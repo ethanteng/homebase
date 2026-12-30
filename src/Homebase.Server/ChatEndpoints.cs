@@ -34,15 +34,16 @@ internal static class ChatEndpoints
         app.MapGet("/api/chat/conversations/{id}", (string id, ChatAsker asker, ChatService chat) =>
             Results.Ok(chat.Conversation(asker.Caller, id)));
         app.MapPatch("/api/chat/conversations/{id}", (string id, ChangeChatConversation request, CurrentUser user, ChatService chat) =>
-            Results.Ok(chat.Change(Caller(user), id, request.Name, request.Topic, request.Archived)));
+            Results.Ok(chat.Change(Caller(user), id, request.Name, request.Topic, request.Archived, request.Tags)));
         // A channel, with its messages and attachments, for good: an administrator's to do.
         app.MapDelete("/api/chat/conversations/{id}", (string id, CurrentUser user, ChatService chat) =>
         {
             chat.DeleteChannel(Caller(user), id);
             return Results.Ok(new { deleted = true });
         });
-        app.MapPost("/api/chat/conversations/{id}/join", (string id, CurrentUser user, ChatService chat) =>
-            Results.Ok(chat.Join(Caller(user), id)));
+        // An open channel: any of them for an account, and for a guest one that shares a tag with a channel of theirs.
+        app.MapPost("/api/chat/conversations/{id}/join", (string id, ChatAsker asker, ChatService chat) =>
+            Results.Ok(chat.Join(asker.Caller, id)));
         app.MapPost("/api/chat/conversations/{id}/leave", (string id, ChatAsker asker, ChatService chat) =>
         {
             chat.Leave(asker.Caller, id);
@@ -220,7 +221,8 @@ internal static class ChatEndpoints
 }
 
 public sealed record NewChatConversation(string? Kind, string? Name, string? Topic = null, bool Private = false, string[]? People = null);
-public sealed record ChangeChatConversation(string? Name = null, string? Topic = null, bool? Archived = null);
+public sealed record ChangeChatConversation(string? Name = null, string? Topic = null, bool? Archived = null,
+    string[]? Tags = null);
 public sealed record ChatPeopleRequest(string[]? People);
 public sealed record PostChatMessage(string? Body, string[]? Attachments = null, long? Thread = null, bool? Shown = null,
     ChatGifInput? Gif = null);

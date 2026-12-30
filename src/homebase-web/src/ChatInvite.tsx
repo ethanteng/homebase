@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Link2, Link2Off, LoaderCircle } from "lucide-react";
 import { api, SignedOutError } from "./api";
-import { invitationEnds, invitationJoined } from "./chatApi";
-import type { ChatInvitation, ChatInvitations } from "./chatApi";
+import { channelNames, invitationEnds, invitationJoined } from "./chatApi";
+import type { ChatConversation, ChatInvitation, ChatInvitations } from "./chatApi";
 import { StatusLine } from "./Settings";
 
 /** A link, shown to copy: selected when clicked, and copied with the button beside it. */
@@ -40,7 +40,16 @@ export function CopyLink({ url, label }: { url: string; label: string }) {
  * through, as a guest, and the links still open, each to copy again or turn off. Anybody in the
  * channel sees them all.
  */
-export default function InviteGuests({ channel, onSignedOut }: { channel: { id: string; title: string }; onSignedOut: () => void }) {
+export default function InviteGuests({
+  channel,
+  beside,
+  onSignedOut,
+}: {
+  channel: { id: string; title: string };
+  /** The open channels that share a tag with it, which a guest in it can read and join too (docs/chat.md, Tags). */
+  beside: ChatConversation[];
+  onSignedOut: () => void;
+}) {
   const [state, setState] = useState<ChatInvitations | null>(null);
   const [lasts, setLasts] = useState("week");
   const [limit, setLimit] = useState("");
@@ -131,8 +140,10 @@ export default function InviteGuests({ channel, onSignedOut }: { channel: { id: 
   return (
     <div className="chat-invite">
       <p className="muted">
-        Anyone you send a link to can join #{channel.title} as a guest, with any name they like and no account. They
-        only see this channel and the people in it.
+        Anyone you send a link to can join #{channel.title} as a guest, with any name they like and no account.{" "}
+        {beside.length > 0
+          ? `They’ll also see ${channelNames(beside)}.`
+          : "They only see this channel and the people in it."}
       </p>
       {!state.reachable && (
         <StatusLine tone="warn">

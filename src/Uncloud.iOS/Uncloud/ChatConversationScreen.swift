@@ -823,7 +823,7 @@ private extension ChatEmojiNames {
 
 // MARK: Details
 
-/// A conversation's details: its name and what it's for, who's in it, adding people, and leaving, closing, archiving or
+/// A conversation's details: its name, what it's for and its tags, who's in it, adding people, and leaving, closing, archiving or
 /// deleting.
 struct ChatDetailsSheet: View {
     let conversation: ChatConversation
@@ -831,6 +831,9 @@ struct ChatDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var topic = ""
+    @State private var tags = ChatTagChoice([])
+    /// A tag being typed, which Save keeps as if Return had been pressed.
+    @State private var typing = ""
     @State private var adding: Set<String> = []
     @State private var choosing = false
     @State private var confirmingLeave = false
@@ -846,6 +849,10 @@ struct ChatDetailsSheet: View {
             ? chat.others + (chat.me.map { [$0] } ?? [])
             : current.people.map { people[$0] ?? ChatPerson(id: $0, name: "Somebody who’s gone", active: false) }
         let changeable = current.isChannel && current.joined && !current.archived
+        // A host from before tags says nothing of them, and #general, which has no guests, can't have any.
+        let taggable = changeable && !current.everyone && current.tags != nil
+        let channels = ((chat.overview?.conversations ?? []) + (chat.overview?.channels ?? [])).filter { $0.isChannel && $0.id != current.id }
+        let wanted = tags.adding(typing)
         let addable = chat.others.filter { !current.people.contains($0.id) }
         NavigationStack {
             Form {
@@ -853,16 +860,50 @@ struct ChatDetailsSheet: View {
                     Section {
                         TextField("Name", text: $name).textInputAutocapitalization(.never)
                         TextField("What it’s for", text: $topic)
-                        Button("Save") {
-                            let (called, about) = (name, topic)
-                            Task {
-                                await chat.act("Saved.") {
-                                    try await $0.changeChannel(current.id, name: called == (current.name ?? "") ? nil : called,
-                                                               topic: about == (current.topic ?? "") ? nil : about)
+                        if taggable {
+                            ForEach(tags.tags, id: \.self) { tag in
+                                HStack {
+                                    Label(tag, systemImage: "tag")
+                                    Spacer()
+                                    Button("Remove \(tag)", systemImage: "xmark.circle.fill") { tags.remove(tag) }
+                                        .labelStyle(.iconOnly)
+                                        .buttonStyle(.borderless)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            HStack {
+                                TextField("Add a tag", text: $typing).onSubmit {
+                                    tags.add(typing)
+                                    typing = ""
+                                }
+                                let known = tags.known(in: channels)
+                                if !known.isEmpty {
+                                    Menu("Tags in Use", systemImage: "tag") {
+                                        ForEach(known, id: \.self) { tag in Button(tag) { tags.add(tag) } }
+                                    }
+                                    .labelStyle(.iconOnly)
                                 }
                             }
                         }
-                        .disabled(name == (current.name ?? "") && topic == (current.topic ?? ""))
+                        Button("Save") {
+                            let (called, about) = (name, topic)
+                            Task {
+                                let saved = await chat.act("Saved.") {
+                                    try await $0.changeChannel(current.id, name: called == (current.name ?? "") ? nil : called,
+                                                               topic: about == (current.topic ?? "") ? nil : about,
+                                                               tags: wanted.changed ? wanted.tags : nil)
+                                }
+                                // As the host has them: spelled as other channels do.
+                                if let saved {
+                                    tags = ChatTagChoice(saved.tags ?? [])
+                                    typing = ""
+                                }
+                            }
+                        }
+                        .disabled(name == (current.name ?? "") && topic == (current.topic ?? "") && !wanted.changed)
+                    } footer: {
+                        let notes = wanted.notes(for: current, among: channels, hasGuests: inIt.contains(where: \.guest))
+                        if !notes.isEmpty { Text(notes.joined(separator: "\n")) }
                     }
                 }
                 Section(current.everyone ? "Everybody with Chat" : "\(inIt.count) \(inIt.count == 1 ? "Person" : "People")") {
@@ -984,6 +1025,7 @@ struct ChatDetailsSheet: View {
         .onAppear {
             name = conversation.name ?? ""
             topic = conversation.topic ?? ""
+            tags = ChatTagChoice(conversation.tags ?? [])
         }
     }
 }
