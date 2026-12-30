@@ -215,7 +215,8 @@ public sealed class CallService : IDisposable
                     door.Pulse();
                 }
                 waiting.Seen = Now;
-                if (MayWalkIn(door) || (waiting.LetIn && door.Live?.Household == true))
+                // Nobody walks in by a link that has been changed since they were asked to wait at it.
+                if ((MayWalkIn(door) && door.Place.Path == place.Path) || (waiting.LetIn && door.Live?.Household == true))
                 {
                     var (live, person, _) = Enter(door, waiting.Name, null, waiting.Guest);
                     entered = (door, waiting, live, person);
@@ -233,8 +234,9 @@ public sealed class CallService : IDisposable
                 {
                     lock (_lock)
                     {
-                        // Keep the host's decision when issuing a pass failed, unless the guest cancelled or the call ended.
-                        if (here.Door.Live == here.Live && !here.Door.TurnedAway.ContainsKey(said.Id)
+                        // Keep the host's decision when issuing a pass failed, unless the guest cancelled, the call ended, or they've
+                        // been taken off it since.
+                        if (here.Door.Live == here.Live && !here.Live.Removed.Contains(here.Person.Id) && !here.Door.TurnedAway.ContainsKey(said.Id)
                             && here.Door.Waiting.All(each => each.Id != said.Id))
                         {
                             here.Waiting.Seen = Now;
@@ -395,12 +397,16 @@ public sealed class CallService : IDisposable
         lock (_lock) return _doors.TryGetValue(place, out var door) ? [.. door.Waiting.Select(each => each.Name)] : [];
     }
 
-    /// <summary>Has a place as it is now, once it's been given another name or its guests no longer ask.</summary>
+    /// <summary>
+    /// Has a place as it is now, once it's been given another name or its guests no longer ask. Whoever is waiting at a link
+    /// it no longer has is turned away, since having that one isn't having the new one.
+    /// </summary>
     public void Update(CallPlace place)
     {
         lock (_lock)
             if (_doors.TryGetValue(place.Key, out var door))
             {
+                if (door.Place.Path != place.Path) TurnAway(door);
                 door.Place = place;
                 door.Pulse();
             }
@@ -412,10 +418,15 @@ public sealed class CallService : IDisposable
         lock (_lock)
         {
             if (!_doors.TryGetValue(place, out var door)) return;
-            foreach (var waiting in door.Waiting) door.TurnedAway[waiting.Id] = Now;
-            door.Waiting.Clear();
+            TurnAway(door);
             Over(door);
         }
+    }
+
+    private void TurnAway(Door door)
+    {
+        foreach (var waiting in door.Waiting) door.TurnedAway[waiting.Id] = Now;
+        door.Waiting.Clear();
     }
 
     /// <summary>Counts somebody trying an address, so they can't be gone through.</summary>

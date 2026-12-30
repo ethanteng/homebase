@@ -37,12 +37,15 @@ public sealed class CallTests : IDisposable
         public bool Down { get; set; }
         /// <summary>Whether it can't be asked to take anybody off, or end anything.</summary>
         public bool Deaf { get; set; }
+        /// <summary>What a pass waits for, when one is to take its time.</summary>
+        public Task? Slow { get; set; }
         public string Sources => "https://video.test wss://video.test";
-        public Task<CallPass> PassAsync(string call, string person, CancellationToken cancellationToken)
+        public async Task<CallPass> PassAsync(string call, string person, CancellationToken cancellationToken)
         {
+            if (Slow is { } slow) await slow;
             if (Down) throw new LibraryException("Not now.", "unavailable");
             Did.Enqueue($"pass {call} {person}");
-            return Task.FromResult(new CallPass("wss://video.test", $"pass-{person}"));
+            return new CallPass("wss://video.test", $"pass-{person}");
         }
         public Task RemoveAsync(string call, string person, CancellationToken cancellationToken) => Do($"remove {call} {person}");
         public Task EndAsync(string call, CancellationToken cancellationToken) => Do($"end {call}");
@@ -232,6 +235,60 @@ public sealed class CallTests : IDisposable
         _server.Down = false;
 
         Assert.Equal("in", Text(await WaitAsync(guest, path, waiting), "state"));
+    }
+
+    [Fact]
+    public async Task A_guest_taken_off_while_their_pass_is_on_its_way_has_to_ask_again()
+    {
+        var (app, owner) = await HostAsync();
+        await using var _ = app;
+        var path = Text(await RoomAsync(owner), "path");
+        var host = await JoinAsync(owner, path);
+        var guest = app.Anonymous();
+        var waiting = await JoinAsync(guest, path, "Pat");
+        var knock = Assert.Single((await BeatAsync(owner, host)).GetProperty("knocking").EnumerateArray());
+        await OkAsync(DoAsync(owner, "answer", host, Text(knock, "id"), letIn: true));
+
+        var slow = new TaskCompletionSource();
+        _server.Slow = slow.Task;
+        var entering = StatusAsync(guest.PostAsJsonAsync($"/api/call/at/{path[6..]}/wait", new { ticket = Text(waiting, "ticket") }));
+        var pat = default(JsonElement);
+        for (var tries = 0; tries < 100 && pat.ValueKind == JsonValueKind.Undefined; tries++)
+        {
+            pat = (await BeatAsync(owner, host)).GetProperty("people").EnumerateArray().FirstOrDefault(person => Text(person, "name") == "Pat");
+            if (pat.ValueKind == JsonValueKind.Undefined) await Task.Delay(20);
+        }
+        await OkAsync(DoAsync(owner, "remove", host, Text(pat, "id")));
+        slow.SetResult();
+        Assert.Equal(HttpStatusCode.NotFound, await entering);
+
+        // The same page asking again is at the door, not let in by what was said before.
+        Assert.Equal("asking", Text(await WaitAsync(guest, path, waiting), "state"));
+        Assert.Equal(["owner"], Names(await BeatAsync(owner, host)));
+    }
+
+    [Fact]
+    public async Task Whoever_waits_at_the_old_link_isnt_let_in_when_guests_no_longer_ask()
+    {
+        var (app, owner) = await HostAsync(wait: TimeSpan.FromMinutes(1));
+        await using var _ = app;
+        var club = await OkAsync(owner.PostAsJsonAsync("/api/calls/rooms", new { name = "Book club" }));
+        var old = Text(club, "path");
+        var host = await JoinAsync(owner, old);
+        var guest = app.Anonymous();
+        var waiting = await JoinAsync(guest, old, "Pat");
+        Assert.Equal("asking", Text(waiting, "state"));
+
+        // Their page's question is waiting here for an answer when the link changes.
+        var asked = WaitAsync(guest, old, waiting);
+        await Task.Delay(200);
+        Assert.False(asked.IsCompleted);
+        club = await OkAsync(owner.PatchAsJsonAsync($"/api/calls/rooms/{Text(club, "id")}", new { ask = false }));
+        Assert.Equal("away", Text(await asked, "state"));
+        Assert.Equal(["owner"], Names(await BeatAsync(owner, host)));
+
+        // The new link is all it takes.
+        Assert.Equal("in", Text(await JoinAsync(guest, Text(club, "path"), "Pat"), "state"));
     }
 
     [Fact]
@@ -573,6 +630,24 @@ public sealed class CallTests : IDisposable
         _clock.Advance(TimeSpan.FromMinutes(3));
         await OkAsync(owner.PostAsJsonAsync($"{at}/join", new { }));
         Assert.Equal(2, (await OkAsync(owner.GetAsync($"/api/chat/conversations/{trip}/messages"))).GetProperty("messages").EnumerateArray().Count(message => message.GetProperty("call").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task A_call_goes_on_when_it_cant_be_said_in_its_channel()
+    {
+        var (app, owner) = await HostAsync();
+        await using var _ = app;
+        var trip = Text(await OkAsync(owner.PostAsJsonAsync("/api/chat/conversations", new { name = "trip", @private = false })), "id");
+        using (var connection = new Homebase.Core.Chat.ChatStore(Path.Combine(_root, "files")).Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "CREATE TRIGGER refuse_calls BEFORE INSERT ON messages WHEN NEW.call = 1 BEGIN SELECT RAISE(ABORT, 'not now'); END;";
+            command.ExecuteNonQuery();
+        }
+
+        var host = await OkAsync(owner.PostAsJsonAsync($"/api/chat/conversations/{trip}/call/join", new { }));
+        Assert.Equal("in", Text(host, "state"));
+        Assert.Equal(["owner"], Names(await BeatAsync(owner, host)));
     }
 
     [Fact]

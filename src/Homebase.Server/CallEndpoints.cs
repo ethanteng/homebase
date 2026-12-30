@@ -110,7 +110,9 @@ internal static class CallEndpoints
         {
             var place = places.Conversation(asker.Caller, id);
             var answer = await calls.JoinAsync(place, new CallCaller(Clip(asker.Caller.Name), asker.Account?.Id, asker.Account is null ? asker.Caller.Id : null), context.Connection.RemoteIpAddress, cancellationToken);
-            if (answer.Started) chat.CallStarted(asker.Caller, id);
+            // They're on it by now, so not being able to say so there is no reason to keep from them how to get in.
+            try { if (answer.Started) chat.CallStarted(asker.Caller, id); }
+            catch (Exception error) { app.Logger.LogWarning(error, "Couldn't say in a conversation that a call has started there"); }
             return Results.Ok(answer);
         });
         app.MapPost(conversation + "/wait", async (string id, CallTicketRequest request, ChatAsker asker, Places places, CallService calls, CancellationToken cancellationToken) =>
