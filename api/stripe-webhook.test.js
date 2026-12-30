@@ -6,7 +6,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { POST, handle, DOWNLOADS, APP_STORE_URL, APP_STORE_QR, verifiedEvent, downloadEmail } = require("./stripe-webhook.js");
-const { isValid, purchaseCode, ledgerToken } = require("./install-code.js");
+const { handle: checkCode, isValid, purchaseCode, ledgerToken } = require("./install-code.js");
+const { nameFields } = require("../lib/customer-list.js");
 
 const SECRET = "whsec_test_secret";
 const CODE_SECRET = "install-code-secret";
@@ -194,6 +195,124 @@ test("the backup service not answering doesn't hold up the buyer's email", quiet
   assert.deepEqual(await res.json(), { received: true, sent: true });
   assert.equal(sent, 1);
 }));
+
+const MAILERLITE = "https://connect.mailerlite.com/api/subscribers";
+const WITH_MAILERLITE = { ...CONFIGURED, MAILERLITE_API_KEY: "ml-key" };
+
+test("a live buyer joins the MailerLite customers group, with their name when Stripe has it", quiet(async () => {
+  const joined = async (customer_details, live = true) => {
+    const fetchImpl = mailtrap();
+    const res = await handle(delivery(event(session({ customer_details }), "checkout.session.completed", live)), WITH_MAILERLITE, fetchImpl, now);
+    assert.equal(res.status, 200);
+    return fetchImpl.calls.filter(({ url }) => url === MAILERLITE);
+  };
+
+  const [call, ...others] = await joined({ email: "buyer@example.com", name: "Dana Q Buyer" });
+  assert.equal(others.length, 0);
+  assert.equal(call.options.method, "POST");
+  assert.equal(call.options.redirect, "error");
+  assert.equal(call.options.headers.Authorization, "Bearer ml-key");
+  assert.deepEqual(JSON.parse(call.options.body), {
+    email: "buyer@example.com",
+    fields: { name: "Dana", last_name: "Q Buyer", unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true), unc_activation_code_redeemed: 0 },
+    groups: ["208307388297512071"],
+    status: "active"
+  });
+
+  const [nameless] = await joined({ email: "buyer@example.com", name: null });
+  assert.deepEqual(JSON.parse(nameless.options.body).fields, { unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true), unc_activation_code_redeemed: 0 });
+  assert.equal((await joined({ email: "buyer@example.com", name: "Dana Buyer" }, false)).length, 0);
+}));
+
+/** MailerLite keeping one person as it does, and the backup service keeping which codes were used. */
+function services({ used = new Set(), ledgerDown = false, beforeAdding = async () => {} } = {}) {
+  let person = null;
+  const fetchImpl = async (url, options) => {
+    const body = options.body && JSON.parse(options.body);
+    if (url === MAILERLITE) {
+      await beforeAdding(fetchImpl);
+      person = { id: "42", fields: { ...person?.fields, ...body.fields } };
+    } else if (url.startsWith(MAILERLITE)) {
+      if (!person) return new Response("{}", { status: 404 });
+      if (options.method === "PUT") Object.assign(person.fields, body.fields);
+      return Response.json({ data: person });
+    } else if (url.startsWith("https://backup.uncloud.life/")) {
+      if (ledgerDown) throw new Error("ECONNREFUSED");
+      if (url.endsWith("/used")) {
+        used.add(body.code);
+        return Response.json({ recorded: true, revoked: false, email: "buyer@example.com" });
+      }
+      return Response.json({ recorded: true, used: used.has(body.code) });
+    }
+    return Response.json({});
+  };
+  return { fetchImpl, person: () => person, set: (changes) => { ledgerDown = changes.ledgerDown; } };
+}
+
+const buys = (id, fetchImpl) => handle(delivery(event(session({ id }), "checkout.session.completed", true)), WITH_MAILERLITE, fetchImpl, now);
+const uses = (code, fetchImpl) => checkCode(
+  new Request("https://www.uncloud.life/api/install-code", { method: "POST", body: JSON.stringify({ code }) }), WITH_MAILERLITE, fetchImpl);
+const redeemed = ({ person }) => person().fields.unc_activation_code_redeemed;
+
+test("a code goes in as not redeemed, is marked when it's used, and stays marked when Stripe delivers again", quiet(async () => {
+  const world = services();
+  await buys("cs_live_1", world.fetchImpl);
+  assert.equal(redeemed(world), 0);
+  await uses(purchaseCode("cs_live_1", CODE_SECRET, true), world.fetchImpl);
+  assert.equal(redeemed(world), 1);
+  await buys("cs_live_1", world.fetchImpl);
+  assert.equal(redeemed(world), 1);
+}));
+
+test("a code used before MailerLite has its buyer is still marked", quiet(async () => {
+  const code = purchaseCode("cs_live_1", CODE_SECRET, true);
+  const world = services({ beforeAdding: (fetchImpl) => uses(code, fetchImpl) });
+  await buys("cs_live_1", world.fetchImpl);
+  assert.equal(redeemed(world), 1);
+}));
+
+test("a second purchase's code doesn't keep the first's mark, even with the backup service down", quiet(async () => {
+  const world = services();
+  await buys("cs_live_1", world.fetchImpl);
+  await uses(purchaseCode("cs_live_1", CODE_SECRET, true), world.fetchImpl);
+  world.set({ ledgerDown: true });
+  await buys("cs_live_2", world.fetchImpl);
+  assert.equal(world.person().fields.unc_activation_code, purchaseCode("cs_live_2", CODE_SECRET, true));
+  assert.equal(redeemed(world), 0);
+}));
+
+test("MailerLite failing is tried once more and never has Stripe resend the buyer's email", quiet(async () => {
+  for (const [answer, tries] of [
+    [() => { throw new Error("ECONNREFUSED"); }, 2],
+    [() => ({ ok: false, status: 503 }), 2],
+    [() => ({ ok: false, status: 429 }), 2],
+    [() => ({ ok: false, status: 422 }), 1]
+  ]) {
+    const calls = [];
+    const res = await handle(delivery(event(session(), "checkout.session.completed", true)), WITH_MAILERLITE, async (url) => {
+      calls.push(url);
+      return url === MAILERLITE ? answer() : { ok: true, status: 200, json: async () => ({}), text: async () => "" };
+    }, now);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { received: true, sent: true });
+    assert.equal(calls.filter((url) => url === MAILERLITE).length, tries);
+    assert.equal(calls.filter((url) => /mailtrap/.test(url)).length, 1);
+  }
+
+  // When the email itself failed, Stripe delivers again, and the buyer joins then.
+  const unsent = mailtrap({ ok: false, status: 503 });
+  await handle(delivery(event(session(), "checkout.session.completed", true)), WITH_MAILERLITE, unsent, now);
+  assert.equal(unsent.calls.filter(({ url }) => url === MAILERLITE).length, 0);
+}));
+
+test("names from a card are split for the emails' greeting, and not left in capitals", () => {
+  assert.deepEqual(nameFields("Dana Buyer"), { name: "Dana", last_name: "Buyer" });
+  assert.deepEqual(nameFields("  DANA  J O'BUYER-SMITH "), { name: "Dana", last_name: "J O'Buyer-Smith" });
+  assert.deepEqual(nameFields("zoë buyer"), { name: "Zoë", last_name: "Buyer" });
+  assert.deepEqual(nameFields("Dana McBuyer"), { name: "Dana", last_name: "McBuyer" });
+  assert.deepEqual(nameFields("Dana"), { name: "Dana" });
+  for (const none of ["", "  ", null, undefined]) assert.deepEqual(nameFields(none), {});
+});
 
 test("Stripe delivering a purchase again emails the same code again", quiet(async () => {
   const first = mailtrap();

@@ -36,7 +36,9 @@ household's storage, and the nightly checks, with an email to the operator when 
   projects share nothing else, and only take live codes made with that secret. Reporting the same
   purchase again changes nothing; a code first heard of when it's used is listed as "not recorded"
   until its purchase is reported. `used` answers `{ "revoked": true }` for a code the operator
-  revoked, which isn't counted, and www.uncloud.life then tells the Mac app it isn't a code. The
+  revoked, which isn't counted, and www.uncloud.life then tells the Mac app it isn't a code. For a
+  purchase's code it answers with the buyer's `email`, and a purchase's report with whether the code
+  has been `used`, which the landing project keeps up to date in MailerLite. The
   landing project waits at most three seconds on either, and a code it can't ask about is accepted:
   a revoked code works while this service can't be reached.
 - `public/admin/`: the operator's page, at `/admin` (backup.uncloud.life/admin). Type in the

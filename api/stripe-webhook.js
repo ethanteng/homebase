@@ -19,7 +19,8 @@
 //
 // Once the email has gone, a live purchase's code is reported to the backup service, for the
 // operator's list of codes (api/install-code.js). That can't hold up the email: a code it misses is
-// recorded when the app first accepts it.
+// recorded when the app first accepts it. The buyer also joins the customers group in MailerLite,
+// with the code (lib/customer-list.js), which can't hold up the email either.
 //
 // The signature is over the exact bytes Stripe sent, so this is a Web handler (`POST(request)`):
 // that's how a Vercel function reads the body untouched.
@@ -28,6 +29,7 @@ const crypto = require("node:crypto");
 const { PRODUCT } = require("./checkout.js");
 const { purchaseCode, report } = require("./install-code.js");
 const { reportPurchase } = require("../lib/purchase-measurement.js");
+const { addCustomer, markRedeemed } = require("../lib/customer-list.js");
 
 // How old a signed delivery may be. Stripe's own libraries allow five minutes.
 const TOLERANCE_SECONDS = 300;
@@ -125,7 +127,7 @@ function verifiedEvent(payload, header, secret, nowMs = Date.now()) {
   }
 }
 
-/** The purchase this event completes, as `{ session, email, live }`, or null when it isn't one. */
+/** The purchase this event completes, as `{ session, email, name, live }`, or null when it isn't one. */
 function purchaseIn(event) {
   if (!FULFILLING_EVENTS.has(event.type)) return null;
   const session = event.data && event.data.object;
@@ -133,8 +135,9 @@ function purchaseIn(event) {
   if (!session.metadata || session.metadata.product !== PRODUCT) return null;
   if (!PAID.has(session.payment_status)) return null;
   const email = text(session.customer_details && session.customer_details.email) || text(session.customer_email);
+  const name = text(session.customer_details && session.customer_details.name);
   // Stripe's test mode makes codes no host accepts (api/install-code.js).
-  return { session: text(session.id), email, live: event.livemode === true };
+  return { session: text(session.id), email, name, live: event.livemode === true };
 }
 
 const escapeHtml = (s) =>
@@ -266,9 +269,13 @@ async function handle(request, env, fetchImpl, now) {
   }
   // The session id finds the buyer in the Stripe dashboard when someone says it never arrived.
   console.log(`Download email sent for session ${purchase.session}`);
-  // A test-mode code never works, so it isn't listed.
+  // A test-mode code never works, so it isn't listed, and a test buyer isn't a customer.
   if (purchase.live) {
-    await report("/api/ledger/install-codes", { code, session: purchase.session, email: purchase.email }, env, fetchImpl);
+    // In this order, a code used while this runs is still marked: used before the report, the backup
+    // service says so here; used after it, MailerLite already has the buyer for that check to find.
+    await addCustomer({ ...purchase, code }, env, fetchImpl);
+    const said = await report("/api/ledger/install-codes", { code, session: purchase.session, email: purchase.email }, env, fetchImpl);
+    if (said?.used === true) await markRedeemed({ email: purchase.email, code }, env, fetchImpl);
   }
   await measurement;
   return reply(200, { received: true, sent: true });
