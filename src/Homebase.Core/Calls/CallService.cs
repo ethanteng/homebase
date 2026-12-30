@@ -201,7 +201,7 @@ public sealed class CallService : IDisposable
         while (true)
         {
             Task next;
-            (Live Live, Person Person)? entered = null;
+            (Door Door, Waiting Waiting, Live Live, Person Person)? entered = null;
             lock (_lock)
             {
                 var door = DoorAt(place);
@@ -218,7 +218,7 @@ public sealed class CallService : IDisposable
                 if (MayWalkIn(door) || (waiting.LetIn && door.Live?.Household == true))
                 {
                     var (live, person, _) = Enter(door, waiting.Name, null, waiting.Guest);
-                    entered = (live, person);
+                    entered = (door, waiting, live, person);
                     door.Waiting.Remove(waiting);
                     door.Pulse();
                 }
@@ -226,7 +226,25 @@ public sealed class CallService : IDisposable
                 else if (Now >= until || StateOf(door) != said.State) return Wait(door, waiting);
                 next = door.Next;
             }
-            if (entered is { } here) return await LetInAsync(place, here.Live, here.Person, false, cancellationToken);
+            if (entered is { } here)
+            {
+                try { return await LetInAsync(place, here.Live, here.Person, false, cancellationToken); }
+                catch
+                {
+                    lock (_lock)
+                    {
+                        // Keep the host's decision when issuing a pass failed, unless the guest cancelled or the call ended.
+                        if (here.Door.Live == here.Live && !here.Door.TurnedAway.ContainsKey(said.Id)
+                            && here.Door.Waiting.All(each => each.Id != said.Id))
+                        {
+                            here.Waiting.Seen = Now;
+                            here.Door.Waiting.Add(here.Waiting);
+                            here.Door.Pulse();
+                        }
+                    }
+                    throw;
+                }
+            }
             await PatientlyAsync(next, until, cancellationToken);
         }
     }

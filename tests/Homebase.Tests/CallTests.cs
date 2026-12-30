@@ -215,6 +215,26 @@ public sealed class CallTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guest_can_retry_a_failed_pass_without_knocking_again()
+    {
+        var (app, owner) = await HostAsync();
+        await using var _ = app;
+        var path = Text(await RoomAsync(owner), "path");
+        var host = await JoinAsync(owner, path);
+        var guest = app.Anonymous();
+        var waiting = await JoinAsync(guest, path, "Pat");
+        var knock = Assert.Single((await BeatAsync(owner, host)).GetProperty("knocking").EnumerateArray());
+        await OkAsync(DoAsync(owner, "answer", host, Text(knock, "id"), letIn: true));
+
+        _server.Down = true;
+        Assert.Equal(HttpStatusCode.Conflict, await StatusAsync(
+            guest.PostAsJsonAsync($"/api/call/at/{path[6..]}/wait", new { ticket = Text(waiting, "ticket") })));
+        _server.Down = false;
+
+        Assert.Equal("in", Text(await WaitAsync(guest, path, waiting), "state"));
+    }
+
+    [Fact]
     public async Task Room_quota_reserves_a_slot_for_the_personal_room()
     {
         var (app, owner) = await HostAsync();
