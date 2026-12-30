@@ -119,6 +119,7 @@
             <li><a href="#emails">Emails</a></li>
             <li><a href="#calendar">Calendar</a></li>
             <li><a href="#chats">Chats</a></li>
+            <li><a href="#calls">Video calls</a></li>
             <li><a href="#connected-apps">Let an AI app use Uncloud</a></li>
             <li><a href="#settings">Settings and the menu bar</a></li>
             <li><a href="#backup">Keep a backup</a></li>
@@ -204,7 +205,7 @@
             </ul>
 
             <h3 id="access-anywhere">5. Turn on Access from anywhere</h3>
-            <p>Until you do this, Uncloud only works on the Uncloud computer itself. Turn it on so that people can use Uncloud from their own devices, other computers can sync, and shared links work. Booking links, passwords, Chat guests and connected apps need it too.</p>
+            <p>Until you do this, Uncloud only works on the Uncloud computer itself. Turn it on so that people can use Uncloud from their own devices, other computers can sync, and shared links work. Booking links, passwords, Chat guests, video calls and connected apps need it too.</p>
             <ol>
               <li>Open <strong>Settings</strong> → <strong>Access from anywhere</strong> and turn it on.</li>
               <li>Click <strong>Approve in Tailscale</strong>. Tailscale is a free service Uncloud uses for its secure connection. Sign in or make an account. You only do this once.</li>
@@ -732,6 +733,7 @@
               <li><strong>More options</strong> has the rest: all day, repeating, guests, location, reminders, notes and whether it counts as busy.</li>
               <li>Reminders come up in your browser while Uncloud is open, and on your iPhone. Change the usual one under <strong>Accounts</strong>, beside <strong>Remind me about new events</strong>.</li>
               <li>Guests who use Calendar on your Uncloud see the event in theirs. Others are invited by email, from an account you’ve connected in <a href="#emails">Mail</a>.</li>
+              <li>To meet by video, choose <strong>Uncloud call</strong> under <strong>Location</strong>. See <a href="#calls-events">Calls for events and chats</a>.</li>
               <li>When someone invites you to an event, open it and choose <strong>Accept</strong>, <strong>Maybe</strong> or <strong>Decline</strong>.</li>
             </ul>
 
@@ -835,6 +837,45 @@
             </ul>
           </section>
 
+          <!-- Calls -->
+          <section aria-labelledby="calls">
+            <h2 id="calls">Video calls</h2>
+            <p>Talk face to face with your household, or with anyone you send a link to. Calls open in a browser, on a computer or a phone. Guests don’t need an account or an app.</p>
+
+            <h3 id="calls-on">Turn on calls</h3>
+            <p>Calls are off until an admin turns on <strong>Allow calls</strong> in <strong>Settings</strong> → <strong>Calls</strong>. They need <a href="#access-anywhere">Access from anywhere</a>, even at home.</p>
+
+            <h3 id="calls-start">Start a call</h3>
+            <ol>
+              <li>Click <strong>Calls</strong> in the sidebar, then <strong>New call</strong>. It opens in a tab of its own, so you can go on using Uncloud.</li>
+              <li>Let the browser use your camera and microphone, and click <strong>Join</strong>.</li>
+              <li>To bring others in, click <strong>Copy link</strong> and send it to them.</li>
+            </ol>
+            <ul>
+              <li><strong>Share screen</strong> shows everyone your screen, or one window or tab. It’s for computers.</li>
+              <li><strong>People</strong> lists who’s on the call. Anyone from your household can take a guest off it there.</li>
+              <li>Up to 10 people can be on a call, and your household can have two calls going at once.</li>
+            </ul>
+
+            <h3 id="calls-rooms">Rooms</h3>
+            <p>A room is a call whose link stays the same. Everyone has one, called <strong>Your room</strong>, and <strong>New room</strong> makes others, like one for a book club.</p>
+            <ul>
+              <li>Guests ask to be let in. When one does, click <strong>Let in</strong> or <strong>Turn away</strong>. People with an account walk right in.</li>
+              <li>To let guests in without asking, open the room’s settings with the button beside it and turn off <strong>Guests ask to be let in</strong>.</li>
+              <li><strong>Change the link</strong>, in the same place, makes the old one stop working. It also ends the call, if there’s one on.</li>
+            </ul>
+
+            <h3 id="calls-events">Calls for events and chats</h3>
+            <ul>
+              <li>In <a href="#calendar-events">Calendar</a>, choose <strong>Uncloud call</strong> under an event’s <strong>Location</strong>. The link goes in the invitation, and anyone who opens it joins without asking.</li>
+              <li><a href="#booking">Booking links</a> have the same choice. Each meeting someone books gets a call of its own.</li>
+              <li>In <a href="#chats">Chat</a>, the camera button at the top of a channel or direct message starts a call for the people in it. While it’s on, the button says <strong>Join call</strong>.</li>
+            </ul>
+
+            <h3 id="calls-guests">When guests can join</h3>
+            <p>Guests wait until someone from your household has joined. When the last one leaves, the call ends five minutes later.</p>
+          </section>
+
           <!-- Connected apps -->
           <section aria-labelledby="connected-apps">
             <h2 id="connected-apps">Let an AI app use Uncloud</h2>
@@ -875,13 +916,16 @@
             <p>Turns on the nightly offsite backup, then shows your plan, the last backup, the last check that it can be restored, and your recovery kit. See <a href="#offsite-backup">Uncloud Backup with IDrive</a>.</p>
 
             <h3 id="access-settings">Access from anywhere</h3>
-            <p>Turns your address on and off, and shows it once it’s on. Computers syncing, shared links, booking links, Passwords, Chat guest invitations and apps like Claude all need it. See <a href="#access-anywhere">step 5 of setup</a>.</p>
+            <p>Turns your address on and off, and shows it once it’s on. Computers syncing, shared links, booking links, Passwords, Chat guest invitations, video calls and apps like Claude all need it. See <a href="#access-anywhere">step 5 of setup</a>.</p>
 
             <h3 id="passwords-settings">Passwords</h3>
             <p>Turns the password vault on and off and shows its server address. You choose who can use it in <strong>People</strong>. Vaults that no longer belong to anyone are listed here, to keep or delete. See <a href="#passwords">Passwords</a>.</p>
 
             <h3 id="chat-settings">Chat</h3>
             <p>Whether people can invite guests from outside the household, with the guests there now and invite links still open. Also whether people can send GIFs, and the highest rating allowed. See <a href="#chats-invite">Invite family and friends</a>.</p>
+
+            <h3 id="calls-settings">Calls</h3>
+            <p>Whether there are <a href="#calls">video calls</a> here. Turning them off ends any call that’s on, and links to calls stop working until they’re on again.</p>
 
             <h3 id="mail-settings">Mail</h3>
             <p>People add their own mail accounts in Mail. Only Proton Mail needs anything here: click <strong>Set up</strong> to connect Proton Mail Bridge on the Uncloud computer.</p>
@@ -948,6 +992,7 @@
               <li>An AI app someone has <a href="#connected-apps">connected</a> can use only what they chose, and only of theirs.</li>
               <li>In Chat, people see the channels they’re in. Admins see every channel’s name, but not private channels they aren’t in, or anyone’s direct messages. Guests see only the channels they were invited to, and open channels that share a tag with those.</li>
               <li>Chats aren’t end-to-end encrypted. Like files, they’re kept on the Uncloud computer, not with a chat company.</li>
+              <li>Video calls go through a server run by LiveKit, a video company. They’re end-to-end encrypted, so LiveKit can’t see or hear them. Uncloud doesn’t record calls.</li>
               <li>Each person’s password vault is encrypted on their own devices with their master password. Admins can turn a vault off or delete it, but can’t open it.</li>
               <li>With Access from anywhere on, passwords keep strangers out, so everyone should use a good one. Uncloud slows down anyone who keeps guessing.</li>
               <li>Files travel encrypted between your devices and the Uncloud computer, and aren’t stored with any cloud company. If you turn on the <a href="#offsite-backup">offsite backup</a>, its copy is encrypted before it leaves the Uncloud computer.</li>
@@ -984,6 +1029,9 @@
 
             <h3>Uncloud can’t use a drive I’m adding</h3>
             <p>In Finder, check that the folder is unlocked and that you can write to the drive. Then open <strong>System Settings</strong> → <strong>Privacy &amp; Security</strong> → <strong>Full Disk Access</strong> on the Uncloud computer. If <strong>Homebase.Server</strong> is off, turn it on, and click <strong>Try Again</strong> in Uncloud. If it’s missing, drag it in from the Finder window Uncloud opens.</p>
+
+            <h3>Nobody can see or hear me on a call</h3>
+            <p>Check that the browser is allowed to use your camera and microphone for your Uncloud address, then turn your video or microphone off and on in the call. If the call says the browser is too old, update it or use another.</p>
 
             <h3>I forgot my password</h3>
             <p>Ask your admin. They can give you a new one under <strong>People</strong>.</p>

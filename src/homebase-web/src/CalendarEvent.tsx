@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
+import { callPath, CallsContext } from "./callApi";
 import { Bell, ExternalLink, History, MapPin, Pencil, Repeat, TriangleAlert, Video } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import { Ask } from "./CalendarKeeping";
@@ -237,6 +238,7 @@ export default function CalendarEventSheet({
     }
   }
 
+  const callsAt = useContext(CallsContext);
   const shown = whole ?? event;
   const calendar = calendars.get(shown.calendar);
   const account = accounts.find((each) => each.id === calendar?.account);
@@ -294,7 +296,7 @@ export default function CalendarEventSheet({
         />
       )}
       {video && (
-        <a className={`button ${whole?.canAnswer ? "secondary" : "primary"}`} href={video.href} target="_blank" rel="noopener noreferrer">
+        <a className={`button ${whole?.canAnswer ? "secondary" : "primary"}`} href={callPath(video.href, callsAt) ?? video.href} target="_blank" rel="noopener noreferrer">
           <Video size={18} aria-hidden="true" />
           {joinWords(video)}
         </a>

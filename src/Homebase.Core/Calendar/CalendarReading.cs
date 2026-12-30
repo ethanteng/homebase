@@ -15,7 +15,7 @@ namespace Homebase.Core.Calendar;
 internal static partial class CalendarReading
 {
     /// <summary>Raised when events are read differently, so copies from before are read again from what was sent.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
 
     public const string Ics = "ics";
     public const string Google = "google";
@@ -375,7 +375,8 @@ internal static partial class CalendarVideo
         return null;
     }
 
-    [GeneratedRegex(@"https://(?:(?:[a-z0-9-]+\.)*zoom\.us/(?:j|my|w|s)/|meet\.google\.com/[a-z]|teams\.microsoft\.com/(?:l/meetup-join|meet)/|" +
+    // An Uncloud's own call first, wherever it is (docs/calls.md): one tried on its own computer has no TLS.
+    [GeneratedRegex(@"https?://[^\s/<>""]+/call/[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])|https://(?:(?:[a-z0-9-]+\.)*zoom\.us/(?:j|my|w|s)/|meet\.google\.com/[a-z]|teams\.microsoft\.com/(?:l/meetup-join|meet)/|" +
                     @"teams\.live\.com/meet/|(?:[a-z0-9-]+\.)*webex\.com/|facetime\.apple\.com/join|whereby\.com/|meet\.jit\.si/|" +
                     @"meet\.goto\.com/|meet\.proton\.me/)[^\s<>""]*", RegexOptions.IgnoreCase)]
     private static partial Regex Call();

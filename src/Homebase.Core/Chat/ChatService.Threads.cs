@@ -293,14 +293,14 @@ public sealed partial class ChatService
     /// <summary>A message as it's kept.</summary>
     private sealed record Stored(
         long Id, string Conversation, string Author, string Body, DateTimeOffset CreatedAt, DateTimeOffset? EditedAt,
-        bool Deleted, long? Thread, bool Shown, string? Gif);
+        bool Deleted, long? Thread, bool Shown, string? Gif, bool Call);
 
     private const string MessageColumns =
-        "m.id, m.conversation, m.author, m.body, m.created_at, m.edited_at, m.deleted_at, m.thread, m.shown, m.gif";
+        "m.id, m.conversation, m.author, m.body, m.created_at, m.edited_at, m.deleted_at, m.thread, m.shown, m.gif, m.call";
 
     private static Stored ReadStored(SqliteDataReader reader) => new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
         reader.GetString(3), reader.Time(4)!.Value, reader.Time(5), !reader.IsDBNull(6), reader.IsDBNull(7) ? null : reader.GetInt64(7),
-        reader.GetInt64(8) != 0, reader.Text(9));
+        reader.GetInt64(8) != 0, reader.Text(9), reader.GetInt64(10) != 0);
 
     /// <summary>One message, put together for the person asking.</summary>
     private static ChatMessage Message(SqliteConnection connection, string me, long id) =>
@@ -391,7 +391,7 @@ public sealed partial class ChatService
                 .Select(group => new ChatReaction(group.Key, group.Select(reaction => reaction.Person).ToList()))
                 .ToList();
             return new ChatMessage(row.Id, row.Conversation, row.Author, row.Body, row.CreatedAt, row.EditedAt, false,
-                attachments[row.Id].ToList(), row.Thread, row.Shown, replies, reacted, ChatGifs.Kept(row.Gif), answer);
+                attachments[row.Id].ToList(), row.Thread, row.Shown, replies, reacted, ChatGifs.Kept(row.Gif), answer, row.Call);
         }).ToList();
     }
 

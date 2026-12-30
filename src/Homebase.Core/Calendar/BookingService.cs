@@ -6,11 +6,12 @@ using Homebase.Core.Accounts;
 using Microsoft.Extensions.Logging;
 using MimeKit;
 using NodaTime;
+using Homebase.Core.Calls;
 
 namespace Homebase.Core.Calendar;
 
 /// <summary>Where a meeting is, in as much as whoever is asking may know.</summary>
-/// <param name="Kind"><c>meet</c>, <c>video</c> for another call, <c>place</c>, or <c>phone</c> for a call to the booker.</param>
+/// <param name="Kind"><c>meet</c>, <c>call</c> for one of Uncloud's own, <c>video</c> for another, <c>place</c>, or <c>phone</c> for a call to the booker.</param>
 /// <param name="Text">The place, or the number; and once it's booked, the call's address.</param>
 public sealed record BookingPlace(string Kind, string? Text);
 
@@ -51,7 +52,7 @@ public sealed record BookedMeeting(string With, string Type, string About, strin
 /// </summary>
 public sealed partial class BookingService(UserStore users, CalendarPeople people, CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer,
     BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger, BookingPush? push = null,
-    BookingBlocks? blocks = null, OwnGuests? guests = null)
+    BookingBlocks? blocks = null, OwnGuests? guests = null, CallService? calls = null, CallRooms? rooms = null)
 {
     /// <summary>The most days of free times asked for at once: a month, and the weeks either side that its page shows.</summary>
     public const int MostDays = 42;
@@ -92,6 +93,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         if (index.Calendar(type.Settings.Calendar) is not { Writable: true } calendar || accounts.Find(userId, calendar.Account) is not { } account)
             return "Choose a calendar for bookings to go into.";
         if (account.NeedsSignIn) return $"{account.Address} has to be connected again before this can be booked.";
+        if (type.Settings.Where == MeetingPlaces.Call && calls?.On != true) return "Calls are turned off here, so whoever books this can’t join one.";
         return Unknown(index, userId, type.Settings) is { } why ? $"{why}, and until it is there are no times to book."
             : type.MeetRefused ? "Google didn’t make a Meet for the last booking." : null;
     }
@@ -183,6 +185,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             throw new LibraryException("Choose a calendar for bookings to go into that Uncloud can write to.", "invalid");
         if (settings.Where == MeetingPlaces.Meet && account.Kind != CalendarKind.Google)
             throw new LibraryException("A Google Meet needs bookings to go into a Google calendar.", "invalid");
+        if (settings.Where == MeetingPlaces.Call) calls?.RequireOn();
         // One whose account has been disconnected since has nothing to be busy with.
         return settings.Busy is null ? settings : settings with { Busy = [.. settings.Busy.Where(id => index.Calendar(id) is not null)] };
     }
@@ -383,7 +386,13 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
 
         var id = before?.Id ?? Guid.NewGuid().ToString("N");
         var token = before is null ? BookingNames.NewToken() : protector.Open(before.Token, Context(owner.Id, id)) ?? throw NotNow();
-        var details = before?.Details ?? new BookingDetails(settings.Name, settings.About, settings.Where, settings.Where == MeetingPlaces.Address ? settings.Address : null, null,
+        var details = before?.Details ?? new BookingDetails(settings.Name, settings.About, settings.Where, settings.Where switch
+            {
+                MeetingPlaces.Address => settings.Address,
+                // A call of its own, whose link opens for as long as the event has it.
+                MeetingPlaces.Call when rooms is not null => $"{at}/call/{rooms.NewLink(owner.Id, CallRooms.Event)}",
+                _ => null,
+            }, null,
             wanted.Phone, settings.Zone, settings.Before, settings.After, wanted.Answers, wanted.Others.Count > 0 ? wanted.Others : null);
         var booking = before ?? new StoredBooking(id, type.Id, request.Request, StoredBooking.Writing, wanted.Start.ToDateTimeOffset(),
             (wanted.Start + Duration.FromMinutes(settings.Minutes)).ToDateTimeOffset(), target.Calendar.Id, target.Calendar.Remote, "", wanted.Name, wanted.Email,
@@ -391,7 +400,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var meeting = new NewMeeting(id, $"{details.Type} – {wanted.Name}", wanted.Start, Instant.FromDateTimeOffset(booking.End), details.Zone,
             Notes(details, $"{at}/book/manage/{token}"), details.Where switch
             {
-                MeetingPlaces.Address => details.Address,
+                MeetingPlaces.Address or MeetingPlaces.Call => details.Address,
                 MeetingPlaces.Phone => details.Phone,
                 _ => null,
             }, details.Where == MeetingPlaces.Meet, Shown(owner), wanted.Name, wanted.Email, wanted.Others);
@@ -744,6 +753,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     private static BookingPlace Offered(MeetingSettings settings) => settings.Where switch
     {
         MeetingPlaces.Meet => new BookingPlace("meet", null),
+        MeetingPlaces.Call => new BookingPlace("call", null),
         MeetingPlaces.Phone => new BookingPlace("phone", null),
         _ => BookingWords.HasLink(settings.Address) ? new BookingPlace("video", null) : new BookingPlace("place", settings.Address),
     };
@@ -752,6 +762,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     private static BookingPlace Agreed(BookingDetails details, StoredEvent? now) => details.Where switch
     {
         MeetingPlaces.Meet => new BookingPlace("meet", now?.Read.Main?.Video ?? details.Video),
+        MeetingPlaces.Call => new BookingPlace("call", details.Address),
         MeetingPlaces.Phone => new BookingPlace("phone", details.Phone),
         _ => CalendarReading.Web(details.Address) is { } call ? new BookingPlace("video", call) : new BookingPlace("place", details.Address),
     };

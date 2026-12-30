@@ -23,6 +23,8 @@ public static class MeetingPlaces
 {
     /// <summary>A Google Meet made for each booking.</summary>
     public const string Meet = "meet";
+    /// <summary>A call of Uncloud's own made for each booking (docs/calls.md).</summary>
+    public const string Call = "call";
     /// <summary>An address typed once: a call's, or somewhere to be.</summary>
     public const string Address = "address";
     /// <summary>The booker's own phone number, which they're asked for.</summary>
@@ -108,7 +110,7 @@ public sealed record MeetingSettings
         if (name.Length is 0 or > MostName) throw Invalid($"Give it a name of at most {MostName} characters.");
         if (About is null || About.Length > 2000) throw Invalid("Use at most 2,000 characters to say what it’s for.");
         if (Minutes is < 5 or > 720) throw Invalid("Make it between 5 minutes and 12 hours long.");
-        if (Where is not (MeetingPlaces.Meet or MeetingPlaces.Address or MeetingPlaces.Phone)) throw Invalid("Choose where it is.");
+        if (Where is not (MeetingPlaces.Meet or MeetingPlaces.Call or MeetingPlaces.Address or MeetingPlaces.Phone)) throw Invalid("Choose where it is.");
         var address = One(Address);
         if (address.Length > 500) throw Invalid("Use at most 500 characters for where it is.");
         // Typed without its https://, a call's address is one all the same, and is kept from everybody but whoever books.

@@ -18,8 +18,10 @@ import {
   SmilePlus,
   Trash2,
   Users,
+  Video,
   X,
 } from "lucide-react";
+import { chatCallPath } from "./callApi";
 import { api, formatSize, SignedOutError } from "./api";
 import {
   attachmentUrl,
@@ -76,6 +78,9 @@ export function merge(current: ChatMessage[], incoming: ChatMessage[]): ChatMess
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
+/** One that only says a call started, which is a line of its own, until somebody answers or reacts to it from an app where it isn't. */
+const isCallLine = (message: ChatMessage) => message.call === true && !message.deleted && !message.replies && (message.reactions ?? []).length === 0;
+
 interface Props {
   conversation: ChatConversation;
   me: ChatPerson;
@@ -92,6 +97,8 @@ interface Props {
   onSignedOut: () => void;
   /** What to search GIPHY with, or null while GIFs are off here. */
   gifs: ChatGifSettings | null;
+  /** Whether there are calls here. */
+  calls: boolean;
   /** The message whose thread is open beside the conversation, if one is. */
   openThread: number | null;
   onThread: (message: number) => void;
@@ -146,6 +153,7 @@ export default function ChatConversationView({
   onNotice,
   onSignedOut,
   gifs,
+  calls,
   openThread,
   onThread,
 }: Props) {
@@ -384,6 +392,7 @@ export default function ChatConversationView({
   const channel = conversation.kind === "channel";
   const title = conversationTitle(conversation, me.id, people);
   const writable = conversation.joined && !conversation.archived;
+  const onCall = conversation.call ?? 0;
   // Who can be mentioned: everybody in it, or for #general everybody with Chat.
   const candidates = useMemo(() => {
     const ids = conversation.everyone ? [...people.keys()] : conversation.people;
@@ -425,6 +434,16 @@ export default function ChatConversationView({
           {conversation.topic && <p className="muted chat-topic">{conversation.topic}</p>}
         </div>
         <div className="chat-head-actions">
+          {calls && writable && (
+            // In a tab of its own, so the conversation stays open beside the call.
+            <a
+              className={`button ${onCall > 0 ? "primary" : "secondary"} chat-call`} href={chatCallPath(id)} target="_blank" rel="noopener"
+              aria-label={onCall > 0 ? `Join call, ${onCall.toLocaleString()} on it` : "Start a call"} title={onCall > 0 ? "Join call" : "Start a call"}
+            >
+              <Video size={18} />
+              {onCall > 0 && <span>Join call · {onCall.toLocaleString()}</span>}
+            </a>
+          )}
           <button
             type="button"
             className="button secondary chat-people-button"
@@ -481,6 +500,7 @@ export default function ChatConversationView({
               !newDay &&
               !fresh &&
               !before.deleted &&
+              !before.call &&
               !message.shown &&
               before.author === message.author &&
               new Date(message.createdAt).getTime() - new Date(before.createdAt).getTime() < TOGETHER_MS;
@@ -496,6 +516,15 @@ export default function ChatConversationView({
                     <span>New</span>
                   </div>
                 )}
+                {isCallLine(message) ? (
+                  <p className="chat-call-line">
+                    <Video size={18} aria-hidden="true" />
+                    <span>
+                      {everybody[message.author]?.name ?? "Somebody"} started a call ·{" "}
+                      <time dateTime={message.createdAt} title={new Date(message.createdAt).toLocaleString()}>{timeLabel(message.createdAt)}</time>
+                    </span>
+                  </p>
+                ) : (
                 <Message
                   message={message}
                   author={everybody[message.author]}
@@ -517,6 +546,7 @@ export default function ChatConversationView({
                   threadOpen={openThread === message.id}
                   onThread={() => onThread(message.thread ?? message.id)}
                 />
+                )}
               </div>
             );
           })

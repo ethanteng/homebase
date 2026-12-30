@@ -124,13 +124,13 @@ function Person({ name }: { name: string }) {
 function Where({ place }: { place: BookingPlace }) {
   const words = placeWords(place);
   if (!words) return null;
-  const call = place.kind === "meet" || place.kind === "video" ? webAddress(place.text) : null;
+  const call = place.kind === "meet" || place.kind === "video" || place.kind === "call" ? webAddress(place.text) : null;
   return (
     <p className="calendar-event-line">
       {place.kind === "phone" ? <Phone size={17} aria-hidden="true" /> : place.kind === "place" ? <MapPin size={17} aria-hidden="true" /> : <Video size={17} aria-hidden="true" />}
       {call ? (
         <a href={call.href} target="_blank" rel="noopener noreferrer">
-          {place.kind === "meet" ? words : call.href.replace(/^https?:\/\//, "")}
+          {place.kind === "meet" || place.kind === "call" ? words : call.href.replace(/^https?:\/\//, "")}
         </a>
       ) : (
         <span>{words}</span>

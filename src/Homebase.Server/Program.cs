@@ -82,6 +82,9 @@ if (remote.IsEnabled)
 }
 
 void StopTunnel() => remote.DisposeAsync().AsTask().GetAwaiter().GetResult();
+// Something wrong in the settings can stop it anywhere on the way up, and the tunnel program would go on without it, in the
+// way of the next start.
+if (remote.IsEnabled) AppDomain.CurrentDomain.UnhandledException += (_, _) => StopTunnel();
 
 var startup = HostBinding.From(builder.Configuration);
 // Explicit binding: environment URLs must never decide who can reach the host's files.
@@ -209,6 +212,23 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatPush(
     PushRelay(provider), provider.GetRequiredService<Homebase.Core.Chat.ChatOptions>(),
     provider.GetRequiredService<ILogger<Homebase.Core.Chat.ChatPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatService>();
+// Calls (docs/calls.md): through Uncloud's relay, which has a video server's key, or Homebase:Calls:Relay for another; or
+// with a key of this host's own, in Homebase:Calls:LiveKit.
+builder.Services.AddSingleton(_ => new Homebase.Core.Calls.CallOptions());
+builder.Services.AddSingleton<Homebase.Core.Calls.ICallServer>(provider =>
+{
+    var settings = provider.GetRequiredService<IConfiguration>().GetSection("Homebase:Calls");
+    var http = provider.GetRequiredService<HttpClient>();
+    return Homebase.Core.Calls.CallKey.From(http, settings["LiveKit:Url"], settings["LiveKit:Key"], settings["LiveKit:Secret"])
+        ?? (Homebase.Core.Calls.ICallServer)new Homebase.Core.Calls.CallRelay(http,
+            settings["Relay"] is { Length: > 0 } relay ? new Uri(relay) : Homebase.Core.Calls.CallRelay.Address,
+            provider.GetRequiredService<ControlDatabase>(), provider.GetRequiredService<SecretProtector>());
+});
+builder.Services.AddSingleton<Homebase.Core.Calls.CallRooms>();
+builder.Services.AddSingleton<Homebase.Core.Calls.CalendarCalls>();
+builder.Services.AddSingleton<Homebase.Core.Calls.CallService>();
+builder.Services.AddSingleton<CallEndpoints.Places>();
+builder.Services.AddHostedService<CallHost>();
 // Phones that remind people themselves, woken through the same relay when what's coming changes (docs/calendar.md,
 // Reminders), and the number on the app's icon.
 builder.Services.AddSingleton(_ => new Homebase.Core.Reminders.ReminderOptions());
@@ -541,7 +561,10 @@ string[] anonymous =
     CalendarEndpoints.ReturnPath,
     // Booking pages, for people outside the house, and a booker's own link to what they booked (docs/calendar.md,
     // Booking links). They say when somebody can be booked, and nothing of what fills the rest of their time.
-    BookingEndpoints.Open
+    BookingEndpoints.Open,
+    // A call's own page (docs/calls.md). Its link gets somebody to the door, and what they're given on the way in is
+    // their authority on that one call from then on.
+    CallEndpoints.Open
 ];
 // Reached only by an administrator: the host's own folder, and the accounts on it.
 string[] administrative =
@@ -623,13 +646,17 @@ app.Use(async (context, next) =>
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     context.Response.Headers["Content-Security-Policy"] =
         context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatGifs>().State.Available ? contentPolicyWithGifs : ContentPolicy;
+    // A call's page alone may reach the video server, and only while calls are on (docs/calls.md).
+    if (request.Path.StartsWithSegments(CallEndpoints.Page) && context.RequestServices.GetRequiredService<Homebase.Core.Calls.CallService>() is { On: true } calls)
+        context.Response.Headers["Content-Security-Policy"] = ContentPolicy.Replace("connect-src 'self';", $"connect-src 'self' {calls.Sources};");
     // A shared link's address is the whole of its key, so nothing that shows one is to be indexed. Nor an
     // invitation into a channel, or a guest's link to come back by. A booking page can be guessed, and is nobody's but
     // whoever was sent it all the same.
     if (request.Path.StartsWithSegments("/s") || request.Path.StartsWithSegments("/api/shared")
         || request.Path.StartsWithSegments("/c") || request.Path.StartsWithSegments("/api/chat/join")
         || request.Path.StartsWithSegments("/api/chat/back")
-        || request.Path.StartsWithSegments("/book") || request.Path.StartsWithSegments(BookingEndpoints.Open))
+        || request.Path.StartsWithSegments("/book") || request.Path.StartsWithSegments(BookingEndpoints.Open)
+        || request.Path.StartsWithSegments(CallEndpoints.Page) || request.Path.StartsWithSegments(CallEndpoints.Open))
         context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
     // Dropbox returns the browser here by redirect, so this one path is necessarily cross-site.
     // It carries no authority of its own: the state parameter names the account and is checked
@@ -838,7 +865,7 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 // The one call the app makes before anything else: whether this host has been set up at all,
 // and who, if anybody, the browser is signed in as.
 app.MapGet("/api/session", (HttpContext context, UserStore users, HostService host, Homebase.Core.Mail.MailPeople mailPeople,
-    Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Chat.ChatPeople chatPeople) =>
+    Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Chat.ChatPeople chatPeople, Homebase.Core.Calls.CallService calls) =>
 {
     var account = (context.Items[CurrentUser.Key] as CurrentUser)?.Account;
     return Results.Ok(new
@@ -852,6 +879,9 @@ app.MapGet("/api/session", (HttpContext context, UserStore users, HostService ho
         calendar = account is not null && calendarPeople.IsOn(account.Id),
         // And Chat, which is on unless an administrator turned it off for them.
         chat = account is not null && chatPeople.IsOn(account.Id),
+        // And calls, which are for everybody here once an administrator has turned them on.
+        calls = account is not null && calls.On,
+        callsAt = account is not null && calls.On ? LinkBase(context.Request) : null,
         // That this Uncloud takes photos from a phone, which everybody's can send: one from before it did says nothing.
         photos = account is not null
     });
@@ -2831,13 +2861,16 @@ app.MapOpenClaw(LinkBase);
 app.MapMail();
 
 // Each person's own calendars (docs/calendar.md).
-app.MapCalendar();
+app.MapCalendar(LinkBase);
 
 // And the links people outside the house book them from.
 app.MapBooking(LinkBase, () => Reachable() is not null);
 
 // The household's chat (docs/chat.md).
 app.MapChat(LinkBase, () => Reachable() is not null);
+
+// Calls, in rooms, events and Chat (docs/calls.md).
+app.MapCalls(LinkBase, () => Reachable() is not null);
 
 // Apps people here have connected, Claude and others like it (docs/connected-apps.md).
 app.MapApps(Reachable);

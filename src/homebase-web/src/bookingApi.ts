@@ -1,8 +1,8 @@
 /** What booking answers with (docs/calendar.md, The API): /api/book for bookers, and /api/calendar for whoever is booked. */
 
-/** Where a meeting is: a Google Meet, another call, a place, or a call to the booker. */
+/** Where a meeting is: a Google Meet, a call of Uncloud's own, another call, a place, or a call to the booker. */
 export interface BookingPlace {
-  kind: "meet" | "video" | "place" | "phone";
+  kind: "meet" | "video" | "place" | "phone" | "call";
   /** The place or the number; a call's address only once it's booked. */
   text: string | null;
 }
@@ -95,7 +95,7 @@ export interface MeetingSettings {
   name: string;
   about: string;
   minutes: number;
-  where: "meet" | "address" | "phone";
+  where: "meet" | "address" | "phone" | "call";
   address: string;
   zone: string;
   hours: (MeetingSpan & { day: string })[];
@@ -159,7 +159,7 @@ export function lengthWords(minutes: number) {
 
 export function placeWords(place: BookingPlace) {
   if (place.kind === "meet") return "Google Meet";
-  if (place.kind === "video") return "Video call";
+  if (place.kind === "video" || place.kind === "call") return "Video call";
   if (place.kind === "phone") return place.text ?? "Phone call";
   return place.text ?? "";
 }

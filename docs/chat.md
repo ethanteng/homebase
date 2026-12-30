@@ -45,6 +45,7 @@ in the web app and in the iPhone app.
 | Threads | Replies kept with the message they answer and out of the conversation, as Slack's are, and a **Threads** list of the ones you're in, in bold when there's something new. Decided December 2026, after a first version without them. |
 | Reactions | Any emoji, with six to hand: 👍 ❤️ 😂 😮 😢 🎉. Decided December 2026. |
 | GIFs | Searched on GIPHY with Uncloud's own production keys, carried in Uncloud's builds, and shown in place. GIPHY doesn't allow copies, so a GIF is loaded from GIPHY by whoever reads it. An administrator can turn GIFs off. Decided December 2026. |
+| Calls | A button in a conversation starts its call or joins the one that's on, for whoever is in it, guests included ([calls.md](calls.md)). Only while an administrator has calls on. Decided December 2026. |
 | Screens | Uncloud's own, in the web app first and then the iPhone app, as with Mail. |
 | Staying current | One request kept waiting, as Mail's `/changes` does. No WebSockets, so it works through every tunnel Uncloud can open. |
 | Where it's kept | `.chat/` under the host's folder: one database, and the attachments beside it. Not in anybody's own folder, since a channel is everybody's. |

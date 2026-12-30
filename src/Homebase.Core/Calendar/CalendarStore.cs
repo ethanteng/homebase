@@ -653,6 +653,9 @@ internal sealed partial class CalendarIndex : IDisposable
         Events($"WHERE e.calendar = $calendar AND e.body LIKE '%{CalendarIcs.User}=%' AND e.body NOT LIKE '%' || char(10) || '{CalendarIcs.Inviter}:%' AND e.read IS NOT NULL",
             ("$calendar", Own().Id));
 
+    /// <summary>What has these words anywhere in what the schedule needs of it, in any calendar, shown or not.</summary>
+    public IReadOnlyList<StoredEvent> Saying(string words) => Events("WHERE instr(e.read, $words) > 0", ("$words", words));
+
     /// <summary>The event of a calendar that its provider knows by this.</summary>
     public StoredEvent? Event(long calendar, string remote) =>
         Events("WHERE e.calendar = $calendar AND e.remote = $remote AND e.read IS NOT NULL", ("$calendar", calendar), ("$remote", remote))

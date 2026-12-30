@@ -37,6 +37,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly Homebase.Core.Home.Places? _places;
     private readonly Homebase.Core.Home.WeatherOptions? _weather;
     private readonly Homebase.Core.Home.AskLincOptions? _linc;
+    private readonly Homebase.Core.Calls.ICallServer? _callServer;
+    private readonly Homebase.Core.Calls.CallOptions? _calls;
 
     static TestHost() =>
         // A real host hashes once a month; this suite signs in hundreds of times a run.
@@ -55,6 +57,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// <param name="places">The cities and towns there are to choose from, in place of the world's.</param>
     /// <param name="weather">What stands in for MET Norway, and what time it is for the weather.</param>
     /// <param name="linc">What stands in for Ask Linc, and what time it is there.</param>
+    /// <param name="callServer">What lets people into calls, in place of Uncloud's relay.</param>
+    /// <param name="calls">How calls behave: what time it is, and how long they wait.</param>
     /// <param name="images">
     /// What makes JPEGs of photos browsers can't draw. None unless a test brings one, so the suite
     /// answers the same on a Mac, which has sips, as on Linux, which doesn't.
@@ -75,7 +79,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
         Homebase.Core.Apps.AppOptions? apps = null,
         Homebase.Core.Home.Places? places = null,
         Homebase.Core.Home.WeatherOptions? weather = null,
-        Homebase.Core.Home.AskLincOptions? linc = null)
+        Homebase.Core.Home.AskLincOptions? linc = null,
+        Homebase.Core.Calls.ICallServer? callServer = null,
+        Homebase.Core.Calls.CallOptions? calls = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -101,6 +107,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _places = places;
         _weather = weather;
         _linc = linc;
+        _callServer = callServer;
+        _calls = calls;
         _mailPush = mailPush;
         _reminders = reminders;
     }
@@ -139,6 +147,13 @@ public sealed class TestHost : WebApplicationFactory<Program>
             if (_places is not null) services.AddSingleton(_places);
             services.AddSingleton(_weather ?? new Homebase.Core.Home.WeatherOptions { Handler = new NoRelay() });
             services.AddSingleton(_linc ?? new Homebase.Core.Home.AskLincOptions { Handler = new NoRelay() });
+        });
+        // Nor is Uncloud's relay for calls.
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton(_calls ?? new Homebase.Core.Calls.CallOptions());
+            services.AddSingleton(provider => _callServer ?? new Homebase.Core.Calls.CallRelay(new HttpClient(new NoRelay()), new Uri("https://calls.test/api/calls"),
+                provider.GetRequiredService<ControlDatabase>(), provider.GetRequiredService<SecretProtector>()));
         });
         // Never Uncloud's own relay: a test that registers a phone says where its notifications go.
         builder.ConfigureTestServices(services => services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(

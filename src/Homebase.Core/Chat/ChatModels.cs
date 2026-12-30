@@ -32,6 +32,7 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// does (docs/chat.md, The iPhone app). Null when nothing has been said, or everything said has been deleted.
 /// </param>
 /// <param name="CanDelete">Whether they may delete it, with everything in it: an administrator, for any channel but #general.</param>
+/// <param name="Call">How many are on the call there now, for a conversation they're in; 0 when there isn't one.</param>
 /// <param name="Tags">
 /// The tags that group a channel with others (docs/chat.md, Tags), in alphabetical order. For a guest looking in, only
 /// the ones that let them.
@@ -56,6 +57,7 @@ public sealed record ChatConversation(
     ChatPreview? Last = null,
     string? Notify = null,
     bool CanDelete = false,
+    int Call = 0,
     IReadOnlyList<string>? Tags = null);
 
 /// <summary>
@@ -77,7 +79,8 @@ public sealed record ChatOverview(
     IReadOnlyList<ChatConversation> Channels,
     IReadOnlyList<ChatPerson> People,
     int Threads = 0,
-    ChatGifSettings? Gifs = null);
+    ChatGifSettings? Gifs = null,
+    bool Calls = false);
 
 /// <summary>A file sent with a message. <paramref name="Kind"/> says how it's shown, or is null when it's only downloaded.</summary>
 public sealed record ChatAttachment(string Id, string Name, long Size, string? Kind);
@@ -93,6 +96,7 @@ public sealed record ChatAttachment(string Id, string Name, long Size, string? K
 /// <param name="Reactions">Each emoji somebody reacted with, in the order they were first chosen.</param>
 /// <param name="Gif">For a message that's a GIF, what GIPHY gave for it.</param>
 /// <param name="Answers">For a reply shown in the conversation too, the start of what it replies to.</param>
+/// <param name="Call">Whether it says that its author started a call, which <paramref name="Body"/> also does in words.</param>
 public sealed record ChatMessage(
     long Id,
     string Conversation,
@@ -107,7 +111,8 @@ public sealed record ChatMessage(
     ChatReplies? Replies = null,
     IReadOnlyList<ChatReaction>? Reactions = null,
     ChatGif? Gif = null,
-    ChatPreview? Answers = null);
+    ChatPreview? Answers = null,
+    bool Call = false);
 
 /// <summary>
 /// A message's thread: how many replies are still there, when the last came, who last replied (the most recent first,

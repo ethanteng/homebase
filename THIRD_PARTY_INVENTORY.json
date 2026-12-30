@@ -78,6 +78,15 @@
   },
   {
     "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/@bufbuild/protobuf",
+    "version": "1.10.1",
+    "license": "(Apache-2.0 AND BSD-3-Clause)",
+    "development": false,
+    "optional": false,
+    "notice_files": []
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/@csstools/color-helpers",
     "version": "6.1.1",
     "license": "MIT-0",
@@ -192,6 +201,28 @@
     "version": "0.3.31",
     "license": "MIT",
     "development": true,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/@livekit/mutex",
+    "version": "1.1.1",
+    "license": "Apache-2.0",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/@livekit/protocol",
+    "version": "1.56.0",
+    "license": "Apache-2.0",
+    "development": false,
     "optional": false,
     "notice_files": [
       "LICENSE"
@@ -455,6 +486,17 @@
   },
   {
     "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/@types/dom-mediacapture-record",
+    "version": "1.0.22",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/@types/estree",
     "version": "1.0.9",
     "license": "MIT",
@@ -492,6 +534,17 @@
     "version": "19.3.0",
     "license": "MIT",
     "development": true,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/@types/sdp-transform",
+    "version": "2.15.0",
+    "license": "MIT",
+    "development": false,
     "optional": false,
     "notice_files": [
       "LICENSE"
@@ -989,6 +1042,17 @@
   },
   {
     "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/events",
+    "version": "3.3.0",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/expect-type",
     "version": "1.4.0",
     "license": "Apache-2.0",
@@ -1051,6 +1115,17 @@
     "optional": false,
     "notice_files": [
       "LICENSE-MIT.txt"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/jose",
+    "version": "6.3.1",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE.md"
     ]
   },
   {
@@ -1219,6 +1294,28 @@
   },
   {
     "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/livekit-client",
+    "version": "2.26.3",
+    "license": "Apache-2.0",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/loglevel",
+    "version": "1.9.2",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/lru-cache",
     "version": "11.5.3",
     "license": "BlueOak-1.0.0",
@@ -1245,6 +1342,17 @@
     "version": "1.5.0",
     "license": "MIT",
     "development": true,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/machina",
+    "version": "7.0.1",
+    "license": "MIT",
+    "development": false,
     "optional": false,
     "notice_files": [
       "LICENSE"
@@ -1572,6 +1680,17 @@
   },
   {
     "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/rxjs",
+    "version": "7.8.2",
+    "license": "Apache-2.0",
+    "development": false,
+    "optional": true,
+    "notice_files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/saxes",
     "version": "6.0.0",
     "license": "ISC",
@@ -1583,6 +1702,28 @@
     "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/scheduler",
     "version": "0.28.0",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/sdp",
+    "version": "3.2.3",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/sdp-transform",
+    "version": "2.15.0",
     "license": "MIT",
     "development": false,
     "optional": false,
@@ -1722,6 +1863,28 @@
   },
   {
     "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/tslib",
+    "version": "2.8.1",
+    "license": "0BSD",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/typed-emitter",
+    "version": "2.1.0",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/typescript",
     "version": "7.0.2",
     "license": "Apache-2.0",
@@ -1804,6 +1967,17 @@
     "version": "8.0.1",
     "license": "BSD-2-Clause",
     "development": true,
+    "optional": false,
+    "notice_files": [
+      "LICENSE.md"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/webrtc-adapter",
+    "version": "9.0.6",
+    "license": "BSD-3-Clause",
+    "development": false,
     "optional": false,
     "notice_files": [
       "LICENSE.md"

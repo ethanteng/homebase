@@ -13820,3 +13820,535 @@ label.app-row {
     transition: none;
   }
 }
+
+/* Calls (docs/calls.md): what's on, today's, and rooms, each a line with its way in at the end. */
+.calls {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 960px;
+}
+.calls .page-heading {
+  margin-bottom: 0;
+}
+.calls-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.calls .settings-group {
+  gap: 0;
+}
+.calls .settings-group-head {
+  padding: 11px 18px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
+}
+.calls .settings-group-head h3 {
+  font-size: 16px;
+}
+.calls .settings-card {
+  border-radius: 0 0 14px 14px;
+}
+.calls .share-reach {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  font-size: 16px;
+}
+.calls-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 80px;
+  padding: 14px 18px;
+}
+.calls-row + .calls-row {
+  border-top: 1px solid var(--line);
+}
+.calls-row > div:first-of-type {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.calls-row > div:first-of-type > span {
+  color: var(--muted);
+  font-size: 15px;
+}
+.calls-row em {
+  color: var(--accent-text);
+  font-style: normal;
+  font-weight: 700;
+}
+.calls-row-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+.calls-row .button {
+  text-decoration: none;
+}
+.calls-people {
+  display: flex;
+}
+.calls-people .chat-avatar + .chat-avatar {
+  margin-left: -9px;
+}
+.calls-people .chat-avatar {
+  outline: 2px solid var(--paper);
+}
+.calls-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: #e3ecfc;
+  color: #123f8c;
+}
+.calls-mark.other {
+  background: #e1f5ee;
+  color: #085041;
+}
+.calls-link {
+  display: flex;
+  gap: 8px;
+}
+.calls-link .path-input {
+  min-width: 0;
+  background: var(--field);
+  text-overflow: ellipsis;
+}
+.calls-room .link-button {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.calls-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 22px 0 8px;
+}
+.calls-room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 28px;
+}
+@media (max-width: 580px) {
+  .calls-row {
+    flex-wrap: wrap;
+    padding: 14px;
+  }
+  .calls-row > div:first-of-type {
+    flex-basis: calc(100% - 90px);
+  }
+  .calls-row-actions {
+    margin-left: auto;
+  }
+}
+
+/* The way in to a call: the camera to check on one side, and who somebody is on the other. */
+.call-lobby {
+  display: grid;
+  grid-template-columns: minmax(0, 580px) minmax(0, 340px);
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+  padding-top: 24px;
+}
+.call-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 8 / 5;
+  border-radius: 14px;
+  background: #17181b;
+}
+.call-preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.call-door .mirrored,
+.call-page .mirrored {
+  transform: scaleX(-1);
+}
+.call-off {
+  color: #c9cdd5;
+}
+.call-preview-buttons {
+  position: absolute;
+  bottom: 14px;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+.call-preview-buttons button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #343841;
+  color: #fff;
+}
+.call-preview-buttons button.off {
+  background: #c5281c;
+}
+.call-ask,
+.call-ask form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.call-ask .button.primary {
+  width: 100%;
+  min-height: 50px;
+}
+.call-ask .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.call-problem {
+  color: var(--danger-text);
+}
+.call-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.call-waiting p {
+  flex: 1;
+}
+.call-waiting .button {
+  width: 100%;
+}
+.call-door .empty-state .button {
+  margin-top: 18px;
+}
+@media (max-width: 860px) {
+  .call-lobby {
+    grid-template-columns: minmax(0, 480px);
+    gap: 22px;
+    padding-top: 0;
+  }
+}
+
+/* The call itself, which is dark whichever theme somebody has. */
+.call-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100vh;
+  height: 100dvh;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  background: #17181b;
+  color: #f1f2f4;
+}
+.call-page > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 8px 20px;
+}
+.call-page > header h1 {
+  flex-shrink: 1;
+  overflow: hidden;
+  font-size: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.call-page > header p {
+  min-width: 0;
+  color: #c9cdd5;
+  font-size: 15px;
+}
+.call-page > header .button {
+  margin-left: auto;
+  border: 1px solid #454952;
+  color: inherit;
+}
+.call-page > header .button:hover {
+  background: #2a2d33;
+}
+.call-page > main {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  padding: 4px 16px;
+}
+.call-page > main.sharing {
+  grid-template-columns: minmax(0, 1fr) 236px;
+  gap: 12px;
+}
+.call-grid {
+  --gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: var(--gap);
+  min-height: 0;
+}
+/* Everybody the same size, with a short last row in the middle. Rounded down a hair, or the last of a row can wrap. */
+.call-grid .call-tile {
+  width: calc((100% - (var(--across) - 1) * var(--gap)) / var(--across) - 0.1px);
+  height: calc((100% - (var(--down) - 1) * var(--gap)) / var(--down) - 0.1px);
+}
+.call-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+.call-strip .call-tile {
+  flex-shrink: 0;
+  aspect-ratio: 8 / 5;
+}
+.call-tile,
+.call-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #24272d;
+}
+.call-tile video,
+.call-screen video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.call-screen video {
+  object-fit: contain;
+}
+.call-tile .chat-avatar {
+  width: 84px;
+  height: 84px;
+  font-size: 34px;
+}
+/* Over the picture, which would cover an outline of the tile's own. */
+.call-tile.speaking::after {
+  position: absolute;
+  inset: 0;
+  border: 4px solid #8cbcff;
+  border-radius: inherit;
+  content: "";
+}
+.call-page figcaption {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: rgba(23, 24, 27, 0.82);
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.call-page figcaption:empty {
+  display: none;
+}
+.call-page figcaption svg {
+  flex-shrink: 0;
+}
+.call-page > footer {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 12px calc(16px + env(safe-area-inset-bottom));
+}
+.call-page > footer button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 84px;
+  min-height: 60px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: #343841;
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.call-page > footer button:hover {
+  background: #434853;
+}
+.call-page > footer button.off {
+  background: #f1f2f4;
+  color: #17181b;
+}
+.call-page > footer button.leave {
+  background: #c5281c;
+}
+.call-page button:focus-visible {
+  outline: 3px solid #8cbcff;
+  outline-offset: 2px;
+}
+.call-knocks {
+  position: absolute;
+  top: 8px;
+  right: 32px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 340px;
+  max-width: calc(100% - 32px);
+  max-height: 100%;
+  overflow: auto;
+}
+.call-knock,
+.call-people {
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+.call-knock {
+  padding: 16px;
+}
+.call-knock p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.call-knock > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+.call-people {
+  position: absolute;
+  top: 8px;
+  right: 24px;
+  bottom: 8px;
+  z-index: 2;
+  width: 320px;
+  max-width: calc(100% - 32px);
+  overflow: auto;
+  padding: 16px;
+}
+.call-people > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.call-people h2 {
+  font-size: 18px;
+}
+.call-people ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.call-people li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+.call-people li > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.call-people small {
+  display: block;
+  color: var(--muted);
+}
+@media (max-width: 700px) {
+  .call-page > header {
+    min-height: 56px;
+    padding: 6px 12px;
+  }
+  .call-page > main {
+    padding: 2px 8px;
+  }
+  .call-page > main.sharing {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 110px;
+  }
+  .call-strip {
+    flex-direction: row;
+  }
+  .call-grid {
+    --gap: 8px;
+  }
+  .call-page > footer {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .call-page > footer button {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 0;
+    font-size: 11.5px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .call-knocks {
+    right: 16px;
+  }
+}
+
+/* An event's location: what kind of place it is, and the place itself under it. */
+.calendar-location {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* A call in Chat: its button, that there's one in the list, and that somebody started one. */
+.chat-call.button {
+  min-height: 36px;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 14px;
+}
+.chat-row .chat-on-call {
+  flex-shrink: 0;
+  color: var(--ok);
+}
+.chat-call-line {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  color: var(--muted);
+  font-size: 16px;
+}
+.chat-call-line svg {
+  justify-self: center;
+}

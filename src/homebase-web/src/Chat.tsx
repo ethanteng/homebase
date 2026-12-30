@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Tag, Trash2, UserPlus, X } from "lucide-react";
+import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Tag, Trash2, UserPlus, Video, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import { channelNames, conversationTitle, needsAttention, plainTag, sharesTag, tagGroups } from "./chatApi";
 import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
@@ -294,6 +294,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
         )}
         <span className="mail-box-name">{title}</span>
         {conversation.archived && <Archive size={14} aria-label="Archived" />}
+        {(conversation.call ?? 0) > 0 && <Video size={17} className="chat-on-call" aria-label="On a call" />}
         {count > 0 && (
           <span className="chat-count" aria-label={`${count.toLocaleString()} new`}>
             {count > 99 ? "99+" : count}
@@ -398,6 +399,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
             onNotice={setNotice}
             onSignedOut={onSignedOut}
             gifs={overview.gifs}
+            calls={overview.calls === true}
             openThread={thread}
             onThread={setThread}
           />

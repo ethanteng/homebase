@@ -1858,6 +1858,14 @@ from the same dashboard, which GIPHY charges for. A build without them offers no
 `Homebase:Chat:Giphy:WebKey` and `Homebase:Chat:Giphy:IosKey` set them for one host instead, such
 as to try a beta key while developing.
 
+### Calls
+
+The relay calls go through ([calls.md](calls.md#the-relay)), `api/calls.js`, reads four values from the Vercel project's
+settings: `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, from a LiveKit project, and `CALLS_KEY`, a long
+random value of its own, such as from `openssl rand -hex 32`. In the LiveKit project's settings, **Automatically create
+rooms on participant join** has to be off, or a household can get past two calls at once. Changing `CALLS_KEY` parts calls that are on from their
+hosts, and nothing else. Without them the relay answers that calls aren't set up.
+
 ### Uncloud's Google apps
 
 Calendars at Google ([calendar.md](calendar.md#signing-in-through-google)) are signed in to through
