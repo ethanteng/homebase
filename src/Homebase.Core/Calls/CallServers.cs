@@ -163,7 +163,8 @@ public sealed class CallKey(HttpClient http, Uri address, string key, string sec
             using var answer = await http.SendAsync(request, limit.Token);
             if ((int)answer.StatusCode is 401 or 403) throw new LibraryException("LiveKit doesn’t take the key this Uncloud was given.", "unavailable");
             // Somebody who has left already, or a call that's over, is as it was asked to be.
-            if (!answer.IsSuccessStatusCode && (int)answer.StatusCode != 404) throw CallRelay.NotNow();
+            if (!answer.IsSuccessStatusCode && !((int)answer.StatusCode == 404 && what is "DeleteRoom" or "RemoveParticipant"))
+                throw CallRelay.NotNow();
         }
         catch (Exception error) when (error is HttpRequestException || (error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {

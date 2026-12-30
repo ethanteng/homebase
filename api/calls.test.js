@@ -159,6 +159,15 @@ test("somebody who has left, or a call that's over, is no trouble", async () => 
     assert.equal((await handle(request({ ...join, do: what }), SET, livekit([], 404).fetchImpl, NOW)).status, 200);
 });
 
+test("a missing room service operation cannot produce a join pass", quiet(async () => {
+  for (const missing of ["ListRooms", "CreateRoom"]) {
+    const { fetchImpl } = livekit();
+    const answer = await handle(request(join), SET, (url, init) =>
+      url.endsWith(missing) ? new Response(null, { status: 404 }) : fetchImpl(url, init), NOW);
+    assert.equal(answer.status, 502, missing);
+  }
+}));
+
 test("LiveKit refusing, or not there, is said without what it said", quiet(async () => {
   assert.equal((await handle(request(join), SET, livekit([], 401).fetchImpl, NOW)).status, 502);
   const gone = await handle(request(join), SET, async () => { throw new Error("secret detail"); }, NOW);
@@ -171,5 +180,21 @@ test("anything else is refused before LiveKit is asked", async () => {
   for (const body of ["", "null", "[]", "{", "x".repeat(2000), { ...join, do: "list" }, { ...join, secret: "short" }, { ...join, call: "../rooms" },
     { ...join, person: "" }, { ...join, do: "remove", person: undefined }, { ...join, secret: [SECRET] }])
     assert.equal((await handle(request(body), SET, fetchImpl, NOW)).status, 400);
+  assert.equal(asked.length, 0);
+});
+
+test("the body limit cancels an oversized stream before it finishes", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(700));
+      controller.enqueue(new Uint8Array(700));
+    },
+    cancel() { cancelled = true; }
+  });
+  const streamed = new Request("https://www.uncloud.life/api/calls", { method: "POST", body, duplex: "half" });
+  const { asked, fetchImpl } = livekit();
+  assert.equal((await handle(streamed, SET, fetchImpl, NOW)).status, 400);
+  assert.equal(cancelled, true);
   assert.equal(asked.length, 0);
 });

@@ -89,7 +89,7 @@ async function ask(config, fetchImpl, now, what, grant, body) {
     signal: AbortSignal.timeout(ASK_TIMEOUT_MS)
   });
   // Somebody who has left already, or a call that's over, is as it was asked to be.
-  if (answer.status === 404) return null;
+  if (answer.status === 404 && (what === "DeleteRoom" || what === "RemoveParticipant")) return null;
   if (!answer.ok) throw new Error(`LiveKit answered ${what} with ${answer.status}`);
   return answer.json();
 }
@@ -99,6 +99,27 @@ const reply = (status, body) =>
     status,
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }
   });
+
+async function readRequest(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const bytes = new Uint8Array(MAX_BODY_BYTES);
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, length)));
+      if (length + value.byteLength > bytes.length) {
+        void reader.cancel().catch(() => {});
+        throw new Error("Request too large");
+      }
+      bytes.set(value, length);
+      length += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 /** The work of POST, with its settings, the way to LiveKit and the clock passed in so tests can supply their own. */
 async function handle(request, env, fetchImpl, now = Date.now()) {
@@ -110,9 +131,7 @@ async function handle(request, env, fetchImpl, now = Date.now()) {
 
   let asked;
   try {
-    const body = await request.text();
-    if (Buffer.byteLength(body, "utf8") > MAX_BODY_BYTES) throw new Error("too large");
-    asked = JSON.parse(body);
+    asked = await readRequest(request);
   } catch {
     return reply(400, { error: "That isn't a request about a call." });
   }

@@ -821,6 +821,12 @@ public sealed class CallTests : IDisposable
         Assert.True(claims.GetProperty("video").GetProperty("roomAdmin").GetBoolean());
         Assert.Equal(Call, Text(claims.GetProperty("video"), "room"));
 
+        using var missingHttp = new HttpClient(new Relay(_ => Json(new { }, 404)));
+        var missing = CallKey.From(missingHttp, "ws://127.0.0.1:7880", "key", "secret")!;
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => missing.PassAsync(Call, Someone, default))).Code);
+        await missing.RemoveAsync(Call, Someone, default);
+        await missing.EndAsync(Call, default);
+
         // A key that isn't theirs is said on the way in, not left for the browser to find out.
         var refused = CallKey.From(new HttpClient(new Relay(_ => Json(new { }, 401))), "ws://127.0.0.1:7880", "key", "wrong")!;
         Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() => refused.PassAsync(Call, Someone, default))).Code);
