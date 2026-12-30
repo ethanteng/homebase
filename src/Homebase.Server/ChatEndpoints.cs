@@ -35,6 +35,9 @@ internal static class ChatEndpoints
             Results.Ok(chat.Conversation(asker.Caller, id)));
         app.MapPatch("/api/chat/conversations/{id}", (string id, ChangeChatConversation request, CurrentUser user, ChatService chat) =>
             Results.Ok(chat.Change(Caller(user), id, request.Name, request.Topic, request.Archived, request.Tags, request.ExpectedTags)));
+        // Whether tags not saved yet (?tag=…, as many as there are) would let in guests of a channel this person isn't shown.
+        app.MapGet("/api/chat/conversations/{id}/unseen", (string id, string[]? tag, CurrentUser user, ChatService chat) =>
+            Results.Ok(new { unseen = chat.LetsInUnseen(Caller(user), id, tag ?? []) }));
         // A channel, with its messages and attachments, for good: an administrator's to do.
         app.MapDelete("/api/chat/conversations/{id}", (string id, CurrentUser user, ChatService chat) =>
         {

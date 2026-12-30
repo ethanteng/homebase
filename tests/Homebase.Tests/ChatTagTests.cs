@@ -161,6 +161,49 @@ public sealed class ChatTagTests : IDisposable
     }
 
     [Fact]
+    public async Task Tags_that_would_let_in_guests_of_a_channel_somebody_isnt_shown_say_so_without_naming_it()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var packing = await ChannelAsync(owner, "packing");
+        await OkAsync(alex.PostAsync($"/api/chat/conversations/{packing}/join", null));
+        await ChannelAsync(owner, "lake-plans", tags: "Lake house");
+        var surprise = await ChannelAsync(owner, "surprise", isPrivate: true, "Party", "Cake");
+        var old = await ChannelAsync(owner, "old", tags: "Camping");
+        async Task<bool> UnseenAsync(HttpClient client, params string[] tags)
+        {
+            var asked = string.Join('&', tags.Select(tag => $"tag={Uri.EscapeDataString(tag)}"));
+            var answer = await OkAsync(client.GetAsync($"/api/chat/conversations/{packing}/unseen?{asked}"));
+            Assert.Equal(["unseen"], answer.EnumerateObject().Select(property => property.Name));
+            return answer.GetProperty("unseen").GetBoolean();
+        }
+
+        // An open channel is named, and so is a private one to somebody in it. However it's typed.
+        Assert.False(await UnseenAsync(alex, "Lake house", "Boats"));
+        Assert.True(await UnseenAsync(alex, "Boats", "#party "));
+        Assert.False(await UnseenAsync(owner, "Party"));
+
+        // An archived channel gets no more guests, and keeps the ones it has.
+        Task ArchiveAsync(bool archived) => OkAsync(owner.PatchAsJsonAsync($"/api/chat/conversations/{old}", new { archived }));
+        await ArchiveAsync(true);
+        Assert.False(await UnseenAsync(alex, "Camping"));
+        await ArchiveAsync(false);
+        var granny = await GuestAsync(app, owner, old);
+        Assert.False(await UnseenAsync(alex, "Camping"));
+        await ArchiveAsync(true);
+        Assert.True(await UnseenAsync(alex, "Camping"));
+
+        // Its guests are let in by a tag it has already, so another they share changes nothing.
+        await TagAsync(alex, packing, "Party");
+        Assert.False(await UnseenAsync(alex, "Cake"));
+
+        string Asked(string channel) => $"/api/chat/conversations/{channel}/unseen?tag=Party";
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(alex.GetAsync(Asked(surprise))));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.GetAsync(Asked(packing))));
+    }
+
+    [Fact]
     public async Task A_stale_tag_edit_cannot_restore_removed_tags_or_save_its_topic()
     {
         var (app, owner) = await StartAsync();

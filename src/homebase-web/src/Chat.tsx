@@ -793,7 +793,28 @@ function Details({
   const wanted = typed === "" || sharesTag([typed], tags) ? tags : [...tags, typed];
   const addsTags = wanted.some((tag) => !sharesTag([tag], originalTags));
   const retagged = wanted.length !== originalTags.length || addsTags;
-  const warnAboutHistory = retagged && !conversation.private && wanted.some((tag) => !originalTags.includes(tag));
+  // Channels they aren't shown can't be named, so the host is asked whether the new tags let in guests of any. Save
+  // waits for the answer, and without one it's said that there may be.
+  const asking = conversation.private ? "" : JSON.stringify(wanted.filter((tag) => !sharesTag([tag], originalTags)));
+  const [unseen, setUnseen] = useState({ asked: "", there: false });
+  const checking = addsTags && asking !== "" && unseen.asked !== asking;
+  useEffect(() => {
+    const added: string[] = asking === "" ? [] : JSON.parse(asking);
+    if (added.length === 0) return setUnseen({ asked: "", there: false });
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams(added.map((tag) => ["tag", tag]));
+      api<{ unseen: boolean }>(`/chat/conversations/${conversation.id}/unseen?${query}`, { signal: controller.signal })
+        .then((answer) => answer.unseen, () => true)
+        .then((there) => {
+          if (!controller.signal.aborted) setUnseen({ asked: asking, there });
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [asking, conversation.id]);
   // Whom the tags chosen here would newly let in, and to what (docs/chat.md, Tags). An archived channel is open to
   // nobody new, but its guests are still in it.
   const joining = channels.filter((other) => sharesTag(other.tags, wanted) && !sharesTag(other.tags, conversation.tags));
@@ -835,7 +856,7 @@ function Details({
             className="chat-details-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (busy) return;
+              if (busy || checking) return;
               const fields: Record<string, unknown> = {};
               if (name.trim() !== (conversation.name ?? "")) fields.name = name;
               if (topic.trim() !== (conversation.topic ?? "")) fields.topic = topic;
@@ -936,15 +957,14 @@ function Details({
                     </>
                   )}
                 </div>
-                {warnAboutHistory && (
-                  <p className="muted chat-tags-note">
-                    Guests in channels with matching tags, including archived or private channels, may be able to read this
-                    channel’s message history and join.
-                  </p>
-                )}
                 {retagged && !conversation.private && joining.length > 0 && (
                   <p className="muted chat-tags-note">
                     Guests in {channelNames(joining)} will be able to read and join #{title}.
+                  </p>
+                )}
+                {addsTags && !checking && unseen.there && (
+                  <p className="muted chat-tags-note">
+                    Guests in archived or private channels you aren’t in may be able to read and join #{title}.
                   </p>
                 )}
                 {retagged && hasGuests && opened.length > 0 && (
@@ -960,6 +980,7 @@ function Details({
                 className="button secondary"
                 disabled={
                   busy ||
+                  checking ||
                   (name.trim() === (conversation.name ?? "") && topic.trim() === (conversation.topic ?? "") && !retagged)
                 }
               >

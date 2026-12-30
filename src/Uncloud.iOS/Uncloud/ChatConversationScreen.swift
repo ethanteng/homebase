@@ -833,6 +833,9 @@ struct ChatDetailsSheet: View {
     @State private var topic = ""
     @State private var tags = ChatTagChoice([])
     @State private var savingDetails = false
+    /// The added tags the host has said this of: whether they let in guests of channels this person isn't shown.
+    @State private var asked: [String] = []
+    @State private var unseen = false
     /// A tag being typed, which Save keeps as if Return had been pressed.
     @State private var typing = ""
     @State private var adding: Set<String> = []
@@ -854,6 +857,9 @@ struct ChatDetailsSheet: View {
         let taggable = changeable && !current.everyone && current.tags != nil
         let channels = ((chat.overview?.conversations ?? []) + (chat.overview?.channels ?? [])).filter { $0.isChannel && $0.id != current.id }
         let wanted = tags.adding(typing)
+        let added = current.isPrivate ? [] : wanted.added
+        // Save waits for the answer.
+        let checking = asked != added
         let addable = chat.others.filter { !current.people.contains($0.id) }
         NavigationStack {
             Form {
@@ -904,9 +910,10 @@ struct ChatDetailsSheet: View {
                                 }
                             }
                         }
-                        .disabled(name == (current.name ?? "") && topic == (current.topic ?? "") && !wanted.changed)
+                        .disabled(checking || name == (current.name ?? "") && topic == (current.topic ?? "") && !wanted.changed)
                     } footer: {
-                        let notes = wanted.notes(for: current, among: channels, hasGuests: inIt.contains(where: \.guest))
+                        let notes = wanted.notes(for: current, among: channels, hasGuests: inIt.contains(where: \.guest),
+                                                 unseen: unseen && !checking)
                         if !notes.isEmpty { Text(notes.joined(separator: "\n")) }
                     }
                     .disabled(savingDetails)
@@ -1031,6 +1038,14 @@ struct ChatDetailsSheet: View {
             name = conversation.name ?? ""
             topic = conversation.topic ?? ""
             tags = ChatTagChoice((chat.conversation(conversation.id) ?? conversation).tags ?? [])
+        }
+        .task(id: added) {
+            guard !added.isEmpty else { return (asked, unseen) = ([], false) }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            // Without an answer, it's said that there may be some.
+            let there = (try? await chat.tagsUnseen(added, for: conversation.id)) ?? true
+            if !Task.isCancelled { (asked, unseen) = (added, there) }
         }
         .onChange(of: chat.conversation(conversation.id)?.tags) { _, latest in
             if let latest, !tags.adding(typing).changed, !savingDetails {

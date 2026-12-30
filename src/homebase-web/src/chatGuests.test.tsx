@@ -467,6 +467,8 @@ describe("Channels that share a tag", () => {
         return json(saved);
       }
       if (path === `/chat/conversations/${PACKING}/invitations`) return json({ on: true, reachable: true, invitations: [] });
+      // One with Party is private, and they aren't in it.
+      if (path.startsWith(`/chat/conversations/${PACKING}/unseen?`)) return json({ unseen: path.includes("tag=Party") });
     };
     window.localStorage.setItem("uncloud.chat.open", PACKING);
     await act(async () => {
@@ -475,6 +477,8 @@ describe("Channels that share a tag", () => {
     const list = await screen.findByRole("navigation", { name: "Conversations" });
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     const details = await screen.findByRole("dialog");
+    const save = within(details).getByRole("button", { name: "Save" });
+    const unseen = "Guests in archived or private channels you aren’t in may be able to read and join #packing.";
     const typeTag = (tag: string) => {
       fireEvent.click(within(details).getByRole("button", { name: "Add a tag" }));
       fireEvent.change(within(details).getByLabelText("New tag"), { target: { value: tag } });
@@ -483,13 +487,22 @@ describe("Channels that share a tag", () => {
     fireEvent.keyDown(within(details).getByLabelText("New tag"), { key: "Enter" });
     expect(within(details).getByRole("button", { name: "Remove Boats" })).toBeInTheDocument();
     expect(within(details).queryByText(/will be able to read/)).not.toBeInTheDocument();
-    expect(within(details).getByText(/including archived or private channels/)).toBeInTheDocument();
-    typeTag("#lake  house");
+    // Save waits to hear about channels that can't be named, and nothing's said when there are none.
+    expect(save).toBeDisabled();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(within(details).queryByText(unseen)).not.toBeInTheDocument();
+    typeTag("Party");
+    expect(await within(details).findByText(unseen)).toBeInTheDocument();
+    expect(save).toBeEnabled();
+    fireEvent.change(within(details).getByLabelText("New tag"), { target: { value: "#lake  house" } });
+    expect(within(details).queryByText(unseen)).not.toBeInTheDocument();
     // A private channel's guests are let in; nobody is let into it.
     expect(within(details).getByText("Guests in #lake-plans and #trip will be able to read and join #packing.")).toBeInTheDocument();
     expect(within(details).getByText("Guests in #packing will be able to read and join #trip.")).toBeInTheDocument();
     // Saved without Enter.
-    fireEvent.click(within(details).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(within(details).queryByText(unseen)).not.toBeInTheDocument();
+    fireEvent.click(save);
     expect(await within(details).findByRole("button", { name: "Remove Lake house" })).toBeInTheDocument();
     expect(sent).toContainEqual({
       method: "PATCH", path: `/chat/conversations/${PACKING}`, body: { tags: ["Boats", "lake house"], expectedTags: [] },
@@ -507,6 +520,29 @@ describe("Channels that share a tag", () => {
       "Direct messages",
     ]);
     expect(within(list).getAllByRole("button", { name: "packing" })).toHaveLength(2);
+  });
+
+  it("says there may be channels that aren't shown when the host can't answer, and lets it be saved", async () => {
+    answer = (path) =>
+      path === "/chat"
+        ? json({
+            cursor: 1,
+            me: person(ME, "Sam"),
+            conversations: [conversation(PACKING, { name: "packing", private: false })],
+            channels: [],
+            people: [person(ME, "Sam")],
+            threads: 0,
+            gifs: null,
+          } satisfies ChatOverview)
+        : undefined;
+    window.localStorage.setItem("uncloud.chat.open", PACKING);
+    render(<Chat onSignedOut={() => {}} onAttention={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    const details = within(await screen.findByRole("dialog"));
+    fireEvent.click(details.getByRole("button", { name: "Add a tag" }));
+    fireEvent.change(details.getByLabelText("New tag"), { target: { value: "Boats" } });
+    expect(await details.findByText(/archived or private channels you aren’t in may/)).toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });
 

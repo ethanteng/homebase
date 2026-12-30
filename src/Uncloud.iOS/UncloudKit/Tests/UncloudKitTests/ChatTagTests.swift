@@ -9,7 +9,6 @@ struct ChatTagTests {
     private static let trails = ChatConversation(id: "3", name: "trails", joined: false, tags: ["Camping"])
     private static let old = ChatConversation(id: "4", name: "old", archived: true, tags: ["Camping"])
     private static let all = [plans, meals, trails, old]
-    private static let historyWarning = "Guests in channels with matching tags, including archived or private channels, may be able to read this channel’s message history and join."
 
     @Test("says whose guests a new tag lets in, and what this channel's guests would see")
     func notes() {
@@ -19,11 +18,10 @@ struct ChatTagTests {
         choice.add(" lake house ")
         #expect(choice.changed && choice.tags == ["lake house"])
         #expect(choice.notes(for: packing, among: Self.all, hasGuests: false)
-            == [Self.historyWarning, "Guests in #lake-plans and #meals will be able to read and join #packing."])
+            == ["Guests in #lake-plans and #meals will be able to read and join #packing."])
         choice.add("Camping")
         // A private channel is opened to nobody, and an archived one to nobody new.
         #expect(choice.notes(for: packing, among: Self.all, hasGuests: true) == [
-            Self.historyWarning,
             "Guests in #lake-plans, #meals, #old and #trails will be able to read and join #packing.",
             "Guests in #packing will be able to read and join #meals and #trails."
         ])
@@ -40,16 +38,25 @@ struct ChatTagTests {
             let choice = ChatTagChoice([]).adding(typed)
             #expect(choice.tags == ["Lake house"])
             #expect(choice.notes(for: packing, among: Self.all, hasGuests: false)
-                == [Self.historyWarning, "Guests in #lake-plans and #meals will be able to read and join #packing."])
+                == ["Guests in #lake-plans and #meals will be able to read and join #packing."])
         }
         #expect(ChatTagChoice([]).adding(" # ").tags.isEmpty)
     }
 
-    @Test("warns about guest access even when the source channel is missing from the overview")
-    func unseenSources() {
-        let packing = ChatConversation(id: "5", name: "packing", tags: [])
-        let choice = ChatTagChoice([]).adding("Camping")
-        #expect(choice.notes(for: packing, among: [], hasGuests: false) == [Self.historyWarning])
+    @Test("says there are channels it can't name only when there are, and only for a tag being added")
+    func unseen() {
+        let packing = ChatConversation(id: "5", name: "packing", tags: ["Boats"])
+        let more = "Guests in archived or private channels you aren’t in may be able to read and join #packing."
+        var choice = ChatTagChoice(["Boats"]).adding("Party")
+        #expect(choice.added == ["Party"])
+        #expect(choice.notes(for: packing, among: Self.all, hasGuests: false).isEmpty)
+        #expect(choice.notes(for: packing, among: Self.all, hasGuests: false, unseen: true) == [more])
+        choice.add("Lake house")
+        #expect(choice.notes(for: packing, among: Self.all, hasGuests: false, unseen: true)
+            == ["Guests in #lake-plans and #meals will be able to read and join #packing.", more])
+        choice = ChatTagChoice(["Boats"])
+        choice.remove("Boats")
+        #expect(choice.added.isEmpty && choice.notes(for: packing, among: Self.all, hasGuests: false, unseen: true).isEmpty)
     }
 
     @Test("counts as changed only when the tags are, whatever their case, and offers the ones in use")

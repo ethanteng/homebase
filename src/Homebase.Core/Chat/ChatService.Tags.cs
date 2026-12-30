@@ -88,6 +88,29 @@ public sealed partial class ChatService
         return true;
     }
 
+    /// <summary>
+    /// Whether giving an open channel these tags would let in guests of a channel the person isn't shown: a private one
+    /// they aren't in, or an archived one. The details name every other, and can only say of these that there are some.
+    /// One whose guests its tags let in already isn't counted, nor an archived one with no guests, which can't get any.
+    /// </summary>
+    public bool LetsInUnseen(ChatCaller caller, string id, IReadOnlyList<string> tags)
+    {
+        RequireAccount(caller);
+        using var connection = Store().Open();
+        var (row, standing) = Reach(connection, null, caller, id);
+        if (standing != Standing.Member) throw new LibraryException("Join the channel to change it.", "forbidden");
+        if (tags.Count > MostTags) throw new LibraryException($"A channel can have up to {MostTags} tags.", "invalid");
+        if (row.Kind != Channel || row.Private || row.Everyone || row.Archived) return false;
+        return tags.Select(tag => Key(Tag(tag))).ToList().Any(key => Sql.Number(connection, null, """
+            SELECT COUNT(*) FROM tags t JOIN conversations c ON c.id = t.conversation
+            WHERE t.tag_key = $key AND c.id <> $id AND (c.private = 1 OR c.archived_at IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.person = $me)
+              AND (c.archived_at IS NULL OR EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.guest = 1))
+              AND NOT EXISTS (SELECT 1 FROM tags s JOIN tags mine ON mine.tag_key = s.tag_key AND mine.conversation = $id
+                              WHERE s.conversation = c.id)
+            """, ("$key", key), ("$id", row.Id), ("$me", caller.Id)) > 0);
+    }
+
     private static bool HasTags(SqliteConnection connection, SqliteTransaction transaction, string id) =>
         Sql.Number(connection, transaction, "SELECT COUNT(*) FROM tags WHERE conversation = $id", ("$id", id)) > 0;
 

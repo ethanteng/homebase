@@ -131,9 +131,11 @@ account sees every open channel anyway, so what a tag changes is what guests see
 - **A private channel is never opened by a tag**, or named to anybody not in it. Its own guests see the
   open channels that share its tags.
 - **Before a tag is saved**, the details name the channels whose guests it lets in, and, when the channel
-  has guests, the ones they'd be let into. When adding a tag to an open channel, Details also warns
-  that guests in matching archived or private channels can get access, even if those channels aren't
-  listed. **Invite a guest…** names what they'll see besides.
+  has guests, the ones they'd be let into. A tag may also let in guests of channels the person isn't shown:
+  private ones they aren't in, and archived ones. Those aren't named, but the details say there may be
+  some, and only when there are. So somebody who tries a tag can learn that a private channel has it,
+  which was weighed and accepted in December 2026. Save waits for the host to answer.
+  **Invite a guest…** names what they'll see besides.
 - **Taking a tag off, or archiving**, closes the channel to guests who were only looking in. Those who
   joined stay.
 - **A guest taken out of a channel** isn't let back in by its tag. Asking them in again does. One who
@@ -539,7 +541,8 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | --- | --- |
 | `GET /` | The caller's conversations with what's new in each and what each last said (`last`: who, the start of it on one line, and how many files), the open channels (for a guest, those that share a tag with one of theirs), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
 | `POST /conversations` | A channel, `{ name, topic, private, people }`, or direct messages, `{ kind: "direct", people }`. Built. |
-| `GET /conversations/{id}`, `PATCH /conversations/{id}`, `DELETE /conversations/{id}` | One conversation as the caller sees it, with whether they can archive it (`canArchive`) and delete it (`canDelete`), and its `tags`; `{ name, topic, archived, tags }`, where `tags` takes the place of all it had; and deleting a channel, for an administrator who can see it. Built. |
+| `GET /conversations/{id}`, `PATCH /conversations/{id}`, `DELETE /conversations/{id}` | One conversation as the caller sees it, with whether they can archive it (`canArchive`) and delete it (`canDelete`), and its `tags`; `{ name, topic, archived, tags, expectedTags }`, where `tags` takes the place of all it had, and is refused (412) when those weren't `expectedTags`; and deleting a channel, for an administrator who can see it. Built. |
+| `GET /conversations/{id}/unseen?tag=…` | Whether tags not saved yet, `tag` once for each, would let in guests of channels the caller isn't shown: `{ unseen }`. For an account in the channel. Built. |
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave, and join what a tag opens to them. Built. |
 | `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
 | `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built. |

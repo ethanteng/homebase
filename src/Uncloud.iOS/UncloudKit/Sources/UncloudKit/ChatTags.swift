@@ -53,19 +53,24 @@ public struct ChatTagChoice: Equatable, Sendable {
         return channels.flatMap { $0.tags ?? [] }.filter { seen.insert($0.lowercased()).inserted }.sorted()
     }
 
+    /// The tags it would have and didn't, which the host is asked about (`chatTagsUnseen`).
+    public var added: [String] { tags.filter { !Self.share([$0], saved) } }
+
     /// Whose guests the tags would newly let into the channel, and, when it has guests, what they'd be let into. Nothing
-    /// is let into a private channel, and nobody new into an archived one.
-    public func notes(for channel: ChatConversation, among channels: [ChatConversation], hasGuests: Bool) -> [String] {
+    /// is let into a private channel, and nobody new into an archived one. `unseen` is whether guests of channels the
+    /// person isn't shown are let in too, which can be said and not named.
+    public func notes(for channel: ChatConversation, among channels: [ChatConversation], hasGuests: Bool, unseen: Bool = false)
+        -> [String] {
         guard changed else { return [] }
         let joining = channels.filter { $0.id != channel.id && Self.share($0.tags ?? [], tags) && !Self.share($0.tags ?? [], saved) }
         let opened = joining.filter { !$0.isPrivate && !$0.archived }
         let name = "#\(channel.name ?? "")"
         var notes: [String] = []
-        if !channel.isPrivate && !channel.archived && tags.contains(where: { !saved.contains($0) }) {
-            notes.append("Guests in channels with matching tags, including archived or private channels, may be able to read this channel’s message history and join.")
-        }
         if !channel.isPrivate && !joining.isEmpty {
             notes.append("Guests in \(Self.names(joining)) will be able to read and join \(name).")
+        }
+        if !channel.isPrivate && unseen && !added.isEmpty {
+            notes.append("Guests in archived or private channels you aren’t in may be able to read and join \(name).")
         }
         if hasGuests && !opened.isEmpty {
             notes.append("Guests in \(name) will be able to read and join \(Self.names(opened)).")

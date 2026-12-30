@@ -542,6 +542,13 @@ extension UncloudClient {
                               "PATCH", "/api/chat/conversations/\(id)")
     }
 
+    /// Whether tags not saved yet would let in guests of channels this person isn't shown, which aren't named.
+    public func chatTagsUnseen(_ tags: [String], for id: String) async throws -> Bool {
+        struct Answer: Decodable { let unseen: Bool }
+        let answer: Answer = try await get(request("GET", "/api/chat/conversations/\(id)/unseen", items: tags.map { ("tag", $0) }))
+        return answer.unseen
+    }
+
     /// What this phone is told of in a conversation: `all`, `mentions` or `none`.
     public func setChatNotify(_ id: String, to notify: String) async throws -> ChatConversation {
         struct Notify: Encodable { let notify: String }
