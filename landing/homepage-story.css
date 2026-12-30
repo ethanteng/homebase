@@ -312,9 +312,9 @@ button { font: inherit; color: inherit; }
   mask: var(--mark) left center / contain no-repeat;
 }
 /* These two are wide and thin, so they need more width to be read. */
-.moving-from .mark-lastpass::before { width: 3.75rem; }
+.moving-from .mark-lastpass::before, .moving-from .mark-zoom::before { width: 3.75rem; }
 .moving-from .mark-caldotcom::before { width: 5.25rem; }
-.moving-from .mark-lastpass::before, .moving-from .mark-caldotcom::before { -webkit-mask-size: 100% auto; mask-size: 100% auto; }
+.moving-from .mark-lastpass::before, .moving-from .mark-caldotcom::before, .moving-from .mark-zoom::before { -webkit-mask-size: 100% auto; mask-size: 100% auto; }
 @media (max-width: 1023px) {
   .moving-from { padding-bottom: 1.25rem; }
 }
@@ -334,6 +334,8 @@ button { font: inherit; color: inherit; }
 .mark-notion { --mark: url("./icons/notion.svg"); }
 .mark-slack { --mark: url("./icons/slack.svg"); }
 .mark-discord { --mark: url("./icons/discord.svg"); }
+.mark-zoom { --mark: url("./icons/zoom.svg"); }
+.mark-googlemeet { --mark: url("./icons/googlemeet.svg"); }
 
 .renewal-slips {
   position: relative;
