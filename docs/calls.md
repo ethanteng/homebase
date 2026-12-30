@@ -90,8 +90,8 @@ passwords are.
 ### The iPhone app
 
 Calls are beside Chat, by a switch at the top of its tab. Whoever has calls and no Chat gets a **Calls** tab instead. The
-list is the web's: **Happening now**, **Today** and **Rooms**, with **New Call** and rooms' settings. A channel has its
-**Join · 2**, an event its **Join Call**, and a link to a call here opens in the app wherever one's touched.
+list is the web's: **Happening now**, **Today** and **Rooms**, with **New Call** and rooms' settings. A channel's **Join · 2**
+button opens its call. In Calendar, **Join Call** opens calls on this Uncloud in the app.
 
 - **A call goes on while the app is used for anything else.** It's in a window of its own over the app's
   (`CallWindow`), as large as the screen or a small picture in a corner, which can be dragged to another. Joining another
