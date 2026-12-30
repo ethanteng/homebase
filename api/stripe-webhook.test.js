@@ -210,6 +210,7 @@ test("a live buyer joins the MailerLite customers group, with their name when St
   const [call, ...others] = await joined({ email: "buyer@example.com", name: "Dana Q Buyer" });
   assert.equal(others.length, 0);
   assert.equal(call.options.method, "POST");
+  assert.equal(call.options.redirect, "error");
   assert.equal(call.options.headers.Authorization, "Bearer ml-key");
   assert.deepEqual(JSON.parse(call.options.body), {
     email: "buyer@example.com",

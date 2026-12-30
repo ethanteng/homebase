@@ -212,6 +212,21 @@ test("MailerLite failing never stops a buyer setting up", quiet(async () => {
   }
 }));
 
+test("an unreadable MailerLite response cannot put buyer data in the logs", async (t) => {
+  const error = t.mock.method(console, "error", () => {});
+  const code = purchaseCode("cs_live_a", SECRET, true);
+  const email = "buyer@example.com";
+  const env = { ...CONFIGURED, MAILERLITE_API_KEY: "ml-key" };
+  const res = await handle(check({ code }), env, async (url) => {
+    if (url.startsWith("https://backup.uncloud.life/")) return Response.json({ revoked: false, email });
+    return new Response(email);
+  });
+  assert.deepEqual(await res.json(), { valid: true });
+  assert.equal(error.mock.callCount(), 1);
+  const logged = error.mock.calls[0].arguments.join(" ");
+  assert.ok(!logged.includes(email));
+});
+
 test("on Vercel, POST reads process.env, not the event the runtime passes as its second argument", async () => {
   const saved = { secret: process.env.INSTALL_CODE_SECRET, fetch: globalThis.fetch };
   process.env.INSTALL_CODE_SECRET = SECRET;
