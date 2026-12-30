@@ -457,16 +457,22 @@ Five things to get right, each with a test:
 Somebody who publishes the app answers these, in [App Store Connect](https://appstoreconnect.apple.com/apps). Nothing in this
 repository can.
 
-**Encryption.** Up to 0.3 the app said it uses none that needs declaring (`ITSAppUsesNonExemptEncryption`, set to no), since all
-of it was the system's own. Calls are encrypted by LiveKit's library with code of its own, so that answer may no longer be
-right, and the key has been taken out of `Uncloud-Info.plist` rather than answered here. Without it:
+**Encryption.** Calls are encrypted by LiveKit's library, with its own copy of standard algorithms rather than the system's.
+In App Store Connect that's **Standard encryption algorithms instead of, or in addition to, using or accessing the encryption
+within Apple's operating system**, answered on December 29, 2026, with **No** to being available in France.
 
-- App Store Connect asks for each build, and TestFlight says **Missing Compliance** and holds the build until it's answered.
 - Apple [lists what each answer
   needs](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption). For
-  ordinary algorithms that aren't the system's own, it asks for a French encryption declaration if the app is sold in France.
-- Once it's settled, put the key back with the answer, with `ITSEncryptionExportComplianceCode` if Apple gives a code, and it
-  isn't asked again.
+  this one it's a French encryption declaration if the app is sold in France, and nothing otherwise. So France has to stay off
+  under **Pricing and Availability**.
+- `Uncloud-Info.plist` says the same, with `ITSAppUsesNonExemptEncryption` set to no: Apple's [no](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)
+  takes in encryption that needs no document. Without the key App Store Connect asks for each build, and TestFlight says
+  **Missing Compliance** and holds the build until it's answered.
+- To sell it in France, get the declaration first and give it to Apple. Then set the key to yes, with the code Apple gives as
+  `ITSEncryptionExportComplianceCode`.
+- Apple says an app with encryption that needs no document [may have to report it to the US government each
+  year](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations). Whether this one
+  does isn't settled.
 
 **Privacy.** The listing says **Data Not Collected**, and `PrivacyInfo.xcprivacy` declares nothing collected. Two things in the
 app go somewhere other than the person's own Uncloud, so settle that answer before the first version with calls:

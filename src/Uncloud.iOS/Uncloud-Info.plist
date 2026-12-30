@@ -2,8 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- ITSAppUsesNonExemptEncryption isn't here since calls came: LiveKit's library encrypts them with its own code, not the
-	     system's, so "no" may no longer be the answer, and it's the publisher's to give (docs/ios.md, Encryption). -->
+	<!-- LiveKit's library encrypts calls with its own copy of standard algorithms, not the system's. Apple asks for no
+	     document for that while the app isn't sold in France, so it's no here, which saves answering for every build.
+	     Selling it in France changes this (docs/ios.md, What the App Store is told). -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- Take Photo, in a note, and calls. Choosing photos needs no permission: iOS hands over only those picked. -->
 	<key>NSCameraUsageDescription</key>
 	<string>Uncloud shows you on the calls you join, and adds the photos you take to your notes.</string>
