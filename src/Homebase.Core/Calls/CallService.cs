@@ -506,17 +506,21 @@ public sealed class CallService : IDisposable
     /// <summary>Whether a guest can come in without anybody saying so: never before somebody from the household is on.</summary>
     private static bool MayWalkIn(Door door) => door.Live?.Household == true && !MustAsk(door);
 
+    /// <summary>Whether a call that's been set aside is known to be the household's, rather than only by what a guest's ticket says.</summary>
+    private static bool MayComeBack(Door door) => door.Unheard is { Users.Count: > 0 };
+
     private (Live Live, Person Person, bool Started) Enter(Door door, string name, string? userId, string? guest)
     {
         var started = false;
         if (door.Live is not { } live)
         {
-            if (_doors.Values.Count(each => each.Live is not null) >= MostCalls) throw Busy();
             // One that some of the household were on, and have only been out of touch with, is the one they come back to. One
             // only a guest's ticket speaks of could be yesterday's, and whoever has it is to ask like anybody else.
-            if (door.Unheard is { Users.Count: > 0 }) live = BringBack(door);
+            if (MayComeBack(door)) live = BringBack(door);
             else
             {
+                // One that's set aside is still going at the video server and may be back any moment, so it's one of them.
+                if (_doors.Values.Count(each => each.Live is not null || MayComeBack(each)) >= MostCalls) throw Busy();
                 started = Now - door.EndedAt > Again;
                 if (door.Unheard is not null) Over(door);
                 live = door.Live = new Live(NewId(16), NewId(32), Now);

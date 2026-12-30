@@ -361,6 +361,27 @@ public sealed class CallTests : IDisposable
     }
 
     [Fact]
+    public async Task Calls_nobody_is_heard_from_still_count_until_theyre_over()
+    {
+        var (app, owner) = await HostAsync();
+        await using var _ = app;
+        var links = new List<string>();
+        for (var made = 0; made < 3; made++) links.Add(Text(await OkAsync(owner.PostAsJsonAsync("/api/calls", new { })), "path"));
+        Task<HttpStatusCode> ThirdAsync() => StatusAsync(owner.PostAsJsonAsync($"/api/call/at/{links[2][6..]}/join", new { }));
+        var one = await JoinAsync(owner, links[0]);
+        await JoinAsync(owner, links[1]);
+        await MinutesAsync(app, 1);
+        Assert.Empty((await OkAsync(owner.GetAsync("/api/calls"))).GetProperty("now").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, await ThirdAsync());
+        // Neither is kept from coming back: one as its page is heard from, the other by somebody joining it again.
+        Assert.Equal("on", Text(await BeatAsync(owner, one), "state"));
+        Assert.Equal("in", Text(await JoinAsync(owner, links[1]), "state"));
+        Assert.Equal(HttpStatusCode.Conflict, await ThirdAsync());
+        await MinutesAsync(app, 7);
+        Assert.Equal(HttpStatusCode.OK, await ThirdAsync());
+    }
+
+    [Fact]
     public async Task A_page_hears_of_somebody_joining_as_they_do()
     {
         var (app, owner) = await HostAsync(wait: TimeSpan.FromSeconds(20));
