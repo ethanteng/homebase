@@ -47,7 +47,9 @@ function readConfig(env) {
   const own = text(env.CALLS_KEY);
   let url;
   try {
-    url = new URL(text(env.LIVEKIT_URL));
+    // Copied as a web page's address, or without what comes before the name, it's the same server.
+    const given = text(env.LIVEKIT_URL).replace(/^https:/i, "wss:");
+    url = new URL(given.includes("://") ? given : `wss://${given}`);
   } catch {
     return null;
   }

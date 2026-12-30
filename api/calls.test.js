@@ -51,6 +51,16 @@ test("without its settings it says so and asks nobody", quiet(async () => {
   }
 }));
 
+test("LiveKit's address may be given as a web page's, or without what comes before the name", async () => {
+  for (const given of ["https://uncloud.livekit.cloud", "uncloud.livekit.cloud", " wss://uncloud.livekit.cloud/ "]) {
+    const { asked, fetchImpl } = livekit();
+    const answer = await handle(request(join), { ...SET, LIVEKIT_URL: given }, fetchImpl, NOW);
+    assert.equal(answer.status, 200, given);
+    assert.equal((await answer.json()).url, "wss://uncloud.livekit.cloud");
+    assert.ok(asked.length > 0);
+  }
+});
+
 test("a pass lets one person into one call, for two minutes, and says nothing of who they are", async () => {
   const { fetchImpl } = livekit();
   const answer = await handle(request({ ...join, name: "Nana" }), SET, fetchImpl, NOW);
