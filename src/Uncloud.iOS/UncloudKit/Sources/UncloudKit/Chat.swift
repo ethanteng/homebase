@@ -68,12 +68,14 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
     public let notify: String?
     /// What groups a channel with others (docs/chat.md, Tags). Nil from a host from before tags.
     public let tags: [String]?
+    /// How many are on its call now (docs/calls.md), for whoever is in it. Nil from a host from before calls.
+    public let call: Int?
 
     public var isChannel: Bool { kind == "channel" }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, topic, everyone, archived, joined, people, readTo, unread, mentions, lastMessage,
-             lastMessageAt, closed, canArchive, canDelete, last, notify, tags
+             lastMessageAt, closed, canArchive, canDelete, last, notify, tags, call
         case isPrivate = "private"
     }
 
@@ -81,7 +83,7 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
                 everyone: Bool = false, archived: Bool = false, joined: Bool = true, people: [String] = [], readTo: Int64 = 0,
                 unread: Int = 0, mentions: Int = 0, lastMessage: Int64 = 0, lastMessageAt: Date? = nil, closed: Bool = false,
                 canArchive: Bool = false, canDelete: Bool? = nil, last: ChatPreview? = nil, notify: String? = nil,
-                tags: [String]? = nil) {
+                tags: [String]? = nil, call: Int? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -102,6 +104,7 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
         self.last = last
         self.notify = notify
         self.tags = tags
+        self.call = call
     }
 
     /// What it's called: a channel's name, or for direct messages who else is in it.
@@ -145,9 +148,11 @@ public struct ChatOverview: Codable, Sendable, Equatable {
     public let threads: Int?
     /// What to search GIPHY with, while GIFs are on here and this host has the iPhone's key; nil otherwise.
     public let gifs: ChatGifSettings?
+    /// Whether conversations here have calls. Nil from a host from before them.
+    public let calls: Bool?
 
     public init(cursor: Int64, me: ChatPerson, conversations: [ChatConversation], channels: [ChatConversation] = [],
-                people: [ChatPerson], threads: Int? = nil, gifs: ChatGifSettings? = nil) {
+                people: [ChatPerson], threads: Int? = nil, gifs: ChatGifSettings? = nil, calls: Bool? = nil) {
         self.cursor = cursor
         self.me = me
         self.conversations = conversations
@@ -155,12 +160,13 @@ public struct ChatOverview: Codable, Sendable, Equatable {
         self.people = people
         self.threads = threads
         self.gifs = gifs
+        self.calls = calls
     }
 
     /// The same list with something changed: conversations, or how many threads have something new.
     public func with(conversations: [ChatConversation]? = nil, threads: Int? = nil) -> ChatOverview {
         ChatOverview(cursor: cursor, me: me, conversations: conversations ?? self.conversations, channels: channels,
-                     people: people, threads: threads ?? self.threads, gifs: gifs)
+                     people: people, threads: threads ?? self.threads, gifs: gifs, calls: calls)
     }
 
     /// The list as the app shows it: what's been used most recently first, without direct messages that were closed.
@@ -286,10 +292,13 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
     public let gif: ChatGif?
     /// For a reply shown in the conversation too, the start of what it answers.
     public let answers: ChatPreview?
+    /// That somebody started a call there. Nil from a host from before calls.
+    public let call: Bool?
 
     public init(id: Int64, conversation: String, author: String, body: String, createdAt: Date, editedAt: Date? = nil,
                 deleted: Bool = false, attachments: [ChatAttachment] = [], thread: Int64? = nil, shown: Bool? = nil,
-                replies: ChatReplies? = nil, reactions: [ChatReaction]? = nil, gif: ChatGif? = nil, answers: ChatPreview? = nil) {
+                replies: ChatReplies? = nil, reactions: [ChatReaction]? = nil, gif: ChatGif? = nil, answers: ChatPreview? = nil,
+                call: Bool? = nil) {
         self.id = id
         self.conversation = conversation
         self.author = author
@@ -304,7 +313,11 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
         self.reactions = reactions
         self.gif = gif
         self.answers = answers
+        self.call = call
     }
+
+    /// That a call was started, said in a line of its own, unless somebody has had something to say to it.
+    public var isCallLine: Bool { call == true && !deleted && replies == nil && (reactions ?? []).isEmpty }
 
     /// A reply sent to the conversation too, shown there with what it answers.
     public var isShownReply: Bool { thread != nil && shown == true }

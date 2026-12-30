@@ -41,6 +41,8 @@ final class AppModel {
     private(set) var mail: MailModel?
     /// The household's chat, for whoever has it here (docs/chat.md, The iPhone app).
     private(set) var chat: ChatModel?
+    /// Calls, when an administrator has turned them on (docs/calls.md, The iPhone app).
+    private(set) var calls: CallsModel?
     /// The person's calendars, when they're turned on for them here (docs/calendar.md, The iPhone app).
     private(set) var calendar: CalendarModel?
     /// The person's notes and to-dos, which everybody has (docs/notes.md, The iPhone app).
@@ -85,6 +87,8 @@ final class AppModel {
         static let mail = "host.mail"
         static let chat = "host.chat"
         static let calendar = "host.calendar"
+        static let calls = "host.calls"
+        static let callsAt = "host.callsAt"
         static let photos = "host.photos"
     }
 
@@ -114,6 +118,7 @@ final class AppModel {
             if defaults.bool(forKey: Key.mail) { mail = makeMail(for: account, client: client) }
             if defaults.bool(forKey: Key.chat) { chat = makeChat(for: account, client: client) }
             if defaults.bool(forKey: Key.calendar) { calendar = makeCalendar(client: client) }
+            if defaults.bool(forKey: Key.calls) { calls = makeCalls(client: client, at: defaults.string(forKey: Key.callsAt)) }
             if defaults.bool(forKey: Key.photos) { photos = makePhotos(for: account, client: client) }
             // Reminders are kept current from launch, one iOS starts in the background included.
             PhoneReminders.shared.begin(client)
@@ -193,6 +198,17 @@ final class AppModel {
             } else if !calendarOn {
                 calendar = nil
             }
+            let callsOn = state.calls ?? false
+            defaults.set(callsOn, forKey: Key.calls)
+            defaults.set(state.callsAt, forKey: Key.callsAt)
+            if callsOn, calls == nil {
+                calls = makeCalls(client: client, at: state.callsAt)
+            } else if callsOn {
+                calls?.at = state.callsAt
+            } else {
+                calls?.end()
+                calls = nil
+            }
             // A host doesn't stop taking photos, unless an older one's put back.
             let photosOn = state.photos ?? false
             defaults.set(photosOn, forKey: Key.photos)
@@ -222,6 +238,13 @@ final class AppModel {
                 await PhoneNotifications.calendar.begin(client)
             } else {
                 PhoneNotifications.calendar.end()
+            }
+            guard self.client?.token == client.token else { return }
+            // And of somebody at a room of theirs, for whoever has calls.
+            if callsOn {
+                await PhoneNotifications.calls.begin(client)
+            } else {
+                PhoneNotifications.calls.end()
             }
             guard self.client?.token == client.token else { return }
             // And reminders of their own events and to-dos, made here, from what the host says is coming; and the number on
@@ -263,6 +286,13 @@ final class AppModel {
     /// Nothing of the person's calendars is kept on the phone: they're read from the host each time.
     private func makeCalendar(client: UncloudClient) -> CalendarModel {
         CalendarModel(client: client) { [weak self] message in
+            guard let self, self.client?.token == client.token else { return }
+            self.sessionEnded(message)
+        }
+    }
+
+    private func makeCalls(client: UncloudClient, at: String?) -> CallsModel {
+        CallsModel(client: client, at: at) { [weak self] message in
             guard let self, self.client?.token == client.token else { return }
             self.sessionEnded(message)
         }
@@ -364,10 +394,13 @@ final class AppModel {
         PhoneNotifications.mail.end()
         PhoneNotifications.chat.end()
         PhoneNotifications.calendar.end()
+        PhoneNotifications.calls.end()
         PhoneNotifications.reminders.end()
         PhoneReminders.shared.end()
         PhoneBadge.shared.end()
         calendar = nil
+        calls?.end()
+        calls = nil
         try? FileManager.default.removeItem(at: mailAttachments(for: account))
         chat?.forget()
         chat = nil
@@ -381,6 +414,8 @@ final class AppModel {
         defaults.removeObject(forKey: Key.mail)
         defaults.removeObject(forKey: Key.chat)
         defaults.removeObject(forKey: Key.calendar)
+        defaults.removeObject(forKey: Key.calls)
+        defaults.removeObject(forKey: Key.callsAt)
         defaults.removeObject(forKey: Key.photos)
         client = nil
         forgetListings()

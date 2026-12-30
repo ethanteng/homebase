@@ -355,6 +355,14 @@ public sealed class ControlDatabase(string directory)
                     token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_calendar_devices_user ON calendar_devices(user_id);
+                -- The phones each person is told on of somebody at a room of theirs (docs/calls.md, The iPhone app). As the
+                -- rest are, one for each sign-in, and gone with it.
+                CREATE TABLE IF NOT EXISTS call_devices (
+                    session TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_call_devices_user ON call_devices(user_id);
                 -- The phones that remind each person themselves (docs/calendar.md, Reminders), to have look again when what's
                 -- coming changes. As the rest are, one for each sign-in, and gone with it.
                 CREATE TABLE IF NOT EXISTS reminder_devices (

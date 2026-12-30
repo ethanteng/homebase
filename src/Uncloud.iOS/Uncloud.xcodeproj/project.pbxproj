@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		1A00000000000000000000B4 /* UncloudKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000B5 /* UncloudKit */; };
+		1A00000000000000000000B7 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000B8 /* LiveKit */; };
 		1A00000000000000000000D6 /* UncloudKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000D7 /* UncloudKit */; };
 		1A00000000000000000000D8 /* UncloudNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1A00000000000000000000D1 /* UncloudNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -62,6 +63,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1A00000000000000000000B4 /* UncloudKit in Frameworks */,
+				1A00000000000000000000B7 /* LiveKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -119,6 +121,7 @@
 			name = Uncloud;
 			packageProductDependencies = (
 				1A00000000000000000000B5 /* UncloudKit */,
+				1A00000000000000000000B8 /* LiveKit */,
 			);
 			productName = Uncloud;
 			productReference = 1A00000000000000000000A4 /* Uncloud.app */;
@@ -176,6 +179,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				1A00000000000000000000B6 /* XCLocalSwiftPackageReference "UncloudKit" */,
+				1A00000000000000000000B9 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1A00000000000000000000A2 /* Products */;
@@ -451,10 +455,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		1A00000000000000000000B9 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/livekit/client-sdk-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 2.21.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		1A00000000000000000000B5 /* UncloudKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = UncloudKit;
+		};
+		1A00000000000000000000B8 /* LiveKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1A00000000000000000000B9 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
+			productName = LiveKit;
 		};
 		1A00000000000000000000D7 /* UncloudKit */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -159,6 +159,14 @@ License: https://creativecommons.org/licenses/by/4.0/
 The weather itself isn't distributed: each host fetches it from **MET Norway** (https://api.met.no/), under
 **CC BY 4.0** and its terms of service, and shows it with credit.
 
+## The iPhone app's calls
+
+The iPhone app carries **LiveKit's client SDK for Swift 2.21.0**, © LiveKit, Inc., under the **Apache License 2.0**, unmodified,
+with the two frameworks it brings ready built: LiveKitWebRTC 150.7871.10 (**WebRTC**, BSD-3-Clause, and what's compiled into it)
+and RustLiveKitFFI 0.13.4 (LiveKit's own Rust crates, Apache-2.0, and 126 others, among them uniffi, **MPL-2.0**).
+scripts/livekit-notices.py lists every part and reproduces its license and notice in
+src/Uncloud.iOS/Uncloud/call-licenses.txt, which the app shows under **Settings**, **Licenses**.
+
 ## Distribution and audit limits
 
 package-macos-app.sh copies LICENSE and all root THIRD_PARTY_* files into the app's

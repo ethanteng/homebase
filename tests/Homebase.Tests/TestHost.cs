@@ -174,6 +174,13 @@ public sealed class TestHost : WebApplicationFactory<Program>
             new Uri("https://push.test/api/mail-push"), provider.GetRequiredService<Homebase.Core.Calendar.CalendarOptions>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Homebase.Core.Calendar.BookingPush>>())));
 
+        // And that somebody's at a room.
+        builder.ConfigureTestServices(services => services.AddSingleton(provider => new Homebase.Core.Calls.CallPush(
+            provider.GetRequiredService<Homebase.Core.Calls.CallDevices>(), provider.GetRequiredService<Homebase.Core.Calls.CallService>(),
+            new HttpClient(_mailPush ?? new NoRelay(), disposeHandler: false),
+            new Uri("https://push.test/api/mail-push"), provider.GetRequiredService<Homebase.Core.Calls.CallOptions>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Homebase.Core.Calls.CallPush>>())));
+
         // And what wakes phones that remind people, at once rather than in a moment. Only tests that are about it have a
         // look now and then, which would otherwise come in the middle of what they count.
         builder.ConfigureTestServices(services =>

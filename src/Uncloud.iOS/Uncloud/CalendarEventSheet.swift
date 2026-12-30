@@ -6,6 +6,7 @@ import UncloudKit
 struct CalendarEventSheet: View {
     let opened: CalendarModel.Opened
     @Environment(CalendarModel.self) private var calendar
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var whole: CalendarEventWhole?
@@ -111,7 +112,7 @@ struct CalendarEventSheet: View {
             }
             Section {
                 if let video {
-                    Button { openURL(video) } label: { Label(Self.joinWords(video), systemImage: "video") }.foregroundStyle(.tint)
+                    Button { join(video, title: event.title) } label: { Label(Self.joinWords(video), systemImage: "video") }.foregroundStyle(.tint)
                 }
                 if let location = event.location, !location.isEmpty { place(location, video: video) }
                 if event.repeating { Label("Repeats", systemImage: "repeat").foregroundStyle(.secondary) }
@@ -365,6 +366,11 @@ struct CalendarEventSheet: View {
         guard let text, let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", url.host() != nil
         else { return nil }
         return url
+    }
+
+    /// A call on this Uncloud opens here, over whatever's showing, and any other where its link leads.
+    private func join(_ video: URL, title: String?) {
+        if let calls = model.calls, let route = calls.route(for: video) { calls.open(route, title: title) } else { openURL(video) }
     }
 
     /// "Join Google Meet", by where the call is.

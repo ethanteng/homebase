@@ -227,6 +227,12 @@ builder.Services.AddSingleton<Homebase.Core.Calls.ICallServer>(provider =>
 builder.Services.AddSingleton<Homebase.Core.Calls.CallRooms>();
 builder.Services.AddSingleton<Homebase.Core.Calls.CalendarCalls>();
 builder.Services.AddSingleton<Homebase.Core.Calls.CallService>();
+builder.Services.AddSingleton<Homebase.Core.Calls.CallDevices>();
+// Somebody at a room, said on people's phones through the relay Mail uses (docs/calls.md, The iPhone app).
+builder.Services.AddSingleton(provider => new Homebase.Core.Calls.CallPush(
+    provider.GetRequiredService<Homebase.Core.Calls.CallDevices>(), provider.GetRequiredService<Homebase.Core.Calls.CallService>(),
+    provider.GetRequiredService<HttpClient>(), PushRelay(provider), provider.GetRequiredService<Homebase.Core.Calls.CallOptions>(),
+    provider.GetRequiredService<ILogger<Homebase.Core.Calls.CallPush>>()));
 builder.Services.AddSingleton<CallEndpoints.Places>();
 builder.Services.AddHostedService<CallHost>();
 // Phones that remind people themselves, woken through the same relay when what's coming changes (docs/calendar.md,

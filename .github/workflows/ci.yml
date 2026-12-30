@@ -611,12 +611,16 @@ jobs:
           # it finds: notifications need aps-environment, and the extension that puts the number on the app's icon
           # needs the app's part of the Keychain, where its sign-in is. So both are signed ad hoc with their
           # entitlements here, which needs no certificate, and export signs them again for the App Store, as production.
-          # The extension first: signing the app seals what's in it. Nothing fills in its prefix here as Xcode would.
+          # The extension and LiveKit's frameworks first: signing the app seals what's in it. Nothing fills in the
+          # extension's prefix here as Xcode would.
           if [[ "$PUSH" == "true" ]]; then
             archived="$RUNNER_TEMP/Uncloud.xcarchive/Products/Applications/Uncloud.app"
             sed "s/\$(AppIdentifierPrefix)/$TEAM_ID./" src/Uncloud.iOS/UncloudNotifications.entitlements > "$RUNNER_TEMP/extension.entitlements"
             codesign --force --sign - --timestamp=none --generate-entitlement-der \
               --entitlements "$RUNNER_TEMP/extension.entitlements" "$archived/PlugIns/UncloudNotifications.appex"
+            for framework in "$archived"/Frameworks/*.framework; do
+              codesign --force --sign - --timestamp=none "$framework"
+            done
             codesign --force --sign - --timestamp=none --generate-entitlement-der \
               --entitlements src/Uncloud.iOS/Uncloud.entitlements "$archived"
           fi
@@ -639,11 +643,19 @@ jobs:
           mkdir "$RUNNER_TEMP/ipa"
           unzip -q "$RUNNER_TEMP/signed/"*.ipa -d "$RUNNER_TEMP/ipa"
           app="$(echo "$RUNNER_TEMP"/ipa/Payload/*.app)"
-          codesign --verify --strict "$app"
-          # Built without it, the app has a Notes tab that can't open a note.
-          for part in note-editor.html note-editor.js note-editor.css note-editor-licences.txt; do
+          codesign --verify --strict --deep "$app"
+          # A framework that isn't signed by the same team isn't loaded, and the app closes as it opens.
+          for framework in "$app"/Frameworks/*.framework; do
+            signed="$(codesign -dv "$framework" 2>&1 || true)"
+            if [[ $'\n'"$signed"$'\n' != *$'\n'"TeamIdentifier=$TEAM_ID"$'\n'* ]]; then
+              echo "::error::${framework##*/} in the signed app isn't signed by team $TEAM_ID, so nothing was uploaded."
+              exit 1
+            fi
+          done
+          # Without the note editor, the app has a Notes tab that can't open a note. And the licenses go with what they're of.
+          for part in note-editor.html note-editor.js note-editor.css note-editor-licences.txt call-licenses.txt; do
             if [[ ! -s "$app/$part" ]]; then
-              echo "::error::The app was built without its note editor ($part), so nothing was uploaded."
+              echo "::error::The app was built without $part, so nothing was uploaded."
               exit 1
             fi
           done

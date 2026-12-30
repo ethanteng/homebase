@@ -21,6 +21,8 @@ public sealed record CallOptions
     public TimeSpan Wait { get; init; } = TimeSpan.FromSeconds(15);
     /// <summary>How often it's seen to that what's over is.</summary>
     public TimeSpan Every { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>The least time between one notification of somebody at a room and the next, for each person.</summary>
+    public TimeSpan PushGap { get; init; } = TimeSpan.FromMinutes(1);
 }
 
 /// <summary>Somewhere a call can be: a room, an event, a conversation, or one started there and then.</summary>
@@ -129,6 +131,9 @@ public sealed class CallService : IDisposable
     /// <summary>A place's call has started, ended, or has somebody more or fewer on it.</summary>
     public event Action<string>? Changed;
 
+    /// <summary>Somebody has come to a room that nobody from the household is on. Told with whose room it is.</summary>
+    public event Action<string>? Came;
+
     private DateTimeOffset Now => _options.Clock.GetUtcNow();
 
     /// <summary>What the call's page may connect to besides this host.</summary>
@@ -167,9 +172,11 @@ public sealed class CallService : IDisposable
     {
         RequireOn();
         var name = Name(caller.Name);
-        Live live;
-        Person person;
-        bool started;
+        Live? live = null;
+        Person? person = null;
+        var started = false;
+        CallAnswer? wait = null;
+        var early = false;
         lock (_lock)
         {
             var door = DoorTo(place);
@@ -181,11 +188,27 @@ public sealed class CallService : IDisposable
                 var waiting = new Waiting(NewId(8), name, caller.Guest, from) { Seen = Now };
                 door.Waiting.Add(waiting);
                 door.Pulse();
-                return Wait(door, waiting);
+                wait = Wait(door, waiting);
+                early = door.Live?.Household != true;
             }
-            (live, person, started) = Enter(door, name, caller.UserId, caller.Guest);
+            else (live, person, started) = Enter(door, name, caller.UserId, caller.Guest);
         }
-        return await LetInAsync(place, live, person, started, cancellationToken);
+        if (wait is null) return await LetInAsync(place, live!, person!, started, cancellationToken);
+        if (early && IsRoom(place) && place.OwnerId is { } owner)
+            // Whatever hears of it, they're at the door.
+            try { Came?.Invoke(owner); }
+            catch (Exception error) { _logger.LogWarning(error, "Couldn't say that somebody is at a room"); }
+        return wait;
+    }
+
+    private static bool IsRoom(CallPlace place) => place.Key.StartsWith(CallPlace.Room, StringComparison.Ordinal);
+
+    /// <summary>Whether anybody is waiting at a room of this person's with nobody from the household on it.</summary>
+    public bool IsWaitedFor(string userId)
+    {
+        lock (_lock)
+            return _doors.Values.Any(door => IsRoom(door.Place) && door.Place.OwnerId == userId && door.Live?.Household != true
+                && door.Waiting.Any(each => Now - each.Seen < _options.Quiet));
     }
 
     private static bool TooMany(Door door, string from) =>
