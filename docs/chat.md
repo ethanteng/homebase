@@ -19,7 +19,7 @@ in the web app and in the iPhone app.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
-- [Conversations](#conversations), [messages](#messages), [attachments](#attachments) and
+- [Conversations](#conversations), [tags](#tags), [messages](#messages), [attachments](#attachments) and
   [where you were](#where-you-were)
 - [Threads](#threads), [reactions](#reactions) and [GIFs](#gifs)
 - [Staying current](#staying-current)
@@ -40,7 +40,8 @@ in the web app and in the iPhone app.
 | What it is | Channels and direct messages for the people on this host, and for guests they ask in by link. Uncloud's own, not a chat server. |
 | Who's in it | Every account, unless an administrator turns it off for somebody under **People**. Unlike Mail, it's on by default: a chat is only worth having if everybody's in it. Decided December 2026. |
 | Who can ask guests in | Anybody with Chat, to a channel they're in. An administrator can turn guests off for the whole host. Decided December 2026. |
-| What a guest can reach | The channels they were asked into, and the people in them. No direct messages, no list of everybody, and nothing else in Uncloud. Decided December 2026. |
+| What a guest can reach | The channels they were asked into, the open ones that share a tag with them, and the people in them. No direct messages, no list of everybody, and nothing else in Uncloud. Decided December 2026. |
+| Tags | What groups channels. A guest sees the open channels that share a tag with one of theirs, and joins the ones they want; a channel can have several. Decided December 2026, over being put in all of them and over one tag to a channel. |
 | Threads | Replies kept with the message they answer and out of the conversation, as Slack's are, and a **Threads** list of the ones you're in, in bold when there's something new. Decided December 2026, after a first version without them. |
 | Reactions | Any emoji, with six to hand: 👍 ❤️ 😂 😮 😢 🎉. Decided December 2026. |
 | GIFs | Searched on GIPHY with Uncloud's own production keys, carried in Uncloud's builds, and shown in place. GIPHY doesn't allow copies, so a GIF is loaded from GIPHY by whoever reads it. An administrator can turn GIFs off. Decided December 2026. |
@@ -114,6 +115,36 @@ about a conversation checks that they're in it.
   twice gives the same link.
 - They have no name, can't have guests, and can't be left. **Close** takes one out of your list until
   somebody writes in it again.
+
+### Tags
+
+A tag groups channels: #lake-plans, #meals and #packing might all have **Lake house**. Everybody with an
+account sees every open channel anyway, so what a tag changes is what guests see.
+
+- **Set in a channel's details**, by anybody with an account who is in it, as its name is. Up to 10 to
+  a channel, each up to 40 characters. Case doesn't matter, and one another channel has already is
+  spelled as it is there. #general, which has no guests, can't have any.
+- **A guest sees the open channels that share a tag with one they're in.** They can look in, reading
+  all of it, and **join** to write. Joining makes them a guest there like any other.
+- **Several tags spread.** A guest in Lake house who joins #packing, which is also Camping, then sees the
+  Camping channels. That was weighed and chosen in December 2026.
+- **A private channel is never opened by a tag**, or named to anybody not in it. Its own guests see the
+  open channels that share its tags.
+- **Before a tag is saved**, the details name the channels whose guests it lets in, and, when the channel
+  has guests, the ones they'd be let into. A tag may also let in guests of channels the person isn't shown:
+  private ones they aren't in, and archived ones. Those aren't named, but the details say there may be
+  some, and only when there are. So somebody who tries a tag can learn that a private channel has it,
+  which was weighed and accepted in December 2026. Save waits for the host to answer.
+  **Invite a guest…** names what they'll see besides.
+- **Taking a tag off, or archiving**, closes the channel to guests who were only looking in. Those who
+  joined stay.
+- **A guest taken out of a channel** isn't let back in by its tag. Asking them in again does. One who
+  left by themself can come back. Removals made before tag sharing was added aren't recorded as
+  blocks against tag-based access.
+- **A guest looking in** is told only the tags they share, since another names a group they've no part in.
+
+Built (`ChatService.Tags.cs`, where `OpenToGuest` is the one rule for all of it, `Chat.tsx`, and
+`ChatTags.swift`).
 
 ## Messages
 
@@ -370,11 +401,13 @@ for when their browser forgets them.
 
 - **The channels they're in**: reading them, writing, attaching, editing and deleting their own
   messages, replying in threads, reacting, sending GIFs, and seeing who's there.
-- **Not** the list of open channels, #general, direct messages to or from anybody, anybody outside
+- **Open channels that share a [tag](#tags) with one of those**: reading them, seeing who's there, and
+  joining.
+- **Not** any other open channel, #general, direct messages to or from anybody, anybody outside
   their channels, or Files, Mail, Passwords, Settings or anything else in Uncloud.
 - **The names people show**, and never their usernames.
-- **Every request about a conversation** checks that the guest is in it, and one they aren't in
-  answers *not found*, so its existence isn't confirmed.
+- **Every request about a conversation** checks that the guest is in it, or that a tag opens it to
+  them, and any other answers *not found*, so its existence isn't confirmed.
 - **Leaving** a channel is up to them. A guest in no channel any more is
   [removed](#removing-guests).
 
@@ -416,7 +449,7 @@ everybody who has it.
   start direct messages and mention. Usernames aren't shown, since a username is half of signing in.
 - **Somebody turned off, or with Chat off**, isn't offered for any of that, and their old messages
   still show their name.
-- **Guests see only the people in their own channels.**
+- **Guests see only the people in their own channels**, and in those a [tag](#tags) opens to them.
 - **Administrators** see every channel's name, open and private, how many people and guests are in
   it, and how much its attachments take. They manage guests and invitations, and archive and delete
   channels. Uncloud doesn't show them private channels they aren't in, or anybody's direct messages.
@@ -483,12 +516,14 @@ messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at
                                                        -- this one answered a reply; shown: also in the
                                                        -- conversation; gif: what a GIF keeps
 attachments(id, message_id, name, content_type, size)
+tags(conversation_id, tag, tag_key)                    -- tag_key: in lower case, to match by
+removed(conversation_id, person_id)                    -- guests taken out, whom a tag doesn't let back in
 followers(message_id, person_id, read_to, following)   -- who follows a thread, and how far they've read it
 reactions(message_id, person_id, emoji, created_at)
 changes(number, conversation_id, kind, ref)            -- what /changes reads
 ```
 
-On a chat already kept, `thread`, `shown` and `gif`, and the `followers` and `reactions` tables, are
+On a chat already kept, `thread`, `shown` and `gif`, and the `followers`, `reactions`, `tags` and `removed` tables, are
 added when it is opened, as `notify` was. `CREATE TABLE` alone does not add columns to `messages`.
 
 `people` names accounts and guests whose rows are in the other database, so nothing cascades between
@@ -504,10 +539,11 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 
 | | |
 | --- | --- |
-| `GET /` | The caller's conversations with what's new in each and what each last said (`last`: who, the start of it on one line, and how many files), the open channels (accounts only), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
+| `GET /` | The caller's conversations with what's new in each and what each last said (`last`: who, the start of it on one line, and how many files), the open channels (for a guest, those that share a tag with one of theirs), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
 | `POST /conversations` | A channel, `{ name, topic, private, people }`, or direct messages, `{ kind: "direct", people }`. Built. |
-| `GET /conversations/{id}`, `PATCH /conversations/{id}`, `DELETE /conversations/{id}` | One conversation as the caller sees it, with whether they can archive it (`canArchive`) and delete it (`canDelete`); `{ name, topic, archived }`; and deleting a channel, for an administrator who can see it. Built. |
-| `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
+| `GET /conversations/{id}`, `PATCH /conversations/{id}`, `DELETE /conversations/{id}` | One conversation as the caller sees it, with whether they can archive it (`canArchive`) and delete it (`canDelete`), and its `tags`; `{ name, topic, archived, tags, expectedTags }`, where `tags` takes the place of all it had, and is refused (412) when those weren't `expectedTags`; and deleting a channel, for an administrator who can see it. Built. |
+| `GET /conversations/{id}/unseen?tag=…` | Whether tags not saved yet, `tag` once for each, would let in guests of channels the caller isn't shown: `{ unseen }`. For an account in the channel. Built. |
+| `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave, and join what a tag opens to them. Built. |
 | `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
 | `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built. |
 | `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, the GIF chosen (`{ id, width, height, title, user }`, as GIPHY gave them), which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built. |
@@ -558,10 +594,11 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 - **Chat in the sidebar**, beside Mail, for whoever has it, with how many new direct messages and
   mentions there are, and threads with something new. Loaded only when it's opened, as Mail is.
 - **On the left**, channels and then direct messages. **New channel** and **New message** are above,
-  and **Find channels** lists the open ones to look in on or join.
+  and **Find channels** lists the open ones to look in on or join. Channels with [tags](#tags) are under
+  each of them, with the open ones there that the person hasn't joined in gray.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
   messages together, the day between days, and a line where you'd read to. The channel's name, topic
-  and people above, and its details: name and topic, who's in it, adding people, leaving, archiving,
+  and people above, and its details: name, topic and tags, who's in it, adding people, leaving, archiving,
   deleting, and closing direct messages, and **Invite a guest…** for a channel guests can be asked into.
 - **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, paste a picture, or
   use the paperclip to attach. `@` offers the people in the conversation, and the one chosen is sent as
@@ -605,6 +642,7 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 - **Current while it's open** through the same `/changes`, and through [notifications](#notifications) when it
   isn't.
 - **Guests use the browser.** The app signs in with an account.
+- **[Tags](#tags)** are set in a channel's details. The list stays most recent first, not grouped by them.
 - **Touch and hold a message** (design A, chosen in December 2026 over the thread as a sheet over the
   conversation, and over swiping to reply with the phone's own menu): everything else dims, the
   message stays where it was, the six reactions are above it with **+** for any emoji from the emoji

@@ -237,6 +237,20 @@ public sealed class ChatStore
         CREATE TABLE IF NOT EXISTS persons (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, guest INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0
         );
+        -- The tags that group channels, as typed, and in lower case to match whatever their case (docs/chat.md, Tags).
+        CREATE TABLE IF NOT EXISTS tags (
+            conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            tag TEXT NOT NULL, tag_key TEXT NOT NULL,
+            PRIMARY KEY (conversation, tag_key)
+        );
+        CREATE INDEX IF NOT EXISTS ix_tags_key ON tags(tag_key);
+        -- Guests somebody took out of a channel, so a tag it shares with another of theirs doesn't let them back in.
+        -- Asking them in again does.
+        CREATE TABLE IF NOT EXISTS removed (
+            conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            person TEXT NOT NULL,
+            PRIMARY KEY (conversation, person)
+        );
         -- What changed, numbered, so the apps can ask what changed since they last looked. A change is to one
         -- conversation (its messages, or what it is and who's in it), to one person (where they've read to, or what
         -- they're in), or to the list of open channels everybody with Chat sees.

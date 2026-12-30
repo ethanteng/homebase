@@ -669,6 +669,10 @@ final class ChatModel {
 
     // MARK: Conversations
 
+    func tagsUnseen(_ tags: [String], for id: String) async throws -> Bool {
+        try await ask { try await $0.chatTagsUnseen(tags, for: id) }
+    }
+
     /// Does something to a conversation, reads the list again, and says what happened; nil when it didn't work.
     @discardableResult
     func act<Value: Sendable>(_ said: String? = nil, _ work: @Sendable (UncloudClient) async throws -> Value) async -> Value? {
@@ -815,6 +819,6 @@ extension ChatConversation {
         ChatConversation(id: id, kind: kind, name: name, topic: topic, isPrivate: isPrivate, everyone: everyone, archived: archived,
                          joined: joined, people: people, readTo: message, unread: 0, mentions: 0,
                          lastMessage: max(lastMessage, message), lastMessageAt: lastMessageAt, closed: closed,
-                         canArchive: canArchive, canDelete: canDelete, last: last, notify: notify)
+                         canArchive: canArchive, canDelete: canDelete, last: last, notify: notify, tags: tags)
     }
 }
