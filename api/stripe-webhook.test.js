@@ -6,7 +6,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { POST, handle, DOWNLOADS, APP_STORE_URL, APP_STORE_QR, verifiedEvent, downloadEmail } = require("./stripe-webhook.js");
-const { isValid, purchaseCode, ledgerToken } = require("./install-code.js");
+const { handle: checkCode, isValid, purchaseCode, ledgerToken } = require("./install-code.js");
 const { nameFields } = require("../lib/customer-list.js");
 
 const SECRET = "whsec_test_secret";
@@ -214,26 +214,71 @@ test("a live buyer joins the MailerLite customers group, with their name when St
   assert.equal(call.options.headers.Authorization, "Bearer ml-key");
   assert.deepEqual(JSON.parse(call.options.body), {
     email: "buyer@example.com",
-    // Whether it's redeemed is left alone when the backup service hasn't said.
-    fields: { name: "Dana", last_name: "Q Buyer", unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true) },
+    fields: { name: "Dana", last_name: "Q Buyer", unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true), unc_activation_code_redeemed: 0 },
     groups: ["208307388297512071"],
     status: "active"
   });
 
   const [nameless] = await joined({ email: "buyer@example.com", name: null });
-  assert.deepEqual(JSON.parse(nameless.options.body).fields, { unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true) });
+  assert.deepEqual(JSON.parse(nameless.options.body).fields, { unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true), unc_activation_code_redeemed: 0 });
   assert.equal((await joined({ email: "buyer@example.com", name: "Dana Buyer" }, false)).length, 0);
 }));
 
-test("a purchase's code goes in as not redeemed, and one delivered again after it was used stays redeemed", quiet(async () => {
-  for (const [used, redeemed] of [[false, 0], [true, 1]]) {
-    let sent;
-    await handle(delivery(event(session(), "checkout.session.completed", true)), WITH_MAILERLITE, async (url, options) => {
-      if (url === MAILERLITE) sent = JSON.parse(options.body);
-      return { ok: true, status: 200, json: async () => ({ recorded: true, used }), text: async () => "" };
-    }, now);
-    assert.equal(sent.fields.unc_activation_code_redeemed, redeemed);
-  }
+/** MailerLite keeping one person as it does, and the backup service keeping which codes were used. */
+function services({ used = new Set(), ledgerDown = false, beforeAdding = async () => {} } = {}) {
+  let person = null;
+  const fetchImpl = async (url, options) => {
+    const body = options.body && JSON.parse(options.body);
+    if (url === MAILERLITE) {
+      await beforeAdding(fetchImpl);
+      person = { id: "42", fields: { ...person?.fields, ...body.fields } };
+    } else if (url.startsWith(MAILERLITE)) {
+      if (!person) return new Response("{}", { status: 404 });
+      if (options.method === "PUT") Object.assign(person.fields, body.fields);
+      return Response.json({ data: person });
+    } else if (url.startsWith("https://backup.uncloud.life/")) {
+      if (ledgerDown) throw new Error("ECONNREFUSED");
+      if (url.endsWith("/used")) {
+        used.add(body.code);
+        return Response.json({ recorded: true, revoked: false, email: "buyer@example.com" });
+      }
+      return Response.json({ recorded: true, used: used.has(body.code) });
+    }
+    return Response.json({});
+  };
+  return { fetchImpl, person: () => person, set: (changes) => { ledgerDown = changes.ledgerDown; } };
+}
+
+const buys = (id, fetchImpl) => handle(delivery(event(session({ id }), "checkout.session.completed", true)), WITH_MAILERLITE, fetchImpl, now);
+const uses = (code, fetchImpl) => checkCode(
+  new Request("https://www.uncloud.life/api/install-code", { method: "POST", body: JSON.stringify({ code }) }), WITH_MAILERLITE, fetchImpl);
+const redeemed = ({ person }) => person().fields.unc_activation_code_redeemed;
+
+test("a code goes in as not redeemed, is marked when it's used, and stays marked when Stripe delivers again", quiet(async () => {
+  const world = services();
+  await buys("cs_live_1", world.fetchImpl);
+  assert.equal(redeemed(world), 0);
+  await uses(purchaseCode("cs_live_1", CODE_SECRET, true), world.fetchImpl);
+  assert.equal(redeemed(world), 1);
+  await buys("cs_live_1", world.fetchImpl);
+  assert.equal(redeemed(world), 1);
+}));
+
+test("a code used before MailerLite has its buyer is still marked", quiet(async () => {
+  const code = purchaseCode("cs_live_1", CODE_SECRET, true);
+  const world = services({ beforeAdding: (fetchImpl) => uses(code, fetchImpl) });
+  await buys("cs_live_1", world.fetchImpl);
+  assert.equal(redeemed(world), 1);
+}));
+
+test("a second purchase's code doesn't keep the first's mark, even with the backup service down", quiet(async () => {
+  const world = services();
+  await buys("cs_live_1", world.fetchImpl);
+  await uses(purchaseCode("cs_live_1", CODE_SECRET, true), world.fetchImpl);
+  world.set({ ledgerDown: true });
+  await buys("cs_live_2", world.fetchImpl);
+  assert.equal(world.person().fields.unc_activation_code, purchaseCode("cs_live_2", CODE_SECRET, true));
+  assert.equal(redeemed(world), 0);
 }));
 
 test("MailerLite failing is tried once more and never has Stripe resend the buyer's email", quiet(async () => {

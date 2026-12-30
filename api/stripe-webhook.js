@@ -29,7 +29,7 @@ const crypto = require("node:crypto");
 const { PRODUCT } = require("./checkout.js");
 const { purchaseCode, report } = require("./install-code.js");
 const { reportPurchase } = require("../lib/purchase-measurement.js");
-const { addCustomer } = require("../lib/customer-list.js");
+const { addCustomer, markRedeemed } = require("../lib/customer-list.js");
 
 // How old a signed delivery may be. Stripe's own libraries allow five minutes.
 const TOLERANCE_SECONDS = 300;
@@ -271,8 +271,11 @@ async function handle(request, env, fetchImpl, now) {
   console.log(`Download email sent for session ${purchase.session}`);
   // A test-mode code never works, so it isn't listed, and a test buyer isn't a customer.
   if (purchase.live) {
+    // In this order, a code used while this runs is still marked: used before the report, the backup
+    // service says so here; used after it, MailerLite already has the buyer for that check to find.
+    await addCustomer({ ...purchase, code }, env, fetchImpl);
     const said = await report("/api/ledger/install-codes", { code, session: purchase.session, email: purchase.email }, env, fetchImpl);
-    await addCustomer({ ...purchase, code, used: said?.used }, env, fetchImpl);
+    if (said?.used === true) await markRedeemed({ email: purchase.email, code }, env, fetchImpl);
   }
   await measurement;
   return reply(200, { received: true, sent: true });
