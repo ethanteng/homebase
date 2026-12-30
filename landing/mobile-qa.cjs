@@ -16,7 +16,7 @@ const routes = fs.readdirSync(root).filter(x=>x.endsWith(".html")).map(x=>x.slic
 assert.ok(routes.includes("index") && routes.includes("backup") && routes.includes("compare"),"Missing built pages");
 const server = http.createServer((req,res)=>{
   const url = new URL(req.url, "http://127.0.0.1");
-  if (url.pathname.startsWith("/video") || url.pathname==="/buy") {res.writeHead(204);return res.end();}
+  if (url.pathname==="/video" || url.pathname.startsWith("/video/") || url.pathname==="/buy") {res.writeHead(204);return res.end();}
   let name = path.resolve(root,"."+decodeURIComponent(url.pathname));
   if(name===root)name=path.join(root,"index.html");
   if(!name.startsWith(root+path.sep)){res.writeHead(403);return res.end();}

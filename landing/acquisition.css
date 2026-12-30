@@ -58,7 +58,7 @@
 .comparison-bar-row--ours > div:first-child { color: #b6d1f6; font-weight: 750; }
 
 .cost-table.comparison-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; font-variant-numeric: tabular-nums; background: #fff; border: 1px solid #dce5ef; border-radius: 16px; overflow: hidden; }
-.comparison-table caption { padding: 0 0 13px; text-align: left; font-size: .85rem; font-weight: 700; line-height: 1.4; }
+.comparison-table caption { padding: 0 12px 13px; text-align: left; font-size: .85rem; font-weight: 700; line-height: 1.4; }
 .comparison-table caption span { display: block; margin-top: 4px; color: #52617a; font-size: .76rem; font-weight: 400; }
 .comparison-label-col { width: 26%; }
 .comparison-ours-col { width: 39%; }

@@ -10,7 +10,7 @@ const ORIGIN = "https://www.uncloud.life";
 const SRC = "U.S. prices · USD · monthly billing · checked October 2026";
 
 const A = {
-  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included." },
+  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, video calls, remote access, imports and updates are included." },
   storage: { q: "How much storage do I get?", a: "As much as your Mac and connected drives can hold. To get more room, add a bigger drive. There are no storage tiers or per-person charges." },
   family: { q: "Does everyone get their own space?", a: "Yes. Each person gets their own account and private files. There’s no limit on household members or devices." },
   platform: { q: "What devices can I use with Uncloud?", a: "Install Uncloud on a Mac with macOS 12 or later. Everyone in your household can access their cloud from a browser on their computer, tablet or phone, including Windows and Android devices." },
@@ -37,6 +37,8 @@ const turnOn = { title: "Turn on Passwords", body: "In Settings, turn on the pas
 // The notes pages share these: the price note, sharing, the layout a saved page takes, and what else comes with Uncloud.
 // Both prices are the yearly-billing ones, the least a subscriber pays, so the savings are understated, not overstated.
 const NOTES_SRC = "U.S. price · USD · billed yearly · checked December 2026";
+// The Slack and Zoom pages: yearly billing here too, the least a subscriber pays.
+const CHAT_SRC = "U.S. price · USD · billed yearly · checked December 2026";
 const shareNotes = (it) => ({ title: "Change it, and share it.", body: `Edit text, lists and checklists. Send a link to look at, comment on or edit a ${it}.` });
 const shareFaq = (it) => ({ q: `Can I share a ${it}?`, a: `Yes. Make a link that lets people look at it, comment on it or edit it. They don’t need an account.` });
 const layoutFaq = (them, from) => ({ q: `How do my ${them.toLowerCase()} open in Uncloud?`, a: `Imported ${them.toLowerCase()} open as browser-readable pages, with their content and attachments. Uncloud previews formatting changes before you save an edit. Your original export is kept.` });
@@ -295,6 +297,81 @@ export const PAGES = {
     close: "Pay $99 once for your passwords and files.",
   },
 
+  "slack-alternative": {
+    label: "Slack alternative",
+    title: "Slack Alternative for Your Household, $99 Once | Uncloud",
+    description: "A Slack alternative for family and friends. Channels, direct messages, threads and guests by link, kept on your own Mac. No per-person fee. $99 once.",
+    h1a: "Slack Pro charges for each person.", h1b: "Uncloud is one household purchase.",
+    lede: "Your household’s chats on a Mac you already own.",
+    why: [
+      { title: "One price for everyone.", body: "Add your whole household. There are no per-person fees." },
+      { title: "Your chats stay at home.", body: "Messages and files are kept on your Mac." },
+      { title: "Guests by link.", body: "Friends and relatives join a channel from a browser, without an account." },
+    ],
+    monthly: 2900,
+    cmp: { heading: "Slack Pro vs. Uncloud over 5 years", intro: "Slack Pro is $7.25 a month for each person, billed yearly. Uncloud is one purchase for everyone at home, and it keeps your files, notes and passwords too.", caption: "Example: Slack Pro · 4 people", captionSub: CHAT_SRC, colA: "Slack Pro · 4 people", colB: "Uncloud", align: "right", rows: priceRows("$348.00", "$1,044.00", "$1,740.00"), boxBig: "$1,641.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://slack.com/pricing", sourceLabel: "Slack pricing" },
+    vs: { heading: "What you can do in each", intro: "Slack is made for teams at work. Uncloud’s chat is made for a household, its friends and its relatives.", caption: "Slack vs. Uncloud", colA: "Slack", colB: "Uncloud", rows: [
+      { label: "Messages are kept", a: "On Slack’s servers", b: "On your Mac" },
+      { label: "Message history", a: "Last 90 days on Free, all of it on Pro", b: "All of it" },
+      { label: "Channels, direct messages, threads and reactions", a: "Yes", b: "Yes" },
+      { label: "Guests", a: "On paid plans", b: "Yes, by link" },
+      { label: "Group calls", a: "On paid plans, up to 50 people", b: "Up to 10 people" },
+      { label: "Search messages", a: "Yes", b: "No" },
+      { label: "Apps and workflows", a: "Yes", b: "No" },
+    ], note: "Slack’s features as its pricing and help pages list them.", source: "https://slack.com/help/articles/27204752526611", sourceLabel: "Slack’s free plan limits" },
+    sw: { section: "slack", hint: "Set up your channels and invite everyone", more: { href: "/help#chats", label: "How Uncloud’s chat works" }, heading: "How to move from Slack", intro: "Setup takes about 5 minutes. Your old messages stay in Slack, so export any you want to keep before you cancel.",
+      steps: [
+        install,
+        { title: "Make your channels", body: "Everyone at home starts in #general. Add a channel for each trip, project or group." },
+        { title: "Invite everyone else", body: "Send friends and relatives a link. They join that channel from a browser, without an account." },
+      ] },
+    faq: [
+      { q: "Is Uncloud a good Slack alternative?", a: "For a household, a family or a group of friends, yes. You get channels, direct messages, threads, reactions, file sharing and calls. A company that relies on Slack’s apps, workflows or message search should stay with Slack." },
+      { q: "Do my Slack messages come over?", a: "No. Uncloud doesn’t import from Slack, so your channels start fresh. A Slack owner or admin can export public channels before you cancel. On Free and Pro, that export leaves out private channels and direct messages." },
+      { q: "Isn’t there a free version of Slack?", a: "Yes. It shows the last 90 days of messages, deletes anything over a year old, and has no guests or group calls. The cost comparison is with Pro, which removes those limits." },
+      { q: "Can people outside my household join?", a: "Yes. Invite them to a channel with a link. They see only the channels they’re invited to and open channels you group with those by tag, and nothing else in Uncloud." },
+      { q: "Where are our chats kept?", a: "Messages and attachments are stored on your Mac. GIFs come from GIPHY, and iPhone notifications go through a relay. Uncloud’s optional offsite backup includes your chats." },
+      A.cost, A.platform,
+    ],
+  },
+  "zoom-alternative": {
+    label: "Zoom alternative",
+    title: "Zoom Alternative for Family Calls, $99 Once | Uncloud",
+    description: "A Zoom alternative for your household. End-to-end encrypted video calls in a browser, with no 40-minute limit. Guests join by link. $99, paid once.",
+    h1a: "Paying Zoom to get past 40 minutes?", h1b: "Uncloud is $99 once.",
+    lede: "Video calls for your household and anyone you invite.",
+    why: [
+      { title: "No 40-minute limit.", body: "Keep talking without a paid plan for each host." },
+      { title: "Encrypted from end to end.", body: "Only the people on a call can see or hear it." },
+      { title: "Guests join from a link.", body: "It opens in a browser. No account or app." },
+    ],
+    monthly: 1416,
+    cmp: { heading: "Zoom Pro vs. Uncloud over 5 years", intro: "Zoom Pro renews every year for each person who hosts. Uncloud is one purchase, and everyone at home can start a call.", caption: "Example: Zoom Workplace Pro · 1 host", captionSub: CHAT_SRC, colA: "Zoom Pro · 1 host", colB: "Uncloud", align: "right", rows: priceRows("$169.92", "$509.76", "$849.60"), boxBig: "$750.60", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://zoom.us/pricing", sourceLabel: "Zoom pricing" },
+    vs: { heading: "What you can do in each", intro: "Zoom is made for meetings of every size. Uncloud’s calls are made for families, friends and small groups.", caption: "Zoom vs. Uncloud", colA: "Zoom", colB: "Uncloud", rows: [
+      { label: "Length of a call", a: "40 minutes on Basic, 30 hours on Pro", b: "No 40-minute limit" },
+      { label: "People on a call", a: "100 on Basic and Pro", b: "10" },
+      { label: "Who can host longer calls", a: "Each host needs a paid license", b: "Everyone in your household" },
+      { label: "End-to-end encryption", a: "Optional, off by default", b: "On every call" },
+      { label: "Join from a browser", a: "When the host allows it", b: "Always" },
+      { label: "Screen sharing", a: "Yes", b: "Yes, from a computer" },
+      { label: "Recording", a: "Yes", b: "No" },
+    ], note: "Zoom’s limits as its pricing and support pages list them.", source: "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0067966", sourceLabel: "Zoom’s meeting time limits" },
+    sw: { section: "zoom", hint: "Turn on calls and send your new link", more: { href: "/help#calls", label: "How Uncloud’s video calls work" }, heading: "How to move from Zoom", intro: "Setup takes about 5 minutes. There’s nothing to copy over.",
+      steps: [
+        install,
+        { title: "Turn on calls", body: "In Settings, turn on Access from anywhere, then Allow calls." },
+        { title: "Send your new link", body: "Everyone at home has a room with a link that stays the same. Use it in place of your Zoom link." },
+      ] },
+    faq: [
+      { q: "Is Uncloud a good Zoom alternative?", a: "For family calls, book clubs and small meetings, yes. Up to 10 people can be on a call, and your household can have two going at once. For webinars, recordings or bigger meetings, stay with Zoom." },
+      { q: "Isn’t Zoom free?", a: "Zoom’s Basic plan is free, and its meetings end after 40 minutes, even with two people. If that’s long enough for you, there’s no subscription to cancel. The cost comparison is with Pro, which allows longer meetings." },
+      { q: "Do guests need an account or an app?", a: "No. They open your link in a browser on a computer or phone, type their name and join. Guests wait until someone from your household is on the call." },
+      { q: "Can Uncloud see or hear my calls?", a: "No. Calls are end-to-end encrypted, with a key your Mac gives to the people who join. They travel through LiveKit, a video company, which can’t see or hear them either. It does learn network addresses and when people join and leave." },
+      { q: "Can I put a call in a calendar invitation?", a: "Yes. In Uncloud’s calendar, choose Uncloud call as the event’s location and the link goes in the invitation. Your booking links can do the same." },
+      { q: "Does my Mac need to be on?", a: "Yes. Your Mac decides who can join, so it needs to be awake and online." },
+      A.cost, A.platform,
+    ],
+  },
 };
 
 
@@ -990,6 +1067,96 @@ const COMPARISON_HEROES = {
         "https://www.lastpass.com/pricing"
       ]
     ]
+  },
+  "slack-alternative": {
+    "name": "Slack",
+    "detail": "Slack is built for teams, and its paid plans charge for every member. Uncloud gives your household channels, direct messages and calls on a Mac you control, and lets friends and relatives in by link.",
+    "pairs": [
+      [
+        "Cost",
+        "Billed for each member",
+        "Slack Pro bills each member. Guests in a single channel are free, up to five for each paid member.",
+        "$99 for the household",
+        "Everyone at home has an account, and guests are included, without a fee per person."
+      ],
+      [
+        "Your messages",
+        "Kept on Slack’s servers",
+        "Slack stores conversations on its servers. The free plan shows the last 90 days and deletes anything over a year old.",
+        "Kept on your Mac",
+        "Messages and attachments are stored on your household’s Mac, and optional offsite backup includes them."
+      ],
+      [
+        "Guests",
+        "Paid plans only",
+        "Guest accounts come with Slack’s paid plans.",
+        "Invite anyone by link",
+        "Make a link to a channel and send it. Friends and relatives type a name and join from a browser, with no account."
+      ]
+    ],
+    "sources": [
+      [
+        "Slack plans",
+        "https://slack.com/pricing"
+      ],
+      [
+        "Free plan limits",
+        "https://slack.com/help/articles/27204752526611"
+      ],
+      [
+        "Guest roles",
+        "https://slack.com/help/articles/202518103"
+      ],
+      [
+        "Exporting messages",
+        "https://slack.com/help/articles/201658943"
+      ]
+    ]
+  },
+  "zoom-alternative": {
+    "name": "Zoom",
+    "detail": "Zoom’s free meetings end at 40 minutes, and each person who hosts longer ones needs a paid license. Uncloud includes encrypted calls for everyone in your household, along with files, notes, passwords, mail, calendars and chats.",
+    "pairs": [
+      [
+        "Cost",
+        "A Pro license for each host",
+        "The free plan ends meetings at 40 minutes. Longer meetings need a Pro license for whoever hosts.",
+        "$99 for the household",
+        "Everyone at home can start a call, without a license for each person."
+      ],
+      [
+        "Privacy",
+        "End-to-end encryption optional",
+        "By default, Zoom’s servers generate and manage each meeting’s encryption keys. End-to-end encryption is optional. It needs the Zoom app and turns off features such as cloud recording.",
+        "Every call end-to-end encrypted",
+        "Your Mac makes the key for each call and gives it only to the people who join. Neither Uncloud nor LiveKit, which carries the calls, can see or hear them."
+      ],
+      [
+        "Joining",
+        "An app, or a browser if allowed",
+        "Guests can join from a browser when the host has turned that on, with fewer features than in the app.",
+        "Any browser, from a link",
+        "Every call opens in a browser, on a computer or a phone. Guests type a name and join."
+      ]
+    ],
+    "sources": [
+      [
+        "Zoom plans",
+        "https://zoom.us/pricing"
+      ],
+      [
+        "Meeting time limits",
+        "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0067966"
+      ],
+      [
+        "End-to-end encryption",
+        "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0065408"
+      ],
+      [
+        "Joining from a browser",
+        "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0059553"
+      ]
+    ]
   }
 };
 for (const [slug, comparison] of Object.entries(COMPARISON_HEROES)) {
@@ -1090,6 +1257,8 @@ const SCAN_LEDES = {
   "notion-alternative": "Give your existing Notion pages and household files a home on your own Mac.",
   "1password-alternative": "Client-side encryption, with your household’s vaults hosted on your own Mac.",
   "lastpass-alternative": "Your household’s encrypted vaults on your Mac, with familiar autofill through compatible apps.",
+  "slack-alternative": "Channels, direct messages and guests by link, for your household, family and friends. Your chats are kept on your own Mac.",
+  "zoom-alternative": "Private video calls for your household and anyone you send a link to. They open in a browser, so guests don’t need an account or an app.",
   "uncloud-vs-nextcloud": "Choose Uncloud for household file storage, separate accounts and remote access on a Mac you already own. Choose Nextcloud if you need collaborative document editing, a calendar server other apps sync to or a wider app ecosystem, with self-hosted and managed options.",
   "uncloud-vs-umbrel": "Keep macOS. Get integrated household tools without installing a separate operating system.",
   "uncloud-vs-beestation": "Use the Mac and drives you already own for an integrated household cloud."
@@ -1182,6 +1351,22 @@ const SCAN_PAIRS = {
     "Household accounts included",
     "Recurring subscription",
     "One purchase"
+  ],
+  "slack-alternative": [
+    "Billed for each member",
+    "$99 for the household",
+    "Kept on Slack’s servers",
+    "Kept on your Mac",
+    "Paid plans only",
+    "Invite anyone by link"
+  ],
+  "zoom-alternative": [
+    "A Pro license for each host",
+    "$99 for the household",
+    "End-to-end encryption optional",
+    "Every call end-to-end encrypted",
+    "An app, or a browser if allowed",
+    "Any browser, from a link"
   ]
 };
 
@@ -1323,7 +1508,7 @@ ${indent(contrastCards,12)}
         <section class="scan-switch-detail" id="switch" aria-labelledby="switch-heading">
           <h2 id="switch-heading" class="sr-only">${esc(p.sw.heading)}</h2>
           <details class="scan-disclosure">
-            <summary><span><strong>${esc(p.sw.heading)}</strong><small>See how to bring your data home</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
+            <summary><span><strong>${esc(p.sw.heading)}</strong><small>${esc(p.sw.hint || "See how to bring your data home")}</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
             <div class="scan-disclosure-body">
               <p class="how-intro">${esc(p.sw.intro)}</p>
               <ol class="how-steps" role="list">

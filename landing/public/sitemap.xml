@@ -28,6 +28,12 @@
     <loc>https://www.uncloud.life/lastpass-alternative</loc>
   </url>
   <url>
+    <loc>https://www.uncloud.life/slack-alternative</loc>
+  </url>
+  <url>
+    <loc>https://www.uncloud.life/zoom-alternative</loc>
+  </url>
+  <url>
     <loc>https://www.uncloud.life/uncloud-vs-nextcloud</loc>
   </url>
   <url>
@@ -77,6 +83,9 @@
   </url>
   <url>
     <loc>https://www.uncloud.life/chat</loc>
+  </url>
+  <url>
+    <loc>https://www.uncloud.life/video-calls</loc>
   </url>
   <url>
     <loc>https://www.uncloud.life/backup</loc>

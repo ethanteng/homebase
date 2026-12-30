@@ -21,9 +21,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f7fafd" />
     <title>Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud</title>
-    <meta name="description" content="A Dropbox, Google, iCloud, Evernote and Notion alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once." />
+    <meta name="description" content="Move from Dropbox, Google, iCloud, Evernote, Notion, Slack or Zoom to your own Mac: what comes over, and how optional IDrive backup works. $99 once." />
     <meta property="og:title" content="Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud" />
-    <meta property="og:description" content="A Dropbox, Google, iCloud, Evernote and Notion alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once." />
+    <meta property="og:description" content="Move from Dropbox, Google, iCloud, Evernote, Notion, Slack or Zoom to your own Mac: what comes over, and how optional IDrive backup works. $99 once." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Uncloud" />
     <meta property="og:url" content="https://www.uncloud.life/switch" />
@@ -35,7 +35,7 @@
     <meta property="og:image:alt" content="Uncloud: Bring your digital life home. $99 once for your household." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud" />
-    <meta name="twitter:description" content="A Dropbox, Google, iCloud, Evernote and Notion alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once." />
+    <meta name="twitter:description" content="Move from Dropbox, Google, iCloud, Evernote, Notion, Slack or Zoom to your own Mac: what comes over, and how optional IDrive backup works. $99 once." />
     <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
     <meta name="twitter:image:alt" content="Uncloud: Bring your digital life home. $99 once for your household." />
     <link rel="canonical" href="https://www.uncloud.life/switch" />
@@ -48,7 +48,7 @@
             "@id": "https://www.uncloud.life/switch#webpage",
             "url": "https://www.uncloud.life/switch",
             "name": "Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud",
-            "description": "A Dropbox, Google, iCloud, Evernote and Notion alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once.",
+            "description": "Move from Dropbox, Google, iCloud, Evernote, Notion, Slack or Zoom to your own Mac: what comes over, and how optional IDrive backup works. $99 once.",
             "inLanguage": "en",
             "isPartOf": {
               "@id": "https://www.uncloud.life/#website"
@@ -105,6 +105,14 @@
                 "acceptedAnswer": {
                   "@type": "Answer",
                   "text": "Yes. When you add a Google or iCloud download, Uncloud shows how many photos and files it holds, and whether a part is missing. For Evernote, it shows how many notes it imported, and for Notion, how many pages are in each folder. Compare the numbers with the service before you cancel."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do my Slack messages come over?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Uncloud’s chat starts fresh, and nothing in your Slack is changed. If you want to keep old messages, export them from Slack before you cancel."
                 }
               },
               {
@@ -177,6 +185,7 @@
 <a href="/email">Email</a>
 <a href="/calendar">Calendar</a>
 <a href="/chat">Chats</a>
+<a href="/video-calls">Video calls</a>
 <a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
 <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
 <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
@@ -188,13 +197,15 @@
       <main id="main">
         <section class="move-hero" aria-labelledby="hero-heading">
           <h1 id="hero-heading">Moving to Uncloud <span>from other services</span></h1>
-          <p class="move-lede">Copy your existing files and notes from the services you use. Check what arrived and protect your data before canceling any subscriptions.</p>
+          <p class="move-lede">Copy your files and notes from the services you use, and move your chats and video calls. Check what arrived and protect your data before canceling any subscriptions.</p>
           <nav class="move-jump" aria-label="On this page">
             <a href="#dropbox"><i class="bill-mark bill-dropbox" aria-hidden="true"></i>Dropbox</a>
             <a href="#google"><i class="bill-mark bill-drive" aria-hidden="true"></i>Google Drive</a>
             <a href="#icloud"><i class="bill-mark bill-icloud" aria-hidden="true"></i>iCloud</a>
             <a href="#evernote"><i class="bill-mark bill-evernote" aria-hidden="true"></i>Evernote</a>
             <a href="#notion"><i class="bill-mark bill-notion" aria-hidden="true"></i>Notion</a>
+            <a href="#slack"><i class="bill-mark bill-slack" aria-hidden="true"></i>Slack</a>
+            <a href="#zoom"><i class="bill-mark bill-zoom" aria-hidden="true"></i>Zoom</a>
             <a class="move-jump-backup" href="#backup"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 8.5M12 21v-8m-3 3 3-3 3 3"/></svg>Backup</a>
           </nav>
           <p class="move-mac"><span class="platform-mark platform-mac" aria-hidden="true"></span>Uncloud runs on a Mac with macOS 12 or later.</p>
@@ -285,6 +296,40 @@
             <p class="move-how"><b>How it’s copied</b><span>Uses Notion’s export</span><span>Shows page counts to check</span></p>
           </div>
         </section>
+        <section class="move-service" id="slack" aria-labelledby="slack-heading">
+          <div class="move-copy">
+            <h2 id="slack-heading">Moving from Slack</h2>
+            <p>Make a channel for each trip, project or group, and everyone at home can join. Send friends and relatives a link to a channel. They join it from a browser, without an account.</p>
+            <p>Your old messages don’t come over. Before you cancel, a Slack owner or admin can export public channels to keep. On Slack’s Free and Pro plans, the export leaves out private channels and direct messages.</p>
+            <a class="move-link" href="/slack-alternative">Slack alternative: costs compared <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="move-card">
+            <h3>What you get in Uncloud</h3>
+            <ul class="move-arrives" role="list">
+              <li><span aria-hidden="true">✓</span>Channels, direct messages and threads</li>
+              <li><span aria-hidden="true">✓</span>Reactions, GIFs and files</li>
+              <li><span aria-hidden="true">✓</span>Guests by link, with no fee per person</li>
+            </ul>
+            <p class="move-how"><b>How you switch</b><span>Make your channels</span><span>Invite everyone</span></p>
+          </div>
+        </section>
+        <section class="move-service" id="zoom" aria-labelledby="zoom-heading">
+          <div class="move-copy">
+            <h2 id="zoom-heading">Moving from Zoom</h2>
+            <p>Turn on calls in Settings, and everyone at home gets a room with a link that stays the same. Send it in place of your Zoom link. Calls open in a browser, so guests don’t need an account or an app.</p>
+            <p>For meetings you’ve planned, choose Uncloud call as the event’s location in your calendar, and the link goes in the invitation. If you have Zoom recordings, download them and add them to My files.</p>
+            <a class="move-link" href="/zoom-alternative">Zoom alternative: costs compared <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="move-card">
+            <h3>What you get in Uncloud</h3>
+            <ul class="move-arrives" role="list">
+              <li><span aria-hidden="true">✓</span>End-to-end encrypted calls, up to 10 people</li>
+              <li><span aria-hidden="true">✓</span>A room for everyone at home</li>
+              <li><span aria-hidden="true">✓</span>Links for calendar events and bookings</li>
+            </ul>
+            <p class="move-how"><b>How you switch</b><span>Turn on calls</span><span>Send your new link</span></p>
+          </div>
+        </section>
 
         <section class="move-other" id="other" aria-labelledby="other-heading">
           <h2 id="other-heading">OneDrive and other services</h2>
@@ -331,6 +376,10 @@
               <p>Yes. When you add a Google or iCloud download, Uncloud shows how many photos and files it holds, and whether a part is missing. For Evernote, it shows how many notes it imported, and for Notion, how many pages are in each folder. Compare the numbers with the service before you cancel.</p>
             </details>
             <details>
+              <summary><h3>Do my Slack messages come over?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>No. Uncloud’s chat starts fresh, and nothing in your Slack is changed. If you want to keep old messages, export them from Slack before you cancel.</p>
+            </details>
+            <details>
               <summary><h3>How much space do I need?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Enough for everyone’s files. While you import from Google or iCloud, you need about twice the size of the download, because the zip files and the imported files are both on the drive until you delete the zip files.</p>
             </details>
@@ -357,6 +406,7 @@
 <a href="/email">Email</a>
 <a href="/calendar">Calendar</a>
 <a href="/chat">Chats</a>
+<a href="/video-calls">Video calls</a>
 <a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
 <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
 <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
@@ -367,7 +417,9 @@
 <a href="/evernote-alternative">Evernote alternative</a>
 <a href="/notion-alternative">Notion alternative</a>
 <a href="/1password-alternative">1Password alternative</a>
-<a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch" aria-current="page">Switching to Uncloud</a>
+<a href="/lastpass-alternative">LastPass alternative</a>
+<a href="/slack-alternative">Slack alternative</a>
+<a href="/zoom-alternative">Zoom alternative</a></div><div><strong>Resources</strong><a href="/switch" aria-current="page">Switching to Uncloud</a>
 <a href="/personal-cloud-software">Personal cloud software</a>
 <a href="/mac-personal-cloud">Personal cloud for Mac</a>
 <a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
