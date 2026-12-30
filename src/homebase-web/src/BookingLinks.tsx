@@ -37,7 +37,7 @@ function CopyButton({ text, label, words = "Copy link", className }: { text: str
 }
 
 const whereWords = (type: MeetingType) =>
-  type.where === "meet" ? "Google Meet" : type.where === "phone" ? "Phone call" : /^https?:\/\//.test(type.address) ? "Video call" : type.address;
+  type.where === "meet" ? "Google Meet" : type.where === "phone" ? "Phone call" : type.where === "call" ? "Uncloud call" : /^https?:\/\//.test(type.address) ? "Video call" : type.address;
 
 /** "Today, 2:00 PM", or "Wed, Dec 16, 11:00 AM". */
 function bookingWords(start: string) {

@@ -463,7 +463,24 @@ public sealed class ControlDatabase(string directory)
                     answers TEXT, folder TEXT, expires_at TEXT,
                     UNIQUE (user_id, id)
                 );
-                PRAGMA user_version = 26;
+                -- Rooms for calls (docs/calls.md, Rooms and links): each person's own (own), and any they've added. path is
+                -- what its link ends in, and ask whether guests are let in one by one. name is null for one's own until it's given one.
+                CREATE TABLE IF NOT EXISTS call_rooms (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT, path TEXT NOT NULL UNIQUE, ask INTEGER NOT NULL DEFAULT 1,
+                    own INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ix_call_rooms_own ON call_rooms(user_id) WHERE own = 1;
+                CREATE INDEX IF NOT EXISTS ix_call_rooms_user ON call_rooms(user_id);
+                -- Links to calls that aren't a room's: an event's or a booking's (event), which lasts as long as an event of its
+                -- maker's has it, and one started there and then (now), which lasts a day. Only hashes are kept.
+                CREATE TABLE IF NOT EXISTS call_links (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                PRAGMA user_version = 27;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

@@ -14,6 +14,7 @@ import Later, { later } from "./Later";
 import SharedPage from "./SharedPage";
 import { guestRoute } from "./chatGuestRoute";
 import { bookingRoute } from "./bookingApi";
+import { callRoute } from "./callApi";
 import { isConnectRoute } from "./appsApi";
 import { applyTheme, savedTheme } from "./theme";
 import "./styles.css";
@@ -30,6 +31,9 @@ const ChatGuestPage = later(() => import("./ChatGuestPage"));
 // And somebody's booking pages, with a booker's own link to what they booked (docs/calendar.md, Booking links).
 const booking = bookingRoute(window.location.pathname);
 const BookPage = later(() => import("./BookPage"));
+// And a call's, which is where everybody on one is, whoever they are (docs/calls.md).
+const call = callRoute(window.location.pathname);
+const CallPage = later(() => import("./CallPage"));
 // And an app asking to read somebody's mail, who may have to sign in first (docs/connected-apps.md, Connecting).
 const ConnectPage = later(() => import("./ConnectPage"));
 
@@ -44,6 +48,10 @@ createRoot(document.getElementById("root")!).render(
     ) : booking ? (
       <Later>
         <BookPage route={booking} />
+      </Later>
+    ) : call ? (
+      <Later>
+        <CallPage route={call} />
       </Later>
     ) : isConnectRoute(window.location.pathname) ? (
       <Later>

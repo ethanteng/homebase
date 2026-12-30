@@ -32,6 +32,8 @@ export interface ChatConversation {
   canArchive: boolean;
   /** Deleting it, with everything in it: an administrator's, for any channel but #general. */
   canDelete: boolean;
+  /** How many are on the call there now, for one they're in (docs/calls.md). Missing from an older host. */
+  call?: number;
 }
 
 export interface ChatOverview {
@@ -45,6 +47,8 @@ export interface ChatOverview {
   threads: number;
   /** What to search GIPHY with while GIFs are on here, or null while they're off (docs/chat.md, GIFs). */
   gifs: ChatGifSettings | null;
+  /** Whether there are calls here. Missing from an older host. */
+  calls?: boolean;
 }
 
 export interface ChatGifSettings {
@@ -91,6 +95,8 @@ export interface ChatMessage {
   gif: ChatGif | null;
   /** For a reply shown in the conversation too, the start of what it replies to. */
   answers: ChatPreview | null;
+  /** Says that its author started a call, as its words do. Missing from an older host. */
+  call?: boolean;
 }
 
 export interface ChatReplies {

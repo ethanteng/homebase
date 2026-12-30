@@ -59,7 +59,7 @@ Uncloud's app comes last.
 | Proton | Part of the schedule and of busy times, and nothing more: nothing is ever written to it. Decided December 2026. |
 | Who has it | Off until an administrator turns it on for a person, under **People**, as Mail is. Decided December 2026. |
 | Confirmations | The provider's own invitation. A booking is written to the calendar the person chose, with the booker as a guest, and Google, iCloud or Fastmail emails the booker an ordinary invitation. One booked into Uncloud's own calendar is emailed from the person's Mail account, and without one has the booker's page and a calendar file. Decided December 2026. |
-| Video links | Google Meet, made for each booking, when it's booked into a Google calendar. Otherwise a fixed address the person types, such as their Zoom room. Decided December 2026. |
+| Video links | An Uncloud call of its own ([calls.md](calls.md)), for an event or each booking. Google Meet, made for each booking, when it's booked into a Google calendar. Otherwise a fixed address the person types, such as their Zoom room. Decided December 2026. |
 | Not in the first version | Bookings with several Uncloud people at once or in turn, reminder emails, and paid bookings. Decided December 2026. |
 | Where the work is done | On the host: copying calendars, keeping them current, expanding repeating events, working out free times, and booking. Both apps draw their screens from one API. |
 | Screens | Uncloud's own, in the web app first and then the iPhone app, as with Mail. |
@@ -918,6 +918,9 @@ for all of them, so any of them can cancel or reschedule by the link in it:
 
 ### Video links
 
+- **Uncloud call**: a call of the booking's own, whose link is in the invitation and on the confirmation page, and
+  stops working when the booking is cancelled. An event of Uncloud's own has the same choice under **Location**. Only
+  while an administrator has calls on ([calls.md](calls.md)).
 - **Google Meet**: when the meeting type asks for one and the booking goes into a Google calendar,
   Google is asked to make a Meet with the event, and its address goes in the invitation and on the
   confirmation page. If Google won't make one (some Google Workspace accounts have Meet turned off),

@@ -1,6 +1,7 @@
 import type { CalendarEventWhole, GuestChoice } from "./calendarApi";
 import { guestKey } from "./CalendarGuests";
 import { inOrder, sameReminders } from "./reminding";
+import { isCallLink } from "./callApi";
 import { addDays, dayOf, daysBetween, elsewhereWords, zoneHere, zoneWords } from "./calendarTime";
 import { followDay } from "./repeats";
 
@@ -21,6 +22,8 @@ export interface Draft {
   /** How it repeats (repeats.ts), or null when it doesn't. */
   repeat: string | null;
   location: string;
+  /** Whether it has a call of Uncloud's own: the one its location is a link to, or, with none, a new one the host makes. */
+  call: boolean;
   notes: string;
   busy: boolean;
   /** How many minutes before it starts to be reminded of it (reminding.ts): none for not at all, and null for as new events usually are, which the host knows. */
@@ -50,7 +53,7 @@ function from(day: string, minutes: number) {
 /** A new event, an hour long, so many minutes into a day, with the reminders new ones usually have. */
 export function draftAt(day: string, minutes: number, reminders: Draft["reminders"] = []): Draft {
   const end = from(day, minutes + 60);
-  return { title: "", allDay: false, day, time: timeAt(minutes), endDay: end.day, endTime: end.time, zone: zoneHere(), repeat: null, location: "", notes: "", busy: true, reminders, guests: [], from: null };
+  return { title: "", allDay: false, day, time: timeAt(minutes), endDay: end.day, endTime: end.time, zone: zoneHere(), repeat: null, location: "", call: false, notes: "", busy: true, reminders, guests: [], from: null };
 }
 
 /** A new event on the day being looked at: at the next hour if that's today, or else in the morning. */
@@ -92,6 +95,7 @@ export function draftOf(event: CalendarEventWhole): Draft {
     title: event.title ?? "",
     repeat: event.repeat ?? (event.repeating ? UNSAID : null),
     location: event.location ?? "",
+    call: isCallLink(event.location),
     notes: event.notes?.text ?? "",
     busy: event.busy,
     reminders: event.reminders ?? [],
@@ -133,11 +137,14 @@ const when = (draft: Draft) =>
     ? { allDay: true, start: draft.day, end: addDays(draft.endDay, 1) }
     : { allDay: false, start: `${draft.day}T${draft.time}`, end: `${draft.endDay}T${draft.endTime}`, zone: draft.zone };
 
+/** Whether the host is to make it a call, whose link is then its location. */
+const newCall = (draft: Draft) => draft.call && !draft.location;
+
 /** All of a new one. */
 export const draftBody = (id: string, draft: Draft) => ({
   id,
   title: draft.title,
-  location: draft.location,
+  ...(newCall(draft) ? { call: true } : { location: draft.location }),
   notes: draft.notes,
   busy: draft.busy,
   repeat: draft.repeat ?? "",
@@ -163,7 +170,7 @@ export const newGuests = (draft: Draft, was: Draft | null) => draft.guests.filte
 /** What guests would see that's changed: when it is and how it repeats, what it's called, where, and its notes. */
 export function seenChanges(draft: Draft, was: Draft) {
   const changes = draftChanges(draft, was);
-  return ["title", "location", "notes", "start", "repeat"].some((key) => key in changes);
+  return ["title", "location", "call", "notes", "start", "repeat"].some((key) => key in changes);
 }
 
 /** Whether somebody has changed how it repeats, rather than only the day it goes by. */
@@ -180,7 +187,7 @@ export function draftChanges(draft: Draft, was: Draft) {
   const moved = changed("allDay") || changed("day") || changed("endDay") || (!draft.allDay && (changed("time") || changed("endTime") || (often && was.repeat === null)));
   return {
     ...(changed("title") && { title: draft.title }),
-    ...(changed("location") && { location: draft.location }),
+    ...(newCall(draft) ? !newCall(was) && { call: true } : (changed("location") || newCall(was)) && { location: draft.location }),
     ...(changed("notes") && { notes: draft.notes }),
     ...(changed("busy") && { busy: draft.busy }),
     // All day, or no longer, the same minutes mean something else.
@@ -194,11 +201,16 @@ export function draftChanges(draft: Draft, was: Draft) {
 
 /** Changes made after a create was sent. Null means the same part changed on the server. */
 export function retryDraftChanges(draft: Draft, submitted: Draft, current: Draft) {
-  const changes: Partial<ReturnType<typeof draftBody>> = draftChanges(draft, submitted);
+  const changes: Partial<ReturnType<typeof draftBody> & { call: boolean; location: string }> = draftChanges(draft, submitted);
+  // The call it was given is the one that was asked for, whatever its link turned out to be.
+  if (newCall(submitted) && current.call) current = { ...current, location: "" };
+  if ("call" in changes && current.location !== submitted.location) return null;
   const line = (value: string) => value.replace(/\p{Cc}/gu, " ").split(" ").filter(Boolean).join(" ");
   const notes = (value: string) => value.replace(/\r\n?/g, "\n").replace(/\p{Cc}/gu, (char) => char === "\n" || char === "\t" ? char : "").trim();
   for (const key of ["title", "location", "notes", "busy", "reminders", "guests"] as const) {
     if (!(key in changes)) continue;
+    // Changing their mind about the call takes it off, even for nowhere at all.
+    if (key === "location" && newCall(submitted) && !draft.call && current.call) continue;
     const value = (of: Draft) => key === "busy" ? of.busy : key === "reminders" ? `${of.allDay} ${inOrder(of.reminders ?? []).join()}`
       : key === "guests" ? of.guests.map(guestKey).sort().join() : (key === "notes" ? notes : line)(of[key]);
     if (value(current) === value(draft)) delete changes[key];

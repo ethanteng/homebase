@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { CallsContext } from "./callApi";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { api, SignedOutError } from "./api";
 import { lengthWords, zones } from "./bookingApi";
@@ -114,6 +115,7 @@ export default function MeetingTypeForm({
   onSignedOut: (failure: SignedOutError) => void;
 }) {
   const id = useId();
+  const calls = useContext(CallsContext) !== null;
   const into = useMemo(
     () => groups.flatMap((group) => group.calendars.filter((calendar) => calendar.writable).map((calendar) => ({ calendar, group }))),
     [groups],
@@ -264,6 +266,7 @@ export default function MeetingTypeForm({
           "Location",
           <select id={`${id}-where`} className="path-input" value={settings.where} onChange={(event) => set({ where: event.target.value as MeetingSettings["where"] })}>
             {(google(settings.calendar) || settings.where === "meet") && <option value="meet">Google Meet</option>}
+            {(calls || settings.where === "call") && <option value="call">Uncloud call</option>}
             <option value="address">Address or link</option>
             <option value="phone">Phone (I call them)</option>
           </select>,

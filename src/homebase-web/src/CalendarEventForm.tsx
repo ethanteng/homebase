@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { X } from "lucide-react";
+import { CallsContext } from "./callApi";
 import { api, ProblemError, SignedOutError } from "./api";
 import type { CalendarEventWhole, GuestSender } from "./calendarApi";
 import { GuestsField, SenderField } from "./CalendarGuests";
@@ -264,6 +265,28 @@ function RepeatField({ id, draft, onChange }: { id: string; draft: Draft; onChan
   );
 }
 
+/** Where it is: a call of Uncloud's own, while there are calls here, or whatever is typed. */
+function LocationField({ id, draft, onChange, onCall }: { id: string; draft: Draft; onChange: (location: string) => void; onCall: (call: boolean) => void }) {
+  const calls = useContext(CallsContext) !== null;
+  const [had] = useState(draft.call);
+  const typed = (
+    <input
+      id={calls || had ? undefined : id} aria-label={calls || had ? "Address or link" : undefined} className="path-input" maxLength={1000}
+      placeholder="A place, or a call’s link" autoComplete="off" value={draft.location} onChange={(changed) => onChange(changed.target.value)}
+    />
+  );
+  if (!calls && !had) return typed;
+  return (
+    <div className="calendar-location">
+      <select id={id} className="path-input" value={draft.call ? "call" : "address"} onChange={(changed) => onCall(changed.target.value === "call")}>
+        <option value="address">Address or link</option>
+        <option value="call">Uncloud call</option>
+      </select>
+      {!draft.call && typed}
+    </div>
+  );
+}
+
 /**
  * Everything there is to an event of the person's own calendar (docs/calendar.md, Uncloud's own calendar), in the panel: a
  * new one, or one that's there, which if it repeats asks which of its times have changed once that's been said.
@@ -421,7 +444,12 @@ export default function CalendarEventForm({
           {field(
             "location",
             "Location",
-            <input id={`${id}-location`} className="path-input" maxLength={1000} placeholder="A place, or a call’s link" autoComplete="off" value={now.location} onChange={(changed) => set({ ...now, location: changed.target.value })} />,
+            <LocationField
+              id={`${id}-location`} draft={now}
+              onChange={(location) => set({ ...now, location, call: false })}
+              // Back to a call, it's the one it had.
+              onCall={(call) => set({ ...now, call, location: call === was.call ? was.location : "" })}
+            />,
           )}
           <RemindersField key={String(now.allDay)} reminders={now.reminders} allDay={now.allDay} onChange={(reminders) => set({ ...now, reminders })} />
           {field("notes", "Notes", <textarea id={`${id}-notes`} className="path-input" rows={2} maxLength={20000} value={now.notes} onChange={(changed) => set({ ...now, notes: changed.target.value })} />)}

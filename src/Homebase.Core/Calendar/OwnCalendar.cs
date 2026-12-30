@@ -19,9 +19,10 @@ namespace Homebase.Core.Calendar;
 /// <param name="Tell">Whether the guests already invited are told what's changed. Those invited now always are, and those no longer, that it's off.</param>
 /// <param name="Which">For one that repeats, what's changing: <c>one</c>, <c>later</c> for it and every one after it, or <c>all</c>.</param>
 /// <param name="Version">The event as it was when it was opened: one that has been changed since isn't written over.</param>
+/// <param name="Call">Whether it's to have a call of Uncloud's own (docs/calls.md), whose link becomes its location before it gets here.</param>
 public sealed record EventDraft(string? Id = null, string? Title = null, bool? AllDay = null, string? Start = null, string? End = null, string? Zone = null,
     string? Repeat = null, string? Location = null, string? Notes = null, bool? Busy = null, IReadOnlyList<int>? Reminders = null, IReadOnlyList<GuestDraft>? Guests = null, string? From = null, bool? Tell = null,
-    string? Which = null, string? Version = null);
+    string? Which = null, string? Version = null, bool Call = false);
 
 /// <summary>
 /// The person's own calendar (docs/calendar.md, Uncloud's own calendar): its events are made, changed and deleted here,

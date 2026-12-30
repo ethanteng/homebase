@@ -110,6 +110,7 @@
           <li><strong>Weather.</strong> If you choose a place for the weather on Home, your host computer asks the Norwegian Meteorological Institute (MET Norway) for that place’s forecast. MET Norway sees the place, to about a kilometer, and your host computer’s IP address, but nothing about who’s asking. Nothing is sent to us.</li>
           <li><strong>Ask Linc.</strong> If you connect Ask Linc to show your finances on Home, your host computer asks Ask Linc for them with the key you give it. The key is encrypted and kept on your host computer, and your finances aren’t saved there. Ask Linc sees your host computer’s IP address. Nothing is sent to us.</li>
           <li><strong>OpenClaw.</strong> If you connect your own OpenClaw to chat with it on Home, it gets the messages you send it from your host computer, along with your name, and the conversation is kept there. What OpenClaw then does with them, such as sending them to the AI model it uses, is up to how you’ve set it up. Nothing is sent to us.</li>
+          <li><strong>Video calls.</strong> If an admin turns calls on, the pictures and sound of each call pass through servers run by LiveKit. They’re encrypted on each person’s device with a key made by your host computer, which neither LiveKit nor we get, so neither of us can see or hear them. LiveKit does get the IP address, the kind of browser and device, and the times of each person who joins, but not their name. To start a call or let somebody in, your host computer asks uncloud.life, which arranges it with LiveKit and doesn’t keep a record. Vercel, which runs this service, processes the request like any other, including your host computer’s IP address.</li>
           <li><strong>Downloading Uncloud.</strong> Uncloud is downloaded from GitHub, under GitHub’s privacy policy.</li>
         </ul>
 
@@ -145,7 +146,7 @@
         <h2 id="sharing">How we share information</h2>
         <p>We don’t sell your personal information. We share it only:</p>
         <ul>
-          <li>With the service providers named in this policy, which handle it on our behalf: LaunchList, Stripe, Google (Analytics, Tag Manager and Ads), Mailtrap, Vercel, Apple (for new-mail notifications), and the provider that hosts our email.</li>
+          <li>With the service providers named in this policy, which handle it on our behalf: LaunchList, Stripe, Google (Analytics, Tag Manager and Ads), Mailtrap, Vercel, Apple (for new-mail notifications), LiveKit (for video calls), and the provider that hosts our email.</li>
           <li>When the law requires it, or to protect our rights, the people who use the site, or the public.</li>
           <li>As part of a merger, acquisition or sale of our business, in which case this policy continues to apply to it.</li>
         </ul>

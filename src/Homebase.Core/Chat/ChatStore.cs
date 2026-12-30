@@ -60,7 +60,7 @@ public sealed class ChatStore
     /// <summary>
     /// Columns a chat from before them doesn't have: what each person's phone is told of in each conversation, from
     /// notifications, and a message's thread, whether a reply is in the conversation too, and its GIF, from threads and
-    /// GIFs. Added once, checked again under the write lock so two requests opening the database at once don't both add
+    /// GIFs, and whether it says a call started. Added once, checked again under the write lock so two requests opening the database at once don't both add
     /// them.
     /// </summary>
     private static readonly (string Table, string Column, string Definition)[] Added =
@@ -69,6 +69,7 @@ public sealed class ChatStore
         ("messages", "thread", "INTEGER"),
         ("messages", "shown", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "gif", "TEXT"),
+        ("messages", "call", "INTEGER NOT NULL DEFAULT 0"),
     ];
 
     private static void Upgrade(SqliteConnection connection)
@@ -196,7 +197,9 @@ public sealed class ChatStore
             -- conversation too (docs/chat.md, Threads).
             thread INTEGER, shown INTEGER NOT NULL DEFAULT 0,
             -- A GIF from GIPHY, as what GIPHY gave for it, for a message that's one (docs/chat.md, GIFs).
-            gif TEXT
+            gif TEXT,
+            -- Whether it says that a call started, which its author did (docs/calls.md, In Chat).
+            call INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation, id);
         CREATE TABLE IF NOT EXISTS mentions (

@@ -112,7 +112,7 @@ a release-specific notice review, beyond package-level metadata.
 
 ## Web interface and landing assets
 
-THIRD_PARTY_INVENTORY.json records all 168 npm lockfile package entries, including
+THIRD_PARTY_INVENTORY.json records 184 npm lockfile package entries, including
 optional platforms and development dependencies. THIRD_PARTY_LICENSES.txt preserves
 available exact-version license and notice texts. MIT/ISC/BSD attribution and
 Apache license/NOTICE requirements continue to apply to distributed code.
@@ -121,6 +121,10 @@ The interface's typeface, **Atkinson Hyperlegible Next** (via @fontsource/atkins
 reproduced in THIRD_PARTY_LICENSES.txt. Its Latin files are a Modified Version, with the zero
 mirrored so its slash runs the usual way, distributed under the same license
 (src/homebase-web/src/fonts).
+Calls use **livekit-client 2.26.3**, © LiveKit, Inc., with @livekit/protocol and @livekit/mutex, under the
+**Apache License 2.0**, unmodified. **@bufbuild/protobuf 1.10.1**, © Buf Technologies, Inc., which it needs, is
+Apache-2.0 AND BSD-3-Clause and its package carries no license file: the Apache License is reproduced in
+THIRD_PARTY_LICENSES.txt, and so is the BSD-3-Clause text at the top of its source, © 2008 Google Inc.
 **lightningcss 1.33.0** and its optional binaries use MPL-2.0, but are development
 build tools in this lockfile; review if the tools themselves are distributed.
 

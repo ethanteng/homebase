@@ -1375,4 +1375,33 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.Empty(await TimesAsync(booker));
         Assert.Contains("Family hasn’t been readable for a while", (await GetAsync(owner, "meeting-types"))[0].GetProperty("problem").GetString());
     }
+
+    [Fact]
+    public async Task A_booking_can_have_a_call_of_Unclouds_own_whose_link_is_in_the_invitation_and_goes_with_it()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        Assert.Contains("aren’t turned on", await ProblemAsync(await owner.PostAsJsonAsync("/api/calendar/meeting-types", new { name = "Coffee", where = "call" })));
+        await Ok(await owner.PutAsJsonAsync("/api/host/calls", new { on = true }));
+        await TypeAsync(owner, new { where = "call" });
+        var booker = host.Anonymous();
+        var place = (await Ok(await booker.GetAsync("/api/book/sam/coffee"))).GetProperty("place");
+        Assert.Equal("call", Text(place, "kind"));
+        Assert.Equal(JsonValueKind.Null, place.GetProperty("text").ValueKind);
+
+        var booking = Booking();
+        var booked = await Ok(await BookAsync(booker, booking));
+        var link = Text(booked.GetProperty("place"), "text");
+        Assert.Matches("^http://localhost/call/[A-Za-z0-9_-]{22}$", link);
+        Assert.Equal(link, (string?)Assert.Single(_me.Events.Values).Event["location"]);
+        // Sent again, it's the same call.
+        Assert.Equal(link, Text((await Ok(await BookAsync(booker, booking))).GetProperty("place"), "text"));
+        var at = $"/api/call/at/{link.Split('/')[^1]}";
+        Assert.Equal("Coffee – Lee Park", Text(await Ok(await booker.GetAsync(at)), "title"));
+
+        await Ok(await booker.PostAsJsonAsync($"/api/book/manage/{Text(booked, "manage")}/cancel", new { }));
+        Assert.Equal(HttpStatusCode.NotFound, (await booker.GetAsync(at)).StatusCode);
+        await Ok(await owner.PutAsJsonAsync("/api/host/calls", new { on = false }));
+        Assert.Contains("turned off", (await Ok(await owner.GetAsync("/api/calendar/meeting-types")))[0].GetProperty("problem").GetString());
+    }
 }

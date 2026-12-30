@@ -30,6 +30,7 @@ import {
   Users,
   UsersRound,
   X,
+  Video,
 } from "lucide-react";
 import { api, EVERNOTE, EVERNOTE_FOLDER, EXPORT_PLACES, SignedOutError } from "./api";
 import { bringNotesWhenFree, importEverything, type FollowUp } from "./evernoteFollowUp";
@@ -62,6 +63,7 @@ import type { GoogleOutcome } from "./Calendar";
 import type { CalendarEvent } from "./calendarApi";
 import Reminders from "./Reminders";
 import { isShared } from "./notesApi";
+import { CallsContext } from "./callApi";
 import Later, { later, PlaceContext, takePlace } from "./Later";
 import { useTheme } from "./theme";
 import { useLooked } from "./looked";
@@ -73,6 +75,7 @@ import { versionLabel } from "./version";
 const Mail = later(() => import("./Mail"));
 // So is Chat (docs/chat.md), which everybody has but not everybody opens on every visit.
 const Chat = later(() => import("./Chat"));
+const CallsView = later(() => import("./CallsView"));
 // And Calendar (docs/calendar.md), for whoever has it turned on.
 const Calendar = later(() => import("./Calendar"));
 // And Notes (docs/notes.md), with the page editor.
@@ -99,6 +102,7 @@ type View =
   | "calendarBooking"
   | "calendarAccounts"
   | "chat"
+  | "calls"
   | "users"
   | "settings"
   | "account";
@@ -429,6 +433,9 @@ export default function App() {
   const [calendarOn, setCalendarOn] = useState(false);
   // Chat is in it for everybody, unless an administrator has turned it off for them (docs/chat.md).
   const [chatOn, setChatOn] = useState(false);
+  // Calls are for everybody, once an administrator has turned them on for the whole house (docs/calls.md).
+  const [callsOn, setCallsOn] = useState(false);
+  const [callsAt, setCallsAt] = useState<string | null>(null);
   // Who it's been asked for: Home waits to know what to offer them.
   const [askedOf, setAskedOf] = useState<string | null>(null);
   useEffect(() => {
@@ -439,6 +446,8 @@ export default function App() {
         setMailOn(answer.mail === true);
         setCalendarOn(answer.calendar === true);
         setChatOn(answer.chat === true);
+        setCallsOn(answer.calls === true);
+        setCallsAt(answer.calls === true ? (answer.callsAt ?? window.location.origin) : null);
       })
       .catch(() => {
         // An older host, or one that couldn't answer: no Mail, and nothing else changes.
@@ -1059,6 +1068,7 @@ export default function App() {
             )}
             {(chatOn || view === "chat") &&
               navItem("chat", <MessagesSquare size={20} />, "Chat", { disabled: !hasFolder, unread: chatAttention })}
+            {(callsOn || view === "calls") && navItem("calls", <Video size={20} />, "Calls")}
             {(passwords || view === "passwords") && navItem("passwords", <KeyRound size={20} />, "Passwords")}
           </nav>
           {me.isAdmin && (
@@ -1100,6 +1110,7 @@ export default function App() {
         </aside>
         <main>
           <PlaceContext value={{ user: me.id, view, note: openingNote, reminder: view === "calendar" ? reminded : null }}>
+          <CallsContext value={callsAt}>
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
             <AccountStars key={me.id}>
             <PageDrafts host="own" account={me.id} />
@@ -1126,6 +1137,7 @@ export default function App() {
                   onChanged={() => setRevision((value) => value + 1)}
                   onOpenPeople={() => show("users")}
                   onOpenBackups={backupsAvailable && hasFolder ? () => show("backups") : undefined}
+                  onCalls={setCallsOn}
                   onSignedOut={signedOut}
                   bridgeFocus={bridgeFocus}
                 />
@@ -1237,6 +1249,18 @@ export default function App() {
                 }
               >
                 <Chat onSignedOut={signedOut} onAttention={setChatAttention} opening={openingChat} onOpened={openedChat} />
+              </Later>
+            ) : view === "calls" ? (
+              <Later
+                key="calls"
+                fallback={
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening Calls…
+                  </div>
+                }
+              >
+                <CallsView onSignedOut={signedOut} onOpenAccess={me.isAdmin ? () => openSettings("access") : undefined} />
               </Later>
             ) : hasFolder && view === "notes" ? (
               <Later
@@ -1389,6 +1413,7 @@ export default function App() {
             )}
             </AccountStars>
           </div>
+          </CallsContext>
           </PlaceContext>
         </main>
       </div>

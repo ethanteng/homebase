@@ -1,5 +1,6 @@
 using Homebase.Core;
 using Homebase.Core.Calendar;
+using Homebase.Core.Calls;
 using Homebase.Core.Mail;
 
 namespace Homebase.Server;
@@ -29,7 +30,8 @@ internal static class CalendarEndpoints
     /// </summary>
     public const string ReturnPath = "/api/calendar/accounts/google/return";
 
-    public static void MapCalendar(this WebApplication app)
+    /// <param name="linkBase">Where links made here are opened: the host's address from outside, or this page's.</param>
+    public static void MapCalendar(this WebApplication app, Func<HttpRequest, string> linkBase)
     {
         // The services Uncloud knows how to reach, for a form to offer. Google isn't ready in a copy of Uncloud built
         // without its Google app; apps says which kinds of sign-in it can start.
@@ -146,10 +148,20 @@ internal static class CalendarEndpoints
 
         // Events of the person's own calendar. A new one says when it is; a change says only what's changing, and for one that
         // repeats, which of them: one, later for it and every one after it, or all.
-        app.MapPost("/api/calendar/events", async (EventDraft request, string? zone, CurrentUser user, OwnCalendar own, CancellationToken cancellationToken) =>
-            Results.Ok(await own.AddAsync(user.Id, request, zone, cancellationToken)));
-        app.MapPatch("/api/calendar/events/{id}", async (string id, EventDraft request, string? zone, CurrentUser user, OwnCalendar own, CancellationToken cancellationToken) =>
-            Results.Ok(await own.ChangeAsync(user.Id, id, request, zone, cancellationToken)));
+        app.MapPost("/api/calendar/events", async (EventDraft request, string? zone, HttpContext context, CurrentUser user, OwnCalendar own, CallService calls, CallRooms rooms,
+                CancellationToken cancellationToken) =>
+            Results.Ok(await own.AddAsync(user.Id, WithCall(request, context, user, calls, rooms), zone, cancellationToken)));
+        app.MapPatch("/api/calendar/events/{id}", async (string id, EventDraft request, string? zone, HttpContext context, CurrentUser user, OwnCalendar own, CallService calls,
+                CallRooms rooms, CancellationToken cancellationToken) =>
+            Results.Ok(await own.ChangeAsync(user.Id, id, WithCall(request, context, user, calls, rooms), zone, cancellationToken)));
+
+        // One that's to have a call has the link to it as its location, so it's in the invitation however that's read.
+        EventDraft WithCall(EventDraft draft, HttpContext context, CurrentUser user, CallService calls, CallRooms rooms)
+        {
+            if (!draft.Call) return draft;
+            calls.RequireOn();
+            return draft with { Location = $"{linkBase(context.Request)}{CallEndpoints.Page}/{rooms.NewLink(user.Id, CallRooms.Event)}" };
+        }
         app.MapDelete("/api/calendar/events/{id}", (string id, string? which, string? version, string? zone, CurrentUser user, OwnCalendar own) =>
         {
             own.Remove(user.Id, id, which, version, zone);

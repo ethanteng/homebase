@@ -27,6 +27,10 @@ export interface Session {
   calendar?: boolean;
   /** Whether they have Chat: on for everybody unless an administrator turns it off under People (docs/chat.md). */
   chat?: boolean;
+  /** Whether there are calls here: off until an administrator turns them on in Settings (docs/calls.md). */
+  calls?: boolean;
+  /** What links to calls here start with, while there are any. */
+  callsAt?: string | null;
 }
 
 export interface ManagedUser extends User {

@@ -11,6 +11,7 @@ import {
   MessagesSquare,
   Plug,
   TriangleAlert,
+  Video,
 } from "lucide-react";
 import { api, formatSize } from "./api";
 import type {
@@ -27,6 +28,8 @@ import type { BridgeState } from "./HostProtonBridge";
 import HostApps from "./HostApps";
 import { stopped, troubleWith } from "./BackupPlan";
 import HostBackup from "./HostBackup";
+import HostCalls from "./HostCalls";
+import type { CallsState } from "./HostCalls";
 import HostChatGifs from "./HostChatGifs";
 import HostChatGuests from "./HostChatGuests";
 import { HostPasswords } from "./HostPasswords";
@@ -42,6 +45,7 @@ export type SettingsSection =
   | "access"
   | "passwords"
   | "chat"
+  | "calls"
   | "mail"
   | "apps";
 
@@ -98,6 +102,13 @@ const SECTIONS: Section[] = [
     group: "Apps",
   },
   {
+    id: "calls",
+    label: "Calls",
+    icon: <Video size={19} />,
+    intro: "Video calls for everyone here, and anyone they send a link to.",
+    group: "Apps",
+  },
+  {
     id: "mail",
     label: "Mail",
     icon: <MailIcon size={19} />,
@@ -125,6 +136,8 @@ export interface Summary {
   bridge: BridgeState | null;
   power: HostPower | null;
   apps: AppsState | null;
+  /** Missing from an older host. */
+  calls?: CallsState | null;
 }
 
 /** Something that needs whoever looks after this Uncloud, and where in Settings to see to it. */
@@ -266,9 +279,10 @@ function useSummary(hasFolder: boolean, round: number) {
       get<BridgeState>("/host/mail/bridge"),
       get<HostPower>("/host/power"),
       get<AppsState>("/host/apps"),
-    ]).then(([storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power, apps]) => {
+      get<CallsState>("/host/calls"),
+    ]).then(([storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power, apps, calls]) => {
       if (controller.signal.aborted) return;
-      setSummary({ storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power, apps });
+      setSummary({ storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power, apps, calls });
     });
     return () => controller.abort();
   }, [hasFolder, round]);
@@ -286,6 +300,8 @@ interface Props {
   onChanged: () => void;
   onOpenPeople: () => void;
   onOpenBackups?: () => void;
+  /** Calls were turned on or off, which their place in the sidebar goes by. */
+  onCalls?: (on: boolean) => void;
   onSignedOut: () => void;
   /** Arrived to set up Proton Mail Bridge: that section opens on its steps. */
   bridgeFocus?: boolean;
@@ -300,6 +316,7 @@ export default function SettingsView({
   onChanged,
   onOpenPeople,
   onOpenBackups,
+  onCalls,
   onSignedOut,
   bridgeFocus = false,
 }: Props) {
@@ -410,6 +427,8 @@ export default function SettingsView({
             <HostChatGuests onSignedOut={onSignedOut} />
             <HostChatGifs onSignedOut={onSignedOut} />
           </>
+        ) : current.id === "calls" ? (
+          <HostCalls onOpenAccess={() => open("access")} onChanged={(on) => onCalls?.(on)} onSignedOut={onSignedOut} />
         ) : current.id === "apps" ? (
           <HostApps onOpenAccess={() => open("access")} onSignedOut={onSignedOut} />
         ) : (
@@ -457,7 +476,7 @@ interface Glance {
 /** One line for each section: how it stands now. */
 function glances(summary: Summary, hasFolder: boolean): Glance[] {
   const rows: Glance[] = [];
-  const { storage, backupAccount: account, backup, remote, vault, guests, gifs, bridge, power, apps } = summary;
+  const { storage, backupAccount: account, backup, remote, vault, guests, gifs, bridge, power, apps, calls } = summary;
 
   if (storage) {
     const limit = !storage.allotment
@@ -567,6 +586,15 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
     ].filter(Boolean);
     rows.push({ id: "chat", label: "Chat", section: "chat", value: parts.join(" · ") });
   }
+
+  if (calls)
+    rows.push({
+      id: "calls",
+      label: "Calls",
+      section: "calls",
+      value: calls.on ? "Everyone here can start one" : "Nobody can start one",
+      chip: calls.on ? { tone: "ok", text: "On" } : { tone: "off", text: "Off" },
+    });
 
   if (bridge)
     rows.push({

@@ -36,7 +36,7 @@ public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLar
 /// </summary>
 public sealed partial class ChatService(
     HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options, ChatGuests guests,
-    ChatGifs gifs, ChatPush? push = null)
+    ChatGifs gifs, ChatPush? push = null, Homebase.Core.Calls.CallService? calls = null)
 {
     public const string Channel = "channel";
     public const string Direct = "direct";
@@ -145,7 +145,7 @@ public sealed partial class ChatService(
 
         return new ChatOverview(cursor, Person(connection, directory, caller.Id), conversations, channels,
             seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
-            UnreadThreads(connection, caller.Id), gifs.For(iphone));
+            UnreadThreads(connection, caller.Id), gifs.For(iphone), calls?.On == true);
     }
 
     /// <summary>One conversation as the person sees it, for after they've made, joined or changed it.</summary>
@@ -432,7 +432,7 @@ public sealed partial class ChatService(
     /// about.
     /// </summary>
     public ChatMessage Post(ChatCaller caller, string id, string? body, IReadOnlyList<string>? attachments, long? thread = null,
-        bool shown = false, ChatGifInput? gif = null)
+        bool shown = false, ChatGifInput? gif = null, bool call = false)
     {
         var text = Body(body);
         var files = (attachments ?? []).Distinct(StringComparer.Ordinal).ToList();
@@ -485,10 +485,10 @@ public sealed partial class ChatService(
                 ?? throw new LibraryException("One of the attachments is no longer available. Attach it again.", "not_found")).ToList();
 
             Sql.Run(connection, transaction, """
-                INSERT INTO messages(conversation, author, body, created_at, thread, shown, gif)
-                VALUES ($id, $me, $body, $at, $thread, $shown, $gif)
+                INSERT INTO messages(conversation, author, body, created_at, thread, shown, gif, call)
+                VALUES ($id, $me, $body, $at, $thread, $shown, $gif, $call)
                 """, ("$id", row.Id), ("$me", caller.Id), ("$body", text), ("$at", Sql.Time(now)), ("$thread", parent),
-                ("$shown", parent is not null && shown ? 1 : 0), ("$gif", kept));
+                ("$shown", parent is not null && shown ? 1 : 0), ("$gif", kept), ("$call", call ? 1 : 0));
             messageId = Sql.Number(connection, transaction, "SELECT last_insert_rowid()");
             var position = 0;
             foreach (var upload in uploads)
@@ -548,8 +548,9 @@ public sealed partial class ChatService(
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var row = Own(connection, transaction, caller, messageId);
-            var (thread, isGif) = Sql.Rows(connection, transaction, "SELECT thread, gif IS NOT NULL FROM messages WHERE id = $message",
-                reader => (reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0), reader.GetInt64(1) != 0), ("$message", messageId)).Single();
+            var (thread, isGif, isCall) = Sql.Rows(connection, transaction, "SELECT thread, gif IS NOT NULL, call FROM messages WHERE id = $message",
+                reader => (reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0), reader.GetInt64(1) != 0, reader.GetInt64(2) != 0), ("$message", messageId)).Single();
+            if (isCall) throw new LibraryException("That a call started can’t be changed. You can delete it.", "invalid");
             if (isGif) throw new LibraryException("A GIF can’t be changed. Delete it and send another.", "invalid");
             if (text.Length == 0
                 && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM attachments WHERE message = $message", ("$message", messageId)) == 0)
@@ -1317,10 +1318,10 @@ public sealed partial class ChatService(
     /// The conversation as the person sees it. Its time is that of the message its preview shows, the newest still there,
     /// not one deleted since.
     /// </summary>
-    private static ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
+    private ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
         int mentions, bool closed, Said? last, string? notify = null) =>
         new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
-            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row));
+            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row), OnCall(row.Id, joined));
 
     /// <summary>The newest message still in a conversation, as its preview, and when it was sent.</summary>
     private sealed record Said(ChatPreview Preview, DateTimeOffset At);
