@@ -153,6 +153,65 @@ test("the backup service being down or refusing never changes the answer", quiet
   }
 }));
 
+/** The backup service saying whose code it is, and MailerLite with (or without) that person. */
+function redeeming({ email = "buyer+uncloud@example.com", subscriber, status = 200, changed = 200 }) {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    if (url.startsWith("https://backup.uncloud.life/")) {
+      return { ok: true, status: 200, json: async () => ({ recorded: true, revoked: false, email }) };
+    }
+    calls.push({ url, method: options.method, body: options.body && JSON.parse(options.body), key: options.headers.Authorization });
+    const answered = options.method === "GET" ? status : changed;
+    return { ok: answered < 400, status: answered, json: async () => ({ data: subscriber }) };
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
+}
+
+test("a buyer's code is marked redeemed in MailerLite when the app first accepts it, and their email isn't given away", async () => {
+  const code = purchaseCode("cs_live_a", SECRET, true);
+  const env = { ...CONFIGURED, MAILERLITE_API_KEY: "ml-key" };
+  const subscriber = { id: "42", fields: { unc_activation_code: code, unc_activation_code_redeemed: 0 } };
+  const fetchImpl = redeeming({ subscriber });
+  const res = await handle(check({ code: code.toLowerCase().replaceAll("-", "") }), env, fetchImpl);
+  assert.deepEqual(await res.json(), { valid: true });
+  const base = "https://connect.mailerlite.com/api/subscribers";
+  assert.deepEqual(fetchImpl.calls, [
+    { url: `${base}/buyer%2Buncloud%40example.com`, method: "GET", body: undefined, key: "Bearer ml-key" },
+    { url: `${base}/42`, method: "PUT", body: { fields: { unc_activation_code_redeemed: 1 } }, key: "Bearer ml-key" }
+  ]);
+
+  // Nothing to change: already marked, a newer purchase's code there, or none, or nobody there at all.
+  for (const answer of [
+    { subscriber: { id: "42", fields: { ...subscriber.fields, unc_activation_code_redeemed: 1 } } },
+    { subscriber: { id: "42", fields: { ...subscriber.fields, unc_activation_code: purchaseCode("cs_live_b", SECRET, true) } } },
+    { subscriber: { id: "42", fields: { unc_activation_code: null, unc_activation_code_redeemed: null } } },
+    { status: 404 }
+  ]) {
+    const unchanged = redeeming(answer);
+    assert.deepEqual(await (await handle(check({ code }), env, unchanged)).json(), { valid: true });
+    assert.deepEqual(unchanged.calls.map(({ method }) => method), ["GET"]);
+  }
+
+  // A code that wasn't bought has nobody to look up, and without a key nobody is.
+  for (const [settings, answer] of [[env, { email: null }], [CONFIGURED, { subscriber }]]) {
+    const unasked = redeeming(answer);
+    await handle(check({ code }), settings, unasked);
+    assert.equal(unasked.calls.length, 0);
+  }
+});
+
+test("MailerLite failing never stops a buyer setting up", quiet(async () => {
+  const code = purchaseCode("cs_live_a", SECRET, true);
+  const env = { ...CONFIGURED, MAILERLITE_API_KEY: "ml-key" };
+  const subscriber = { id: "42", fields: { unc_activation_code: code } };
+  for (const answer of [{ status: 503 }, { status: 401 }, { subscriber: null }, { subscriber, changed: 500 }]) {
+    const res = await handle(check({ code }), env, redeeming(answer));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { valid: true });
+  }
+}));
+
 test("on Vercel, POST reads process.env, not the event the runtime passes as its second argument", async () => {
   const saved = { secret: process.env.INSTALL_CODE_SECRET, fetch: globalThis.fetch };
   process.env.INSTALL_CODE_SECRET = SECRET;

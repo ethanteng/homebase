@@ -14,6 +14,9 @@
 // database (services/backup/lib/install-codes.mjs). This project has no database, so it reports
 // there: the webhook each purchase's code, and this check each code the app accepts.
 //
+// When a buyer's code is accepted, the backup service answers with their email, and the code is marked
+// redeemed in MailerLite (lib/customer-list.js). The email never goes in this check's own answer.
+//
 // The operator can revoke a code there, and the backup service says so when this check reports it:
 // a revoked code is turned down. A report that doesn't get through is logged and the code is
 // accepted all the same, so the backup service being down never stops a buyer setting up; the cost
@@ -32,6 +35,7 @@
 // services/backup/test/install-codes.test.mjs checks they agree.
 
 const crypto = require("node:crypto");
+const { markRedeemed } = require("../lib/customer-list.js");
 
 // What people type, so nothing easily misread: no 0 or O, no 1 or I. The same as backup invites.
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -185,7 +189,10 @@ async function handle(request, env, fetchImpl) {
   // Waited for, briefly: a function's work stops when it has answered, and the answer says whether
   // the operator has revoked the code. Unheard from, it hasn't.
   const said = await report("/api/ledger/install-codes/used", { code: payload.code }, env, fetchImpl);
-  return reply(200, { valid: said?.revoked !== true });
+  if (said?.revoked === true) return reply(200, { valid: false });
+  // As it was emailed, however it was typed. The app waits 15 seconds; this and the report take 9 at most.
+  if (text(said?.email)) await markRedeemed({ email: said.email, code: encode(decode(payload.code)) }, env, fetchImpl);
+  return reply(200, { valid: true });
 }
 
 // Vercel calls a Web handler as handler(request, event), so the second argument is the runtime's

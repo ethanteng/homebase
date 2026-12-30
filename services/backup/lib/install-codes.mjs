@@ -109,7 +109,8 @@ export async function createInstallCode(db, { secret, note = null, now = new Dat
 /**
  * Records the code a purchase was emailed, with its Checkout Session and the buyer's email. Stripe
  * delivers an event more than once, and a purchase always gets the same code, so recording it again
- * changes nothing; a code heard of first when it was used becomes the purchase's.
+ * changes nothing; a code heard of first when it was used becomes the purchase's. Says whether the
+ * code has been used.
  */
 export async function recordPurchase(db, { secret, code, session, email = null, now = new Date() }) {
   const id = needCode(code, secret);
@@ -117,19 +118,22 @@ export async function recordPurchase(db, { secret, code, session, email = null, 
     throw new ServiceError(400, "bad_request", "A purchase needs its Checkout Session id.");
   }
   const buyer = typeof email === "string" && email.trim() && email.length <= 254 ? email.trim() : null;
-  await db.query(`
+  const { rows: [row] } = await db.query(`
     insert into install_codes (code_id, source, stripe_session, email, created_at) values ($1, 'purchase', $2, $3, $4)
     on conflict (code_id) do update set
       source = 'purchase',
       stripe_session = excluded.stripe_session,
       email = coalesce(excluded.email, install_codes.email),
-      created_at = least(install_codes.created_at, excluded.created_at)`,
+      created_at = least(install_codes.created_at, excluded.created_at)
+    returning first_used_at`,
     [id, session.trim(), buyer, now]);
+  return { used: row.first_used_at !== null };
 }
 
 /**
  * Records that the Mac app accepted a code, and says whether it has been revoked: a revoked code
- * isn't counted, and the landing project turns it down. A code not recorded when it was made (the
+ * isn't counted, and the landing project turns it down. Answers with the buyer's email as well, for a
+ * purchase's code, so the landing project can mark it redeemed in MailerLite. A code not recorded when it was made (the
  * landing project couldn't reach this service just then, or it was emailed before codes were
  * recorded) is recorded now, as from somewhere unknown.
  */
@@ -143,9 +147,9 @@ export async function recordUse(db, { secret, code, now = new Date() }) {
       last_used_at = excluded.last_used_at,
       uses = install_codes.uses + 1
     where install_codes.revoked_at is null
-    returning id`,
+    returning email`,
     [id, now]);
-  return { revoked: rows.length === 0 };
+  return { revoked: rows.length === 0, email: rows[0]?.email ?? null };
 }
 
 /** Revokes a listed code, or restores it. Answers with the code as the list shows it. */

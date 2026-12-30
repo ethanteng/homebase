@@ -77,23 +77,27 @@ function landingOnly(request, env) {
   return secret;
 }
 
-/** POST /api/ledger/install-codes { code, session, email? }: the code a purchase was emailed. */
+/**
+ * POST /api/ledger/install-codes { code, session, email? }: the code a purchase was emailed. Answers
+ * whether it has been used already.
+ */
 export async function recordPurchaseRoute(request, { db, env, now }) {
   const secret = landingOnly(request, env);
   const { code, session, email = null } = await body(request);
-  await recordPurchase(needDatabase(db), { secret, code, session, email, now });
-  return json(200, { recorded: true });
+  const { used } = await recordPurchase(needDatabase(db), { secret, code, session, email, now });
+  return json(200, { recorded: true, used });
 }
 
 /**
  * POST /api/ledger/install-codes/used { code }: the Mac app's code checked out. Answers whether the
- * operator has revoked it, which www.uncloud.life then turns down; a revoked code isn't counted.
+ * operator has revoked it, which www.uncloud.life then turns down; a revoked code isn't counted. For
+ * a purchase's code that hasn't been, also answers with the buyer's email.
  */
 export async function recordUseRoute(request, { db, env, now }) {
   const secret = landingOnly(request, env);
   const { code } = await body(request);
-  const { revoked } = await recordUse(needDatabase(db), { secret, code, now });
-  return json(200, { recorded: !revoked, revoked });
+  const { revoked, email } = await recordUse(needDatabase(db), { secret, code, now });
+  return json(200, { recorded: !revoked, revoked, ...(email && { email }) });
 }
 
 /**

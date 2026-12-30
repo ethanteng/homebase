@@ -19,8 +19,8 @@
 //
 // Once the email has gone, a live purchase's code is reported to the backup service, for the
 // operator's list of codes (api/install-code.js). That can't hold up the email: a code it misses is
-// recorded when the app first accepts it. The buyer also joins the customers group in MailerLite
-// (lib/customer-list.js), which can't hold up the email either.
+// recorded when the app first accepts it. The buyer also joins the customers group in MailerLite,
+// with the code (lib/customer-list.js), which can't hold up the email either.
 //
 // The signature is over the exact bytes Stripe sent, so this is a Web handler (`POST(request)`):
 // that's how a Vercel function reads the body untouched.
@@ -271,10 +271,8 @@ async function handle(request, env, fetchImpl, now) {
   console.log(`Download email sent for session ${purchase.session}`);
   // A test-mode code never works, so it isn't listed, and a test buyer isn't a customer.
   if (purchase.live) {
-    await Promise.all([
-      report("/api/ledger/install-codes", { code, session: purchase.session, email: purchase.email }, env, fetchImpl),
-      addCustomer(purchase, env, fetchImpl)
-    ]);
+    const said = await report("/api/ledger/install-codes", { code, session: purchase.session, email: purchase.email }, env, fetchImpl);
+    await addCustomer({ ...purchase, code, used: said?.used }, env, fetchImpl);
   }
   await measurement;
   return reply(200, { received: true, sent: true });

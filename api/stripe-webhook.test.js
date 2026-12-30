@@ -213,14 +213,26 @@ test("a live buyer joins the MailerLite customers group, with their name when St
   assert.equal(call.options.headers.Authorization, "Bearer ml-key");
   assert.deepEqual(JSON.parse(call.options.body), {
     email: "buyer@example.com",
-    fields: { name: "Dana", last_name: "Q Buyer" },
+    // Whether it's redeemed is left alone when the backup service hasn't said.
+    fields: { name: "Dana", last_name: "Q Buyer", unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true) },
     groups: ["208307388297512071"],
     status: "active"
   });
 
   const [nameless] = await joined({ email: "buyer@example.com", name: null });
-  assert.deepEqual(JSON.parse(nameless.options.body).fields, {});
+  assert.deepEqual(JSON.parse(nameless.options.body).fields, { unc_activation_code: purchaseCode("cs_test_1", CODE_SECRET, true) });
   assert.equal((await joined({ email: "buyer@example.com", name: "Dana Buyer" }, false)).length, 0);
+}));
+
+test("a purchase's code goes in as not redeemed, and one delivered again after it was used stays redeemed", quiet(async () => {
+  for (const [used, redeemed] of [[false, 0], [true, 1]]) {
+    let sent;
+    await handle(delivery(event(session(), "checkout.session.completed", true)), WITH_MAILERLITE, async (url, options) => {
+      if (url === MAILERLITE) sent = JSON.parse(options.body);
+      return { ok: true, status: 200, json: async () => ({ recorded: true, used }), text: async () => "" };
+    }, now);
+    assert.equal(sent.fields.unc_activation_code_redeemed, redeemed);
+  }
 }));
 
 test("MailerLite failing is tried once more and never has Stripe resend the buyer's email", quiet(async () => {
