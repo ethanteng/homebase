@@ -33,6 +33,8 @@ rest() {
   node --test "landing/*.test.cjs"
   # What somebody's OpenClaw connects with: its line to the host. OpenClaw itself isn't needed for it.
   node --test "src/openclaw-plugin/test/*.test.mjs"
+  # The licenses the iPhone app shows for LiveKit's library are for the version it carries.
+  python3 ./scripts/livekit-notices.py --check
   # What CI goes by to build only the apps a change reaches, and the weekly check for upgrades.
   node --test "scripts/*.test.mjs"
   # The backup service's own tests. Their Postgres is PGlite, which runs inside Node, so they need no

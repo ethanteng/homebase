@@ -74,6 +74,7 @@ struct SettingsView: View {
                         if model.mail != nil { NotificationSwitch(title: "Mail", notifications: .mail) }
                         if model.chat != nil { NotificationSwitch(title: "Chat", notifications: .chat) }
                         if model.calendar != nil { NotificationSwitch(title: "Bookings", notifications: .calendar) }
+                        if model.calls != nil { NotificationSwitch(title: "Calls", notifications: .calls) }
                         // Of events, for whoever has Calendar, and of to-dos, which everybody has.
                         Toggle("Reminders", isOn: Binding(get: { PhoneReminders.shared.wanted }, set: { PhoneReminders.shared.want($0) }))
                     }
@@ -103,6 +104,7 @@ struct SettingsView: View {
                 await PhoneNotifications.mail.readPermission()
                 await PhoneNotifications.chat.readPermission()
                 await PhoneNotifications.calendar.readPermission()
+                await PhoneNotifications.calls.readPermission()
                 await PhoneNotifications.reminders.readPermission()
                 async let mail: Void? = model.mail?.refreshAccounts()
                 async let calendars: Bool? = model.calendar?.load()
@@ -121,13 +123,15 @@ struct SettingsView: View {
         (model.mail != nil && PhoneNotifications.mail.permission == .denied)
             || (model.chat != nil && PhoneNotifications.chat.permission == .denied)
             || (model.calendar != nil && PhoneNotifications.calendar.permission == .denied)
+            || (model.calls != nil && PhoneNotifications.calls.permission == .denied)
             || PhoneNotifications.reminders.permission == .denied
     }
 
     /// What a notification says, and so all it says: never who it's from or what it's about.
     private var notificationWords: String? {
         let words = [model.mail != nil ? "“New mail”" : nil, model.chat != nil ? "“New message”" : nil,
-                     model.calendar != nil ? "“New booking”" : nil].compactMap(\.self)
+                     model.calendar != nil ? "“New booking”" : nil,
+                     model.calls != nil ? "“Somebody is at your room”" : nil].compactMap(\.self)
         guard !words.isEmpty else { return nil }
         return "They only say \(words.formatted(.list(type: .or))). Reminders say what they’re of."
     }
@@ -140,27 +144,55 @@ struct SettingsView: View {
     }
 }
 
-/// The licences of what the app carries that others wrote: everything in the note editor.
+/// The licenses of what the app carries that others wrote: everything in the note editor, and what makes calls.
 private struct LicensesView: View {
-    @State private var text = ""
-
     var body: some View {
-        ScrollView {
-            Text(text)
-                .font(.footnote)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+        List {
+            NavigationLink("Notes") { LicenseText(title: "Notes", file: "note-editor-licences") }
+            NavigationLink("Calls") { LicenseText(title: "Calls", file: "call-licenses") }
         }
         .navigationTitle("Licenses")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            text = Bundle.main.url(forResource: "note-editor-licences", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    }
+}
+
+/// One of them, in a view that lays out only what's on screen: Calls' are as long as a book.
+private struct LicenseText: View {
+    let title: String
+    let file: String
+    @State private var text = ""
+
+    var body: some View {
+        LongText(text: text)
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .task {
+                guard let url = Bundle.main.url(forResource: file, withExtension: "txt") else { return }
+                text = await Task.detached { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }.value
+            }
+    }
+
+    private struct LongText: UIViewRepresentable {
+        let text: String
+
+        func makeUIView(context: Context) -> UITextView {
+            let view = UITextView()
+            view.isEditable = false
+            view.alwaysBounceVertical = true
+            view.font = .preferredFont(forTextStyle: .footnote)
+            view.adjustsFontForContentSizeCategory = true
+            view.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
+            return view
+        }
+
+        func updateUIView(_ view: UITextView, context: Context) {
+            if view.text != text { view.text = text }
         }
     }
 }
 
-/// Whether Mail's, Chat's or bookings' notifications are wanted on this iPhone.
+/// Whether Mail's, Chat's, bookings' or calls' notifications are wanted on this iPhone.
 private struct NotificationSwitch: View {
     let title: String
     let notifications: PhoneNotifications

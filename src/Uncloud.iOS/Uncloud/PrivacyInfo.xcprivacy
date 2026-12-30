@@ -2,7 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Nothing about anybody goes anywhere but the Uncloud they sign in to, which is their own. -->
+	<!-- What the app sends goes to the Uncloud somebody signs in to, which is their own, except calls, which pass
+	     through LiveKit, and GIF searches, which go to GIPHY. Whether what those two keep is to be declared below is
+	     still to be settled (docs/ios.md, What the App Store is told). LiveKit's frameworks have files like this of
+	     their own. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>

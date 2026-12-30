@@ -55,6 +55,7 @@ struct SignedInView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown = Shown.files
+    @AppStorage(ChatSide.key) private var side = ChatSide.chat
 
     var body: some View {
         @Bindable var model = model
@@ -86,9 +87,14 @@ struct SignedInView: View {
             }
             if let chat = model.chat {
                 Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: Shown.chat) {
-                    ChatView(chat: chat)
+                    ChatView(chat: chat, calls: model.calls)
                 }
                 .badge(new(in: chat))
+            } else if let calls = model.calls {
+                // Without Chat, calls have the tab to themselves.
+                Tab("Calls", systemImage: "video", value: Shown.chat) {
+                    NavigationStack { CallsList(calls: calls) }
+                }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -102,7 +108,7 @@ struct SignedInView: View {
         }
         // Mail, Calendar or Chat turned off under People while its tab was showing: Files, rather than nothing.
         .onChange(of: model.mail == nil && shown == .mail || model.calendar == nil && shown == .calendar
-            || model.chat == nil && shown == .chat) { _, gone in
+            || model.chat == nil && model.calls == nil && shown == .chat) { _, gone in
             if gone { shown = .files }
         }
         .task(id: scenePhase == .active) {
@@ -141,6 +147,14 @@ struct SignedInView: View {
         .onChange(of: model.chat != nil) { _, _ in
             openChatFromNotification()
         }
+        // Somebody at a room: Calls, kept until calls are here, as Chat's is.
+        .onChange(of: PhoneNotifications.calls.opened && model.calls != nil, initial: true) { _, show in
+            guard show else { return }
+            PhoneNotifications.calls.opened = false
+            model.chat?.path = []
+            side = .calls
+            shown = .chat
+        }
         // A new-booking one: Calendar, which shows what's been booked. Kept until Calendar is here, as Chat's is.
         .onChange(of: PhoneNotifications.calendar.opened && model.calendar != nil, initial: true) { _, show in
             if show { shown = .calendar }
@@ -164,7 +178,7 @@ struct SignedInView: View {
         .onChange(of: shown == .mail && model.mail != nil, initial: true) { _, mail in
             PhoneNotifications.mail.shown = mail
         }
-        .onChange(of: shown == .chat && model.chat != nil, initial: true) { _, chat in
+        .onChange(of: looking == .chat, initial: true) { _, chat in
             PhoneNotifications.chat.shown = chat
         }
     }
@@ -173,10 +187,16 @@ struct SignedInView: View {
     private var looking: PhoneNotifications.Kind? {
         switch shown {
         case .mail where model.mail != nil: .mail
-        case .chat where model.chat != nil: .chat
+        case .chat where chatting: .chat
         case .calendar where model.calendar != nil: .calendar
         default: nil
         }
+    }
+
+    /// Whether the Chat tab is showing Chat, and not Calls.
+    private var chatting: Bool {
+        guard let chat = model.chat else { return false }
+        return model.calls == nil || side == .chat || !chat.path.isEmpty
     }
 
     /// The number on the Chat tab: its share of the icon's. On a phone that isn't told of messages the icon has none of
@@ -194,6 +214,7 @@ struct SignedInView: View {
     private func openChatFromNotification() {
         guard PhoneNotifications.chat.opened, model.chat != nil else { return }
         PhoneNotifications.chat.opened = false
+        side = .chat
         shown = .chat
     }
 }

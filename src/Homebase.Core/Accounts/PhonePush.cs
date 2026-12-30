@@ -156,13 +156,14 @@ public abstract class PhonePush(PhoneDevices devices, HttpClient http, Uri relay
                     ? last + (long)gap.TotalMilliseconds - Environment.TickCount64
                     : 0;
             if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(wait), _stop.Token);
-            // What comes from here on is told of by the next one.
             lock (_lock)
             {
+                // An arrival during the check needs its own turn, even if this one is no longer worth sending.
                 _waiting.Remove(userId);
+                waiting = false;
+                if (!Worth(userId)) return;
                 _told[userId] = Environment.TickCount64;
             }
-            waiting = false;
             var told = true;
             foreach (var device in devices.For(userId, clock.GetUtcNow())) told &= await SendAsync(device);
             if (!told) Missed(userId);
@@ -178,6 +179,9 @@ public abstract class PhonePush(PhoneDevices devices, HttpClient http, Uri relay
             if (waiting) lock (_lock) _waiting.Remove(userId);
         }
     }
+
+    /// <summary>Whether this person is still to be told, once the gap has gone by, for a kind that can be over by then.</summary>
+    protected virtual bool Worth(string userId) => true;
 
     /// <summary>One didn't get through to one of this person's phones, for a kind that can't leave it at that.</summary>
     protected virtual void Missed(string userId) { }

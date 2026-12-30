@@ -6,6 +6,9 @@ import UncloudKit
 /// stays current while it's on screen and the app is in front.
 struct ChatView: View {
     @Bindable var chat: ChatModel
+    /// Calls, where there are any: the other side of the tab, chosen at the top.
+    var calls: CallsModel?
+    @AppStorage(ChatSide.key) private var side = ChatSide.chat
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -16,7 +19,22 @@ struct ChatView: View {
 
     var body: some View {
         NavigationStack(path: $chat.path) {
-            ChatListView(sheet: $sheet)
+            Group {
+                if let calls, side == .calls { CallsList(calls: calls) } else { ChatListView(sheet: $sheet) }
+            }
+                .navigationBarTitleDisplayMode(calls == nil ? .automatic : .inline)
+                .toolbar {
+                    if calls != nil {
+                        ToolbarItem(placement: .principal) {
+                            Picker("Show", selection: $side) {
+                                Text("Chat").tag(ChatSide.chat)
+                                Text("Calls").tag(ChatSide.calls)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 204)
+                        }
+                    }
+                }
                 .navigationDestination(for: ChatRoute.self) { route in
                     switch route {
                     case .conversation(let id): ChatConversationScreen(id: id)
@@ -68,6 +86,12 @@ struct ChatView: View {
             Text(failure)
         }
     }
+}
+
+/// Which side of the tab is showing, where there are calls.
+enum ChatSide: String {
+    case chat, calls
+    static let key = "chat.side"
 }
 
 /// Every conversation, the most recently used first.
@@ -185,6 +209,12 @@ struct ChatRow: View {
                             .accessibilityLabel("Archived")
                     }
                     Spacer(minLength: 4)
+                    if (conversation.call ?? 0) > 0 {
+                        Image(systemName: "video.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.tint)
+                            .accessibilityLabel("On a call")
+                    }
                     if let at = conversation.lastMessageAt {
                         Text(ChatTime.list(at))
                             .font(.subheadline)

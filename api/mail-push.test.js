@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const http2 = require("node:http2");
-const { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, BOOKING_PAYLOAD, WAKE_PAYLOAD, TOPIC, PRODUCTION, SANDBOX } = require("./mail-push.js");
+const { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, BOOKING_PAYLOAD, CALL_PAYLOAD, WAKE_PAYLOAD, TOPIC, PRODUCTION, SANDBOX } = require("./mail-push.js");
 
 // A push key as Apple gives one: a P-256 private key in a .p8 file.
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -108,6 +108,20 @@ test("for a booking it says \"New booking\", and not whose or when", async () =>
   assert.equal(sent.headers["apns-collapse-id"], "new-booking");
 });
 
+test("for somebody at a room it says so, and not who, and isn't kept for long", async () => {
+  const sendImpl = apple();
+  const response = await handle(push({ token: TOKEN, kind: "call", alert: "Lee is at the door", name: "Lee" }), CONFIGURED, sendImpl, NOW);
+  assert.equal(response.status, 200);
+  const [sent] = sendImpl.calls;
+  assert.equal(sent.body, CALL_PAYLOAD);
+  assert.deepEqual(JSON.parse(sent.body), {
+    aps: { alert: { body: "Somebody is at your room" }, sound: "default", "thread-id": "calls", "mutable-content": 1 }
+  });
+  assert.equal(sent.headers["apns-push-type"], "alert");
+  assert.equal(sent.headers["apns-collapse-id"], "at-your-room");
+  assert.equal(sent.headers["apns-expiration"], String(NOW / 1000 + 300));
+});
+
 test("for reminders nothing shows: the app is only woken, as Apple asks of one that does that", async () => {
   const sendImpl = apple();
   const response = await handle(push({ token: TOKEN, kind: "reminders", alert: "Dentist at 8:30", badge: 3 }), CONFIGURED, sendImpl, NOW);
@@ -119,7 +133,7 @@ test("for reminders nothing shows: the app is only woken, as Apple asks of one t
   assert.equal(sent.headers["apns-priority"], "5");
   assert.equal(sent.headers["apns-collapse-id"], "reminders");
   // Everything that shows is still sent as it was.
-  for (const kind of [undefined, "chat", "booking"]) {
+  for (const kind of [undefined, "chat", "booking", "call"]) {
     const shown = apple();
     await handle(push({ token: TOKEN, kind }), CONFIGURED, shown, NOW);
     assert.equal(shown.calls[0].headers["apns-push-type"], "alert");

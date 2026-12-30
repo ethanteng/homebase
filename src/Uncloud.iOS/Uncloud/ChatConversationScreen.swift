@@ -9,6 +9,7 @@ import UncloudKit
 struct ChatConversationScreen: View {
     let id: String
     @Environment(ChatModel.self) private var chat
+    @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingDetails = false
     @State private var editing: ChatMessage?
@@ -48,6 +49,28 @@ struct ChatConversationScreen: View {
         .navigationTitle(conversation.map { title($0, me: me, people: people) } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let calls = model.calls, let conversation, conversation.joined, !conversation.archived {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let on = conversation.call ?? 0
+                    let mine = calls.isOn(.chat(id))
+                    let title = title(conversation, me: me, people: people)
+                    if on > 0 || mine {
+                        Button { calls.open(.chat(id), title: title) } label: {
+                            // Not a label, of which a toolbar shows the picture only.
+                            HStack(spacing: 5) {
+                                Image(systemName: "video.fill")
+                                Text(mine ? "Return" : "Join · \(on)")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityLabel(mine ? "Return to call" : "Join call, \(on) on it")
+                    } else {
+                        Button("Start a Call", systemImage: "video") { calls.open(.chat(id), title: title) }
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Details", systemImage: "info.circle") { showingDetails = true }
                     .disabled(conversation == nil)
@@ -139,20 +162,30 @@ struct ChatConversationScreen: View {
                             .id(Self.newLine)
                         }
                         let together = !newDay && message.id != firstNew && before.map {
-                            $0.author == message.author && !$0.deleted
+                            $0.author == message.author && !$0.deleted && $0.call != true
                                 && message.createdAt.timeIntervalSince($0.createdAt) < Self.together
                         } ?? false
                         let writable = conversation?.joined == true && conversation?.archived == false
                         let open = { chat.path.append(.thread(conversation: id, parent: message.threadId)) }
-                        ChatMessageRow(message: message, author: people[message.author], people: people, me: me,
-                                       together: together, canReact: writable && !message.deleted, onThread: open) { frame in
-                            chat.hold(ChatModel.Held(message: message, frame: frame, together: together, people: people, me: me,
-                                                       canReact: writable && !message.deleted,
-                                                       canChange: message.author == me && writable && !message.deleted,
-                                                       onReply: writable || message.replies != nil ? open : nil,
-                                                       onEdit: { editing = message }))
+                        if message.isCallLine {
+                            Label("\(people[message.author]?.name ?? "Somebody") started a call · \(message.createdAt.formatted(date: .omitted, time: .shortened))", systemImage: "video")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal)
+                                .padding(.vertical, 10)
+                                .id(message.id)
+                        } else {
+                            ChatMessageRow(message: message, author: people[message.author], people: people, me: me,
+                                           together: together, canReact: writable && !message.deleted, onThread: open) { frame in
+                                chat.hold(ChatModel.Held(message: message, frame: frame, together: together, people: people, me: me,
+                                                           canReact: writable && !message.deleted,
+                                                           canChange: message.author == me && writable && !message.deleted,
+                                                           onReply: writable || message.replies != nil ? open : nil,
+                                                           onEdit: { editing = message }))
+                            }
+                            .id(message.id)
                         }
-                        .id(message.id)
                     }
                 }
                 .padding(.bottom, 8)

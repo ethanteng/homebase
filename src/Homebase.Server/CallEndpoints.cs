@@ -87,6 +87,16 @@ internal static class CallEndpoints
             return Results.Ok(new { deleted = true });
         });
 
+        // The phone this session is signed in on, to tell when somebody's at a room of theirs (docs/calls.md, The iPhone app),
+        // as Mail's is: one for each session, gone with it, and removed by the app when they're turned off there.
+        app.MapPut("/api/calls/device", (CallDeviceRequest request, CurrentUser user, CallService calls, CallDevices devices, CallOptions options) =>
+        {
+            calls.RequireOn();
+            devices.Register(user.Id, user.Token, request.Token ?? "", request.Sandbox == true, options.Clock.GetUtcNow());
+            return Results.Ok(new { registered = true });
+        });
+        app.MapDelete("/api/calls/device", (CurrentUser user, CallDevices devices) => Results.Ok(new { removed = devices.Forget(user.Token) }));
+
         // ───────────── The call's own page ─────────────
 
         // What a link is to, and who this browser is already: a guest says who they are, and may have to ask to be let in.
@@ -204,12 +214,13 @@ internal static class CallEndpoints
     }
 }
 
-/// <summary>Keeps calls going with the host, and Chat and its conversations' calls knowing of each other.</summary>
-internal sealed class CallHost(CallService calls, CallEndpoints.Places places, ChatService chat, ChatPeople people) : IHostedService
+/// <summary>Keeps calls going with the host, Chat and its conversations' calls knowing of each other, and phones told of who comes.</summary>
+internal sealed class CallHost(CallService calls, CallEndpoints.Places places, ChatService chat, ChatPeople people, CallPush push) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
         calls.Changed += Tell;
+        calls.Came += push.Arrived;
         // Whoever leaves a conversation, or is taken out of it, leaves its call. Any other place is anybody's who was let in.
         calls.Belongs = (place, who) => !place.StartsWith(CallPlace.Chat, StringComparison.Ordinal)
             || (chat.IsIn(who, place[CallPlace.Chat.Length..]) && people.IsOn(who));
@@ -221,6 +232,7 @@ internal sealed class CallHost(CallService calls, CallEndpoints.Places places, C
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         calls.Changed -= Tell;
+        calls.Came -= push.Arrived;
         await calls.StopAsync();
     }
 
@@ -230,6 +242,7 @@ internal sealed class CallHost(CallService calls, CallEndpoints.Places places, C
     }
 }
 
+public sealed record CallDeviceRequest(string? Token, bool? Sandbox = null);
 public sealed record NewCallRoom(string? Name);
 public sealed record ChangeCallRoom(string? Name = null, bool? Ask = null, bool NewLink = false);
 public sealed record JoinCall(string? Name = null);

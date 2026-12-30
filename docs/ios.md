@@ -15,7 +15,8 @@ milestones say so.
 kept on the phone and new-mail notifications are built. What it does, and why, is in
 [`mail.md`](mail.md#the-iphone-app). **Notes**, with to-dos, is a tab for everybody, described in
 [`notes.md`](notes.md#the-iphone-app). **Calendar** and **Chat** are tabs too, described in
-[`calendar.md`](calendar.md#the-iphone-app) and [`chat.md`](chat.md). **Photos and videos** are
+[`calendar.md`](calendar.md#the-iphone-app) and [`chat.md`](chat.md), and **Calls** are beside Chat, described in
+[`calls.md`](calls.md#the-iphone-app). **Photos and videos** are
 [backed up](#backing-up-photos) from the phone, and shown by day beside Files.
 
 - [Why an app](#why-an-app)
@@ -26,7 +27,8 @@ kept on the phone and new-mail notifications are built. What it does, and why, i
   icon](#the-number-on-the-icon)
 - [Browsing](#browsing) and [opening a file](#opening-a-file)
 - [The code](#the-code)
-- [Testing and shipping](#testing-and-shipping), and [building it](#building-it)
+- [Testing and shipping](#testing-and-shipping), [what the App Store is told](#what-the-app-store-is-told), and [building
+  it](#building-it)
 - [Server changes worth making](#server-changes-worth-making)
 - [After viewing: uploading and syncing](#after-viewing-uploading-and-syncing)
 - [Backing up photos](#backing-up-photos), so Uncloud can take iCloud Photos' place
@@ -166,8 +168,8 @@ in Safari** link for it (and, until uploads ship, for **Add files**).
 
 ## Settings
 
-Files, Notes, Mail, Calendar and Chat are tabs, the last three only for whoever has each. **Settings** is a
-sheet, opened by a gear on Files. On iPad the tabs can become a sidebar.
+Files, Notes, Mail, Calendar and Chat are tabs, the last three only for whoever has each. Calls are behind a
+switch at the top of Chat, or a tab for whoever has them without Chat. **Settings** is a sheet, opened by a gear on Files. On iPad the tabs can become a sidebar.
 
 - **Who's signed in** is a card at the top, which opens **Profile**: name, username, the Uncloud
   it's signed in to, **Admin** for an administrator, **Change Password** and **Sign Out**, which
@@ -183,10 +185,10 @@ sheet, opened by a gear on Files. On iPad the tabs can become a sidebar.
   ([mail.md](mail.md#the-iphone-app)).
 - **Calendar Accounts**, for whoever has a calendar: each by its address alone, opening to how its copy is
   getting on and its calendars, and **Add Account** ([calendar.md](calendar.md#the-iphone-app)).
-- **Notifications:** a switch for Mail, one for Chat, one for bookings, and one for reminders, which everybody has, since
-  everybody has to-dos. If they're off for Uncloud in iOS Settings, a button that opens it takes their place.
-- **Open Uncloud in Safari**, for what the app doesn't do, **Licenses**, for what the note editor is made of, and
-  the app's version.
+- **Notifications:** a switch for Mail, one for Chat, one for bookings, one for calls, and one for reminders, which everybody
+  has, since everybody has to-dos. If they're off for Uncloud in iOS Settings, a button that opens it takes their place.
+- **Open Uncloud in Safari**, for what the app doesn't do, **Licenses**, for what the note editor and calls are made
+  of, and the app's version.
 
 These used to be an **Account** sheet behind a person button on Files, and the mail accounts a
 sheet behind the same button on Mail. One button meant two things, Chat had neither, and the
@@ -221,6 +223,7 @@ and over clearing it all whenever the app is opened, in December 2026.
   found. Chat's shows what's unread instead on a phone that isn't told of messages, as none are in the icon's number there.
 - **It goes down by itself only with the app open**, where it's asked for again each minute, or with the next notification: mail
   read on a computer is still in it until then.
+- **Calls aren't in it.** Somebody waiting at a room is there now or gone.
 - **Reminders aren't in it.** iOS shows them without running anything that could count them.
 
 Somebody who allowed notifications before there was a number isn't asked again: iOS adds it when the app asks for it.
@@ -304,7 +307,7 @@ phones. A typed endpoint for media is listed [below](#server-changes-worth-makin
 src/Uncloud.iOS/
   Uncloud.xcodeproj
   Uncloud/            the app: SwiftUI screens, Quick Look, the share sheet
-    SettingsView.swift       Settings, Profile, changing the password, and licences
+    SettingsView.swift       Settings, Profile, changing the password, and licenses
     NotesModel.swift         the Notes tab's state: the list, notebooks, what's done to a note
     NotesScreen.swift        the tab, its list of notes, moving one and sharing one
     NoteScreen.swift         an open note, the bar over its keyboard, and the camera
@@ -321,7 +324,7 @@ src/Uncloud.iOS/
     MessagePage.swift        a message's page, in a web view locked to the app's own scheme
     Compose.swift            a message being written: who it goes to and from, drafts, sending
     ComposeView.swift        the sheet it's written in
-    PhoneNotifications.swift notifications of new mail, messages and bookings: asking, the push address, what a tap opens
+    PhoneNotifications.swift notifications of new mail, messages, bookings and somebody at a room: asking, the push address, what a tap opens
     PhoneReminders.swift     reminders of the person's own events and to-dos, made on the phone from what the host says is coming
     PhoneBadge.swift         the number on the icon and the tabs while the app is open, and saying what's been looked at
     CalendarModel.swift      the Calendar tab's state: what's on, calendars and accounts, booking links, staying current
@@ -335,6 +338,12 @@ src/Uncloud.iOS/
     ChatModel.swift          the Chat tab's state: the list, conversations opened, writing, staying current
     ChatView.swift           the tab, its list of conversations, and starting or finding them
     ChatConversationScreen.swift  a conversation, writing in it, and its details
+    CallsModel.swift         what's on, today's and rooms, and the call the person's on
+    CallsList.swift          that list, and a room's settings
+    CallModel.swift          one call: its door, being on it with LiveKit's library, and leaving
+    CallWindow.swift         where a call is shown, over the app or as a small picture
+    CallScreen.swift         the call's own screens
+    call-licenses.txt        the licenses of LiveKit's library, made by `scripts/livekit-notices.py`
   UncloudNotifications/   the extension that puts the number on the icon as a notification comes
   UncloudKit/         a Swift package: everything that talks to the host, and none of UIKit
     Sources/UncloudKit/
@@ -349,6 +358,7 @@ src/Uncloud.iOS/
       CalendarTime.swift     days, and where events fall in them, by the web app's rules
       CalendarMonths.swift   the schedule as it's been read, and which month to believe when two differ
       Chat.swift             the chat endpoints and their types (docs/chat.md)
+      Calls.swift            the calls endpoints and their types, and what links lead to calls (docs/calls.md)
       ChatMarkup.swift       a message's formatting and mentions, by the web app's rules
       Notes.swift            the notes and to-dos endpoints and their types, and what the editor may ask (docs/notes.md)
       NoteDays.swift         a to-do's day and time in words, by the web app's rules
@@ -370,7 +380,7 @@ src/Uncloud.iOS/
 `Uncloud/PrivacyInfo.xcprivacy` declares the two APIs on Apple's required-reason list the app uses:
 `UserDefaults`, for its own settings, and the dates and sizes of its own files. App Store Connect refuses an
 upload that uses one of those without declaring it, so anything that starts reading disk space or the time
-since the device started adds it there too. The extension has one of its own, for the code it shares with the app.
+since the device started adds it there too. The extension has one of its own, for the code it shares with the app, and so has each of LiveKit's frameworks.
 
 The project uses Xcode 16's synchronised folders, so a file added under `Uncloud/` is in the app
 without touching `project.pbxproj`.
@@ -381,9 +391,10 @@ run with `swift test`.
 
 - **SwiftUI, iOS 18 and later, Swift 6 with strict concurrency.** `@Observable` for the app's state,
   which is a small machine: *no host* → *host, signed out* → *signed in*.
-- **No third-party Swift packages.** Everything needed is in the SDK, and this repository keeps an
-  inventory and the licence of everything it ships. The note editor is the web app's, so what that's made of
-  is in the app too, and its licences are under **Licenses** in Settings.
+- **One Swift package from outside, LiveKit's,** for calls ([calls.md](calls.md#the-iphone-app)), and only in the app:
+  `UncloudKit` has none. Everything else needed is in the SDK, and this repository keeps an inventory and the license of
+  everything it ships. `Package.resolved` in the project holds its version. The note editor is the web app's, so what that's
+  made of is in the app too. The licenses of both are under **Licenses** in Settings.
 - **The Keychain item takes an access group** from the start, so the extensions can share the
   session later without moving it.
 - **Words match the web's.** The server's messages are written for people, so the app shows them as
@@ -441,6 +452,38 @@ Five things to get right, each with a test:
   come later. A share sheet the app opens itself, rather than Quick Look's, is a SwiftUI `ShareLink`:
   on iPad a share sheet must be anchored to what was tapped, and one shown without an anchor crashes.
 
+### What the App Store is told
+
+Somebody who publishes the app answers these, in [App Store Connect](https://appstoreconnect.apple.com/apps). Nothing in this
+repository can.
+
+**Encryption.** Up to 0.3 the app said it uses none that needs declaring (`ITSAppUsesNonExemptEncryption`, set to no), since all
+of it was the system's own. Calls are encrypted by LiveKit's library with code of its own, so that answer may no longer be
+right, and the key has been taken out of `Uncloud-Info.plist` rather than answered here. Without it:
+
+- App Store Connect asks for each build, and TestFlight says **Missing Compliance** and holds the build until it's answered.
+- Apple [lists what each answer
+  needs](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption). For
+  ordinary algorithms that aren't the system's own, it asks for a French encryption declaration if the app is sold in France.
+- Once it's settled, put the key back with the answer, with `ITSEncryptionExportComplianceCode` if Apple gives a code, and it
+  isn't asked again.
+
+**Privacy.** The listing says **Data Not Collected**, and `PrivacyInfo.xcprivacy` declares nothing collected. Two things in the
+app go somewhere other than the person's own Uncloud, so settle that answer before the first version with calls:
+
+- **Calls, to LiveKit.** It passes on pictures and sound it can't open, and keeps none. It does keep a record of each call:
+  when each person joined and left, their country, their kind of device and system, and how good the connection was, under
+  names made up for that call. Its docs say [events are kept for 60
+  days](https://docs.livekit.io/reference/api/projects/sessions/), and give no end for the rest.
+- **GIFs, to GIPHY.** What's searched for goes there straight from the phone (`Giphy.swift`), where a household has GIFs on.
+- Apple [counts data as collected](https://developer.apple.com/app-store/app-privacy-details/) when it's sent off the device
+  and kept for longer than answering the request takes, by the app's maker or by a company whose code is in it. By that,
+  LiveKit's record looks like something to declare, whatever LiveKit's own privacy files say.
+- The listing, `PrivacyInfo.xcprivacy` and the [privacy policy](https://www.uncloud.life/privacy) have to say the same.
+
+**What it asks for.** The camera, for calls and photos in notes, and the microphone, for calls. Each is asked for as it's first
+needed.
+
 ## Building it
 
 First make the note editor, with Node 22.12 or later, and again whenever `src/homebase-web` changes:
@@ -494,7 +537,8 @@ Once, in this order:
    exported, and nothing is uploaded unless the App Store signature says `production`. Run CI by hand
    on a branch first, as for any change to signing.
 
-   The app's extension is signed the same way, with the app's part of the Keychain, and nothing is uploaded without it.
+   LiveKit's frameworks are signed too, and nothing is uploaded unless both are from the same team as the app, or it would
+   close as it opens. The app's extension is signed the same way, with the app's part of the Keychain, and nothing is uploaded without it.
    Its App ID, `life.uncloud.ios.notifications`, is made by automatic signing the first time, with the same key. If
    that's refused, register it by hand where `life.uncloud.ios` is. It needs nothing ticked.
 

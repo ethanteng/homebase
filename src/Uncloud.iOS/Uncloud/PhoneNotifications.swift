@@ -4,22 +4,23 @@ import UncloudKit
 import UserNotifications
 
 /// Notifications on this iPhone, of new mail (docs/mail.md, Notifications), of new messages in Chat (docs/chat.md,
-/// Notifications) and of times booked with the person (docs/calendar.md, The iPhone app), each with its own switch in the
-/// Settings tab. Reminders have one too, though the phone makes those itself (PhoneReminders): what the host has the relay
+/// Notifications), of times booked with the person (docs/calendar.md, The iPhone app) and of somebody at a room of theirs
+/// (docs/calls.md, The iPhone app), each with its own switch in the Settings tab. Reminders have one too, though the phone makes those itself (PhoneReminders): what the host has the relay
 /// send for them shows nothing, and only has the app look again at what's coming. iOS asks the person the first time Mail, Chat or Calendar opens. The push address Apple then gives the app
 /// is registered with the host for this sign-in, once for each that's wanted, and the host has the relay at uncloud.life
-/// tell the phone. Every notification says "New mail", "New message" or "New booking", and tapping one opens Mail's Inbox,
-/// Chat, or what's been booked.
+/// tell the phone. Every notification says "New mail", "New message", "New booking" or "Somebody is at your room", and
+/// tapping one opens Mail's Inbox, Chat, what's been booked, or Calls.
 @MainActor
 @Observable
 final class PhoneNotifications {
     enum Kind: String {
-        case mail, chat, calendar, reminders
+        case mail, chat, calendar, calls, reminders
     }
 
     static let mail = PhoneNotifications(.mail)
     static let chat = PhoneNotifications(.chat)
     static let calendar = PhoneNotifications(.calendar)
+    static let calls = PhoneNotifications(.calls)
     static let reminders = PhoneNotifications(.reminders)
 
     let kind: Kind
@@ -182,6 +183,7 @@ final class PhoneNotifications {
                 case .mail: try await client.registerMailDevice(token: token, sandbox: Self.sandbox)
                 case .chat: try await client.registerChatDevice(token: token, sandbox: Self.sandbox)
                 case .calendar: try await client.registerCalendarDevice(token: token, sandbox: Self.sandbox)
+                case .calls: try await client.registerCallDevice(token: token, sandbox: Self.sandbox)
                 case .reminders: try await client.registerReminderDevice(token: token, sandbox: Self.sandbox)
                 }
                 // Turned off, signed out, or given a new address while this was being said, so it isn't remembered
@@ -210,6 +212,7 @@ final class PhoneNotifications {
                 case .mail: try await client.forgetMailDevice()
                 case .chat: try await client.forgetChatDevice()
                 case .calendar: try await client.forgetCalendarDevice()
+                case .calls: try await client.forgetCallDevice()
                 case .reminders: try await client.forgetReminderDevice()
                 }
                 PhoneBadge.shared.refresh()
@@ -223,11 +226,12 @@ final class PhoneNotifications {
         }
     }
 
-    /// Which a notification is, by the thread the relay put it in: "chat", "calendar", or else mail, as every one was once.
+    /// Which a notification is, by the thread the relay put it in: "chat", "calendar", "calls", or else mail, as every one was once.
     static func of(thread: String) -> PhoneNotifications {
         switch thread {
         case "chat": chat
         case "calendar": calendar
+        case "calls": calls
         default: mail
         }
     }
@@ -286,7 +290,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
             return
         }
         // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox, Chat
-        // or what's been booked, including a tap that launched the app.
+        // what's been booked, or Calls, including a tap that launched the app.
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         await PhoneNotifications.of(thread: content.threadIdentifier).tapped()
     }
@@ -311,6 +315,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         PhoneNotifications.mail.received(deviceToken)
         PhoneNotifications.chat.received(deviceToken)
         PhoneNotifications.calendar.received(deviceToken)
+        PhoneNotifications.calls.received(deviceToken)
         PhoneNotifications.reminders.received(deviceToken)
     }
 

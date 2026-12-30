@@ -31,8 +31,13 @@ public struct SessionState: Decodable, Sendable, Equatable {
     public let calendar: Bool?
     /// Whether the host takes photos from a phone. Nil from one from before it did.
     public let photos: Bool?
+    /// Whether an administrator has turned calls on (docs/calls.md). Nil from a host from before them.
+    public let calls: Bool?
+    /// What links to calls there start with, while they're on.
+    public let callsAt: String?
 
-    public init(setupNeeded: Bool, hostConfigured: Bool, user: User?, mail: Bool? = nil, chat: Bool? = nil, calendar: Bool? = nil, photos: Bool? = nil) {
+    public init(setupNeeded: Bool, hostConfigured: Bool, user: User?, mail: Bool? = nil, chat: Bool? = nil, calendar: Bool? = nil, photos: Bool? = nil,
+                calls: Bool? = nil, callsAt: String? = nil) {
         self.setupNeeded = setupNeeded
         self.hostConfigured = hostConfigured
         self.user = user
@@ -40,6 +45,8 @@ public struct SessionState: Decodable, Sendable, Equatable {
         self.chat = chat
         self.calendar = calendar
         self.photos = photos
+        self.calls = calls
+        self.callsAt = callsAt
     }
 }
 

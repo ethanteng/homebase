@@ -2,13 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Only HTTPS through the system, which needs no export paperwork; saying so here saves
-	     answering the question for every TestFlight build. -->
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
-	<!-- Take Photo, in a note. Choosing photos needs no permission: iOS hands over only those picked. -->
+	<!-- ITSAppUsesNonExemptEncryption isn't here since calls came: LiveKit's library encrypts them with its own code, not the
+	     system's, so "no" may no longer be the answer, and it's the publisher's to give (docs/ios.md, Encryption). -->
+	<!-- Take Photo, in a note, and calls. Choosing photos needs no permission: iOS hands over only those picked. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Uncloud adds the photos you take to your notes.</string>
+	<string>Uncloud shows you on the calls you join, and adds the photos you take to your notes.</string>
+	<!-- Calls (docs/calls.md, The iPhone app). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Uncloud lets people hear you on the calls you join.</string>
 	<!-- Backing up photos and videos, once somebody turns it on. If they let the app see only some, iOS isn't to ask for more
 	     each time the app opens. -->
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -20,9 +21,10 @@
 	<string>Uncloud saves the photos and videos you choose to your photo library.</string>
 	<!-- Calendar reminders are said by iOS from what the app last heard is coming; now and then it looks again
 	     while the app isn't open, for what's been made or changed elsewhere, and whenever the host says that it has
-	     (docs/calendar.md, Reminders). -->
+	     (docs/calendar.md, Reminders). And a call's sound goes on with the phone locked. -->
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>fetch</string>
 		<string>remote-notification</string>
 	</array>

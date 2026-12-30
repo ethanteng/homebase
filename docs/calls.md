@@ -3,8 +3,10 @@
 Video calls for the people on this host and whoever they ask in by link: from an invitation, a room that's always
 there, a chat channel, or right away.
 
-The host, the web app, Calendar and Chat are built, and a first real call has been made on them. The iPhone app isn't
-started. The screens were [drawn](https://claude.ai/artifact/VshVCskAiXtvmGSW8q2HTP) first.
+The host, the web app, Calendar and Chat are built, and a first real call has been made on them.
+[The iPhone app](#the-iphone-app) is built too, and hasn't been on a real phone yet. The screens were drawn first, for
+[the web](https://claude.ai/artifact/VshVCskAiXtvmGSW8q2HTP) and for [the
+iPhone](https://claude.ai/artifact/CQMr6wT65vnMq9nBqQ2HoF).
 
 ## Decisions
 
@@ -15,6 +17,7 @@ started. The screens were [drawn](https://claude.ai/artifact/VshVCskAiXtvmGSW8q2
 | On a call | Everybody the same size (2A). A shared screen is large, with people beside it. December 2026. |
 | Calendar | **Uncloud call** is a choice under **Location** (4B), so an event has a call or a place, not both. December 2026. |
 | Chat | A button in the channel, **Join call** with how many are on it (5A). December 2026. |
+| On the iPhone | A switch at the top of the Chat tab, **Chat** and **Calls** (1A). On a call, whoever's talking fills the screen, with the others small and round buttons without words (2B). December 2026. |
 | Who pays | Left for later. LiveKit's free plan stops at its allowance and never bills. December 2026. |
 | Who has it | Off until an administrator turns it on in **Settings**, for the whole host: calls go through a company outside the house, and guests need **Access from anywhere**. |
 | Guests on their own | They can't be. A guest waits until somebody from the household is on, and the call ends five minutes after the last of them leaves. Otherwise a link is a free call service for whoever has it. |
@@ -84,6 +87,34 @@ A page that says nothing isn't the same as somebody who has left, so the host go
 reach LiveKit, by its security policy, and only it loads LiveKit's library (about 170 KB). Knocking is limited as wrong
 passwords are.
 
+### The iPhone app
+
+Calls are beside Chat, by a switch at the top of its tab. Whoever has calls and no Chat gets a **Calls** tab instead. The
+list is the web's: **Happening now**, **Today** and **Rooms**, with **New Call** and rooms' settings. A channel's **Join · 2**
+button opens its call. In Calendar, **Join Call** opens calls on this Uncloud in the app.
+
+- **A call goes on while the app is used for anything else.** It's in a window of its own over the app's
+  (`CallWindow`), as large as the screen or a small picture in a corner, which can be dragged to another. Joining another
+  call asks first. Signing out leaves it.
+- **Its sound goes on** with another app in front or the phone locked, which is what the `audio` background mode is for.
+  The camera stops then, as iOS has it.
+- **Whoever spoke last fills the screen**, other than the person, until somebody else speaks. A shared screen takes their
+  place, whole. Showing the iPhone's own screen isn't in it.
+- **The microphone needs the phone's sound set up for talking before anybody's heard.** Left to itself, LiveKit's library
+  sets it up for listening only when somebody's already talking, and then finds no microphone for the rest of the call. So
+  `CallModel` holds it ready from just before connecting until just after leaving. That doesn't listen to anything.
+- **Dropped for good**, it asks the host to be let back on, as the web does, for about twenty seconds.
+- **It doesn't ring**, and isn't in the phone's own list of calls (CallKit): nobody's called, they're asked to join.
+
+**"Somebody is at your room"** is a notification, for whoever's room it is, when a guest comes and nobody from the household
+is on. It's sent as the others are ([mail-push.md](mail-push.md)), at most once a minute, not if they've gone or been let in
+by then, and Apple keeps it five minutes for a phone that's off. The phone asks for it at `PUT /api/calls/device`, and
+**Settings** has a switch. It names nobody, and isn't in the number on the icon.
+
+LiveKit's library for Swift, 2.21, is the first package from outside in the app. It brings two frameworks, about 14 MB, and
+their licenses, which `scripts/livekit-notices.py` collects for **Settings** and which it has to be run again for after an
+upgrade. What it means for the App Store is in [ios.md](ios.md#what-the-app-store-is-told).
+
 ## Phases
 
 Each is a pull request of its own.
@@ -98,10 +129,8 @@ Each is a pull request of its own.
    the list.
 
    *Tried here with real people, before the iPhone app.* **Phases 1 to 4 are built**, together.
-5. **The iPhone app**: calls with LiveKit's Swift library, sound that goes on with the phone locked, and a notification
-   when somebody's at your room, which the relay for notifications has to know first. Where Calls goes in the app isn't
-   drawn yet, and is chosen before this is built. It adds the microphone to what the app asks for, and the privacy
-   answers on the App Store are checked again.
+5. **The iPhone app**, [above](#the-iphone-app). **Built.** A host can only send *Somebody is at your room* once the relay
+   for notifications knows it, which it does as this is merged: until then a phone would show *New mail*.
 
 Later, if wanted: ringing somebody, blurring what's behind you, showing your screen from an iPhone, writing on a call,
 and recording.
@@ -129,15 +158,23 @@ Checked in Chrome on one computer, with a LiveKit server on it and cameras made 
 let in, a wrong key seeing nothing, LiveKit holding no names, muting, sharing a screen, being removed, coming back by
 themself after LiveKit drops them, and a call going on while the host starts again.
 
+And in an iPhone simulator, with the web on the same calls: each side seeing and hearing the other with the call locked,
+joining while somebody's talking, unmuting later, letting in, turning away and taking off, a shared screen, going on with
+another app in front, coming back after the video server is killed and started again, moving from one call to another, and a
+notification opening the app at Calls. A simulator has no camera.
+
 ## Known gaps
 
 - After the host starts again it no longer knows who was taken off a call, so they could join again with the link.
 - A meeting type set to **Uncloud call** can still be booked while calls are off, with a problem shown to its owner.
+- An event can't be given an Uncloud call on the iPhone. One that has a call keeps it when it's changed there.
 
 ## Not known yet
 
 - How a call holds up with several people, on mobile data or an office network. One between two laptops through LiveKit's
   cloud worked on December 29, 2026.
 - Safari and a real iPhone's browser with the call locked.
+- The app on a real iPhone: its camera, headphones and AirPods, a phone call coming in during one, the screen locked for
+  long, and moving between Wi-Fi and mobile data.
 - What a call really uses. The free plan has 50 GB and 5,000 minutes a month, counted for each person: six people for an
   hour is 360 minutes, so at most about 13 such calls a month, for every household together. Data may run out sooner.

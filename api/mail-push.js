@@ -1,9 +1,10 @@
 "use strict";
 
-// New-mail, new-message and new-booking notifications for the iPhone app: an Uncloud host asks here, at POST
+// New-mail, new-message, new-booking and somebody-at-your-room notifications for the iPhone app: an Uncloud host asks here, at POST
 // /api/mail-push { "token": "<the phone's push address>", "sandbox": false }, and this tells Apple's push service to
 // show "New mail" on that phone; or, with "kind": "chat", "New message" (docs/chat.md, Notifications), and with
-// "kind": "booking", "New booking" (docs/calendar.md, The iPhone app). With "kind": "reminders" nothing shows: the app
+// "kind": "booking", "New booking" (docs/calendar.md, The iPhone app), and with "kind": "call", "Somebody is at your room"
+// (docs/calls.md, The iPhone app). With "kind": "reminders" nothing shows: the app
 // is woken to look again at what it's to remind somebody of (docs/calendar.md, Reminders).
 //
 // It's here because a host can't do it itself. Apple only takes a push for the app from whoever holds
@@ -38,8 +39,8 @@ const MAX_BODY_BYTES = 1024;
 const PROVIDER_TOKEN_SECONDS = 50 * 60;
 const SEND_TIMEOUT_MS = 10_000;
 
-// What the phone shows: one of three, chosen by the kind the host names, and nothing else from the request. The thread
-// is how the app tells which was tapped, to open Mail, Chat or Calendar. "mutable-content" has the app's extension on the
+// What the phone shows: one of four, chosen by the kind the host names, and nothing else from the request. The thread
+// is how the app tells which was tapped, to open Mail, Chat, Calendar or Calls. "mutable-content" has the app's extension on the
 // phone see it first, to ask the host for the number on the app's icon: that never comes this way (docs/ios.md, The number
 // on the icon).
 const says = (body, thread) =>
@@ -47,14 +48,19 @@ const says = (body, thread) =>
 const PAYLOAD = says("New mail", "mail");
 const CHAT_PAYLOAD = says("New message", "chat");
 const BOOKING_PAYLOAD = says("New booking", "calendar");
+const CALL_PAYLOAD = says("Somebody is at your room", "calls");
 const WAKE_PAYLOAD = JSON.stringify({ aps: { "content-available": 1 } });
-const MAIL = { body: PAYLOAD, collapse: "new-mail", type: "alert", priority: "10" };
+// How long Apple keeps one for a phone that's off: a day, after which it's old news.
+const DAY = 24 * 60 * 60;
+const MAIL = { body: PAYLOAD, collapse: "new-mail", type: "alert", priority: "10", keep: DAY };
 // Anything that isn't here, and nothing at all, from a host from before there was another, is mail, as it always was.
 const KINDS = new Map([
   ["chat", { ...MAIL, body: CHAT_PAYLOAD, collapse: "new-chat" }],
   ["booking", { ...MAIL, body: BOOKING_PAYLOAD, collapse: "new-booking" }],
+  // Somebody at a door is there for minutes, not for a day.
+  ["call", { ...MAIL, body: CALL_PAYLOAD, collapse: "at-your-room", keep: 5 * 60 }],
   // Apple takes one that only wakes the app at this priority and no other.
-  ["reminders", { body: WAKE_PAYLOAD, collapse: "reminders", type: "background", priority: "5" }]
+  ["reminders", { body: WAKE_PAYLOAD, collapse: "reminders", type: "background", priority: "5", keep: DAY }]
 ]);
 
 function text(value) {
@@ -179,8 +185,7 @@ async function handle(request, env, sendImpl, now = Date.now()) {
         "apns-priority": kind.priority,
         // Several before the phone looks are one: "New mail" once, not once for each.
         "apns-collapse-id": kind.collapse,
-        // Kept a day for a phone that's off; after that it's old news.
-        "apns-expiration": String(Math.floor(now / 1000) + 24 * 60 * 60),
+        "apns-expiration": String(Math.floor(now / 1000) + kind.keep),
         "content-type": "application/json"
       },
       body: kind.body
@@ -202,4 +207,4 @@ async function handle(request, env, sendImpl, now = Date.now()) {
 // event, never settings: the handler reads process.env itself and passes it on.
 const POST = (request) => handle(request, process.env, send);
 
-module.exports = { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, BOOKING_PAYLOAD, WAKE_PAYLOAD, TOPIC, PRODUCTION, SANDBOX };
+module.exports = { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, BOOKING_PAYLOAD, CALL_PAYLOAD, WAKE_PAYLOAD, TOPIC, PRODUCTION, SANDBOX };
