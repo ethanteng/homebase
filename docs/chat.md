@@ -131,12 +131,14 @@ account sees every open channel anyway, so what a tag changes is what guests see
 - **A private channel is never opened by a tag**, or named to anybody not in it. Its own guests see the
   open channels that share its tags.
 - **Before a tag is saved**, the details name the channels whose guests it lets in, and, when the channel
-  has guests, the ones they'd be let into. **Invite a guest…** names what they'll see besides. A private
-  channel the person isn't in can't be named to them, so it's left out.
+  has guests, the ones they'd be let into. When adding a tag to an open channel, Details also warns
+  that guests in matching archived or private channels can get access, even if those channels aren't
+  listed. **Invite a guest…** names what they'll see besides.
 - **Taking a tag off, or archiving**, closes the channel to guests who were only looking in. Those who
   joined stay.
 - **A guest taken out of a channel** isn't let back in by its tag. Asking them in again does. One who
-  left by themself can come back.
+  left by themself can come back. Removals made before tag sharing was added aren't recorded as
+  blocks against tag-based access.
 - **A guest looking in** is told only the tags they share, since another names a group they've no part in.
 
 Built (`ChatService.Tags.cs`, where `OpenToGuest` is the one rule for all of it, `Chat.tsx`, and

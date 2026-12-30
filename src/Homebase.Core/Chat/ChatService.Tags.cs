@@ -55,8 +55,13 @@ public sealed partial class ChatService
     /// channel the person can see has already is spelled as it is there.
     /// </summary>
     private static bool Retag(SqliteConnection connection, SqliteTransaction transaction, ChatCaller caller, Row row,
-        IReadOnlyList<string> tags)
+        IReadOnlyList<string> tags, IReadOnlyList<string>? expectedTags)
     {
+        var had = Sql.Rows(connection, transaction, "SELECT tag FROM tags WHERE conversation = $id ORDER BY tag_key",
+            reader => reader.GetString(0), ("$id", row.Id));
+        if (expectedTags is not null && !had.ToHashSet(StringComparer.Ordinal).SetEquals(expectedTags))
+            throw new LibraryException("The channel’s tags changed. Reopen Details and try again.", "stale");
+
         var wanted = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var tag in tags)
         {
@@ -74,8 +79,6 @@ public sealed partial class ChatService
                     ORDER BY c.created_at LIMIT 1
                     """, reader => reader.GetString(0), ("$key", key), ("$id", row.Id), ("$me", caller.Id)).FirstOrDefault() is { } there)
                 wanted[key] = there;
-        var had = Sql.Rows(connection, transaction, "SELECT tag FROM tags WHERE conversation = $id ORDER BY tag_key",
-            reader => reader.GetString(0), ("$id", row.Id));
         if (had.Order(StringComparer.Ordinal).SequenceEqual(wanted.Values.Order(StringComparer.Ordinal), StringComparer.Ordinal))
             return false;
         Sql.Run(connection, transaction, "DELETE FROM tags WHERE conversation = $id", ("$id", row.Id));

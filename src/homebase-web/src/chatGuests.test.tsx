@@ -71,8 +71,7 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
     if (method !== "GET") sent.push({ method, path, body });
-    // Nothing changes while a test looks.
-    if (path.startsWith("/chat/changes")) return new Promise<Response>(() => {});
+    if (path.startsWith("/chat/changes")) return answer(path, method, body) ?? new Promise<Response>(() => {});
     if (/\/messages/.test(path) && method === "GET")
       return Promise.resolve(json({ messages: [], people: {}, more: false, readTo: 0 }));
     return Promise.resolve(answer(path, method, body) ?? json({ detail: "Not here." }, 404));
@@ -405,6 +404,42 @@ describe("Channels that share a tag", () => {
     expect(plainTag(" # ")).toBe("");
   });
 
+  it("saves a topic without restoring tags removed while Details is open", async () => {
+    let packing = conversation(PACKING, { name: "packing", private: false, tags: ["Camping"] });
+    let deliverChange!: (response: Response) => void;
+    const changed = new Promise<Response>((resolve) => { deliverChange = resolve; });
+    answer = (path, method, body) => {
+      if (path === "/chat")
+        return json({
+          cursor: packing.tags.length ? 1 : 2,
+          me: person(ME, "Sam"),
+          conversations: [packing],
+          channels: [],
+          people: [person(ME, "Sam")],
+          threads: 0,
+          gifs: null,
+        } satisfies ChatOverview);
+      if (path.startsWith("/chat/changes?since=1&")) return changed;
+      if (path === `/chat/conversations/${PACKING}` && method === "PATCH") {
+        packing = { ...packing, ...(body as Partial<ChatConversation>) };
+        return json(packing);
+      }
+    };
+    window.localStorage.setItem("uncloud.chat.open", PACKING);
+    render(<Chat onSignedOut={() => {}} onAttention={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    const details = within(await screen.findByRole("dialog"));
+    expect(details.getByRole("button", { name: "Remove Camping" })).toBeInTheDocument();
+    fireEvent.change(details.getByLabelText("What it’s for"), { target: { value: "Tent list" } });
+
+    packing = { ...packing, tags: [] };
+    deliverChange(json({ cursor: 2, conversations: [PACKING], list: true }));
+    await waitFor(() => expect(details.queryByRole("button", { name: "Remove Camping" })).not.toBeInTheDocument());
+
+    fireEvent.click(details.getByRole("button", { name: "Save" }));
+    expect(sent).toContainEqual({ method: "PATCH", path: `/chat/conversations/${PACKING}`, body: { topic: "Tent list" } });
+  });
+
   it("adds tags in a channel's details, saying whose guests they let in, and what an invitation shows", async () => {
     const packing = conversation(PACKING, { name: "packing", private: false });
     let saved = packing;
@@ -448,6 +483,7 @@ describe("Channels that share a tag", () => {
     fireEvent.keyDown(within(details).getByLabelText("New tag"), { key: "Enter" });
     expect(within(details).getByRole("button", { name: "Remove Boats" })).toBeInTheDocument();
     expect(within(details).queryByText(/will be able to read/)).not.toBeInTheDocument();
+    expect(within(details).getByText(/including archived or private channels/)).toBeInTheDocument();
     typeTag("#lake  house");
     // A private channel's guests are let in; nobody is let into it.
     expect(within(details).getByText("Guests in #lake-plans and #trip will be able to read and join #packing.")).toBeInTheDocument();
@@ -455,7 +491,9 @@ describe("Channels that share a tag", () => {
     // Saved without Enter.
     fireEvent.click(within(details).getByRole("button", { name: "Save" }));
     expect(await within(details).findByRole("button", { name: "Remove Lake house" })).toBeInTheDocument();
-    expect(sent).toContainEqual({ method: "PATCH", path: `/chat/conversations/${PACKING}`, body: { tags: ["Boats", "lake house"] } });
+    expect(sent).toContainEqual({
+      method: "PATCH", path: `/chat/conversations/${PACKING}`, body: { tags: ["Boats", "lake house"], expectedTags: [] },
+    });
     expect(within(details).queryByText(/will be able to read/)).not.toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Save" })).toBeDisabled();
 

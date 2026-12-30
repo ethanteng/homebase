@@ -34,7 +34,7 @@ internal static class ChatEndpoints
         app.MapGet("/api/chat/conversations/{id}", (string id, ChatAsker asker, ChatService chat) =>
             Results.Ok(chat.Conversation(asker.Caller, id)));
         app.MapPatch("/api/chat/conversations/{id}", (string id, ChangeChatConversation request, CurrentUser user, ChatService chat) =>
-            Results.Ok(chat.Change(Caller(user), id, request.Name, request.Topic, request.Archived, request.Tags)));
+            Results.Ok(chat.Change(Caller(user), id, request.Name, request.Topic, request.Archived, request.Tags, request.ExpectedTags)));
         // A channel, with its messages and attachments, for good: an administrator's to do.
         app.MapDelete("/api/chat/conversations/{id}", (string id, CurrentUser user, ChatService chat) =>
         {
@@ -222,7 +222,7 @@ internal static class ChatEndpoints
 
 public sealed record NewChatConversation(string? Kind, string? Name, string? Topic = null, bool Private = false, string[]? People = null);
 public sealed record ChangeChatConversation(string? Name = null, string? Topic = null, bool? Archived = null,
-    string[]? Tags = null);
+    string[]? Tags = null, string[]? ExpectedTags = null);
 public sealed record ChatPeopleRequest(string[]? People);
 public sealed record PostChatMessage(string? Body, string[]? Attachments = null, long? Thread = null, bool? Shown = null,
     ChatGifInput? Gif = null);

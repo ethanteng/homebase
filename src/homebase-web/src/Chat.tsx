@@ -462,6 +462,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
       )}
       {dialog === "details" && open && (
         <Details
+          key={open.id}
           conversation={open}
           me={me}
           people={people}
@@ -766,9 +767,14 @@ function Details({
   onSignedOut: () => void;
 }) {
   const channel = conversation.kind === "channel";
-  const [name, setName] = useState(conversation.name ?? "");
-  const [topic, setTopic] = useState(conversation.topic ?? "");
-  const [tags, setTags] = useState(conversation.tags);
+  const [nameDraft, setName] = useState<string | null>(null);
+  const [topicDraft, setTopic] = useState<string | null>(null);
+  const [tagDraft, setTagDraft] = useState<{ original: string[]; tags: string[] } | null>(null);
+  const name = nameDraft ?? conversation.name ?? "";
+  const topic = topicDraft ?? conversation.topic ?? "";
+  const tags = tagDraft?.tags ?? conversation.tags;
+  const originalTags = tagDraft?.original ?? conversation.tags;
+  const setTags = (next: string[]) => setTagDraft({ original: originalTags, tags: next });
   // A tag being typed, which Save keeps as if Enter had been pressed.
   const [typing, setTyping] = useState<string | null>(null);
   const [adding, setAdding] = useState<Set<string> | null>(null);
@@ -785,8 +791,9 @@ function Details({
       );
   const typed = plainTag(typing ?? "");
   const wanted = typed === "" || sharesTag([typed], tags) ? tags : [...tags, typed];
-  const retagged =
-    wanted.length !== conversation.tags.length || wanted.some((tag) => !sharesTag([tag], conversation.tags));
+  const addsTags = wanted.some((tag) => !sharesTag([tag], originalTags));
+  const retagged = wanted.length !== originalTags.length || addsTags;
+  const warnAboutHistory = retagged && !conversation.private && wanted.some((tag) => !originalTags.includes(tag));
   // Whom the tags chosen here would newly let in, and to what (docs/chat.md, Tags). An archived channel is open to
   // nobody new, but its guests are still in it.
   const joining = channels.filter((other) => sharesTag(other.tags, wanted) && !sharesTag(other.tags, conversation.tags));
@@ -828,20 +835,25 @@ function Details({
             className="chat-details-form"
             onSubmit={(event) => {
               event.preventDefault();
+              if (busy) return;
               const fields: Record<string, unknown> = {};
               if (name.trim() !== (conversation.name ?? "")) fields.name = name;
               if (topic.trim() !== (conversation.topic ?? "")) fields.topic = topic;
-              if (retagged) fields.tags = wanted;
+              if (retagged) {
+                fields.tags = wanted;
+                fields.expectedTags = originalTags;
+              }
               if (Object.keys(fields).length === 0) return;
               void act(async () => {
-                const saved = await api<ChatConversation>(`/chat/conversations/${conversation.id}`, {
+                await api<ChatConversation>(`/chat/conversations/${conversation.id}`, {
                   method: "PATCH",
                   body: JSON.stringify(fields),
                 });
-                // As the host has them: spelled as other channels do.
-                setTags(saved.tags);
-                setTyping(null);
                 await onChanged("Saved.");
+                setName(null);
+                setTopic(null);
+                setTagDraft(null);
+                setTyping(null);
               });
             }}
           >
@@ -852,6 +864,7 @@ function Details({
               id="chat-details-name"
               className="path-input"
               value={name}
+              disabled={busy}
               maxLength={80}
               onChange={(event) => setName(event.target.value)}
               autoComplete="off"
@@ -863,6 +876,7 @@ function Details({
               id="chat-details-topic"
               className="path-input"
               value={topic}
+              disabled={busy}
               maxLength={250}
               onChange={(event) => setTopic(event.target.value)}
               autoComplete="off"
@@ -880,6 +894,7 @@ function Details({
                       <button
                         type="button"
                         aria-label={`Remove ${tag}`}
+                        disabled={busy}
                         onClick={() => setTags(tags.filter((other) => other !== tag))}
                       >
                         <X size={14} />
@@ -887,7 +902,7 @@ function Details({
                     </span>
                   ))}
                   {typing === null ? (
-                    <button type="button" className="button secondary chat-tag-add" onClick={() => setTyping("")}>
+                    <button type="button" className="button secondary chat-tag-add" disabled={busy} onClick={() => setTyping("")}>
                       <Plus size={15} />
                       Add a tag
                     </button>
@@ -898,10 +913,14 @@ function Details({
                         aria-label="New tag"
                         list="chat-details-known"
                         value={typing}
+                        disabled={busy}
                         maxLength={40}
                         autoFocus
                         autoComplete="off"
-                        onChange={(event) => setTyping(event.target.value)}
+                        onChange={(event) => {
+                          if (tagDraft === null && plainTag(event.target.value) !== "") setTags(tags);
+                          setTyping(event.target.value);
+                        }}
                         onKeyDown={(event) => {
                           if (event.key !== "Enter" || event.nativeEvent.isComposing || typed === "") return;
                           event.preventDefault();
@@ -917,6 +936,12 @@ function Details({
                     </>
                   )}
                 </div>
+                {warnAboutHistory && (
+                  <p className="muted chat-tags-note">
+                    Guests in channels with matching tags, including archived or private channels, may be able to read this
+                    channel’s message history and join.
+                  </p>
+                )}
                 {retagged && !conversation.private && joining.length > 0 && (
                   <p className="muted chat-tags-note">
                     Guests in {channelNames(joining)} will be able to read and join #{title}.

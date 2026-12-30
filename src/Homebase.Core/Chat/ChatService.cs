@@ -233,7 +233,7 @@ public sealed partial class ChatService(
     /// only whoever made it or an administrator may change. An archived channel is read-only until it's brought back.
     /// </summary>
     public ChatConversation Change(ChatCaller caller, string id, string? name, string? topic, bool? archived,
-        IReadOnlyList<string>? tags = null)
+        IReadOnlyList<string>? tags = null, IReadOnlyList<string>? expectedTags = null)
     {
         RequireAccount(caller);
         // Invitations live in the other database, so turning them off can't share this transaction. It happens only
@@ -277,7 +277,7 @@ public sealed partial class ChatService(
                 if (topic is not null)
                     Sql.Run(connection, transaction, "UPDATE conversations SET topic = $topic WHERE id = $id",
                         ("$id", row.Id), ("$topic", Topic(topic)));
-                if (tags is not null) opening |= Retag(connection, transaction, caller, row, tags);
+                if (tags is not null) opening |= Retag(connection, transaction, caller, row, tags, expectedTags);
             }
             Change(connection, transaction, row.Id, null, "conversation");
             if (!row.Private) Change(connection, transaction, null, null, "channels");

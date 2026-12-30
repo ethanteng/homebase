@@ -530,14 +530,16 @@ extension UncloudClient {
 
     /// A channel's name, topic or tags, or whether it's archived; what's nil stays as it is.
     public func changeChannel(_ id: String, name: String? = nil, topic: String? = nil, archived: Bool? = nil,
-                              tags: [String]? = nil) async throws -> ChatConversation {
+                              tags: [String]? = nil, expectedTags: [String]? = nil) async throws -> ChatConversation {
         struct Change: Encodable {
             let name: String?
             let topic: String?
             let archived: Bool?
             let tags: [String]?
+            let expectedTags: [String]?
         }
-        return try await send(json: Change(name: name, topic: topic, archived: archived, tags: tags), "PATCH", "/api/chat/conversations/\(id)")
+        return try await send(json: Change(name: name, topic: topic, archived: archived, tags: tags, expectedTags: expectedTags),
+                              "PATCH", "/api/chat/conversations/\(id)")
     }
 
     /// What this phone is told of in a conversation: `all`, `mentions` or `none`.

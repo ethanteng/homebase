@@ -832,6 +832,7 @@ struct ChatDetailsSheet: View {
     @State private var name = ""
     @State private var topic = ""
     @State private var tags = ChatTagChoice([])
+    @State private var savingDetails = false
     /// A tag being typed, which Save keeps as if Return had been pressed.
     @State private var typing = ""
     @State private var adding: Set<String> = []
@@ -886,14 +887,17 @@ struct ChatDetailsSheet: View {
                             }
                         }
                         Button("Save") {
+                            guard !savingDetails else { return }
+                            savingDetails = true
                             let (called, about) = (name, topic)
                             Task {
+                                defer { savingDetails = false }
                                 let saved = await chat.act("Saved.") {
                                     try await $0.changeChannel(current.id, name: called == (current.name ?? "") ? nil : called,
                                                                topic: about == (current.topic ?? "") ? nil : about,
-                                                               tags: wanted.changed ? wanted.tags : nil)
+                                                               tags: wanted.changed ? wanted.tags : nil,
+                                                               expectedTags: wanted.changed ? wanted.saved : nil)
                                 }
-                                // As the host has them: spelled as other channels do.
                                 if let saved {
                                     tags = ChatTagChoice(saved.tags ?? [])
                                     typing = ""
@@ -905,6 +909,7 @@ struct ChatDetailsSheet: View {
                         let notes = wanted.notes(for: current, among: channels, hasGuests: inIt.contains(where: \.guest))
                         if !notes.isEmpty { Text(notes.joined(separator: "\n")) }
                     }
+                    .disabled(savingDetails)
                 }
                 Section(current.everyone ? "Everybody with Chat" : "\(inIt.count) \(inIt.count == 1 ? "Person" : "People")") {
                     ForEach(inIt) { person in
@@ -1025,7 +1030,12 @@ struct ChatDetailsSheet: View {
         .onAppear {
             name = conversation.name ?? ""
             topic = conversation.topic ?? ""
-            tags = ChatTagChoice(conversation.tags ?? [])
+            tags = ChatTagChoice((chat.conversation(conversation.id) ?? conversation).tags ?? [])
+        }
+        .onChange(of: chat.conversation(conversation.id)?.tags) { _, latest in
+            if let latest, !tags.adding(typing).changed, !savingDetails {
+                tags = ChatTagChoice(latest)
+            }
         }
     }
 }

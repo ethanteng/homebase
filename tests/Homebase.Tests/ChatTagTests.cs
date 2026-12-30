@@ -161,6 +161,38 @@ public sealed class ChatTagTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stale_tag_edit_cannot_restore_removed_tags_or_save_its_topic()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var source = await ChannelAsync(owner, "lake-plans", tags: "Lake house");
+        var packing = await ChannelAsync(owner, "packing", tags: "Lake house");
+        var guest = await GuestAsync(app, owner, source);
+        var path = $"/api/chat/conversations/{packing}";
+
+        await OkAsync(ReadAsync(guest, packing));
+        await TagAsync(owner, packing);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, await StatusAsync(owner.PatchAsJsonAsync(path, new
+        {
+            topic = "Stale update",
+            tags = new[] { "Lake house", "Camping" },
+            expectedTags = new[] { "Lake house" },
+        })));
+
+        var current = await OkAsync(owner.GetAsync(path));
+        Assert.Empty(Tags(current));
+        Assert.Equal(JsonValueKind.Null, current.GetProperty("topic").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(ReadAsync(guest, packing)));
+
+        var saved = await OkAsync(owner.PatchAsJsonAsync(path, new
+        {
+            tags = new[] { "Camping" },
+            expectedTags = Array.Empty<string>(),
+        }));
+        Assert.Equal(["Camping"], Tags(saved));
+    }
+
+    [Fact]
     public async Task A_guest_taken_out_of_a_channel_isnt_let_back_by_its_tag_until_theyre_asked_in_again()
     {
         var (app, owner) = await StartAsync();

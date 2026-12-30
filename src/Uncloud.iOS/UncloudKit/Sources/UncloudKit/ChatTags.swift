@@ -61,6 +61,9 @@ public struct ChatTagChoice: Equatable, Sendable {
         let opened = joining.filter { !$0.isPrivate && !$0.archived }
         let name = "#\(channel.name ?? "")"
         var notes: [String] = []
+        if !channel.isPrivate && !channel.archived && tags.contains(where: { !saved.contains($0) }) {
+            notes.append("Guests in channels with matching tags, including archived or private channels, may be able to read this channel’s message history and join.")
+        }
         if !channel.isPrivate && !joining.isEmpty {
             notes.append("Guests in \(Self.names(joining)) will be able to read and join \(name).")
         }
