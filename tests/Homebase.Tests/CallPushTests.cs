@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Homebase.Core.Accounts;
 using Homebase.Core.Calls;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Homebase.Tests;
 
@@ -41,6 +43,31 @@ public sealed class CallPushTests : IDisposable
         public Task<CallPass> PassAsync(string call, string person, CancellationToken cancellationToken) => Task.FromResult(new CallPass("wss://video.test", "pass"));
         public Task RemoveAsync(string call, string person, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task EndAsync(string call, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class PushWithOverlappingArrival(CallDevices devices, HttpClient http)
+        : PhonePush(devices, http, new Uri("https://push.test/api/mail-push"), "call", "somebody at a room",
+            TimeSpan.Zero, TimeProvider.System, NullLogger.Instance)
+    {
+        public TaskCompletionSource Rechecked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _checks;
+
+        protected override bool Worth(string userId)
+        {
+            if (Interlocked.Increment(ref _checks) == 1) Arrived(userId);
+            else Rechecked.TrySetResult();
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task A_new_arrival_during_an_obsolete_notifications_check_is_checked_again()
+    {
+        using var http = new HttpClient(_relay, disposeHandler: false);
+        using var push = new PushWithOverlappingArrival(new CallDevices(new ControlDatabase(_root)), http);
+        push.Arrived("owner");
+        await push.Rechecked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(_relay.Take());
     }
 
     private async Task<(TestHost App, HttpClient Owner, string Room)> HostAsync(TimeSpan gap)

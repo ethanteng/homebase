@@ -156,14 +156,14 @@ public abstract class PhonePush(PhoneDevices devices, HttpClient http, Uri relay
                     ? last + (long)gap.TotalMilliseconds - Environment.TickCount64
                     : 0;
             if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(wait), _stop.Token);
-            if (!Worth(userId)) return;
-            // What comes from here on is told of by the next one.
             lock (_lock)
             {
+                // An arrival during the check needs its own turn, even if this one is no longer worth sending.
                 _waiting.Remove(userId);
+                waiting = false;
+                if (!Worth(userId)) return;
                 _told[userId] = Environment.TickCount64;
             }
-            waiting = false;
             var told = true;
             foreach (var device in devices.For(userId, clock.GetUtcNow())) told &= await SendAsync(device);
             if (!told) Missed(userId);
