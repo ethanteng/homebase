@@ -17,9 +17,22 @@ public struct ChatTagChoice: Equatable, Sendable {
         return one.contains { keys.contains($0.lowercased()) }
     }
 
+    /// A tag being typed, as the host will keep it (ChatService.Tag): without a leading #, characters that can't be
+    /// seen, or more than one space together. Who it lets in is worked out from this, before it's saved.
+    static func plain(_ typed: String) -> String {
+        let seen = typed.unicodeScalars.filter { scalar in
+            switch scalar.value {
+            case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: false
+            default: scalar.properties.generalCategory != .control
+            }
+        }
+        let named = seen.drop { $0.properties.isWhitespace }.drop { $0 == "#" }
+        return named.split { $0.properties.isWhitespace }.map { String($0) }.joined(separator: " ")
+    }
+
     /// Adds what was typed, unless it's nothing or there already.
     public mutating func add(_ typed: String) {
-        let tag = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tag = Self.plain(typed)
         if !tag.isEmpty && !Self.share([tag], tags) { tags.append(tag) }
     }
 

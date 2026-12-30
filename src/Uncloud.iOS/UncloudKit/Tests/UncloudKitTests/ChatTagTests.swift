@@ -29,6 +29,20 @@ struct ChatTagTests {
         #expect(choice.notes(for: secret, among: Self.all, hasGuests: false).isEmpty)
     }
 
+    @Test("reads a tag being typed as the host will keep it, so whose guests it lets in is said")
+    func typing() {
+        let packing = ChatConversation(id: "5", name: "packing", tags: [])
+        // The same list as the host's tests and the web's.
+        for typed in ["#Lake house", "## Lake house", "Lake  house", "Lake\u{A0}house", " \u{3000}Lake \u{A0} house ",
+                      "\u{200E}Lake\u{202E} house", "La\tke house"] {
+            let choice = ChatTagChoice([]).adding(typed)
+            #expect(choice.tags == ["Lake house"])
+            #expect(choice.notes(for: packing, among: Self.all, hasGuests: false)
+                == ["Guests in #lake-plans and #meals will be able to read and join #packing."])
+        }
+        #expect(ChatTagChoice([]).adding(" # ").tags.isEmpty)
+    }
+
     @Test("counts as changed only when the tags are, whatever their case, and offers the ones in use")
     func choosing() {
         var choice = ChatTagChoice(["Lake house"])

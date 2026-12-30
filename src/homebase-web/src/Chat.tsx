@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import type { FormEvent, ReactNode } from "react";
 import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Tag, Trash2, UserPlus, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { channelNames, conversationTitle, needsAttention, sharesTag, tagGroups } from "./chatApi";
+import { channelNames, conversationTitle, needsAttention, plainTag, sharesTag, tagGroups } from "./chatApi";
 import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
 import ChatConversationView, { Avatar } from "./ChatConversation";
 import InviteGuests from "./ChatInvite";
@@ -783,7 +783,7 @@ function Details({
     : conversation.people.map(
         (id) => people.get(id) ?? { id, name: "Somebody who’s gone", guest: false, active: false },
       );
-  const typed = (typing ?? "").trim();
+  const typed = plainTag(typing ?? "");
   const wanted = typed === "" || sharesTag([typed], tags) ? tags : [...tags, typed];
   const retagged =
     wanted.length !== conversation.tags.length || wanted.some((tag) => !sharesTag([tag], conversation.tags));

@@ -88,9 +88,14 @@ public sealed partial class ChatService
     private static bool HasTags(SqliteConnection connection, SqliteTransaction transaction, string id) =>
         Sql.Number(connection, transaction, "SELECT COUNT(*) FROM tags WHERE conversation = $id", ("$id", id)) > 0;
 
+    /// <summary>
+    /// A tag as it's kept: without a leading #, and with one ordinary space wherever there's any, so two that look the
+    /// same are. The apps do the same to one being typed, to say whose guests it lets in before it's saved
+    /// (<c>plainTag</c> in chatApi.ts, <c>ChatTagChoice.plain</c>).
+    /// </summary>
     private static string Tag(string? tag)
     {
-        var called = string.Join(' ', Plain(tag).TrimStart('#').Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var called = string.Join(' ', Plain(tag).TrimStart('#').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (called.Length == 0) throw new LibraryException("Give the tag a name.", "invalid");
         if (called.Length > LongestTag) throw new LibraryException($"A tag can be up to {LongestTag} characters.", "invalid");
         return called;

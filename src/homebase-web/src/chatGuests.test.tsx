@@ -4,6 +4,7 @@ import Chat from "./Chat";
 import ChatGuestPage, { navigation } from "./ChatGuestPage";
 import { guestRoute } from "./chatGuestRoute";
 import HostChatGuests from "./HostChatGuests";
+import { plainTag } from "./chatApi";
 import type { ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
 
 /**
@@ -397,6 +398,13 @@ describe("Channels that share a tag", () => {
     expect(window.confirm).toHaveBeenCalledWith("Leave #trip? You’d need a new invitation to come back to it.");
   });
 
+  it("reads a tag being typed as the host will keep it", () => {
+    // The same list as the host's tests and the iPhone's.
+    for (const typed of ["#Lake house", "## Lake house", "Lake  house", "Lake\u00a0house", " \u3000Lake \u00a0 house ", "\u200eLake\u202e house", "La\tke house"])
+      expect(plainTag(typed)).toBe("Lake house");
+    expect(plainTag(" # ")).toBe("");
+  });
+
   it("adds tags in a channel's details, saying whose guests they let in, and what an invitation shows", async () => {
     const packing = conversation(PACKING, { name: "packing", private: false });
     let saved = packing;
@@ -440,11 +448,11 @@ describe("Channels that share a tag", () => {
     fireEvent.keyDown(within(details).getByLabelText("New tag"), { key: "Enter" });
     expect(within(details).getByRole("button", { name: "Remove Boats" })).toBeInTheDocument();
     expect(within(details).queryByText(/will be able to read/)).not.toBeInTheDocument();
-    typeTag("lake house");
+    typeTag("#lake  house");
     // A private channel's guests are let in; nobody is let into it.
     expect(within(details).getByText("Guests in #lake-plans and #trip will be able to read and join #packing.")).toBeInTheDocument();
     expect(within(details).getByText("Guests in #packing will be able to read and join #trip.")).toBeInTheDocument();
-    // Saved without Enter, as typed.
+    // Saved without Enter.
     fireEvent.click(within(details).getByRole("button", { name: "Save" }));
     expect(await within(details).findByRole("button", { name: "Remove Lake house" })).toBeInTheDocument();
     expect(sent).toContainEqual({ method: "PATCH", path: `/chat/conversations/${PACKING}`, body: { tags: ["Boats", "lake house"] } });

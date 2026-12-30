@@ -344,6 +344,18 @@ export function invitationJoined(joined: number, maxPeople: number | null): stri
 
 const tagKey = (tag: string) => tag.toLowerCase();
 
+/**
+ * A tag being typed, as the host will keep it (ChatService.Tag): without a leading #, characters that can't be seen, or
+ * more than one space together. Who it lets in is worked out from this, before it's saved.
+ */
+export const plainTag = (typed: string) =>
+  typed
+    .replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")
+    .replace(/^\p{White_Space}*#*/u, "")
+    .split(/\p{White_Space}+/u)
+    .filter((word) => word !== "")
+    .join(" ");
+
 /** Whether two channels share a tag, whatever its case. */
 export const sharesTag = (tags: string[], others: string[]) =>
   tags.some((tag) => others.some((other) => tagKey(tag) === tagKey(other)));

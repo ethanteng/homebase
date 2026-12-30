@@ -240,6 +240,10 @@ public sealed class ChatTagTests : IDisposable
         // Spelled as another channel has it, once each, in order. One only a private channel they aren't in has is kept
         // as typed, so typing it doesn't say it's there.
         Assert.Equal(["Boats", "Lake house"], Tags(await TagAsync(owner, packing, " #lake  HOUSE ", "Boats", "boats")));
+        // However it's typed. The web's and the iPhone's tests have the same list, for what they say before it's saved.
+        foreach (var typed in new[] { "#Lake house", "## lake house", "Lake  house", "Lake\u00a0house", " \u3000Lake \u00a0 house ", "\u200eLake\u202e house", "La\tke house" })
+            Assert.Equal(["Lake house"], Tags(await TagAsync(owner, packing, typed)));
+        await TagAsync(owner, packing, "Lake house", "Boats");
         var mine = await ChannelAsync(alex, "mine");
         Assert.Equal(["secret"], Tags(await TagAsync(alex, mine, "secret")));
         // Anything else changed leaves them as they are.
