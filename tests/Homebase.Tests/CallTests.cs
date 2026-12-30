@@ -215,6 +215,48 @@ public sealed class CallTests : IDisposable
     }
 
     [Fact]
+    public async Task Room_quota_reserves_a_slot_for_the_personal_room()
+    {
+        var (app, owner) = await HostAsync();
+        await using var _ = app;
+        for (var index = 0; index < CallRooms.MostRooms - 2; index++)
+            await OkAsync(owner.PostAsJsonAsync("/api/calls/rooms", new { name = $"Room {index}" }));
+
+        var statuses = await Task.WhenAll(
+            StatusAsync(owner.PostAsJsonAsync("/api/calls/rooms", new { name = "Last room" })),
+            StatusAsync(owner.PostAsJsonAsync("/api/calls/rooms", new { name = "Another room" })));
+
+        Assert.Single(statuses, status => status == HttpStatusCode.OK);
+        Assert.Single(statuses, status => status == HttpStatusCode.BadRequest);
+        var rooms = (await OkAsync(owner.GetAsync("/api/calls"))).GetProperty("rooms");
+        Assert.Equal(CallRooms.MostRooms, rooms.GetArrayLength());
+        Assert.True(rooms[0].GetProperty("own").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Failed_room_link_rotation_preserves_the_knocking_requirement()
+    {
+        var (app, owner) = await HostAsync();
+        await using var _ = app;
+        var club = await OkAsync(owner.PostAsJsonAsync("/api/calls/rooms", new { name = "Book club" }));
+        var rooms = (CallRooms)app.Services.GetService(typeof(CallRooms))!;
+        var before = rooms.Room(Text(club, "id"))!;
+        var database = (ControlDatabase)app.Services.GetService(typeof(ControlDatabase))!;
+        using (var connection = database.Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                CREATE TRIGGER refuse_path_change BEFORE UPDATE OF path ON call_rooms
+                BEGIN SELECT RAISE(ABORT, 'path change failed'); END;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => rooms.Change(before.OwnerId, before.Id, null, false, false));
+        Assert.Equal(before, rooms.Room(before.Id));
+    }
+
+    [Fact]
     public async Task Rooms_are_added_named_and_relinked_and_the_old_link_leads_nowhere()
     {
         var (app, owner) = await HostAsync();

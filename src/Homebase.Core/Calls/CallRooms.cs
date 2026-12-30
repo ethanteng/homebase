@@ -65,13 +65,18 @@ public sealed partial class CallRooms(ControlDatabase database)
     {
         var called = Name(name);
         using var connection = database.Open();
-        if (Read(connection, "WHERE user_id = $user", ("$user", userId)).Count >= MostRooms)
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var extra = Sql.Number(connection, transaction, "SELECT COUNT(*) FROM call_rooms WHERE user_id = $user AND own = 0", ("$user", userId));
+        // Leave a slot for the personal room, even before its first listing creates it.
+        if (extra >= MostRooms - 1)
             throw new LibraryException($"You can have up to {MostRooms} rooms. Delete one first.", "invalid");
         var id = Ids.New();
-        Free(BookingWords.From(called, 40), path => Sql.Run(connection, null, """
+        Free(BookingWords.From(called, 40), path => Sql.Run(connection, transaction, """
             INSERT INTO call_rooms(id, user_id, name, path, created_at) VALUES ($id, $user, $name, $path, $now) ON CONFLICT DO NOTHING
             """, ("$id", id), ("$user", userId), ("$name", called), ("$path", path), ("$now", DateTimeOffset.UtcNow.ToString("O"))) > 0);
-        return Read(connection, "WHERE id = $id", ("$id", id)).Single();
+        var room = Read(connection, transaction, "WHERE id = $id", ("$id", id)).Single();
+        transaction.Commit();
+        return room;
     }
 
     /// <summary>
@@ -82,19 +87,21 @@ public sealed partial class CallRooms(ControlDatabase database)
     public CallRoom Change(string userId, string id, string? name, bool? ask, bool newLink)
     {
         using var connection = database.Open();
-        var was = Mine(connection, userId, id);
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var was = Mine(connection, userId, id, transaction);
         var called = name is null ? was.Name : was.Own && string.IsNullOrWhiteSpace(name) ? null : Name(name);
-        Sql.Run(connection, null, "UPDATE call_rooms SET name = $name, ask = $ask WHERE id = $id AND user_id = $user",
+        Sql.Run(connection, transaction, "UPDATE call_rooms SET name = $name, ask = $ask WHERE id = $id AND user_id = $user",
             ("$name", called), ("$ask", ask ?? was.Ask ? 1 : 0), ("$id", id), ("$user", userId));
         if (newLink || (was.Ask && ask == false))
         {
             var words = Ended().Match(was.Path) is { Success: true } ended ? ended.Groups[1].Value : was.Path;
             // As good as never taken, and it's tried again if it is.
-            while (Sql.Run(connection, null, "UPDATE OR IGNORE call_rooms SET path = $path WHERE id = $id AND user_id = $user",
-                       ("$path", $"{words}-{Ending()}"), ("$id", id), ("$user", userId)) == 0)
-                Mine(connection, userId, id);
+            while (Sql.Run(connection, transaction, "UPDATE OR IGNORE call_rooms SET path = $path WHERE id = $id AND user_id = $user",
+                       ("$path", $"{words}-{Ending()}"), ("$id", id), ("$user", userId)) == 0) { }
         }
-        return Mine(connection, userId, id);
+        var room = Mine(connection, userId, id, transaction);
+        transaction.Commit();
+        return room;
     }
 
     public CallRoom Remove(string userId, string id)
@@ -173,12 +180,15 @@ public sealed partial class CallRooms(ControlDatabase database)
     [GeneratedRegex("^(.+)-[a-hjkmnp-z2-9]{12}$")]
     private static partial Regex Ended();
 
-    private static CallRoom Mine(SqliteConnection connection, string userId, string id) =>
-        Read(connection, "WHERE id = $id AND user_id = $user", ("$id", id), ("$user", userId)).FirstOrDefault()
+    private static CallRoom Mine(SqliteConnection connection, string userId, string id, SqliteTransaction? transaction = null) =>
+        Read(connection, transaction, "WHERE id = $id AND user_id = $user", ("$id", id), ("$user", userId)).FirstOrDefault()
         ?? throw new LibraryException("That room isn’t here any more.", "not_found");
 
     private static List<CallRoom> Read(SqliteConnection connection, string where, params (string, object?)[] values) =>
-        Sql.Rows(connection, null, $"SELECT id, user_id, name, path, ask, own FROM call_rooms {where}",
+        Read(connection, null, where, values);
+
+    private static List<CallRoom> Read(SqliteConnection connection, SqliteTransaction? transaction, string where, params (string, object?)[] values) =>
+        Sql.Rows(connection, transaction, $"SELECT id, user_id, name, path, ask, own FROM call_rooms {where}",
             reader => new CallRoom(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3),
                 reader.GetInt64(4) != 0, reader.GetInt64(5) != 0), values);
 }
