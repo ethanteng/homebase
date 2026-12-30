@@ -60,7 +60,7 @@ jobs:
         run: node landing/mobile-qa.cjs
       - name: Save mobile screenshots and layout report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mobile-website-qa
           path: artifacts/mobile-qa/
