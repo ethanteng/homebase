@@ -110,32 +110,32 @@ public sealed partial class ChatService(
             ("$me", caller.Id));
         var people = PeopleOf(connection, mine.Select(row => row.Row.Id));
         var said = Previews(connection);
+        var tags = TagsOf(connection, caller);
 
-        IReadOnlyList<ChatConversation> channels = [];
-        if (!caller.Guest)
-        {
-            var open = Sql.Rows(connection, null, $"""
-                SELECT {Columns}
-                FROM conversations c
-                WHERE c.kind = 'channel' AND c.private = 0 AND c.archived_at IS NULL
-                  AND NOT EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.person = $me)
-                ORDER BY c.name_key
-                """, ReadRow, ("$me", caller.Id));
-            var openPeople = PeopleOf(connection, open.Select(row => row.Id));
-            channels = open.Select(row => View(caller, row, joined: false, openPeople.GetValueOrDefault(row.Id) ?? [],
-                readTo: 0, unread: 0, mentions: 0, closed: false, said.GetValueOrDefault(row.Id))).ToList();
-        }
+        // Every open channel they aren't in, for an account; for a guest, those a tag opens to them.
+        var open = Sql.Rows(connection, null, $"""
+            SELECT {Columns}
+            FROM conversations c
+            WHERE {(caller.Guest ? OpenToGuest : """
+                c.kind = 'channel' AND c.private = 0 AND c.archived_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.person = $me)
+                """)}
+            ORDER BY c.name_key
+            """, ReadRow, ("$me", caller.Id));
+        var openPeople = PeopleOf(connection, open.Select(row => row.Id));
+        var channels = open.Select(row => View(caller, row, joined: false, openPeople.GetValueOrDefault(row.Id) ?? [],
+            readTo: 0, unread: 0, mentions: 0, closed: false, said.GetValueOrDefault(row.Id), tags.GetValueOrDefault(row.Id))).ToList();
 
         var conversations = mine.Select(row => View(caller, row.Row, joined: true, people.GetValueOrDefault(row.Row.Id) ?? [],
             row.ReadTo, row.Unread, row.Mentions, row.Closed, said.GetValueOrDefault(row.Row.Id),
-            Notifying(row.Row, row.Notify))).ToList();
+            tags.GetValueOrDefault(row.Row.Id), Notifying(row.Row, row.Notify))).ToList();
 
         // Who they can see: everybody with Chat, for an account, and anybody in their conversations, who may have gone.
-        // A guest sees only the people in their own channels.
+        // A guest sees only the people in their own channels, and in those a tag opens to them.
         var seen = new Dictionary<string, ChatPerson>(StringComparer.Ordinal);
         if (!caller.Guest)
             foreach (var person in directory.Values.Where(person => person.Active)) seen[person.Id] = person;
-        foreach (var id in people.Values.SelectMany(ids => ids))
+        foreach (var id in people.Values.Concat(caller.Guest ? openPeople.Values : []).SelectMany(ids => ids))
             if (!seen.ContainsKey(id)) seen[id] = Person(connection, directory, id);
         // Who last wrote may have left since. The list still names them, as their message does, and only for a
         // conversation this answer already includes.
@@ -229,10 +229,11 @@ public sealed partial class ChatService(
     }
 
     /// <summary>
-    /// A channel's name and topic, which anybody in it may change, and whether it's archived, which only whoever made it
-    /// or an administrator may change. An archived channel is read-only until it's brought back.
+    /// A channel's name, topic and tags, which anybody with an account in it may change, and whether it's archived, which
+    /// only whoever made it or an administrator may change. An archived channel is read-only until it's brought back.
     /// </summary>
-    public ChatConversation Change(ChatCaller caller, string id, string? name, string? topic, bool? archived)
+    public ChatConversation Change(ChatCaller caller, string id, string? name, string? topic, bool? archived,
+        IReadOnlyList<string>? tags = null, IReadOnlyList<string>? expectedTags = null)
     {
         RequireAccount(caller);
         // Invitations live in the other database, so turning them off can't share this transaction. It happens only
@@ -248,7 +249,9 @@ public sealed partial class ChatService(
             if (row.Kind != Channel)
                 throw new LibraryException(archived is not null
                     ? "A direct message can’t be archived. Close it to remove it from your list."
-                    : "Direct messages don’t have a name or a topic.", "invalid");
+                    : "Direct messages don’t have a name, a topic or tags.", "invalid");
+            // What an open channel's tags open to guests changes with them, and with whether it's archived.
+            var opening = false;
             if (archived is { } archive && archive != row.Archived)
             {
                 if (!CanArchive(caller, row))
@@ -258,9 +261,10 @@ public sealed partial class ChatService(
                 Sql.Run(connection, transaction, "UPDATE conversations SET archived_at = $at WHERE id = $id",
                     ("$id", row.Id), ("$at", archive ? Sql.Time(options.Clock.GetUtcNow()) : null));
                 if (archive) turnInvitationsOff = true;
+                opening = HasTags(connection, transaction, row.Id);
                 row = row with { ArchivedAt = archive ? options.Clock.GetUtcNow() : null };
             }
-            if (name is not null || topic is not null)
+            if (name is not null || topic is not null || tags is not null)
             {
                 if (row.Archived) throw Archived();
                 if (name is not null)
@@ -273,9 +277,11 @@ public sealed partial class ChatService(
                 if (topic is not null)
                     Sql.Run(connection, transaction, "UPDATE conversations SET topic = $topic WHERE id = $id",
                         ("$id", row.Id), ("$topic", Topic(topic)));
+                if (tags is not null) opening |= Retag(connection, transaction, caller, row, tags, expectedTags);
             }
             Change(connection, transaction, row.Id, null, "conversation");
             if (!row.Private) Change(connection, transaction, null, null, "channels");
+            if (opening && !row.Private) Change(connection, transaction, null, null, "tags");
             transaction.Commit();
         }
         if (turnInvitationsOff) guests.TurnOffFor(id);
@@ -283,10 +289,11 @@ public sealed partial class ChatService(
         return Describe(connection, caller, id);
     }
 
-    /// <summary>Joining an open channel, which anybody with Chat may look in on first.</summary>
+    /// <summary>
+    /// Joining an open channel, which anybody with Chat may look in on first, and a guest too when a tag opens it to them.
+    /// </summary>
     public ChatConversation Join(ChatCaller caller, string id)
     {
-        RequireAccount(caller);
         var directory = Everybody();
         using var connection = Store().Open();
         using (var transaction = connection.BeginTransaction(deferred: false))
@@ -295,7 +302,7 @@ public sealed partial class ChatService(
             if (standing == Standing.Visitor)
             {
                 if (row.Archived) throw Archived();
-                AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, directory);
+                AddPerson(connection, transaction, row.Id, caller.Id, caller.Guest, row.LastMessage, directory);
             }
             transaction.Commit();
         }
@@ -384,6 +391,10 @@ public sealed partial class ChatService(
             if (!guest && person != caller.Id && !caller.IsAdmin)
                 throw new LibraryException("Only an admin can remove somebody else with an account from a channel.", "forbidden");
             RemovePerson(connection, transaction, row.Id, person);
+            // A tag mustn't let them straight back in: only asking them in again does.
+            if (guest)
+                Sql.Run(connection, transaction, "INSERT OR IGNORE INTO removed(conversation, person) VALUES ($id, $person)",
+                    ("$id", row.Id), ("$person", person));
             transaction.Commit();
         }
         if (guest) LetGo(connection, [person]);
@@ -756,12 +767,12 @@ public sealed partial class ChatService(
         var watching = Sql.Rows(connection, null, "SELECT conversation FROM people WHERE person = $me", reader => reader.GetString(0),
             ("$me", caller.Id)).ToHashSet(StringComparer.Ordinal);
         // An open channel can be read without joining it. Its messages, and a change to who's in it or what it's
-        // called, are that person's too, or looking in would stay as it was when they opened it. A guest has no
-        // such list: they only ever see the channels they're in.
-        if (!caller.Guest)
-            foreach (var id in Sql.Rows(connection, null, "SELECT id FROM conversations WHERE kind = 'channel' AND private = 0",
-                         reader => reader.GetString(0)))
-                watching.Add(id);
+        // called, are that person's too, or looking in would stay as it was when they opened it. For a guest, that's
+        // the ones a tag opens to them.
+        foreach (var id in Sql.Rows(connection, null,
+                     $"SELECT c.id FROM conversations c WHERE {(caller.Guest ? OpenToGuest : "c.kind = 'channel' AND c.private = 0")}",
+                     reader => reader.GetString(0), ("$me", caller.Id)))
+            watching.Add(id);
         var conversations = new HashSet<string>(StringComparer.Ordinal);
         var list = false;
         var threads = false;
@@ -777,7 +788,8 @@ public sealed partial class ChatService(
             {
                 if (!caller.Guest) list = true;
             }
-            // Somebody's name, or whether they can be written to, changed: everybody's list is read again.
+            // Somebody's name, or whether they can be written to, or an open channel's tags changed: everybody's list,
+            // guests' too, is read again.
             else if (row.Conversation is null) list = true;
             else if (row.Conversation is { } conversation && watching.Contains(conversation))
             {
@@ -856,8 +868,10 @@ public sealed partial class ChatService(
                 Change(connection, transaction, id, person, "thread");
             gone = Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND guest = 1",
                 reader => reader.GetString(0), ("$id", id));
+            var tagged = HasTags(connection, transaction, id);
             Sql.Run(connection, transaction, "DELETE FROM conversations WHERE id = $id", ("$id", id));
             if (!row.Private) Change(connection, transaction, null, null, "channels");
+            if (tagged && !row.Private) Change(connection, transaction, null, null, "tags");
             transaction.Commit();
         }
         guests.TurnOffFor(id);
@@ -1007,7 +1021,8 @@ public sealed partial class ChatService(
 
     /// <summary>
     /// Whether the person may see this conversation, and how: in it, or looking in at an open channel, which anybody
-    /// with Chat may, though no guest. #general has every account with Chat in it, so one that isn't yet is put in it.
+    /// with Chat may, and a guest when it shares a tag with a channel of theirs. #general has every account with Chat in
+    /// it, so one that isn't yet is put in it.
     /// Anything else is <em>not found</em>, as if it weren't there.
     /// </summary>
     private (Row Row, Standing Standing) Reach(SqliteConnection connection, SqliteTransaction? transaction, ChatCaller caller, string id)
@@ -1017,7 +1032,7 @@ public sealed partial class ChatService(
         if (Sql.Number(connection, transaction, "SELECT COUNT(*) FROM people WHERE conversation = $id AND person = $me",
                 ("$id", id), ("$me", caller.Id)) > 0)
             return (row, Standing.Member);
-        if (caller.Guest) throw Missing();
+        if (caller.Guest) return IsOpenToGuest(connection, transaction, caller.Id, row.Id) ? (row, Standing.Visitor) : throw Missing();
         if (row.Everyone)
         {
             if (!AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, Everybody())) throw Missing();
@@ -1296,8 +1311,9 @@ public sealed partial class ChatService(
         var (row, standing) = Reach(connection, null, caller, id);
         var people = PeopleOf(connection, [row.Id]).GetValueOrDefault(row.Id) ?? [];
         var last = Previews(connection, row.Id).GetValueOrDefault(row.Id);
+        var tags = TagsOf(connection, caller, row.Id).GetValueOrDefault(row.Id);
         if (standing != Standing.Member)
-            return View(caller, row, joined: false, people, 0, 0, 0, closed: false, last);
+            return View(caller, row, joined: false, people, 0, 0, 0, closed: false, last, tags);
         var (readTo, closed, notify) = Sql.Rows(connection, null,
             "SELECT read_to, closed, notify FROM people WHERE conversation = $id AND person = $me",
             reader => (reader.GetInt64(0), reader.GetInt64(1) != 0, reader.Text(2)), ("$id", row.Id), ("$me", caller.Id)).Single();
@@ -1311,7 +1327,7 @@ public sealed partial class ChatService(
             WHERE n.person = $me AND m.conversation = $id AND m.id > $read AND m.deleted_at IS NULL
               AND (m.thread IS NULL OR m.shown = 1)
             """, ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
-        return View(caller, row, joined: true, people, readTo, unread, mentions, closed, last, Notifying(row, notify));
+        return View(caller, row, joined: true, people, readTo, unread, mentions, closed, last, tags, Notifying(row, notify));
     }
 
     /// <summary>
@@ -1319,9 +1335,9 @@ public sealed partial class ChatService(
     /// not one deleted since.
     /// </summary>
     private ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
-        int mentions, bool closed, Said? last, string? notify = null) =>
+        int mentions, bool closed, Said? last, IReadOnlyList<string>? tags, string? notify = null) =>
         new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
-            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row), OnCall(row.Id, joined));
+            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row), OnCall(row.Id, joined), tags ?? []);
 
     /// <summary>The newest message still in a conversation, as its preview, and when it was sent.</summary>
     private sealed record Said(ChatPreview Preview, DateTimeOffset At);

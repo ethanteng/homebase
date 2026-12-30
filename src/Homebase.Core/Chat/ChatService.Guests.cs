@@ -84,6 +84,8 @@ public sealed partial class ChatService
             {
                 if (caller.Guest)
                 {
+                    Sql.Run(connection, transaction, "DELETE FROM removed WHERE conversation = $id AND person = $me",
+                        ("$id", row.Id), ("$me", caller.Id));
                     Sql.Run(connection, transaction, """
                         INSERT INTO people(conversation, person, guest, joined_at, read_to) VALUES ($id, $me, 1, $at, $read)
                         """, ("$id", row.Id), ("$me", caller.Id), ("$at", Sql.Time(options.Clock.GetUtcNow())), ("$read", row.LastMessage));
@@ -153,6 +155,7 @@ public sealed partial class ChatService
         {
             if (Sql.Number(connection, null, "SELECT COUNT(*) FROM people WHERE person = $id", ("$id", guest)) > 0) continue;
             Sql.Run(connection, null, "UPDATE persons SET gone = 1 WHERE id = $id AND guest = 1", ("$id", guest));
+            Sql.Run(connection, null, "DELETE FROM removed WHERE person = $id", ("$id", guest));
             guests.Remove(guest);
         }
     }

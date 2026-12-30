@@ -447,7 +447,7 @@ export const PAGES = {
     "faq": [
       [
         "Can a guest read our other conversations?",
-        "No. Guests are limited to invited channels and cannot access the rest of Uncloud."
+        "No. Guests are limited to the channels you invite them to, and open channels you group with those by tag. They cannot access the rest of Uncloud."
       ],
       [
         "Where are my chats stored?",

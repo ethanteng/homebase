@@ -45,6 +45,7 @@ function conversation(id: string, fields: Partial<ChatConversation> = {}): ChatC
     closed: false,
     canArchive: false,
     canDelete: false,
+    tags: [],
     ...fields,
   };
 }

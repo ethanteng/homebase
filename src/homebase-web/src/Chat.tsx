@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Trash2, UserPlus, Video, X } from "lucide-react";
+import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Tag, Trash2, UserPlus, Video, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { conversationTitle, needsAttention } from "./chatApi";
+import { channelNames, conversationTitle, needsAttention, plainTag, sharesTag, tagGroups } from "./chatApi";
 import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
 import ChatConversationView, { Avatar } from "./ChatConversation";
 import InviteGuests from "./ChatInvite";
@@ -46,7 +46,8 @@ interface Props {
   onAttention: (count: number) => void;
   /**
    * Somebody asked in by link, on their own page (docs/chat.md, What a guest can reach): their channels
-   * and nothing else, so nothing here offers to make, find or write to anything beyond them.
+   * and the open ones that share a tag with them, so nothing here offers to make, find or write to anything
+   * beyond those.
    */
   guest?: boolean;
   /** A conversation to open, from Home, until it has been. */
@@ -261,6 +262,9 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
   const channels = overview.conversations
     .filter((conversation) => conversation.kind === "channel")
     .sort((a, b) => (a.everyone === b.everyone ? (a.name ?? "").localeCompare(b.name ?? "") : a.everyone ? -1 : 1));
+  // Channels with tags are under each of them, with the open ones there that they aren't in; the rest are together.
+  const untagged = channels.filter((channel) => channel.tags.length === 0);
+  const groups = tagGroups(overview);
   const directs = overview.conversations.filter((conversation) => conversation.kind === "direct" && (!conversation.closed || conversation.id === open?.id));
   // Who can be added, or written to: accounts with Chat. A guest is in their channels by invitation only.
   const others = overview.people.filter((person) => person.active && !person.guest && person.id !== me.id);
@@ -274,7 +278,8 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
       <button
         key={conversation.id}
         type="button"
-        className={`mail-box chat-row${active ? " active" : ""}${conversation.unread > 0 ? " unread" : ""}`}
+        className={`mail-box chat-row${active ? " active" : ""}${conversation.unread > 0 ? " unread" : ""}${conversation.joined ? "" : " looking"}`}
+        title={conversation.joined ? undefined : "Not joined"}
         aria-current={active ? "page" : undefined}
         onClick={() => show(conversation.id)}
       >
@@ -340,16 +345,24 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
               </span>
             )}
           </button>
-          <h2 className="chat-list-head">Channels</h2>
-          {channels.map(row)}
+          {(untagged.length > 0 || !guest) && <h2 className="chat-list-head">Channels</h2>}
+          {untagged.map(row)}
+          {!guest && (
+            <button type="button" className="mail-box chat-row chat-more" onClick={() => setDialog("browse")}>
+              <Search size={16} aria-hidden="true" />
+              <span className="mail-box-name">
+                Find channels{overview.channels.length > 0 ? ` (${overview.channels.length.toLocaleString()})` : ""}
+              </span>
+            </button>
+          )}
+          {groups.map((group) => (
+            <Fragment key={group.tag}>
+              <h2 className="chat-list-head">{group.tag}</h2>
+              {group.channels.map(row)}
+            </Fragment>
+          ))}
           {!guest && (
             <>
-              <button type="button" className="mail-box chat-row chat-more" onClick={() => setDialog("browse")}>
-                <Search size={16} aria-hidden="true" />
-                <span className="mail-box-name">
-                  Find channels{overview.channels.length > 0 ? ` (${overview.channels.length.toLocaleString()})` : ""}
-                </span>
-              </button>
               <h2 className="chat-list-head">Direct messages</h2>
               {directs.map(row)}
               {directs.length === 0 && (
@@ -451,12 +464,16 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
       )}
       {dialog === "details" && open && (
         <Details
+          key={open.id}
           conversation={open}
           me={me}
           people={people}
           others={others}
           guest={guest}
           lastChannel={guest && overview.conversations.length === 1}
+          channels={[...overview.conversations, ...overview.channels]
+            .filter((channel) => channel.kind === "channel" && channel.id !== open.id)
+            .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))}
           onClose={() => setDialog(null)}
           onChanged={async (said) => {
             await load().catch(failed);
@@ -719,7 +736,7 @@ function FindChannels({
 }
 
 /**
- * What a conversation is and who's in it: a channel's name and topic, which anybody in it can
+ * What a conversation is and who's in it: a channel's name, topic and tags, which anybody in it can
  * change; adding people; leaving; archiving, for whoever made it or an administrator; and deleting,
  * for an administrator.
  */
@@ -730,6 +747,7 @@ function Details({
   others,
   guest,
   lastChannel,
+  channels,
   onClose,
   onChanged,
   onLeft,
@@ -743,14 +761,24 @@ function Details({
   guest: boolean;
   /** A guest's only channel: leaving it is leaving altogether. */
   lastChannel: boolean;
+  /** Every other channel they can see, for the tags they have and who a shared one lets in. */
+  channels: ChatConversation[];
   onClose: () => void;
   onChanged: (said?: string) => Promise<void>;
   onLeft: (said: string) => Promise<void>;
   onSignedOut: () => void;
 }) {
   const channel = conversation.kind === "channel";
-  const [name, setName] = useState(conversation.name ?? "");
-  const [topic, setTopic] = useState(conversation.topic ?? "");
+  const [nameDraft, setName] = useState<string | null>(null);
+  const [topicDraft, setTopic] = useState<string | null>(null);
+  const [tagDraft, setTagDraft] = useState<{ original: string[]; tags: string[] } | null>(null);
+  const name = nameDraft ?? conversation.name ?? "";
+  const topic = topicDraft ?? conversation.topic ?? "";
+  const tags = tagDraft?.tags ?? conversation.tags;
+  const originalTags = tagDraft?.original ?? conversation.tags;
+  const setTags = (next: string[]) => setTagDraft({ original: originalTags, tags: next });
+  // A tag being typed, which Save keeps as if Enter had been pressed.
+  const [typing, setTyping] = useState<string | null>(null);
   const [adding, setAdding] = useState<Set<string> | null>(null);
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -763,6 +791,44 @@ function Details({
     : conversation.people.map(
         (id) => people.get(id) ?? { id, name: "Somebody who’s gone", guest: false, active: false },
       );
+  const typed = plainTag(typing ?? "");
+  const wanted = typed === "" || sharesTag([typed], tags) ? tags : [...tags, typed];
+  const addsTags = wanted.some((tag) => !sharesTag([tag], originalTags));
+  const retagged = wanted.length !== originalTags.length || addsTags;
+  // Channels they aren't shown can't be named, so the host is asked whether the new tags let in guests of any. Save
+  // waits for the answer, and without one it's said that there may be.
+  const asking = conversation.private ? "" : JSON.stringify(wanted.filter((tag) => !sharesTag([tag], originalTags)));
+  const [unseen, setUnseen] = useState({ asked: "", there: false });
+  const checking = addsTags && asking !== "" && unseen.asked !== asking;
+  useEffect(() => {
+    const added: string[] = asking === "" ? [] : JSON.parse(asking);
+    if (added.length === 0) return setUnseen({ asked: "", there: false });
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams(added.map((tag) => ["tag", tag]));
+      api<{ unseen: boolean }>(`/chat/conversations/${conversation.id}/unseen?${query}`, { signal: controller.signal })
+        .then((answer) => answer.unseen, () => true)
+        .then((there) => {
+          if (!controller.signal.aborted) setUnseen({ asked: asking, there });
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [asking, conversation.id]);
+  // Whom the tags chosen here would newly let in, and to what (docs/chat.md, Tags). An archived channel is open to
+  // nobody new, but its guests are still in it.
+  const joining = channels.filter((other) => sharesTag(other.tags, wanted) && !sharesTag(other.tags, conversation.tags));
+  const opened = joining.filter((other) => !other.private && !other.archived);
+  const hasGuests = inIt.some((person) => person.guest);
+  const known = [...new Set(channels.flatMap((other) => other.tags))].filter((tag) => !sharesTag([tag], tags));
+  // What anybody asked in here will see beside it, and whether a guest who leaves can come back by themself.
+  const beside = channels.filter((other) => !other.private && !other.archived && sharesTag(other.tags, conversation.tags));
+  const returnable =
+    !conversation.private &&
+    !conversation.archived &&
+    channels.some((other) => other.joined && sharesTag(other.tags, conversation.tags));
   const addable = others.filter((person) => !conversation.people.includes(person.id));
 
   async function act(work: () => Promise<void>) {
@@ -792,10 +858,26 @@ function Details({
             className="chat-details-form"
             onSubmit={(event) => {
               event.preventDefault();
-              const fields: Record<string, string> = {};
+              if (busy || checking) return;
+              const fields: Record<string, unknown> = {};
               if (name.trim() !== (conversation.name ?? "")) fields.name = name;
               if (topic.trim() !== (conversation.topic ?? "")) fields.topic = topic;
-              if (Object.keys(fields).length > 0) void change(fields, "Saved.");
+              if (retagged) {
+                fields.tags = wanted;
+                fields.expectedTags = originalTags;
+              }
+              if (Object.keys(fields).length === 0) return;
+              void act(async () => {
+                await api<ChatConversation>(`/chat/conversations/${conversation.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify(fields),
+                });
+                await onChanged("Saved.");
+                setName(null);
+                setTopic(null);
+                setTagDraft(null);
+                setTyping(null);
+              });
             }}
           >
             <label className="rename-label" htmlFor="chat-details-name">
@@ -805,6 +887,7 @@ function Details({
               id="chat-details-name"
               className="path-input"
               value={name}
+              disabled={busy}
               maxLength={80}
               onChange={(event) => setName(event.target.value)}
               autoComplete="off"
@@ -816,15 +899,92 @@ function Details({
               id="chat-details-topic"
               className="path-input"
               value={topic}
+              disabled={busy}
               maxLength={250}
               onChange={(event) => setTopic(event.target.value)}
               autoComplete="off"
             />
+            {!conversation.everyone && (
+              <>
+                <span className="rename-label" id="chat-details-tags">
+                  Tags
+                </span>
+                <div className="chat-tags" role="group" aria-labelledby="chat-details-tags">
+                  {tags.map((tag) => (
+                    <span key={tag} className="chat-tag">
+                      <Tag size={14} aria-hidden="true" />
+                      <span>{tag}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${tag}`}
+                        disabled={busy}
+                        onClick={() => setTags(tags.filter((other) => other !== tag))}
+                      >
+                        <X size={14} />
+                      </button>
+                    </span>
+                  ))}
+                  {typing === null ? (
+                    <button type="button" className="button secondary chat-tag-add" disabled={busy} onClick={() => setTyping("")}>
+                      <Plus size={15} />
+                      Add a tag
+                    </button>
+                  ) : (
+                    <>
+                      <input
+                        className="path-input"
+                        aria-label="New tag"
+                        list="chat-details-known"
+                        value={typing}
+                        disabled={busy}
+                        maxLength={40}
+                        autoFocus
+                        autoComplete="off"
+                        onChange={(event) => {
+                          if (tagDraft === null && plainTag(event.target.value) !== "") setTags(tags);
+                          setTyping(event.target.value);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" || event.nativeEvent.isComposing || typed === "") return;
+                          event.preventDefault();
+                          setTags(wanted);
+                          setTyping(null);
+                        }}
+                      />
+                      <datalist id="chat-details-known">
+                        {known.map((tag) => (
+                          <option key={tag} value={tag} />
+                        ))}
+                      </datalist>
+                    </>
+                  )}
+                </div>
+                {retagged && !conversation.private && joining.length > 0 && (
+                  <p className="muted chat-tags-note">
+                    Guests in {channelNames(joining)} will be able to read and join #{title}.
+                  </p>
+                )}
+                {addsTags && !checking && unseen.there && (
+                  <p className="muted chat-tags-note">
+                    Guests in archived or private channels you aren’t in may be able to read and join #{title}.
+                  </p>
+                )}
+                {retagged && hasGuests && opened.length > 0 && (
+                  <p className="muted chat-tags-note">
+                    Guests in #{title} will be able to read and join {channelNames(opened)}.
+                  </p>
+                )}
+              </>
+            )}
             <div className="edit-actions">
               <button
                 type="submit"
                 className="button secondary"
-                disabled={busy || (name.trim() === (conversation.name ?? "") && topic.trim() === (conversation.topic ?? ""))}
+                disabled={
+                  busy ||
+                  checking ||
+                  (name.trim() === (conversation.name ?? "") && topic.trim() === (conversation.topic ?? "") && !retagged)
+                }
               >
                 Save
               </button>
@@ -885,7 +1045,7 @@ function Details({
           inviting ? (
             <>
               <h3 className="chat-details-head">Invite guests</h3>
-              <InviteGuests channel={{ id: conversation.id, title }} onSignedOut={onSignedOut} />
+              <InviteGuests channel={{ id: conversation.id, title }} beside={beside} onSignedOut={onSignedOut} />
             </>
           ) : (
             <button type="button" className="button secondary chat-details-add" onClick={() => setInviting(true)}>
@@ -925,7 +1085,9 @@ function Details({
                 const asked = guest
                   ? lastChannel
                     ? `Leave #${title}? It’s your only channel here, so you’ll be signed out for good and your personal link will stop working.`
-                    : `Leave #${title}? You’d need a new invitation to come back to it.`
+                    : returnable
+                      ? null
+                      : `Leave #${title}? You’d need a new invitation to come back to it.`
                   : conversation.private
                     ? `Leave #${title}? It’s private, so someone in it would have to add you back.`
                     : null;

@@ -514,6 +514,32 @@ public sealed class CallTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guest_who_can_see_a_channel_by_its_tag_joins_it_before_its_calls()
+    {
+        var (app, owner) = await HostAsync();
+        await using var _ = app;
+        var ids = new List<string>();
+        foreach (var name in new[] { "plans", "packing" })
+        {
+            ids.Add(Text(await OkAsync(owner.PostAsJsonAsync("/api/chat/conversations", new { name, @private = false })), "id"));
+            await OkAsync(owner.PatchAsJsonAsync($"/api/chat/conversations/{ids[^1]}", new { tags = new[] { "Lake" } }));
+        }
+        var invited = await OkAsync(owner.PostAsJsonAsync($"/api/chat/conversations/{ids[0]}/invitations", new { }));
+        var guest = app.Anonymous();
+        await OkAsync(guest.PostAsJsonAsync($"/api/chat/join/{Text(invited.GetProperty("invitation"), "url").Split('/')[^1]}", new { name = "Nana" }));
+        var other = $"/api/chat/conversations/{ids[1]}";
+        await OkAsync(owner.PostAsJsonAsync($"{other}/call/join", new { }));
+
+        var seen = await OkAsync(guest.GetAsync(other));
+        Assert.False(seen.GetProperty("joined").GetBoolean());
+        Assert.Equal(0, seen.GetProperty("call").GetInt32());
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(guest.PostAsJsonAsync($"{other}/call/join", new { })));
+        await OkAsync(guest.PostAsync($"{other}/join", null));
+        Assert.Equal(1, (await OkAsync(guest.GetAsync(other))).GetProperty("call").GetInt32());
+        Assert.Equal("in", Text(await OkAsync(guest.PostAsJsonAsync($"{other}/call/join", new { })), "state"));
+    }
+
+    [Fact]
     public async Task Somebody_whose_account_is_turned_off_is_off_the_call()
     {
         var (app, owner) = await HostAsync();

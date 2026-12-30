@@ -115,7 +115,8 @@ public sealed class ChatGuestTests : IDisposable
         // asking anybody else in, renaming, or the host's own view.
         foreach (var hidden in new[] { other, general, open })
             Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.GetAsync($"/api/chat/conversations/{hidden}/messages")));
-        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.PostAsync($"/api/chat/conversations/{open}/join", null)));
+        // An open channel is only theirs to join when it shares a tag with one of theirs (ChatTagTests).
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.PostAsync($"/api/chat/conversations/{open}/join", null)));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.PostAsJsonAsync("/api/chat/conversations",
             new { kind = "direct", people = new[] { await IdAsync(owner) } })));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.PostAsJsonAsync("/api/chat/conversations", new { name = "mine" })));

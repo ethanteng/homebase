@@ -4,6 +4,7 @@ import Chat from "./Chat";
 import ChatGuestPage, { navigation } from "./ChatGuestPage";
 import { guestRoute } from "./chatGuestRoute";
 import HostChatGuests from "./HostChatGuests";
+import { plainTag } from "./chatApi";
 import type { ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
 
 /**
@@ -49,6 +50,7 @@ function conversation(id: string, fields: Partial<ChatConversation> = {}): ChatC
     closed: false,
     canArchive: false,
     canDelete: false,
+    tags: [],
     ...fields,
   };
 }
@@ -69,8 +71,7 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
     if (method !== "GET") sent.push({ method, path, body });
-    // Nothing changes while a test looks.
-    if (path.startsWith("/chat/changes")) return new Promise<Response>(() => {});
+    if (path.startsWith("/chat/changes")) return answer(path, method, body) ?? new Promise<Response>(() => {});
     if (/\/messages/.test(path) && method === "GET")
       return Promise.resolve(json({ messages: [], people: {}, more: false, readTo: 0 }));
     return Promise.resolve(answer(path, method, body) ?? json({ detail: "Not here." }, 404));
@@ -338,6 +339,210 @@ describe("A guest's own page", () => {
     render(<ChatGuestPage route={{ page: "home" }} />);
     expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
     expect(screen.getByText("Or open your invitation or personal link.")).toBeInTheDocument();
+  });
+});
+
+describe("Channels that share a tag", () => {
+  const LAKE = "3".repeat(32);
+  const PACKING = "4".repeat(32);
+
+  it("shows a guest the open channels beside theirs, to look in on and join, and leaves without a warning", async () => {
+    let overview: ChatOverview = {
+      cursor: 1,
+      me: person(GUEST, "Granny", { guest: true }),
+      conversations: [
+        conversation(TRIP),
+        conversation(LAKE, { name: "lake-plans", private: false, tags: ["Lake house"] }),
+      ],
+      channels: [conversation(PACKING, { name: "packing", private: false, joined: false, people: [ME], tags: ["Lake house"] })],
+      people: [person(ME, "Sam"), person(ALEX, "Alex"), person(GUEST, "Granny", { guest: true })],
+      threads: 0,
+      gifs: null,
+    };
+    answer = (path, method) => {
+      if (path === "/chat") return json(overview);
+      if (path === `/chat/conversations/${PACKING}/join` && method === "POST") {
+        const joined = { ...overview.channels[0], joined: true };
+        overview = { ...overview, conversations: [...overview.conversations, joined], channels: [] };
+        return json(joined);
+      }
+    };
+    await act(async () => {
+      render(<Chat guest onSignedOut={() => {}} onAttention={() => {}} />);
+    });
+    const list = await screen.findByRole("navigation", { name: "Conversations" });
+    expect(within(list).getAllByRole("heading").map((head) => head.textContent)).toEqual(["Channels", "Lake house"]);
+    const names = () => within(list).getAllByRole("button").map((one) => one.textContent);
+    expect(names()).toEqual(["Threads", "trip", "lake-plans", "packing"]);
+    expect(within(list).getByTitle("Not joined")).toHaveTextContent("packing");
+
+    fireEvent.click(within(list).getByRole("button", { name: "packing" }));
+    expect(await screen.findByText("You’re viewing #packing.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Join #packing" }));
+    expect(await screen.findByText("You joined #packing.")).toBeInTheDocument();
+    expect(within(list).queryByTitle("Not joined")).not.toBeInTheDocument();
+
+    // It's theirs to come back to by its tag, so nothing says they'd need asking in again. The other isn't.
+    const leave = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Details" }));
+      const details = await screen.findByRole("dialog");
+      expect(within(details).queryByRole("button", { name: "Add a tag" })).not.toBeInTheDocument();
+      fireEvent.click(within(details).getByRole("button", { name: "Leave" }));
+      fireEvent.click(within(details).getByRole("button", { name: "Close" }));
+    };
+    await leave();
+    expect(window.confirm).not.toHaveBeenCalled();
+    fireEvent.click(within(list).getByRole("button", { name: /trip/ }));
+    await leave();
+    expect(window.confirm).toHaveBeenCalledWith("Leave #trip? You’d need a new invitation to come back to it.");
+  });
+
+  it("reads a tag being typed as the host will keep it", () => {
+    // The same list as the host's tests and the iPhone's.
+    for (const typed of ["#Lake house", "## Lake house", "Lake  house", "Lake\u00a0house", " \u3000Lake \u00a0 house ", "\u200eLake\u202e house", "La\tke house"])
+      expect(plainTag(typed)).toBe("Lake house");
+    expect(plainTag(" # ")).toBe("");
+  });
+
+  it("saves a topic without restoring tags removed while Details is open", async () => {
+    let packing = conversation(PACKING, { name: "packing", private: false, tags: ["Camping"] });
+    let deliverChange!: (response: Response) => void;
+    const changed = new Promise<Response>((resolve) => { deliverChange = resolve; });
+    answer = (path, method, body) => {
+      if (path === "/chat")
+        return json({
+          cursor: packing.tags.length ? 1 : 2,
+          me: person(ME, "Sam"),
+          conversations: [packing],
+          channels: [],
+          people: [person(ME, "Sam")],
+          threads: 0,
+          gifs: null,
+        } satisfies ChatOverview);
+      if (path.startsWith("/chat/changes?since=1&")) return changed;
+      if (path === `/chat/conversations/${PACKING}` && method === "PATCH") {
+        packing = { ...packing, ...(body as Partial<ChatConversation>) };
+        return json(packing);
+      }
+    };
+    window.localStorage.setItem("uncloud.chat.open", PACKING);
+    render(<Chat onSignedOut={() => {}} onAttention={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    const details = within(await screen.findByRole("dialog"));
+    expect(details.getByRole("button", { name: "Remove Camping" })).toBeInTheDocument();
+    fireEvent.change(details.getByLabelText("What it’s for"), { target: { value: "Tent list" } });
+
+    packing = { ...packing, tags: [] };
+    deliverChange(json({ cursor: 2, conversations: [PACKING], list: true }));
+    await waitFor(() => expect(details.queryByRole("button", { name: "Remove Camping" })).not.toBeInTheDocument());
+
+    fireEvent.click(details.getByRole("button", { name: "Save" }));
+    expect(sent).toContainEqual({ method: "PATCH", path: `/chat/conversations/${PACKING}`, body: { topic: "Tent list" } });
+  });
+
+  it("adds tags in a channel's details, saying whose guests they let in, and what an invitation shows", async () => {
+    const packing = conversation(PACKING, { name: "packing", private: false });
+    let saved = packing;
+    answer = (path, method, body) => {
+      if (path === "/chat")
+        return json({
+          cursor: 1,
+          me: person(ME, "Sam"),
+          conversations: [
+            conversation(GENERAL, { name: "general", everyone: true, private: false }),
+            saved,
+            conversation(LAKE, { name: "lake-plans", tags: ["Lake house"] }),
+          ],
+          channels: [
+            conversation(TRIP, { private: false, joined: false, tags: ["Lake house"] }),
+            conversation("5".repeat(32), { name: "trails", private: false, joined: false, tags: ["Camping"] }),
+          ],
+          people: [person(ME, "Sam"), person(ALEX, "Alex"), person(GUEST, "Granny", { guest: true })],
+          threads: 0,
+          gifs: null,
+        } satisfies ChatOverview);
+      if (path === `/chat/conversations/${PACKING}` && method === "PATCH") {
+        // The host spells a tag as other channels have it.
+        saved = { ...packing, tags: (body as { tags: string[] }).tags.map((tag) => (tag === "lake house" ? "Lake house" : tag)) };
+        return json(saved);
+      }
+      if (path === `/chat/conversations/${PACKING}/invitations`) return json({ on: true, reachable: true, invitations: [] });
+      // One with Party is private, and they aren't in it.
+      if (path.startsWith(`/chat/conversations/${PACKING}/unseen?`)) return json({ unseen: path.includes("tag=Party") });
+    };
+    window.localStorage.setItem("uncloud.chat.open", PACKING);
+    await act(async () => {
+      render(<Chat onSignedOut={() => {}} onAttention={() => {}} />);
+    });
+    const list = await screen.findByRole("navigation", { name: "Conversations" });
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const details = await screen.findByRole("dialog");
+    const save = within(details).getByRole("button", { name: "Save" });
+    const unseen = "Guests in archived or private channels you aren’t in may be able to read and join #packing.";
+    const typeTag = (tag: string) => {
+      fireEvent.click(within(details).getByRole("button", { name: "Add a tag" }));
+      fireEvent.change(within(details).getByLabelText("New tag"), { target: { value: tag } });
+    };
+    typeTag("Boats");
+    fireEvent.keyDown(within(details).getByLabelText("New tag"), { key: "Enter" });
+    expect(within(details).getByRole("button", { name: "Remove Boats" })).toBeInTheDocument();
+    expect(within(details).queryByText(/will be able to read/)).not.toBeInTheDocument();
+    // Save waits to hear about channels that can't be named, and nothing's said when there are none.
+    expect(save).toBeDisabled();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(within(details).queryByText(unseen)).not.toBeInTheDocument();
+    typeTag("Party");
+    expect(await within(details).findByText(unseen)).toBeInTheDocument();
+    expect(save).toBeEnabled();
+    fireEvent.change(within(details).getByLabelText("New tag"), { target: { value: "#lake  house" } });
+    expect(within(details).queryByText(unseen)).not.toBeInTheDocument();
+    // A private channel's guests are let in; nobody is let into it.
+    expect(within(details).getByText("Guests in #lake-plans and #trip will be able to read and join #packing.")).toBeInTheDocument();
+    expect(within(details).getByText("Guests in #packing will be able to read and join #trip.")).toBeInTheDocument();
+    // Saved without Enter.
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(within(details).queryByText(unseen)).not.toBeInTheDocument();
+    fireEvent.click(save);
+    expect(await within(details).findByRole("button", { name: "Remove Lake house" })).toBeInTheDocument();
+    expect(sent).toContainEqual({
+      method: "PATCH", path: `/chat/conversations/${PACKING}`, body: { tags: ["Boats", "lake house"], expectedTags: [] },
+    });
+    expect(within(details).queryByText(/will be able to read/)).not.toBeInTheDocument();
+    expect(within(details).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    fireEvent.click(within(details).getByRole("button", { name: "Invite a guest…" }));
+    expect(await within(details).findByText(/They’ll also see #trip\./)).toBeInTheDocument();
+    // Under each of its tags, with the open ones beside it; a group they're in none of is left to Find channels.
+    expect(within(list).getAllByRole("heading").map((head) => head.textContent)).toEqual([
+      "Channels",
+      "Boats",
+      "Lake house",
+      "Direct messages",
+    ]);
+    expect(within(list).getAllByRole("button", { name: "packing" })).toHaveLength(2);
+  });
+
+  it("says there may be channels that aren't shown when the host can't answer, and lets it be saved", async () => {
+    answer = (path) =>
+      path === "/chat"
+        ? json({
+            cursor: 1,
+            me: person(ME, "Sam"),
+            conversations: [conversation(PACKING, { name: "packing", private: false })],
+            channels: [],
+            people: [person(ME, "Sam")],
+            threads: 0,
+            gifs: null,
+          } satisfies ChatOverview)
+        : undefined;
+    window.localStorage.setItem("uncloud.chat.open", PACKING);
+    render(<Chat onSignedOut={() => {}} onAttention={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+    const details = within(await screen.findByRole("dialog"));
+    fireEvent.click(details.getByRole("button", { name: "Add a tag" }));
+    fireEvent.change(details.getByLabelText("New tag"), { target: { value: "Boats" } });
+    expect(await details.findByText(/archived or private channels you aren’t in may/)).toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });
 

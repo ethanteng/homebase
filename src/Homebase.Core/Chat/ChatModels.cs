@@ -33,6 +33,10 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// </param>
 /// <param name="CanDelete">Whether they may delete it, with everything in it: an administrator, for any channel but #general.</param>
 /// <param name="Call">How many are on the call there now, for a conversation they're in; 0 when there isn't one.</param>
+/// <param name="Tags">
+/// The tags that group a channel with others (docs/chat.md, Tags), in alphabetical order. For a guest looking in, only
+/// the ones that let them.
+/// </param>
 public sealed record ChatConversation(
     string Id,
     string Kind,
@@ -53,7 +57,8 @@ public sealed record ChatConversation(
     ChatPreview? Last = null,
     string? Notify = null,
     bool CanDelete = false,
-    int Call = 0);
+    int Call = 0,
+    IReadOnlyList<string>? Tags = null);
 
 /// <summary>
 /// What a conversation last said: who, the start of it, with mentions kept as &lt;@id&gt; for the app to name, and how
@@ -63,7 +68,7 @@ public sealed record ChatPreview(string Author, string Text, int Attachments);
 
 /// <summary>
 /// Everything the list beside the conversation needs at once: the person's own conversations, the open channels they
-/// could join, and the people they can see, with a <paramref name="Cursor"/> to ask what changed after.
+/// could join (for a guest, those that share a tag with a channel they're in), and the people they can see, with a <paramref name="Cursor"/> to ask what changed after.
 /// </summary>
 /// <param name="Threads">How many threads they follow have replies they haven't seen (docs/chat.md, Following a thread).</param>
 /// <param name="Gifs">What to search GIPHY with, while GIFs are on here; null while they're off (docs/chat.md, GIFs).</param>
