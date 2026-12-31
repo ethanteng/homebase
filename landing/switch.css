@@ -24,6 +24,8 @@
 .move-copy p, .move-other p { max-width: 520px; margin-top: 16px; color: #5c6a80; font-size: 1rem; line-height: 1.7; text-wrap: pretty; }
 .move-link { display: inline-block; margin-top: 18px; color: var(--blue-strong); font-size: .92rem; font-weight: 650; }
 .move-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.move-links { display: grid; justify-items: start; gap: 10px; margin-top: 18px; }
+.move-links .move-link { margin-top: 0; }
 .move-card { padding: 26px; border: 1px solid #dce7f1; border-radius: 20px; background: #fff; box-shadow: 0 16px 45px #29486c0d; }
 .move-card h3 { color: #687386; font-size: .66rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
 .move-arrives { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }

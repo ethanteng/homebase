@@ -36,6 +36,25 @@ test('each service links to its own page, and every link within the page has som
   for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes(`id="${id}"`), `#${id} is linked but nothing has that id`);
 });
 
+test('the migration guides are built, indexed in the sitemap, and linked from the relevant pages', () => {
+  const sitemap = read('public/sitemap.xml');
+  const config = read('../src/homebase-web/vite.landing.config.ts');
+  for (const [service, slug] of [['icloud', 'download-icloud-photos'], ['dropbox', 'leave-dropbox-without-losing-files']]) {
+    const guide = read(`${slug}.html`);
+    const url = `https://www.uncloud.life/${slug}`;
+    assert.ok(guide.includes(`<link rel="canonical" href="${url}" />`));
+    assert.ok(sitemap.includes(`<loc>${url}</loc>`));
+    assert.ok(config.includes(`"${slug}"`));
+
+    const href = `href="/${slug}"`;
+    const section = html.indexOf(`id="${service}"`);
+    assert.ok(section > 0);
+    assert.ok(html.slice(section, html.indexOf('</section>', section)).includes(href));
+    assert.ok(read(`${service}-alternative.html`).split('<footer')[0].includes(href));
+    for (const [, id] of guide.matchAll(/href="#([^"]+)"/g)) assert.ok(guide.includes(`id="${id}"`), `#${id} is missing from ${slug}`);
+  }
+});
+
 test('the page uses the shared header purchase link, and every full footer links to switching', async () => {
   assert.deepEqual([...html.matchAll(/<a [^>]*data-buy[^>]*>/g)].map(([tag]) => tag.match(/id="([^"]+)"/)[1]), []);
   assert.match(html, /class="header-cta" href="\/#early-access">Buy now/);

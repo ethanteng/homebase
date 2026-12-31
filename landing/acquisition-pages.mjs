@@ -64,6 +64,7 @@ export const PAGES = {
     monthly: 1999,
     cmp: { heading: "Dropbox Family vs. Uncloud over 5 years", intro: "Dropbox Family renews every month. Uncloud is a one-time purchase for your household, using your own storage.", caption: "Example: Dropbox Family · 2 TB", captionSub: SRC, colA: "Dropbox Family", colB: "Uncloud", align: "right", rows: priceRows("$239.88", "$719.64", "$1,199.40"), boxBig: "$1,100.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.dropbox.com/buy?_tk=plus_last_button", sourceLabel: "Dropbox pricing" },
     sw: { section: "dropbox", heading: "How to move from Dropbox", intro: "Setup takes about 5 minutes. Then copy your files over.",
+      guide: { href: "/leave-dropbox-without-losing-files", label: "Dropbox migration checklist" },
       steps: [
         install,
         { title: "Connect Dropbox", body: "Sign in to Dropbox from Uncloud and choose a folder, or everything." },
@@ -116,6 +117,7 @@ export const PAGES = {
     monthly: 999,
     cmp: { heading: "iCloud+ 2 TB vs. Uncloud over 5 years", intro: "Compare the cost of a paid 2 TB iCloud+ plan with the one-time Uncloud Home license.", caption: "Example: iCloud+ · 2 TB", captionSub: SRC, colA: "iCloud+", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://support.apple.com/en-us/108047", sourceLabel: "iCloud+ pricing" },
     sw: { section: "icloud", heading: "How to move from iCloud", intro: "Setup takes about 5 minutes. Then copy your files over.",
+      guide: { href: "/download-icloud-photos", label: "How to download iCloud Photos to a Mac or external drive" },
       steps: [
         install,
         { title: "Request your iCloud data", body: "Ask Apple for a copy of your iCloud Drive and Photos at privacy.apple.com. It can take a few days." },
@@ -1516,7 +1518,7 @@ ${indent(steps,14)}
               </ol>
               <p class="how-more"><a href="${esc(more.href)}">${esc(more.label)} →</a></p>
             </div>
-          </details>
+          </details>${p.sw.guide ? `\n          <p class="how-more"><a href="${esc(p.sw.guide.href)}">${esc(p.sw.guide.label)} <span aria-hidden="true">→</span></a></p>` : ""}
         </section>
 
         <section class="faq scan-acq-faq" id="faq" aria-labelledby="faq-heading">
