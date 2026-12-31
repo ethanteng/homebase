@@ -273,7 +273,10 @@ describe("Joining by invitation", () => {
 
   it("offers a guest whose link was replaced their email instead", async () => {
     answer = (path) => {
-      if (path === `/chat/back/${TOKEN}`) return json({ detail: "Ask whoever invited you for a new invitation." }, 404);
+      if (path === `/chat/back/${TOKEN}`) return json({
+        detail: "Ask whoever invited you for a new invitation.",
+        type: "urn:uncloud:chat:unknown-personal-link",
+      }, 404);
       if (path === "/chat/back") return json({ name: "Robin", account: null });
     };
     render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
@@ -286,10 +289,14 @@ describe("Joining by invitation", () => {
     expect(sent).toContainEqual({ method: "POST", path: "/chat/back", body: { email: "robin@example.com" } });
   });
 
-  it("doesn't offer an email when Uncloud couldn't answer", async () => {
-    answer = () => json({ detail: "Try again in a moment." }, 500);
+  it.each([
+    [404, "Chat guests are turned off on this Uncloud."],
+    [404, "Not found."],
+    [500, "Try again in a moment."],
+  ])("only offers email for an unknown personal link (%s: %s)", async (status, detail) => {
+    answer = () => json({ detail }, status);
     render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
-    expect(await screen.findByText("Try again in a moment.")).toBeInTheDocument();
+    expect(await screen.findByText(detail)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Use your email instead" })).not.toBeInTheDocument();
   });
 });

@@ -401,7 +401,7 @@ function Back({ token }: { token: string }) {
       .catch((error: unknown) =>
         setFailure({
           words: error instanceof Error ? error.message : "Uncloud didn’t respond.",
-          gone: error instanceof ProblemError && error.status === 404,
+          gone: error instanceof ProblemError && error.status === 404 && error.type === "urn:uncloud:chat:unknown-personal-link",
         }),
       );
   }, [token]);

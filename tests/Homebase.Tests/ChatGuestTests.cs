@@ -195,7 +195,10 @@ public sealed class ChatGuestTests : IDisposable
         var fresh = await OkAsync(laptop.PostAsync("/api/chat/me/link", null));
         Assert.NotEqual(link, fresh.GetProperty("link").GetString());
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(phone.GetAsync("/api/chat")));
-        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().PostAsync($"/api/chat/back/{Token(link)}", null)));
+        using var replaced = await app.Anonymous().PostAsync($"/api/chat/back/{Token(link)}", null);
+        Assert.Equal(HttpStatusCode.NotFound, replaced.StatusCode);
+        Assert.Equal("urn:uncloud:chat:unknown-personal-link",
+            (await replaced.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
         await OkAsync(laptop.GetAsync("/api/chat"));
 
         // Signing out leaves the link working.
@@ -329,7 +332,7 @@ public sealed class ChatGuestTests : IDisposable
             command.ExecuteNonQuery();
         }
         var guests = new ChatGuests(new ControlDatabase(config), secrets, new ChatOptions());
-        Assert.Equal("Granny", guests.Back(back)!.Guest.Name);
+        Assert.Equal("Granny", guests.Back(back).Session!.Guest.Name);
         var robin = guests.Create("Robin", null, "robin@example.com").Guest;
         Assert.Equal(robin.Id, guests.BackByEmail("robin@example.com")!.Guest.Id);
         Assert.Null(guests.BackByEmail("granny@example.com"));
@@ -385,7 +388,11 @@ public sealed class ChatGuestTests : IDisposable
         await OkAsync(owner.PutAsJsonAsync("/api/host/chat/guests", new { on = false }));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(guest.GetAsync("/api/chat")));
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().GetAsync($"/api/chat/join/{token}")));
-        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().PostAsync($"/api/chat/back/{Token(link)}", null)));
+        using var disabled = await app.Anonymous().PostAsync($"/api/chat/back/{Token(link)}", null);
+        Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        var problem = await disabled.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Chat guests are turned off on this Uncloud.", problem.GetProperty("detail").GetString());
+        Assert.NotEqual("urn:uncloud:chat:unknown-personal-link", problem.GetProperty("type").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(owner.PostAsJsonAsync($"/api/chat/conversations/{trip}/invitations", new { })));
 
         Assert.False((await OkAsync(app.Anonymous().GetAsync("/api/session"))).GetProperty("guests").GetBoolean());

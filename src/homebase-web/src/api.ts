@@ -749,10 +749,12 @@ export class SignedOutError extends Error {
 /// which it was: something that isn't there any more, say.
 export class ProblemError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  readonly type?: string;
+  constructor(message: string, status: number, type?: string) {
     super(message);
     this.name = "ProblemError";
     this.status = status;
+    this.type = type;
   }
 }
 
@@ -791,12 +793,13 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as {
       detail?: string;
+      type?: string;
     } | null;
     const detail =
       problem?.detail ??
       `Something went wrong (error ${response.status}). Try again.`;
     if (response.status === 401) throw new SignedOutError(detail);
-    throw new ProblemError(detail, response.status);
+    throw new ProblemError(detail, response.status, problem?.type);
   }
   return response.json() as Promise<T>;
 }

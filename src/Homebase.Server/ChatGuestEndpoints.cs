@@ -143,14 +143,20 @@ internal static class ChatGuestEndpoints
 
         // Coming back by a guest's own link, on another device or a browser that forgot them.
         app.MapPost("/api/chat/back/{token}", (string token, HttpContext context, ChatGuests guests, LoginThrottle throttle) =>
-            ComeBack(context, throttle, () => guests.Back(token),
-                "Ask whoever invited you for a new invitation."));
+            ComeBack(context, throttle, () =>
+            {
+                var (session, on) = guests.Back(token);
+                return on
+                    ? (session, "Ask whoever invited you for a new invitation.", "urn:uncloud:chat:unknown-personal-link")
+                    : (null, "Chat guests are turned off on this Uncloud.", null);
+            }));
 
         // Or by the email address they gave when they joined, with no invitation needed.
         app.MapPost("/api/chat/back", (ComeBackToChat request, HttpContext context, ChatGuests guests, LoginThrottle throttle) =>
-            ComeBack(context, throttle, () => guests.BackByEmail(request.Email), "Nobody here uses that email."));
+            ComeBack(context, throttle, () => (guests.BackByEmail(request.Email), "Nobody here uses that email.", null)));
 
-        static IResult ComeBack(HttpContext context, LoginThrottle throttle, Func<ChatGuestSession?> find, string nobody)
+        static IResult ComeBack(HttpContext context, LoginThrottle throttle,
+            Func<(ChatGuestSession? Session, string Detail, string? ProblemType)> find)
         {
             // Somebody signed in to Uncloud on this browser has their chat there. A guest's cookie set now would sit
             // unseen until they signed out, and then make this browser the guest without anybody choosing that.
@@ -158,10 +164,12 @@ internal static class ChatGuestEndpoints
                 return Results.Ok(new { name = (string?)null, account = signedIn.Account.DisplayName });
             var address = context.Connection.RemoteIpAddress?.ToString();
             throttle.RequireAllowed(null, address);
-            if (find() is not { } session)
+            var (session, detail, problemType) = find();
+            if (session is null)
             {
                 throttle.RecordFailure(null, address);
-                throw new LibraryException(nobody, "not_found");
+                if (problemType is not null) return Results.Problem(detail, statusCode: 404, type: problemType);
+                throw new LibraryException(detail, "not_found");
             }
             Issue(context, session);
             return Results.Ok(new { name = (string?)session.Guest.Name, account = (string?)null });
