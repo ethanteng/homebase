@@ -145,7 +145,7 @@ The homepage asks for an email address twice, for six free months of offsite bac
 
 Both post to `/api/signup` ([`api/signup.js`](../api/signup.js)), which adds the address to the [Uncloud signups](https://dashboard.mailerlite.com/groups/208354463147099170) group in MailerLite, with the same `MAILERLITE_API_KEY` as buyers. Their `UNC_SIGNUP_PROMO` field there says what they were offered, now “6-months free 1TB backup” (`SIGNUP_PROMO` in [`lib/customer-list.js`](../lib/customer-list.js)): change it together with the offer on the page. Signing up again under a later offer replaces the earlier one. Joining the group starts the “Uncloud nurture” emails there, when that automation is on. The endpoint refuses posts from other sites’ pages, drops anything that fills in a hidden field, and never logs an address. Previews have no key, so signing up there says it didn’t go through.
 
-Before putting this live: buyers need a way to get the six months, and the automation needs turning on. **Neither is done by this code.**
+**The six months are given by hand.** Nothing here does it: a buyer who is owed them is in both the “Uncloud signups” and “Uncloud customers” groups, and `UNC_SIGNUP_PROMO` says what they were promised.
 
 ## Refine the message
 
