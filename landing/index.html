@@ -93,9 +93,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,300..700,0..100,0..1;1,9..144,300..700,0..100,0..1&amp;family=Figtree:wght@400..700&amp;family=Caveat:wght@500..600&amp;display=swap" />
     <link rel="stylesheet" href="./homepage-story.css" />
+    <link rel="stylesheet" href="./homepage-signup.css" />
     <script type="module" src="./main.js"></script>
     <script type="module" src="./navigation.js"></script>
     <script type="module" src="./homepage-story.js"></script>
+    <script type="module" src="./homepage-signup.js"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -407,6 +409,53 @@
         </div>
       </section>
 
+      <section class="signup-band" aria-label="6 months of offsite backup, free">
+        <div class="home-wrap">
+          <div class="postcard">
+            <div class="postcard-face" data-signup-offer>
+              <div class="postcard-message">
+                <h2>Still <em>thinking it over?</em></h2>
+                <p>Keep a secure offsite backup of your Uncloud, in case your Mac ever breaks.</p>
+                <div class="postcard-from">
+                  <img class="founder-portrait" src="./screens/home-album/ethan-teng.png" alt="" width="512" height="512" loading="lazy" decoding="async" />
+                  <span class="hand">Ethan</span>
+                </div>
+              </div>
+              <p class="postcard-stamp">6 months <small>free backups</small></p>
+              <div class="postcard-reply">
+                <form class="signup-form" method="post" action="/api/signup">
+                  <label class="hand" for="postcard-email">what’s your email?</label>
+                  <div class="signup-row">
+                    <input id="postcard-email" type="email" name="email" placeholder="you@example.com" autocomplete="email" maxlength="254" required />
+                    <button class="home-button" type="submit">Get 6 months free</button>
+                  </div>
+                  <input class="sr-only" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+                  <p class="signup-error" role="alert"></p>
+                  <p class="signup-small"><span class="signup-wide">Yours when you buy Uncloud. Free offsite backup up to 1&nbsp;TB for 6&nbsp;months, then from $5 a month if you want to keep it.</span><span class="signup-narrow">Free when you buy Uncloud, up to 1&nbsp;TB for 6&nbsp;months.</span> <a href="/privacy">Privacy</a></p>
+                </form>
+              </div>
+            </div>
+            <div class="postcard-face signup-saved" data-signup-saved hidden>
+              <div class="postcard-message">
+                <h2 tabindex="-1">Your 6 months <em>are saved.</em></h2>
+                <p>Use this same email address when you buy Uncloud.</p>
+                <div class="postcard-from">
+                  <img class="founder-portrait" src="./screens/home-album/ethan-teng.png" alt="" width="512" height="512" loading="lazy" decoding="async" />
+                  <span class="hand">Ethan</span>
+                </div>
+              </div>
+              <p class="postcard-stamp">6 months <small>free backups</small></p>
+              <div class="postcard-reply">
+                <div class="signup-buy">
+                  <a class="home-button" id="buy-postcard" href="/buy" rel="nofollow" data-buy>Get Uncloud for $99</a>
+                  <p class="signup-small">30-day <span>money-back</span> guarantee.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="home-band pricing-band navy-band grain" id="how" aria-labelledby="pricing-heading">
         <div class="home-wrap" id="pricing">
           <div class="home-grid pricing-layout" id="early-access">
@@ -450,6 +499,31 @@
         </div>
       </section>
     </main>
+
+    <aside class="signup-card" aria-label="6 months of offsite backup, free" hidden>
+      <button class="signup-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div data-signup-offer>
+        <h2>6&nbsp;months&nbsp;of <em>offsite backup, free.</em></h2>
+        <p>Keep a secure offsite backup of your Uncloud, in case your Mac ever breaks.</p>
+        <form class="signup-form" method="post" action="/api/signup">
+          <div class="signup-row">
+            <input type="email" name="email" placeholder="Your email" aria-label="Your email" autocomplete="email" maxlength="254" required />
+            <button class="home-button" type="submit">Get 6 months free</button>
+          </div>
+          <input class="sr-only" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <p class="signup-error" role="alert"></p>
+          <p class="signup-small"><span class="signup-wide">Yours when you buy Uncloud. Free offsite backup up to 1&nbsp;TB for 6&nbsp;months, then from $5 a month if you want to keep it.</span><span class="signup-narrow">Free when you buy Uncloud, up to 1&nbsp;TB for 6&nbsp;months.</span> <a href="/privacy">Privacy</a></p>
+        </form>
+      </div>
+      <div class="signup-saved" data-signup-saved hidden>
+        <h2 tabindex="-1">Your&nbsp;6&nbsp;months <em>are saved.</em></h2>
+        <p>Use this same email address when you buy Uncloud.</p>
+        <div class="signup-buy">
+          <a class="home-button" id="buy-card" href="/buy" rel="nofollow" data-buy>Get Uncloud for $99</a>
+          <p class="signup-small">30-day <span>money-back</span> guarantee.</p>
+        </div>
+      </div>
+    </aside>
 
     <footer class="site-footer">
       <div class="home-wrap home-footer">

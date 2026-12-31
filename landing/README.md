@@ -108,7 +108,7 @@ The download links in the email are the same `mac-latest` release files the help
 | `STRIPE_WEBHOOK_SECRET` | webhook | The endpoint's signing secret (`whsec_…`), from step 2 below. |
 | `GA4_PURCHASE_API_SECRET` | checkout, webhook | Production-only sensitive variable. A Measurement Protocol API secret for the Uncloud website stream. See [purchase measurement](measurement.md#stripe-purchases). |
 | `MAILTRAP_TOKEN` | webhook | Already set for the partner form. `uncloud.life` must be a verified sending domain. |
-| `MAILERLITE_API_KEY` | webhook, install code | A MailerLite API token (Integrations → API), marked **Sensitive**, for **Production** only. Until it's set, buyers get their email but aren't added to the customers group, which is logged. |
+| `MAILERLITE_API_KEY` | webhook, install code, email signup | A MailerLite API token (Integrations → API), marked **Sensitive**, for **Production** only. Until it's set, buyers get their email but aren't added to the customers group, which is logged. |
 | `ORDER_EMAIL_FROM` | webhook | Optional. The sender, default `hello@uncloud.life`. Replies go to hello@uncloud.life. |
 | `MAILTRAP_INBOX_ID` | webhook | Optional. Captures the email in Mailtrap's sandbox instead of sending it, for trying a Preview with test keys. |
 | `MAC_DOWNLOAD_ARM64_URL`, `MAC_DOWNLOAD_X64_URL` | webhook | Optional. Where the email's download links go, if the DMGs move off GitHub. Anything but an https address is ignored. |
@@ -138,6 +138,14 @@ People who buy in Settings → Backup never see either page’s code: their Uncl
 Until November 25, 2026 the price shown was $79 for early access, $99 regular; it is now $99 for everyone.
 
 From October 12 to November 25, 2026, the button was “Reserve your spot – $5”, linking to a reservation on Buy Me a Coffee (`https://buymeacoffee.com/ethanteng/e/586408`); those reservations are still recorded there. Before October 12 it was an email form, a [LaunchList](https://getlaunchlist.com/) widget (waitlist key `IH5CSi`) that promised $79 with no credit card. Those signups are still in LaunchList; the site no longer loads the widget.
+
+## Email signup
+
+The homepage asks for an email address twice, for six free months of offsite backup with a purchase: a card in the corner as soon as somebody scrolls past the hero, and a postcard after Ethan’s story. `homepage-signup.js` makes them act as one. The card goes away when the postcard comes into view, and stays away for 30 days once closed, or for good once somebody signs up in either.
+
+Both post to `/api/signup` ([`api/signup.js`](../api/signup.js)), which adds the address to the [Uncloud signups](https://dashboard.mailerlite.com/groups/208354463147099170) group in MailerLite, with the same `MAILERLITE_API_KEY` as buyers. Their `UNC_SIGNUP_PROMO` field there says what they were offered, now “6-months free 1TB backup” (`SIGNUP_PROMO` in [`lib/customer-list.js`](../lib/customer-list.js)): change it together with the offer on the page. Signing up again under a later offer replaces the earlier one. Joining the group starts the “Uncloud nurture” emails there, when that automation is on. The endpoint refuses posts from other sites’ pages, drops anything that fills in a hidden field, and never logs an address. Previews have no key, so signing up there says it didn’t go through.
+
+Before putting this live: buyers need a way to get the six months, and the automation needs turning on. **Neither is done by this code.**
 
 ## Refine the message
 
