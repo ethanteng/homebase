@@ -68,7 +68,7 @@ test('the homepage and every acquisition page link to /partners in the footer', 
 
 test('the homepage links directly to checkout; FAQ and hardware use the shared header', () => {
   const read = (name) => fs.readFileSync(`${__dirname}/${name}.html`, 'utf8');
-  assert.deepEqual(buyIds(read('index')), ['buy-hero', 'buy-middle', 'buy-pricing']);
+  assert.deepEqual(buyIds(read('index')), ['buy-hero', 'buy-middle', 'buy-postcard', 'buy-pricing', 'buy-card']);
   assert.deepEqual(buyIds(read('faq')), []);
   assert.match(read('faq'), /class="header-cta" href="\/#early-access">Buy now/);
   assert.deepEqual(buyIds(read('hardware')), []);
@@ -84,7 +84,7 @@ test('pages advertise $99 and their expected checkout labels', async () => {
   for (const [name, html] of Object.entries(pages)) {
     assert.ok(!html.includes('$79'), `${name} still mentions $79`);
     const labels = [...html.matchAll(/data-buy>([^<]*)</g)].map(([, label]) => label);
-    if (name === 'index') assert.deepEqual(labels, ['Get Uncloud', 'Buy Uncloud for $99', 'Buy Uncloud for $99']);
+    if (name === 'index') assert.deepEqual(labels, ['Get Uncloud', 'Buy Uncloud for $99', 'Get Uncloud for $99', 'Buy Uncloud for $99', 'Get Uncloud for $99']);
     else for (const label of labels) assert.equal(label, 'Buy now', name);
   }
 });

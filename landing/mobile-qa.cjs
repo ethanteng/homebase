@@ -72,7 +72,7 @@ function inspectFaqAndPurchase() {
   return checks;
 }
 async function assertHomepageImages(page) {
-  for (const img of await page.locator('main img').all()) {
+  for (const img of await page.locator('main img:visible').all()) {
     await img.scrollIntoViewIfNeeded();
     await img.evaluate(async image => { await image.decode(); });
     assert.ok(await img.evaluate(image => image.naturalWidth > 0), "Homepage image loaded");

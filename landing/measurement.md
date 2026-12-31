@@ -35,9 +35,9 @@ The landing HTML loads GTM only on `uncloud.life` and `www.uncloud.life`. There 
 | `page_view` / sessions | Arrival, with Google Ads auto-tagging and campaign attribution | Diagnostic |
 | GA4 engaged sessions / `user_engagement` | Standard GA4 engagement; use engagement rate and average engagement time | Diagnostic |
 | `cta_click` | First click on a “Buy now” button on that page (October 12 – November 25, 2026: a “Reserve your spot – $5” button; until October 12, 2026: first submit attempt in the LaunchList form) | Diagnostic only |
-| `generate_lead` | No longer sent (until October 12, 2026: the address passed LaunchList's checks and the widget sent it) | Primary business outcome |
+| `generate_lead` | The homepage's email signup went through (until October 12, 2026: the address passed LaunchList's checks and the widget sent it; nothing in between) | Primary business outcome |
 
-`generate_lead` is a GA4 key event, counted once per session, with no default monetary value. This is a waitlist request, not a paid customer, verified email, or activated user.
+`generate_lead` is a GA4 key event, counted once per session, with no default monetary value. This is an email signup, not a paid customer, verified email, or activated user.
 
 GA4 enhanced measurement keeps page views, scrolls and outbound clicks. Automatic form interactions, site search, videos and downloads are off. Automatic form submission would only measure an attempt, so it is not used as a conversion.
 
@@ -46,7 +46,7 @@ The event tag includes `landing_version=cloud-subscriptions-v1`, registered as t
 ## Counting and data boundaries
 
 - `cta_click` means a visitor clicked through to checkout, not that they paid.
-- The homepage and each acquisition page have three buy buttons (hero, pricing card, close), and the FAQ and storage pages one each. `cta_click` doesn't say which was used.
+- The homepage and each acquisition page have three buy buttons (hero, pricing card, close), the homepage two more in the thanks after an email signup, and the FAQ and storage pages one each. `cta_click` doesn't say which was used.
 - Since December 10, 2026, `main.js` adds the `utm_*` parameters and any `?ref=` code a visitor arrived with (remembered for the visit) to the page's `/buy` links, and `/buy` copies them onto the Stripe Checkout Session's and PaymentIntent's metadata, so a sale in Stripe can be tied to its campaign. Click IDs (`gclid` and the like) aren't copied; GA4 stays the authority on paid clicks.
 - Since the same date, `/buy` makes no Checkout Session for link previews, prefetches, crawlers or scripts (judged by `Sec-Purpose`/`Purpose` and the user agent). They get a page with a “Continue to checkout” button that POSTs to `/buy`. Before then every such fetch made a session, so Stripe's count of unpaid sessions from November 25 to December 10 overstates people who reached checkout. Each real session now logs “Checkout session started” to Vercel's runtime logs.
 - Email addresses, payment details and user IDs never reach the data layer or event parameters.
