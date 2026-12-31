@@ -48,10 +48,12 @@ const ADAS_IMPORT = {
 };
 
 let signedIn: string | null = null;
+let guestsOn: boolean;
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
 beforeEach(() => {
   signedIn = "ada";
+  guestsOn = false;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
@@ -65,8 +67,9 @@ beforeEach(() => {
     }
     if (path === "/session")
       return Promise.resolve(
-        json({ setupNeeded: false, hostConfigured: true, user: signedIn ? user(signedIn, signedIn === "ada") : null }),
+        json({ setupNeeded: false, hostConfigured: true, guests: guestsOn, user: signedIn ? user(signedIn, signedIn === "ada") : null }),
       );
+    if (path === "/chat/me") return Promise.resolve(json({ kind: "guest", id: "robin", name: "Robin" }));
     if (path.startsWith("/library")) return Promise.resolve(json(LIBRARY));
     if (path.startsWith("/storage")) return Promise.resolve(json(STORAGE));
     // Each account is told about its own import and nobody else's, as the server does.
@@ -81,6 +84,25 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("somebody else signing in on the same browser", () => {
+  it.each([true, false])("checks whether guests are allowed after signing out (guests on: %s)", async (stillOn) => {
+    signedIn = null;
+    guestsOn = true;
+    render(<App />);
+    expect(await screen.findByRole("link", { name: "Open Chat" })).toHaveAttribute("href", "/c");
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "ada" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Account:/ }));
+    guestsOn = stillOn;
+    await act(async () => {
+      screen.getByRole("menuitem", { name: "Sign out" }).click();
+    });
+
+    if (stillOn) expect(await screen.findByRole("link", { name: "Open Chat" })).toHaveAttribute("href", "/c");
+    else expect(screen.queryByRole("link", { name: "Open Chat" })).not.toBeInTheDocument();
+  });
+
   it("sees nothing of what the last person brought in", async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "My files" }));

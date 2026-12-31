@@ -310,22 +310,26 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
         return back;
     }
 
-    /// <summary>Coming back by a guest's own link: a new sign-in for them, or null if it isn't anybody's, or guests are off.</summary>
-    public ChatGuestSession? Back(string? token)
+    /// <summary>Coming back by a guest's own link: whether guests are on, and a new sign-in if the link is known.</summary>
+    public (ChatGuestSession? Session, bool GuestsOn) Back(string? token)
     {
-        if (token is null || !TokenPattern.IsMatch(token)) return null;
-        return Back("back_hash", Fingerprint(token));
+        if (!On) return (null, false);
+        if (token is null || !TokenPattern.IsMatch(token)) return (null, true);
+        return (Back("back_hash", Fingerprint(token)), true);
     }
 
     /// <summary>
     /// Coming back by the email address a guest gave when they joined: a new sign-in for them, or null if no guest gave
     /// it, or guests are off. Knowing the address is all it takes, which was chosen knowingly (docs/chat.md, Coming back).
     /// </summary>
-    public ChatGuestSession? BackByEmail(string? email) => Back("email_hash", Fingerprint(Email(email)));
+    public ChatGuestSession? BackByEmail(string? email)
+    {
+        var hash = Fingerprint(Email(email));
+        return On ? Back("email_hash", hash) : null;
+    }
 
     private ChatGuestSession? Back(string column, string hash)
     {
-        if (!On) return null;
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var guest = ReadGuests(connection, transaction, $"WHERE {column} = $hash", ("$hash", hash)).FirstOrDefault();

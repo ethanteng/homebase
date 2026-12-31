@@ -289,6 +289,7 @@ function whereIs(file: string): { folder: string; view: "files" | "sharedFiles" 
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const [signOutCount, setSignOutCount] = useState(0);
   // Undefined until the host has said; null when it has no folder yet.
   const [library, setLibrary] = useState<LibraryState | null | undefined>(undefined);
   // Whether this Uncloud has backups to look in, so My files offers them only where it does.
@@ -542,8 +543,9 @@ export default function App() {
   // than to a page of errors nobody can act on.
   const signedOut = useCallback((keepAsking = false) => {
     setSession((current) =>
-      current ? { ...current, user: null } : { setupNeeded: false, hostConfigured: false, user: null },
+      current ? { ...current, user: null, guests: undefined } : { setupNeeded: false, hostConfigured: false, user: null },
     );
+    setSignOutCount((count) => count + 1);
     setLibrary(undefined);
     setStorage(null);
     setReminded(null);
@@ -623,13 +625,18 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     api<Session>("/session", { signal: controller.signal })
-      .then(setSession)
+      .then((answer) => {
+        if (controller.signal.aborted) return;
+        if (signOutCount === 0) setSession(answer);
+        // The host's guest setting may have changed while the account was signed in.
+        else setSession((current) => (current && !current.user ? { ...current, guests: answer.guests } : current));
+      })
       .catch((failure: unknown) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted && signOutCount === 0)
           setError(failure instanceof Error ? failure.message : "Couldn’t reach Uncloud.");
       });
     return () => controller.abort();
-  }, []);
+  }, [signOutCount]);
 
   useEffect(() => {
     if (!me) return;

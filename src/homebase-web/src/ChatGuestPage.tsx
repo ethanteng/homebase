@@ -385,7 +385,8 @@ function ComeBack({
 }
 
 function Back({ token }: { token: string }) {
-  const [failure, setFailure] = useState("");
+  const [failure, setFailure] = useState<{ words: string; gone: boolean } | null>(null);
+  const [byEmail, setByEmail] = useState(false);
   // Once, though React may run this twice while developing: each run would sign in again.
   const asked = useRef(false);
 
@@ -397,14 +398,27 @@ function Back({ token }: { token: string }) {
       // The link is the whole of the key, so it doesn't stay in the address bar or the history. Somebody signed in to
       // Uncloud on this browser has their chat there, and isn't made the guest.
       .then((back) => navigation.replace(back.account ? "/?chat" : "/c"))
-      .catch((error: unknown) => setFailure(error instanceof Error ? error.message : "Uncloud didn’t respond."));
+      .catch((error: unknown) =>
+        setFailure({
+          words: error instanceof Error ? error.message : "Uncloud didn’t respond.",
+          gone: error instanceof ProblemError && error.status === 404 && error.type === "urn:uncloud:chat:unknown-personal-link",
+        }),
+      );
   }, [token]);
 
   return (
     <Frame>
-      {failure ? (
+      {byEmail ? (
+        <ComeBack open="Open Chat" onBack={(account) => navigation.replace(account ? "/?chat" : "/c")} />
+      ) : failure ? (
         <Card icon={<Link2Off size={36} />} title="This link doesn’t work">
-          <p>{failure}</p>
+          <p>{failure.words}</p>
+          {/* Replaced, most likely: the email they gave still works. No help when Uncloud isn't answering. */}
+          {failure.gone && (
+            <button type="button" className="chat-guest-other" onClick={() => setByEmail(true)}>
+              Use your email instead
+            </button>
+          )}
         </Card>
       ) : (
         <Loading label="Signing you in…" />
@@ -493,7 +507,7 @@ function Home() {
     <Frame
       wide
       actions={
-        <button type="button" className="button secondary" onClick={() => setShowingLink(true)}>
+        <button type="button" className="button secondary" aria-label="Your link" onClick={() => setShowingLink(true)}>
           <KeyRound size={16} />
           <span>Your link</span>
         </button>

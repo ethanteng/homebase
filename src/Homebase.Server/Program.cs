@@ -871,7 +871,8 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 // The one call the app makes before anything else: whether this host has been set up at all,
 // and who, if anybody, the browser is signed in as.
 app.MapGet("/api/session", (HttpContext context, UserStore users, HostService host, Homebase.Core.Mail.MailPeople mailPeople,
-    Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Chat.ChatPeople chatPeople, Homebase.Core.Calls.CallService calls) =>
+    Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Chat.ChatPeople chatPeople, Homebase.Core.Chat.ChatGuests chatGuests,
+    Homebase.Core.Calls.CallService calls) =>
 {
     var account = (context.Items[CurrentUser.Key] as CurrentUser)?.Account;
     return Results.Ok(new
@@ -885,6 +886,8 @@ app.MapGet("/api/session", (HttpContext context, UserStore users, HostService ho
         calendar = account is not null && calendarPeople.IsOn(account.Id),
         // And Chat, which is on unless an administrator turned it off for them.
         chat = account is not null && chatPeople.IsOn(account.Id),
+        // Whether guests can come in, so the sign-in page offers them their chat. Said to whoever asks, as /c would say it.
+        guests = chatGuests.On,
         // And calls, which are for everybody here once an administrator has turned them on.
         calls = account is not null && calls.On,
         callsAt = account is not null && calls.On ? LinkBase(context.Request) : null,
