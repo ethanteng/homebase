@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import { api } from "./api";
 import type { Session, User } from "./api";
+import { initialOf, personHue } from "./chatApi";
+import type { ChatMe } from "./chatApi";
 import { WizardSteps } from "./Wizard";
 
 interface Props {
@@ -24,6 +26,23 @@ export default function SignIn({ session, onSignedIn, purpose }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Somebody asked into Chat has no account, and may only know this address (docs/chat.md, Coming back). Not
+  // offered to somebody signing in for one thing, which a guest can't do.
+  const forGuests = session.guests === true && !setup && !purpose;
+  // The guest this browser is still signed in as, null for none, and undefined until that's known.
+  const [guest, setGuest] = useState<{ id: string; name: string } | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!forGuests) return;
+    const controller = new AbortController();
+    api<ChatMe>("/chat/me", { signal: controller.signal })
+      .then((me) => setGuest(me.kind === "guest" ? me : null))
+      // Not a guest here, or no answer: the way in for guests asks who they are.
+      .catch(() => {
+        if (!controller.signal.aborted) setGuest(null);
+      });
+    return () => controller.abort();
+  }, [forGuests]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -48,6 +67,20 @@ export default function SignIn({ session, onSignedIn, purpose }: Props) {
   return (
     <div className="wizard">
       {setup && <WizardSteps step={1} total={2} />}
+      {forGuests && guest && (
+        <section className="sign-in-guest" aria-label="Your chat">
+          <span className={`chat-avatar h${personHue(guest.id)}`} aria-hidden="true">
+            {initialOf(guest.name)}
+          </span>
+          <div className="sign-in-guest-who">
+            <strong>{guest.name}</strong>
+            <span className="muted">Chat guest</span>
+          </div>
+          <a className="button primary" href="/c">
+            Open Chat
+          </a>
+        </section>
+      )}
       <form className="wizard-card" onSubmit={submit}>
         <div className="wizard-title">
           <h1>{setup ? "Create your account" : (purpose?.title ?? "Sign in")}</h1>
@@ -137,6 +170,11 @@ export default function SignIn({ session, onSignedIn, purpose }: Props) {
             {!busy && <ArrowRight size={17} />}
           </button>
         </div>
+        {forGuests && guest === null && (
+          <a className="chat-guest-other" href="/c">
+            I’m a chat guest
+          </a>
+        )}
       </form>
     </div>
   );

@@ -380,12 +380,15 @@ public sealed class ChatGuestTests : IDisposable
         await JoinAsync(guest, token, "Robin");
         var link = (await OkAsync(guest.GetAsync("/api/chat/me"))).GetProperty("link").GetString()!;
 
+        // What the sign-in page goes by in offering guests their chat.
+        Assert.True((await OkAsync(app.Anonymous().GetAsync("/api/session"))).GetProperty("guests").GetBoolean());
         await OkAsync(owner.PutAsJsonAsync("/api/host/chat/guests", new { on = false }));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(guest.GetAsync("/api/chat")));
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().GetAsync($"/api/chat/join/{token}")));
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().PostAsync($"/api/chat/back/{Token(link)}", null)));
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(owner.PostAsJsonAsync($"/api/chat/conversations/{trip}/invitations", new { })));
 
+        Assert.False((await OkAsync(app.Anonymous().GetAsync("/api/session"))).GetProperty("guests").GetBoolean());
         await OkAsync(owner.PutAsJsonAsync("/api/host/chat/guests", new { on = true }));
         await OkAsync(guest.PostAsync($"/api/chat/back/{Token(link)}", null));
         Assert.Equal(trip, (await OkAsync(guest.GetAsync("/api/chat"))).GetProperty("conversations")[0].GetProperty("id").GetString());

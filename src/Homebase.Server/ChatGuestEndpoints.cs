@@ -144,7 +144,7 @@ internal static class ChatGuestEndpoints
         // Coming back by a guest's own link, on another device or a browser that forgot them.
         app.MapPost("/api/chat/back/{token}", (string token, HttpContext context, ChatGuests guests, LoginThrottle throttle) =>
             ComeBack(context, throttle, () => guests.Back(token),
-                "This link doesn’t work any more. Ask whoever invited you for a new invitation."));
+                "Ask whoever invited you for a new invitation."));
 
         // Or by the email address they gave when they joined, with no invitation needed.
         app.MapPost("/api/chat/back", (ComeBackToChat request, HttpContext context, ChatGuests guests, LoginThrottle throttle) =>

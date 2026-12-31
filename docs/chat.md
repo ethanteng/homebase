@@ -385,6 +385,11 @@ for when their browser forgets them.
 - **Their email address is asked for with their name, and can be left out.** **I've been here before**
   on an invitation, open or not, and `/c` on a browser that isn't signed in, ask for it and sign that
   browser in. Nothing is ever sent to it.
+- **The sign-in page leads there too**, for a guest who only knows this Uncloud's address: **I'm a chat
+  guest** goes to `/c`. On a browser a guest is still signed in on, their name and **Open Chat** are above
+  signing in instead, and signing in stays, since somebody with an account may once have come as a guest.
+  Neither shows while guests are off, on a new Uncloud, or to somebody signing in for one thing, such as adding a computer.
+- **A link that was replaced** offers their email instead.
 - **Nobody checks the address is theirs**, so whoever knows this Uncloud's address and a guest's email
   can come in as that guest: read their channels, and write as them. That was weighed and chosen in
   December 2026, over a password beside it, and over it working only from the channel's invitation.
@@ -586,7 +591,7 @@ For administrators, under `/api/host/chat`, which only an administrator reaches:
 much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`,
 `DELETE /guests/{id}/email-recovery`, and `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
-has it. The guests and invitations are `GET /guests`, and an invitation turned off is
+has it, and `guests` there, whoever asks, for whether guests can come in. The guests and invitations are `GET /guests`, and an invitation turned off is
 `DELETE /invitations/{id}`. Built. `GET /gifs` says whether this host can have GIFs, whether they're
 on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 

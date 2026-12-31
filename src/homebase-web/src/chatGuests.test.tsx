@@ -4,6 +4,7 @@ import Chat from "./Chat";
 import ChatGuestPage, { navigation } from "./ChatGuestPage";
 import { guestRoute } from "./chatGuestRoute";
 import HostChatGuests from "./HostChatGuests";
+import SignIn from "./SignIn";
 import { plainTag } from "./chatApi";
 import type { ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
 
@@ -268,6 +269,70 @@ describe("Joining by invitation", () => {
     render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
     expect(sent.filter((one) => one.path === `/chat/back/${TOKEN}`)).toHaveLength(1);
+  });
+
+  it("offers a guest whose link was replaced their email instead", async () => {
+    answer = (path) => {
+      if (path === `/chat/back/${TOKEN}`) return json({ detail: "Ask whoever invited you for a new invitation." }, 404);
+      if (path === "/chat/back") return json({ name: "Robin", account: null });
+    };
+    render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
+    expect(await screen.findByRole("heading", { name: "This link doesn’t work" })).toBeInTheDocument();
+    expect(screen.getByText("Ask whoever invited you for a new invitation.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use your email instead" }));
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "robin@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open Chat" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+    expect(sent).toContainEqual({ method: "POST", path: "/chat/back", body: { email: "robin@example.com" } });
+  });
+
+  it("doesn't offer an email when Uncloud couldn't answer", async () => {
+    answer = () => json({ detail: "Try again in a moment." }, 500);
+    render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
+    expect(await screen.findByText("Try again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use your email instead" })).not.toBeInTheDocument();
+  });
+});
+
+describe("The sign-in page, for a guest who only knows Uncloud's address", () => {
+  const session = { setupNeeded: false, hostConfigured: true, user: null, guests: true };
+  let asked: string[];
+  const chatMe = (response: () => Response) => {
+    asked = [];
+    answer = (path) => {
+      asked.push(path);
+      return path === "/chat/me" ? response() : undefined;
+    };
+  };
+
+  it("has a way to chat for somebody this browser doesn't know", async () => {
+    chatMe(() => json({ detail: "Sign in to Uncloud to continue." }, 401));
+    render(<SignIn session={session} onSignedIn={() => {}} />);
+    expect(await screen.findByRole("link", { name: "I’m a chat guest" })).toHaveAttribute("href", "/c");
+    expect(screen.queryByRole("region", { name: "Your chat" })).not.toBeInTheDocument();
+  });
+
+  it("offers a guest still signed in here their chat, with signing in still there", async () => {
+    chatMe(() => json({ kind: "guest", id: GUEST, name: "Robin", link: null, reachable: true }));
+    render(<SignIn session={session} onSignedIn={() => {}} />);
+    const chat = await screen.findByRole("region", { name: "Your chat" });
+    expect(within(chat).getByText("Robin")).toBeInTheDocument();
+    expect(within(chat).getByRole("link", { name: "Open Chat" })).toHaveAttribute("href", "/c");
+    expect(screen.queryByRole("link", { name: "I’m a chat guest" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["guests are turned off", { session: { ...session, guests: false } }],
+    ["nobody has set Uncloud up", { session: { ...session, setupNeeded: true } }],
+    ["somebody came to sign in for one thing", { session, purpose: { title: "Sign in to add a computer", lead: "" } }],
+  ])("says nothing of guests while %s", async (_, props) => {
+    chatMe(() => json({ kind: "guest", id: GUEST, name: "Robin", link: null, reachable: true }));
+    await act(async () => {
+      render(<SignIn {...props} onSignedIn={() => {}} />);
+    });
+    expect(asked).toEqual([]);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });
 
