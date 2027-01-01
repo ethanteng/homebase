@@ -1151,7 +1151,8 @@ public sealed partial class ChatService(
     private bool AddPerson(SqliteConnection connection, SqliteTransaction? transaction, string conversation, string person, bool guest,
         long readTo, Dictionary<string, ChatPerson> directory)
     {
-        if (!guest && users.Find(person) is null) return false;
+        if (guest) RequireLiveGuest(person);
+        else if (users.Find(person) is null) return false;
         if (Sql.Run(connection, transaction, """
                 INSERT OR IGNORE INTO people(conversation, person, guest, joined_at, read_to) VALUES ($conversation, $person, $guest, $at, $read)
                 """, ("$conversation", conversation), ("$person", person), ("$guest", guest ? 1 : 0),

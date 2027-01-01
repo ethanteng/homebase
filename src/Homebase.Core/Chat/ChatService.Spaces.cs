@@ -168,11 +168,11 @@ public sealed partial class ChatService
     public void AnswerRequest(ChatCaller caller, string id, string person, bool letIn)
     {
         RequireAdmin(caller);
-        var guest = letIn ? guests.Find(person) : null;
         using var connection = Store().Open();
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var space = FindSpace(connection, transaction, "id", id) ?? throw NoSuchSpace();
+            var guest = letIn ? guests.Find(person) : null;
             if (Sql.Number(connection, transaction, "SELECT COUNT(*) FROM requests WHERE space = $id AND person = $person",
                     ("$id", id), ("$person", person)) == 0 || (letIn && guest is null))
                 throw new LibraryException("That request isn’t there any more. Somebody may have answered it already.", "not_found");
@@ -180,7 +180,7 @@ public sealed partial class ChatService
             {
                 var start = StartOf(space, OpenChannels(connection, transaction, id))
                     ?? throw new LibraryException("There’s no channel for them to start in. Add one to the space first.", "invalid");
-                AddGuest(connection, transaction, start, person, guest!.Name);
+                AddGuest(connection, transaction, start, guest!);
             }
             Sql.Run(connection, transaction, "DELETE FROM requests WHERE space = $id AND person = $person", ("$id", id), ("$person", person));
             Change(connection, transaction, null, null, "channels");
@@ -251,13 +251,14 @@ public sealed partial class ChatService
         string? joined = null;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
+            var guest = caller.Guest ? RequireLiveGuest(caller.Id) : null;
             if (FindSpace(connection, transaction, "id", id) is not { } space || space.Slug != slug) throw NotJoinable();
             if (JoinedSpaceChannel(connection, transaction, caller.Id, space) is { } already) return ("in", already);
             if (space.Joining == JoinByInvitationOnly || StartOf(space, OpenChannels(connection, transaction, id)) is not { } start) throw NotJoinable();
             var takenOut = caller.Guest && Sql.Number(connection, transaction, """
                 SELECT COUNT(*) FROM removed r JOIN conversations c ON c.id = r.conversation WHERE r.person = $person AND c.space = $id
                 """, ("$person", caller.Id), ("$id", id)) > 0;
-            if (!caller.Guest)
+            if (guest is null)
             {
                 if (!AddPerson(connection, transaction, start.Id, caller.Id, guest: false, start.LastMessage, directory!))
                     throw NotJoinable();
@@ -265,7 +266,7 @@ public sealed partial class ChatService
             }
             else if (space.Joining == JoinFreely && !takenOut)
             {
-                AddGuest(connection, transaction, start, caller.Id, caller.Name);
+                AddGuest(connection, transaction, start, guest);
                 joined = start.Id;
             }
             else
@@ -276,7 +277,7 @@ public sealed partial class ChatService
                 Sql.Run(connection, transaction, """
                     INSERT INTO requests(space, person, name, answer, asked_at) VALUES ($id, $person, $name, $answer, $at)
                     ON CONFLICT(space, person) DO UPDATE SET answer = excluded.answer
-                    """, ("$id", id), ("$person", caller.Id), ("$name", caller.Name), ("$answer", said.Length == 0 ? null : said),
+                    """, ("$id", id), ("$person", caller.Id), ("$name", guest.Name), ("$answer", said.Length == 0 ? null : said),
                     ("$at", Sql.Time(options.Clock.GetUtcNow())));
                 // Only accounts' lists say how many are waiting.
                 Change(connection, transaction, null, null, "channels");

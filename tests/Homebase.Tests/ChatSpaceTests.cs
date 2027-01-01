@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
+using Homebase.Core.Chat;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests;
 
@@ -513,6 +515,31 @@ public sealed class ChatSpaceTests : IDisposable
         // Removed in Settings, they're not left asking.
         await OkAsync(owner.DeleteAsync($"/api/host/chat/guests/{Id(guest)}"));
         Assert.Empty(await RequestsAsync(owner, space));
+    }
+
+    [Theory]
+    [InlineData("ask")]
+    [InlineData("open")]
+    public async Task A_space_entry_already_authenticated_before_removal_cannot_put_the_guest_back(string joining)
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var welcome = await ChannelAsync(owner, "welcome");
+        var space = Id(await MakeAsync(owner, joining, welcome));
+        var guest = app.Anonymous();
+        await OkAsync(EnterAsync(guest, "June"));
+        var person = Id(await OkAsync(guest.GetAsync("/api/chat/me")));
+        var caller = new ChatCaller(person, "June", Guest: true);
+
+        await OkAsync(owner.DeleteAsync($"/api/host/chat/guests/{person}"));
+        var chat = app.Services.GetRequiredService<ChatService>();
+        var revoked = Assert.Throws<LibraryException>(() => chat.EnterSpace(caller, space, "garden-club", answer: null));
+
+        Assert.Equal("unauthenticated", revoked.Code);
+        Assert.Empty(await RequestsAsync(owner, space));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(guest.GetAsync("/api/chat/me")));
+        Assert.DoesNotContain(person, (await OkAsync(owner.GetAsync($"/api/chat/conversations/{welcome}")))
+            .GetProperty("people").EnumerateArray().Select(member => member.GetString()));
     }
 
     [Fact]
