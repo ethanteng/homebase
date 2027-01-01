@@ -255,7 +255,7 @@ describe("Spaces in Chat", () => {
     overview.spaces = [garden({ joining: "open" })];
     answer = (path, method) => path === `/chat/spaces/${SPACE}` && method === "PATCH" ? json(garden({ joining: "invited" })) : undefined;
     chat();
-    fireEvent.click(await screen.findByRole("button", { name: "Garden club" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Garden club/ }));
     fireEvent.click(tabs().getByRole("button", { name: "Garden club settings" }));
     const dialog = within(await screen.findByRole("dialog"));
     overview.spaces = [garden({ joining: "invited" })];
