@@ -794,6 +794,12 @@ public sealed partial class ChatService(
             {
                 if (!caller.Guest) list = true;
             }
+            else if (row.Kind == "spaces")
+            {
+                // Moving a channel also changes which thread list contains its followed threads.
+                list = true;
+                threads = true;
+            }
             // Somebody's name, or whether they can be written to, or what an open channel's tags or its space open
             // changed: everybody's list, guests' too, is read again.
             else if (row.Conversation is null) list = true;

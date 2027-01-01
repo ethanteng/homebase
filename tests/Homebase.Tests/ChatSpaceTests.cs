@@ -535,5 +535,12 @@ public sealed class ChatSpaceTests : IDisposable
         var list = await ListAsync(owner);
         Assert.Equal(2, list.GetProperty("threads").GetInt32());
         Assert.Equal(1, list.GetProperty("spaces")[0].GetProperty("threads").GetInt32());
+
+        var cursor = list.GetProperty("cursor").GetInt64();
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/spaces/{space}", new { add = new[] { house } }));
+        var changes = await OkAsync(owner.GetAsync($"/api/chat/changes?since={cursor}"));
+        Assert.True(changes.GetProperty("threads").GetBoolean());
+        Assert.Empty(await InAsync("?space="));
+        Assert.Equal(2, (await InAsync($"?space={space}")).Length);
     }
 }
