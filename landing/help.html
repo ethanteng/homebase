@@ -212,7 +212,7 @@
               <li>Click <strong>Approve in Tailscale</strong>. Tailscale is a free service Uncloud uses for its secure connection. Sign in or make an account.</li>
               <li>If Uncloud then shows <strong>Open in Tailscale</strong>, click it and say yes. This lets your Uncloud be reached from outside your home.</li>
               <li>After a minute, Uncloud shows your address, something like <code>https://uncloud.tail1234.ts.net</code>.</li>
-              <li>In Tailscale, open <a href="https://login.tailscale.com/admin/machines">Machines</a>, click the <strong>…</strong> menu beside your Uncloud, and choose <strong>Disable key expiry</strong>. Otherwise your address stops working after 180 days, until you approve it in Tailscale again. Uncloud reminds you two weeks before.</li>
+              <li>In Tailscale, open <a href="https://login.tailscale.com/admin/machines">Machines</a>, click the <strong>…</strong> menu beside your Uncloud, and choose <strong>Disable key expiry</strong>. With Tailscale’s default settings, the key expires after 180 days and your address stops working until you approve it again. Uncloud reminds administrators two weeks before the key expires.</li>
             </ol>
             <figure class="shot">
               <img src="./help/settings.webp" width="800" height="306" alt="The Access from anywhere section of Settings, switched off, listing what needs it: computers syncing, shared links and Chat guest invitations." loading="lazy" />
@@ -1007,7 +1007,7 @@
 
             <h3>I can’t reach Uncloud</h3>
             <p>Check the Uncloud computer is on and awake. Click the Uncloud icon in its menu bar: it says whether Uncloud is running. Uncloud starts again by itself if it stops, and when the Mac restarts. With FileVault on, somebody has to sign in to the Mac after a restart first.</p>
-            <p>If Uncloud opens on the Uncloud computer but your address doesn’t work anywhere, open <strong>Settings</strong> → <strong>Access from anywhere</strong> there. If it shows <strong>Approve in Tailscale</strong>, click it and sign in. Your address stays the same. To keep this from happening again, <a href="#access-anywhere">turn off key expiry</a>.</p>
+            <p>If Uncloud opens on the Uncloud computer but your address doesn’t work anywhere, open <strong>Settings</strong> → <strong>Access from anywhere</strong> there. If it shows <strong>Approve in Tailscale</strong>, click it and sign in. If the key expired, this restores the same address. To keep the key from expiring again, <a href="#access-anywhere">turn off key expiry</a>.</p>
 
             <h3>My laptop isn’t syncing</h3>
             <p>Click the Uncloud icon in the laptop’s menu bar. It says whether it’s up to date, syncing, paused, or can’t reach Uncloud. If it can’t, check the Uncloud computer is on, that Access from anywhere is on, and that the laptop can open your Uncloud address in a browser.</p>

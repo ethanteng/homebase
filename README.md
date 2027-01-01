@@ -247,8 +247,9 @@ After a minute Uncloud shows your address, something like `https://uncloud.tail1
 that to everyone. It works at home and away, on any device.
 
 Then, in Tailscale, open [Machines](https://login.tailscale.com/admin/machines), click the **…** menu
-beside your Uncloud and choose **Disable key expiry**. Otherwise the address stops working after 180
-days, until you approve it in Tailscale again. Uncloud reminds administrators two weeks before.
+beside your Uncloud and choose **Disable key expiry**. With Tailscale’s default settings, the key
+expires after 180 days and the address stops working until you approve it again. Uncloud reminds
+administrators two weeks before the key expires.
 
 To close it again later, turn **Access from anywhere** off in the same place. The address stops
 working at once, without stopping Uncloud on the host.
@@ -911,7 +912,8 @@ lists what could stop it. From Terminal, check the window from step 2 is still o
 and start it again if the computer restarted.
 
 **Uncloud opens on the host, but its address doesn't work.** On the host, open **Settings → Access from
-anywhere**. If it shows **Approve in Tailscale**, click it and sign in. The address stays the same.
+anywhere**. If it shows **Approve in Tailscale**, click it and sign in. If the key expired, this
+restores the same address.
 [Turn off key expiry](#6-let-everyone-in) to keep it from happening again.
 
 **macOS didn't ask for my password.** On some Macs, macOS won't show its password prompt to an app
