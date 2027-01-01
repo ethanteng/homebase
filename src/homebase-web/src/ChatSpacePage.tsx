@@ -63,16 +63,22 @@ export default function ChatSpacePage({ slug }: { slug: string }) {
     if (!waiting) return;
     const controller = new AbortController();
     let timer = 0;
+    let polling = false;
     const again = () => {
+      if (controller.signal.aborted || polling) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         // A page nobody's looking at asks when they come back to it.
         if (document.visibilityState === "hidden") return;
+        polling = true;
         look(controller.signal)
-          .then(again)
+          .then(() => {
+            polling = false;
+            again();
+          })
           .catch((error: unknown) => {
+            polling = false;
             if (controller.signal.aborted) return;
-            // Gone, rather than out of reach for a moment.
             if (error instanceof ProblemError && error.status === 404) setFailure(error.message);
             else again();
           });
@@ -103,12 +109,18 @@ export default function ChatSpacePage({ slug }: { slug: string }) {
         else arrive(entered.start, !door?.account);
         return;
       }
-      await look();
+      if (entered.standing === "waiting") {
+        waited.current = true;
+        setDoor((current) =>
+          current && { ...current, standing: "waiting", start: null, link: entered.link, reachable: entered.reachable },
+        );
+      }
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Uncloud couldn’t do that.");
+    } finally {
+      entering.current = false;
+      setBusy(false);
     }
-    entering.current = false;
-    setBusy(false);
   }
 
   if (failure)

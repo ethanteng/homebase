@@ -335,6 +335,32 @@ describe("A space's own page", () => {
     expect(sent[0].body).toEqual({ name: "June", email: "june@example.com", answer: "Herbs" });
   });
 
+  it("keeps the waiting acknowledgment and link when the next status check fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const link = "https://home.example/c/back/x";
+    let submitted = false;
+    let checked = 0;
+    answer = (path, method) => {
+      if (path !== "/chat/space/garden-club") return undefined;
+      if (method === "POST") {
+        submitted = true;
+        return json({ standing: "waiting", start: null, link, isNew: true, reachable: true });
+      }
+      if (!submitted) return undefined;
+      checked++;
+      return json({ detail: "Uncloud didn’t respond." }, 503);
+    };
+    await page();
+    fireEvent.change(screen.getByLabelText("What should people call you?"), { target: { value: "June" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask to join" }));
+
+    expect(await screen.findByRole("heading", { name: "Waiting to be let in" })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(checked).toBe(1);
+    expect(screen.getByDisplayValue(link)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask to join" })).toBeNull();
+  });
+
   it("opens by itself once they're let in, and says so when they aren't", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     door = { ...door, guest: "June", standing: "waiting" };
