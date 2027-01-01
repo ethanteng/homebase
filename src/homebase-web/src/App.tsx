@@ -1122,7 +1122,7 @@ export default function App() {
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
             <AccountStars key={me.id}>
             <PageDrafts host="own" account={me.id} />
-            {me.isAdmin && <AddressNotice inSettings={view === "settings"} />}
+            {me.isAdmin && <AddressNotice inSettings={view === "settings"} onSignedOut={signedOut} />}
             {view === "account" ? (
               <MyAccount
                 key={me.id}

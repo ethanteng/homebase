@@ -22,17 +22,19 @@ const stopped = { ...on, hostname: null, url: null, status: "needs_sign_in", sig
 
 let answer: unknown;
 
+function response(state: unknown) {
+  return new Response(JSON.stringify(state), { headers: { "Content-Type": "application/json" } });
+}
+
 beforeEach(() => {
-  vi.stubGlobal("fetch", () =>
-    Promise.resolve(new Response(JSON.stringify(answer), { headers: { "Content-Type": "application/json" } })),
-  );
+  vi.stubGlobal("fetch", () => Promise.resolve(response(answer)));
 });
 afterEach(() => vi.unstubAllGlobals());
 
 async function show(state: unknown, inSettings = false) {
   answer = state;
   await act(async () => {
-    render(<AddressNotice inSettings={inSettings} />);
+    render(<AddressNotice inSettings={inSettings} onSignedOut={() => {}} />);
   });
 }
 
@@ -73,6 +75,33 @@ describe("the notice about this Uncloud’s address", () => {
     await show(stopped);
     expect(screen.getByRole("alert")).toBeTruthy();
     answer = { ...on, approvedUntil: null };
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("ignores an older approval response that arrives after recovery", async () => {
+    let finishOlderRead!: (value: Response) => void;
+    const olderRead = new Promise<Response>((resolve) => { finishOlderRead = resolve; });
+    const fetch = vi.fn()
+      .mockReturnValueOnce(olderRead)
+      .mockResolvedValueOnce(response(on));
+    vi.stubGlobal("fetch", fetch);
+    await show(stopped);
+
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () => finishOlderRead(response(stopped)));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("clears an approval link when the latest status can’t be read", async () => {
+    await show(stopped);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("No response")));
     await act(async () => {
       fireEvent(document, new Event("visibilitychange"));
     });

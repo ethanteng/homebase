@@ -1,9 +1,7 @@
-import { useEffect, useState } from "react";
 import { ExternalLink, TriangleAlert } from "lucide-react";
 import { api, type RemoteAccessState } from "./api";
+import { MINUTE, useRead } from "./homeRead";
 
-/** How often it's asked whether the address still works. */
-const AGAIN = 60_000;
 /** How long before the address stops that it's said. */
 const AHEAD = 14 * 24 * 60 * 60 * 1000;
 /** Where key expiry is turned off for a computer. */
@@ -14,29 +12,15 @@ const MACHINES = "https://login.tailscale.com/admin/machines";
  * Tailscale wants it approved again. Once it has stopped only the host itself can open Uncloud to read this, so it's
  * said two weeks ahead too, while it can be read from anywhere. It goes by itself once it's put right.
  */
-export function AddressNotice({ inSettings }: { inSettings: boolean }) {
-  const [remote, setRemote] = useState<RemoteAccessState | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const read = () => {
-      if (document.hidden) return;
-      api<RemoteAccessState>("/remote-access", { signal: controller.signal })
-        .then((now) => !controller.signal.aborted && setRemote(now))
-        .catch(() => {
-          // A host that can't say. Whatever was last known stands, and it's asked again.
-        });
-    };
-    read();
-    const timer = window.setInterval(read, AGAIN);
-    // Coming back from Tailscale, where it was just put right.
-    document.addEventListener("visibilitychange", read);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", read);
-    };
-  }, []);
+export function AddressNotice({ inSettings, onSignedOut }: { inSettings: boolean; onSignedOut: () => void }) {
+  const { answer: remote } = useRead(
+    (signal) => api<RemoteAccessState>("/remote-access", {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    }),
+    null,
+    MINUTE,
+    onSignedOut,
+  );
 
   if (!remote) return null;
 
