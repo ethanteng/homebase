@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -435,54 +436,76 @@ func TestAnotherValidCertificateDoesNotConfirmThisHome(t *testing.T) {
 	}
 }
 
-type observedListener struct {
-	net.Listener
-	accepted chan struct{}
-}
-
-func (l observedListener) Accept() (net.Conn, error) {
-	conn, err := l.Listener.Accept()
-	if err == nil {
-		l.accepted <- struct{}{}
+// quiet opens count connections to the home's way in and says nothing on them.
+func (w *world) quiet(count int) []net.Conn {
+	w.t.Helper()
+	var all []net.Conn
+	for range count {
+		conn, err := net.Dial("tcp", w.way)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		w.t.Cleanup(func() { conn.Close() })
+		all = append(all, conn)
 	}
-	return conn, err
+	return all
 }
 
-func TestPendingGreetingUsesAConnectionSlot(t *testing.T) {
+func TestNobodyKeepsTheRelayOutBySayingNothing(t *testing.T) {
+	w := newWorld(t)
+	w.on()
+	all := w.quiet(mostWaiting + 50)
+	answer, err := w.browser().Get("https://" + ownName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.Body.Close()
+	// The oldest gave way, well before the time each has to say who it is.
+	all[0].SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := all[0].Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the oldest is still waiting: %v", err)
+	}
+	all[len(all)-1].SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	if _, err := all[len(all)-1].Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the newest was turned away: %v", err)
+	}
+}
+
+func TestOnlySoManyAreCarriedAtOnce(t *testing.T) {
+	public, key, _ := ed25519.GenerateKey(nil)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	accepted := make(chan struct{}, 2)
-	bounded := fromTheRelay(observedListener{listener, accepted}, nil, ownHome, ownName, 1)
-	defer bounded.Close()
-	connect := func() net.Conn {
+	carrying := fromTheRelay(listener, []ed25519.PublicKey{public}, ownHome, ownName, 1, 10)
+	defer carrying.Close()
+	arrive := func() net.Conn {
 		t.Helper()
 		conn, err := net.Dial("tcp", listener.Addr().String())
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { conn.Close() })
+		posing(conn, key)
 		return conn
 	}
-	waitForAccept := func() {
-		t.Helper()
-		select {
-		case <-accepted:
-		case <-time.After(time.Second):
-			t.Fatal("a connection slot was not made available")
-		}
+	arrive()
+	first, err := carrying.Accept()
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := connect()
-	waitForAccept()
-	connect()
-	select {
-	case <-accepted:
-		t.Fatal("a second connection was accepted while the first was waiting to send a greeting")
-	case <-time.After(100 * time.Millisecond):
+	refused := arrive()
+	refused.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := refused.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("one too many was carried: %v", err)
 	}
+	// Closed twice, as a server may, it makes room for one.
 	first.Close()
-	waitForAccept()
+	first.Close()
+	arrive()
+	if _, err := carrying.Accept(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestWhatUncloudAsksForIsReadALineAtATime(t *testing.T) {

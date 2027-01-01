@@ -119,6 +119,9 @@ begin with; a second would need the same key, and both addresses in DNS.
 
 2,000 connections at once in all, 400 to one home, and 100 from one visitor. A browser uses one or two.
 
+At home, the port the relay comes in by takes 400 as well. Connections that haven't yet shown they're from the relay are
+counted apart, and the oldest gives way to a new one, so nobody keeps the relay out by opening many and saying nothing.
+
 ## What was tried
 
 An earlier, simpler version ran over the internet on January 1, 2027: the smallest DigitalOcean server in New York, a Mac

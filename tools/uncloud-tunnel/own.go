@@ -14,12 +14,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
-	"golang.org/x/net/netutil"
 
 	"uncloud.life/uncloud-tunnel/greeting"
 	"uncloud.life/uncloud-tunnel/record"
@@ -28,8 +29,13 @@ import (
 // ownPort is where the relay reaches this home for an address of its own: the last of the three Funnel opens.
 const ownPort = 10000
 
-// Bound connections before reading a greeting on the public Funnel port. The relay itself allows 400 per home.
-const maxOwnConnections = 400
+// How many connections are carried at once, which is as many as the relay brings one home, and how many more may be about
+// to say who they are. Those are counted apart, and the oldest gives way to a new one: the port is open to the whole
+// internet, and somebody who opens connections and says nothing on them would otherwise keep the relay out.
+const (
+	mostCarried = 400
+	mostWaiting = 400
+)
 
 // relayZone and relayKeys are Uncloud's relay: the name homes' records lead to, and who signs what it says. Each release
 // knows the keys of its day, so a new one goes in beside the old, a release before the relay starts to use it.
@@ -315,7 +321,7 @@ func (o *ownAddress) carry(ctx context.Context, name string, certificates issuer
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := server.ServeTLS(fromTheRelay(listener, o.keys, o.home, name, maxOwnConnections), "", ""); !errors.Is(err, http.ErrServerClosed) && ctx.Err() == nil {
+		if err := server.ServeTLS(fromTheRelay(listener, o.keys, o.home, name, mostCarried, mostWaiting), "", ""); !errors.Is(err, http.ErrServerClosed) && ctx.Err() == nil {
 			note("stopped carrying %s: %v", name, err)
 		}
 	}()
@@ -334,28 +340,38 @@ func (o *ownAddress) carry(ctx context.Context, name string, certificates issuer
 
 // fromTheRelay hands on only the connections that open with the relay's greeting for name, each saying it comes from
 // the visitor. The port is open to the whole internet, and anything else there is turned away.
-func fromTheRelay(listener net.Listener, keys []ed25519.PublicKey, home, name string, limit int) net.Listener {
-	r := &relayed{Listener: netutil.LimitListener(listener, limit), ready: make(chan net.Conn), closed: make(chan struct{})}
+func fromTheRelay(listener net.Listener, keys []ed25519.PublicKey, home, name string, carried, waiting int) net.Listener {
+	r := &relayed{Listener: listener, ready: make(chan net.Conn), closed: make(chan struct{})}
+	room := make(chan struct{}, carried)
+	door := &door{most: waiting}
 	go func() {
 		defer close(r.closed)
 		for {
-			conn, err := r.Listener.Accept()
+			conn, err := listener.Accept()
 			if err != nil {
 				r.err = err
 				return
 			}
+			door.enter(conn)
 			go func() {
 				conn.SetDeadline(time.Now().Add(15 * time.Second))
 				said, err := greeting.Read(conn, keys, home)
-				if err != nil || said.Name != name {
+				if stillThere := door.leave(conn); !stillThere || err != nil || said.Name != name {
+					conn.Close()
+					return
+				}
+				select {
+				case room <- struct{}{}:
+				default:
 					conn.Close()
 					return
 				}
 				conn.SetDeadline(time.Time{})
+				from := visitor{conn, &net.TCPAddr{IP: said.Visitor.Unmap().AsSlice()}, sync.OnceFunc(func() { <-room })}
 				select {
-				case r.ready <- visitor{conn, &net.TCPAddr{IP: said.Visitor.Unmap().AsSlice()}}:
+				case r.ready <- from:
 				case <-r.closed:
-					conn.Close()
+					from.Close()
 				}
 			}()
 		}
@@ -382,9 +398,44 @@ func (r *relayed) Accept() (net.Conn, error) {
 type visitor struct {
 	net.Conn
 	from net.Addr
+	gone func() // makes room for another
 }
 
 func (v visitor) RemoteAddr() net.Addr { return v.from }
+
+func (v visitor) Close() error {
+	defer v.gone()
+	return v.Conn.Close()
+}
+
+// door is where connections wait that haven't said yet who they're from.
+type door struct {
+	most    int
+	mu      sync.Mutex
+	waiting []net.Conn // the oldest first
+}
+
+// enter takes in conn, and turns away the one that has waited longest if that's one too many.
+func (d *door) enter(conn net.Conn) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.waiting = append(d.waiting, conn); len(d.waiting) > d.most {
+		// Closing one can take seconds, if whoever it is doesn't listen.
+		go d.waiting[0].Close()
+		d.waiting = slices.Delete(d.waiting, 0, 1)
+	}
+}
+
+// leave says whether conn was still waiting, and not turned away.
+func (d *door) leave(conn net.Conn) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at := slices.Index(d.waiting, conn)
+	if at >= 0 {
+		d.waiting = slices.Delete(d.waiting, at, at+1)
+	}
+	return at >= 0
+}
 
 // letsEncrypt gets certificates from Let's Encrypt, which asks for name through the relay to see that it leads here,
 // and keeps them in dir. It renews them itself, a month ahead.
