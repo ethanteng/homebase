@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Check, Copy, LoaderCircle } from "lucide-react";
 import { api } from "./api";
@@ -11,16 +11,29 @@ import { StatusLine } from "./Settings";
  */
 export function useOwnAddress(reachable: boolean) {
   const [own, setOwn] = useState<OwnAddressState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const changing = useRef(false);
+  const revision = useRef(0);
 
   useEffect(() => {
     if (!reachable) return;
     const controller = new AbortController();
-    const read = () =>
-      api<OwnAddressState>("/own-address", { signal: controller.signal })
-        .then(setOwn)
-        .catch(() => {
-          // An older host, or one that couldn't answer. What was last read stays.
-        });
+    let requested = 0;
+    let applied = 0;
+    const read = async () => {
+      if (changing.current) return;
+      const before = revision.current;
+      const request = ++requested;
+      try {
+        const state = await api<OwnAddressState>("/own-address", { signal: controller.signal });
+        if (!controller.signal.aborted && before === revision.current && request > applied) {
+          applied = request;
+          setOwn(state);
+        }
+      } catch {
+        // An older host, or one that couldn't answer. What was last read stays.
+      }
+    };
     void read();
     const timer = window.setInterval(() => void read(), 4000);
     return () => {
@@ -29,34 +42,46 @@ export function useOwnAddress(reachable: boolean) {
     };
   }, [reachable]);
 
-  return [reachable && own?.offered ? own : null, setOwn] as const;
+  async function update(work: () => Promise<OwnAddressState>) {
+    if (changing.current) return false;
+    changing.current = true;
+    revision.current++;
+    setBusy(true);
+    try {
+      setOwn(await work());
+      return true;
+    } finally {
+      changing.current = false;
+      setBusy(false);
+    }
+  }
+
+  return { own: reachable && own?.offered ? own : null, busy, update };
 }
 
 /** Setting one up, and what's in its way, until it's on. Then the address is its own row, and there's nothing here. */
 export function OwnAddressSetup({
   own,
-  onChange,
+  busy,
+  update,
   onRemove,
 }: {
   own: OwnAddressState;
-  onChange: (own: OwnAddressState) => void;
+  busy: boolean;
+  update: (work: () => Promise<OwnAddressState>) => Promise<boolean>;
   onRemove: () => void;
 }) {
   const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [checked, setChecked] = useState(false);
   const [showing, setShowing] = useState(false);
 
   async function act(work: () => Promise<OwnAddressState>) {
-    setBusy(true);
     setError("");
     try {
-      onChange(await work());
+      await update(work);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn’t do that just now.");
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -97,6 +122,7 @@ export function OwnAddressSetup({
             spellCheck={false}
             autoComplete="off"
             placeholder="cloud.smithfamily.com"
+            disabled={busy}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
           />
@@ -111,7 +137,7 @@ export function OwnAddressSetup({
 
   const { name, status, opened } = own;
   const remove = (
-    <button type="button" className="button secondary" onClick={onRemove}>
+    <button type="button" className="button secondary" disabled={busy} onClick={onRemove}>
       Remove
     </button>
   );

@@ -274,7 +274,7 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
-  const [own, setOwn] = useOwnAddress(remote?.status === "on");
+  const { own, busy: ownBusy, update: updateOwn } = useOwnAddress(remote?.status === "on");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -329,7 +329,7 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
     // This page is open at it, and nothing more will be.
     const leave = window.location.hostname === name && remote?.url ? `${remote.url}/?settings` : null;
     try {
-      setOwn(await api<OwnAddressState>("/own-address", { method: "DELETE" }));
+      if (!(await updateOwn(() => api<OwnAddressState>("/own-address", { method: "DELETE" })))) return;
       if (leave) goTo(leave);
     } catch (failure) {
       // With no answer at all, it may have gone with the address. The other one says how things are, either way.
@@ -429,7 +429,7 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
           action={
             <>
               {copyButton(`https://${own.name}`, "Copy")}
-              <button type="button" className="button secondary" onClick={() => void removeOwn(own.name!)}>
+              <button type="button" className="button secondary" disabled={ownBusy} onClick={() => void removeOwn(own.name!)}>
                 Remove
               </button>
             </>
@@ -454,7 +454,7 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
         />
       )}
       {own && own.status !== "on" && (
-        <OwnAddressSetup own={own} onChange={setOwn} onRemove={() => void removeOwn(own.name!)} />
+        <OwnAddressSetup own={own} busy={ownBusy} update={updateOwn} onRemove={() => void removeOwn(own.name!)} />
       )}
       <SettingRow
         label="Needed for"

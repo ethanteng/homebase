@@ -26,6 +26,7 @@ let refusal: string | null;
 let status: string;
 let asked: string[];
 let lost: boolean;
+let ownRead: Promise<Response> | undefined;
 
 const json = (body: unknown, code = 200) =>
   new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } });
@@ -38,6 +39,7 @@ beforeEach(() => {
   asked = [];
   lost = false;
   vi.mocked(goTo).mockClear();
+  ownRead = undefined;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
@@ -46,6 +48,7 @@ beforeEach(() => {
         json({ provider: "builtin", hostname: "home.tail9f3a.ts.net", url: HOME, status, detail: null, signInUrl: null, publicUrl: HOME, canChange: true }),
       );
     if (method !== "GET") asked.push(`${method} ${path} ${typeof init?.body === "string" ? init.body : ""}`.trim());
+    if (method === "GET" && path === "/own-address" && ownRead) return ownRead;
     if (!own) return Promise.resolve(json({ detail: "Not here." }, 404));
     if (method === "PUT") {
       if (refusal) return Promise.resolve(json({ detail: refusal }, 400));
@@ -101,6 +104,20 @@ describe("an address of their own", () => {
     await press("Continue");
     expect(screen.getByRole("alert")).toHaveTextContent(refusal);
     expect(screen.getByLabelText("Your own address")).toHaveValue("smithfamily.com");
+  });
+
+  it("keeps a saved address when an earlier poll finishes late", async () => {
+    await show();
+    let respond!: (value: Response) => void;
+    ownRead = new Promise<Response>((resolve) => { respond = resolve; });
+    await pass(4000);
+
+    fireEvent.change(screen.getByLabelText("Your own address"), { target: { value: NAME } });
+    await press("Continue");
+    await act(async () => respond(json(none)));
+
+    expect(screen.getByText("CNAME")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your own address")).not.toBeInTheDocument();
   });
 
   it("looks again when asked, and goes back to choosing", async () => {
