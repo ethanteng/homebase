@@ -103,7 +103,7 @@ public sealed record ChatSpace(
 /// <summary>What a space's page shows somebody who opens its address, before they're in it.</summary>
 public sealed record ChatSpaceDoor(
     string Id, string Name, string Slug, string? About, string Joining, string? Question, int People, IReadOnlyList<string> Channels,
-    string Start);
+    string? Standing, string? Start);
 
 /// <summary>Somebody who has asked to join a space.</summary>
 public sealed record ChatRequest(string Id, string Name, string? Answer, DateTimeOffset AskedAt);

@@ -325,6 +325,49 @@ public sealed class ChatSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_door_opens_a_channel_the_guest_can_still_read()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var welcome = await ChannelAsync(owner, "welcome");
+        var seeds = await ChannelAsync(owner, "seeds");
+        await MakeAsync(owner, "open", welcome, seeds);
+        var guest = app.Anonymous();
+        await OkAsync(EnterAsync(guest, "June"));
+        await OkAsync(guest.PostAsync($"/api/chat/conversations/{seeds}/join", null));
+        var person = Id(await OkAsync(guest.GetAsync("/api/chat/me")));
+        await OkAsync(owner.DeleteAsync($"/api/chat/conversations/{welcome}/people/{person}"));
+
+        Assert.Equal(seeds, (await DoorAsync(guest)).GetProperty("start").GetString());
+        Assert.Equal(seeds, (await OkAsync(EnterAsync(guest))).GetProperty("start").GetString());
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/conversations/{seeds}", new { archived = true }));
+        Assert.Equal(seeds, (await DoorAsync(guest)).GetProperty("start").GetString());
+    }
+
+    [Fact]
+    public async Task A_pending_guest_can_still_check_their_request_when_the_last_channel_is_archived()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var welcome = await ChannelAsync(owner, "welcome");
+        var space = Id(await MakeAsync(owner, "ask", welcome));
+        var guest = app.Anonymous();
+        var asked = await OkAsync(EnterAsync(guest, "June"));
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/conversations/{welcome}", new { archived = true }));
+
+        var waiting = await DoorAsync(guest);
+        Assert.Equal("waiting", waiting.GetProperty("standing").GetString());
+        Assert.Equal(asked.GetProperty("link").GetString(), waiting.GetProperty("link").GetString());
+        Assert.Equal(HttpStatusCode.NotFound,
+            await StatusAsync(app.Anonymous().GetAsync("/api/chat/space/garden-club")));
+
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/conversations/{welcome}", new { archived = false }));
+        var person = Id(Assert.Single(await RequestsAsync(owner, space)));
+        await OkAsync(AnswerAsync(owner, space, person, letIn: true));
+        Assert.Equal(welcome, (await DoorAsync(guest)).GetProperty("start").GetString());
+    }
+
+    [Fact]
     public async Task What_cant_be_in_a_space_is_refused_and_nothing_of_it_is_kept()
     {
         var (app, owner) = await StartAsync();

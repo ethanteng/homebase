@@ -48,16 +48,15 @@ internal static class ChatSpaceEndpoints
             var guest = context.Items[ChatAsker.GuestKey] as ChatGuestSession;
             var who = account?.Id ?? guest?.Guest.Id;
             var space = At(slug, who, context, guests, chat, throttle);
-            var standing = who is null ? null : chat.StandingAt(who, space.Id);
             return Results.Ok(new
             {
                 space = new { space.Name, space.Slug, space.About, space.Joining, space.Question, space.People, space.Channels },
                 account = account?.Account.DisplayName,
                 guest = guest?.Guest.Name,
-                standing,
-                start = standing == "in" ? space.Start : null,
+                space.Standing,
+                space.Start,
                 // Theirs to keep while they wait: nothing is sent to them when they're let in.
-                link = standing == "waiting" && guest is not null ? ChatGuestEndpoints.BackLink(linkBase(context.Request), guest) : null,
+                link = space.Standing == "waiting" && guest is not null ? ChatGuestEndpoints.BackLink(linkBase(context.Request), guest) : null,
                 reachable = reachable()
             });
         });
@@ -74,8 +73,8 @@ internal static class ChatSpaceEndpoints
             var space = At(slug, account?.Id ?? here?.Guest.Id, context, guests, chat, throttle);
             if (account is not null)
             {
-                if (chat.StandingAt(account.Id, space.Id) != "in") chat.Join(ChatGuestEndpoints.Caller(account), space.Start);
-                return Results.Ok(new { standing = "in", start = (string?)space.Start, link = (string?)null, isNew = false, reachable = reachable() });
+                var (standing, start) = chat.EnterSpace(ChatGuestEndpoints.Caller(account), space.Id, space.Slug, answer: null);
+                return Results.Ok(new { standing, start, link = (string?)null, isNew = false, reachable = reachable() });
             }
 
             var email = here is not null || string.IsNullOrWhiteSpace(request.Email) ? null : ChatGuests.Email(request.Email);
@@ -99,12 +98,12 @@ internal static class ChatSpaceEndpoints
                     session = guests.Create(name!, invitedBy: null, email);
                     created = true;
                 }
-                var standing = chat.EnterSpace(ChatGuestEndpoints.Caller(session), space.Id, request.Answer);
+                var (standing, start) = chat.EnterSpace(ChatGuestEndpoints.Caller(session), space.Id, space.Slug, request.Answer);
                 if (here is null) ChatGuestEndpoints.Issue(context, session);
                 return Results.Ok(new
                 {
                     standing,
-                    start = standing == "in" ? space.Start : null,
+                    start,
                     link = ChatGuestEndpoints.BackLink(linkBase(context.Request), session),
                     isNew = created,
                     reachable = reachable()

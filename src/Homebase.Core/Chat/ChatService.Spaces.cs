@@ -51,6 +51,13 @@ public sealed partial class ChatService
             SELECT COUNT(*) FROM people p JOIN conversations c ON c.id = p.conversation WHERE p.person = $person AND c.space = $space
             """, ("$person", person), ("$space", space)) > 0;
 
+    private static string? JoinedSpaceChannel(SqliteConnection connection, SqliteTransaction transaction, string person, SpaceRow space) =>
+        Sql.Rows(connection, transaction, """
+            SELECT c.id FROM people p JOIN conversations c ON c.id = p.conversation
+            WHERE p.person = $person AND c.space = $space
+            ORDER BY c.archived_at IS NOT NULL, c.id IS NOT $start, c.created_at, c.id LIMIT 1
+            """, reader => reader.GetString(0), ("$person", person), ("$space", space.Id), ("$start", space.Start)).FirstOrDefault();
+
     private static bool IsAnywhere(ChatStore store, string person)
     {
         using var connection = store.Open();
@@ -195,16 +202,19 @@ public sealed partial class ChatService
         var store = new ChatStore(root);
         if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return null;
         using var connection = store.Open();
-        if (FindSpace(connection, null, "slug", slug.ToLowerInvariant()) is not { } space) return null;
-        if (space.Joining == JoinByInvitationOnly
-            && (person is null || !IsInSpace(connection, null, person, space.Id) && !IsWaiting(connection, null, person, space.Id))) return null;
-        var channels = OpenChannels(connection, null, space.Id);
-        if (StartOf(space, channels) is not { } start) return null;
-        var people = (int)Sql.Number(connection, null, """
+        using var transaction = connection.BeginTransaction(deferred: true);
+        if (FindSpace(connection, transaction, "slug", slug.ToLowerInvariant()) is not { } space) return null;
+        var joined = person is null ? null : JoinedSpaceChannel(connection, transaction, person, space);
+        var standing = joined is not null ? "in"
+            : person is not null && IsWaiting(connection, transaction, person, space.Id) ? "waiting" : null;
+        var channels = OpenChannels(connection, transaction, space.Id);
+        if (standing is null && (space.Joining == JoinByInvitationOnly || channels.Count == 0)) return null;
+        var start = StartOf(space, channels);
+        var people = (int)Sql.Number(connection, transaction, """
             SELECT COUNT(DISTINCT p.person) FROM people p JOIN conversations c ON c.id = p.conversation WHERE c.space = $id
             """, ("$id", space.Id));
         return new ChatSpaceDoor(space.Id, space.Name, space.Slug, space.About, space.Joining, space.Question, people,
-            channels.OrderBy(channel => channel.Id == start.Id ? 0 : 1).Select(channel => channel.Name!).ToList(), start.Id);
+            channels.OrderBy(channel => channel.Id == start?.Id ? 0 : 1).Select(channel => channel.Name!).ToList(), standing, joined);
     }
 
     /// <summary>How somebody stands with a space: <c>in</c> it, <c>waiting</c> to be let in, or neither, which is null.</summary>
@@ -229,29 +239,34 @@ public sealed partial class ChatService
             ("$space", space), ("$person", person)) > 0;
 
     /// <summary>
-    /// A guest joining a space by its address: in it, where anybody can join, or else waiting, with what they answered.
-    /// Somebody taken out of one of its channels waits wherever anybody else joins, so being taken out means something.
-    /// Says how they stand now.
+    /// Joins an account to the starting channel, or a guest when the space permits it. A guest who needs approval
+    /// waits with what they answered. Returns the caller's standing and a channel they're in, when they have one.
     /// </summary>
-    public string EnterSpace(ChatCaller caller, string id, string? answer)
+    public (string Standing, string? Start) EnterSpace(ChatCaller caller, string id, string slug, string? answer)
     {
-        if (!caller.Guest) throw new LibraryException("You’re signed in to Uncloud. Open Chat there.", "invalid");
-        var said = Plain(answer);
+        var said = caller.Guest ? Plain(answer) : "";
+        var directory = caller.Guest ? null : Everybody();
         if (said.Length > LongestAnswer) throw new LibraryException($"An answer can be up to {LongestAnswer} characters.", "invalid");
         using var connection = Store().Open();
-        string standing;
+        string? joined = null;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
-            if (FindSpace(connection, transaction, "id", id) is not { } space) throw NotJoinable();
-            if (IsInSpace(connection, transaction, caller.Id, id)) return "in";
+            if (FindSpace(connection, transaction, "id", id) is not { } space || space.Slug != slug) throw NotJoinable();
+            if (JoinedSpaceChannel(connection, transaction, caller.Id, space) is { } already) return ("in", already);
             if (space.Joining == JoinByInvitationOnly || StartOf(space, OpenChannels(connection, transaction, id)) is not { } start) throw NotJoinable();
-            var takenOut = Sql.Number(connection, transaction, """
+            var takenOut = caller.Guest && Sql.Number(connection, transaction, """
                 SELECT COUNT(*) FROM removed r JOIN conversations c ON c.id = r.conversation WHERE r.person = $person AND c.space = $id
                 """, ("$person", caller.Id), ("$id", id)) > 0;
-            if (space.Joining == JoinFreely && !takenOut)
+            if (!caller.Guest)
+            {
+                if (!AddPerson(connection, transaction, start.Id, caller.Id, guest: false, start.LastMessage, directory!))
+                    throw NotJoinable();
+                joined = start.Id;
+            }
+            else if (space.Joining == JoinFreely && !takenOut)
             {
                 AddGuest(connection, transaction, start, caller.Id, caller.Name);
-                standing = "in";
+                joined = start.Id;
             }
             else
             {
@@ -265,12 +280,11 @@ public sealed partial class ChatService
                     ("$at", Sql.Time(options.Clock.GetUtcNow())));
                 // Only accounts' lists say how many are waiting.
                 Change(connection, transaction, null, null, "channels");
-                standing = "waiting";
             }
             transaction.Commit();
         }
         Changed();
-        return standing;
+        return (joined is null ? "waiting" : "in", joined);
     }
 
     /// <summary>Which space each guest is in or waiting for, by its name, for Settings.</summary>
