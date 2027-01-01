@@ -254,7 +254,7 @@ public sealed partial class ChatService(
                 throw new LibraryException(archived is not null
                     ? "A direct message can’t be archived. Close it to remove it from your list."
                     : "Direct messages don’t have a name, a topic or tags.", "invalid");
-            // What an open channel's tags open to guests changes with them, and with whether it's archived.
+            // What an open channel's tags or its space open to guests changes with them, and with whether it's archived.
             var opening = false;
             if (archived is { } archive && archive != row.Archived)
             {
@@ -265,7 +265,7 @@ public sealed partial class ChatService(
                 Sql.Run(connection, transaction, "UPDATE conversations SET archived_at = $at WHERE id = $id",
                     ("$id", row.Id), ("$at", archive ? Sql.Time(options.Clock.GetUtcNow()) : null));
                 if (archive) turnInvitationsOff = true;
-                opening = HasTags(connection, transaction, row.Id);
+                opening = OpensToGuests(connection, transaction, row);
                 row = row with { ArchivedAt = archive ? options.Clock.GetUtcNow() : null };
             }
             if (name is not null || topic is not null || tags is not null)
@@ -794,8 +794,8 @@ public sealed partial class ChatService(
             {
                 if (!caller.Guest) list = true;
             }
-            // Somebody's name, or whether they can be written to, or an open channel's tags changed: everybody's list,
-            // guests' too, is read again.
+            // Somebody's name, or whether they can be written to, or what an open channel's tags or its space open
+            // changed: everybody's list, guests' too, is read again.
             else if (row.Conversation is null) list = true;
             else if (row.Conversation is { } conversation && watching.Contains(conversation))
             {
@@ -874,10 +874,10 @@ public sealed partial class ChatService(
                 Change(connection, transaction, id, person, "thread");
             gone = Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND guest = 1",
                 reader => reader.GetString(0), ("$id", id));
-            var tagged = HasTags(connection, transaction, id);
+            var opening = OpensToGuests(connection, transaction, row);
             Sql.Run(connection, transaction, "DELETE FROM conversations WHERE id = $id", ("$id", id));
             if (!row.Private) Change(connection, transaction, null, null, "channels");
-            if (tagged && !row.Private) Change(connection, transaction, null, null, "tags");
+            if (opening && !row.Private) Change(connection, transaction, null, null, "tags");
             transaction.Commit();
         }
         guests.TurnOffFor(id);

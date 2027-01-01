@@ -120,8 +120,13 @@ public sealed partial class ChatService
             """, ("$key", key), ("$id", row.Id), ("$me", caller.Id)) > 0);
     }
 
-    private static bool HasTags(SqliteConnection connection, SqliteTransaction transaction, string id) =>
-        Sql.Number(connection, transaction, "SELECT COUNT(*) FROM tags WHERE conversation = $id", ("$id", id)) > 0;
+    /// <summary>
+    /// Whether guests who aren't in a channel may be able to look in on it while it's open, by its space or its tags. Their
+    /// lists are read again when such a channel comes or goes, since nothing else tells them.
+    /// </summary>
+    private static bool OpensToGuests(SqliteConnection connection, SqliteTransaction transaction, Row row) =>
+        row.Space is not null
+        || Sql.Number(connection, transaction, "SELECT COUNT(*) FROM tags WHERE conversation = $id", ("$id", row.Id)) > 0;
 
     /// <summary>
     /// A tag as it's kept: without a leading #, and with one ordinary space wherever there's any, so two that look the

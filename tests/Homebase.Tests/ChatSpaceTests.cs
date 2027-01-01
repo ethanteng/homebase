@@ -356,6 +356,30 @@ public sealed class ChatSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guest_hears_when_a_channel_of_the_space_they_havent_joined_comes_or_goes()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var welcome = await ChannelAsync(owner, "welcome");
+        var seeds = await ChannelAsync(owner, "seeds");
+        await MakeAsync(owner, "open", welcome, seeds);
+        var june = app.Anonymous();
+        await OkAsync(EnterAsync(june, "June"));
+
+        async Task HearsAsync(Func<Task<HttpResponseMessage>> change, params string[] left)
+        {
+            var cursor = (await ListAsync(june)).GetProperty("cursor").GetInt64();
+            Assert.True((await change()).IsSuccessStatusCode);
+            Assert.True((await OkAsync(june.GetAsync($"/api/chat/changes?since={cursor}"))).GetProperty("list").GetBoolean());
+            Assert.Equal(left, Names(await ListAsync(june), "channels"));
+        }
+
+        await HearsAsync(() => owner.PatchAsJsonAsync($"/api/chat/conversations/{seeds}", new { archived = true }));
+        await HearsAsync(() => owner.PatchAsJsonAsync($"/api/chat/conversations/{seeds}", new { archived = false }), "seeds");
+        await HearsAsync(() => owner.DeleteAsync($"/api/chat/conversations/{seeds}"));
+    }
+
+    [Fact]
     public async Task Somebody_signed_in_to_Uncloud_joins_as_themself()
     {
         var (app, owner) = await StartAsync();
