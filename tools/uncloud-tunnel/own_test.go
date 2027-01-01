@@ -126,6 +126,11 @@ func newWorld(t *testing.T) *world {
 			both.Flush()
 			return
 		}
+		if r.URL.Path == "/let-go" {
+			// As Uncloud does: the tunnel is told before whoever asked is.
+			w.heard <- asked{}
+			time.Sleep(300 * time.Millisecond)
+		}
 		body, _ := io.ReadAll(r.Body)
 		fmt.Fprintf(rw, "%s|%s|%s|%d", r.Host, r.Header.Get("X-Forwarded-Proto"), r.Header.Get("X-Forwarded-For"), len(body))
 	}))
@@ -163,7 +168,7 @@ func newWorld(t *testing.T) *world {
 	soon := 20 * time.Millisecond
 	w.own = &ownAddress{
 		home: ownHome, zone: relayZone, origin: origin, keys: []ed25519.PublicKey{public},
-		wait: waits{missing: time.Hour, on: time.Hour, again: soon, refused: []time.Duration{soon}},
+		wait: waits{missing: time.Hour, on: time.Hour, again: soon, refused: []time.Duration{soon}, finish: 5 * time.Second},
 		say:  func(state, name string) { w.said <- state + " " + name },
 		find: func(context.Context, string) (string, error) { return w.record() },
 		listen: func() (net.Listener, error) {
@@ -359,6 +364,29 @@ func TestAnAddressLetGoOfStopsOpeningAndCanComeBack(t *testing.T) {
 	}
 	w.heard <- asked{name: ownName}
 	w.expect(ownStarting, ownOn)
+}
+
+func TestWhoeverLetsGoOfTheAddressByItIsAnswered(t *testing.T) {
+	for _, version := range []string{"h2", "http/1.1"} {
+		t.Run(version, func(t *testing.T) {
+			w := newWorld(t)
+			w.on()
+			browser := w.browser()
+			browser.Transport.(*http.Transport).ForceAttemptHTTP2 = version == "h2"
+			answer, err := browser.Get("https://" + ownName + "/let-go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer answer.Body.Close()
+			if said, err := io.ReadAll(answer.Body); err != nil || !strings.HasPrefix(string(said), ownName) {
+				t.Fatalf("said %q, %v", said, err)
+			}
+			if answer, err := w.browser().Get("https://" + ownName); err == nil {
+				answer.Body.Close()
+				t.Fatal("it still opens")
+			}
+		})
+	}
 }
 
 func TestWhatUncloudAsksForIsReadALineAtATime(t *testing.T) {

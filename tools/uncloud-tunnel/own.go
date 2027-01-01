@@ -91,11 +91,14 @@ type issuer interface {
 type waits struct {
 	missing, on, again time.Duration
 	refused            []time.Duration
+	// How long those being answered have to finish, once the address is let go of.
+	finish time.Duration
 }
 
 var realWaits = waits{
 	missing: 20 * time.Second, on: 5 * time.Minute, again: 30 * time.Second,
 	refused: []time.Duration{time.Minute, 5 * time.Minute, 20 * time.Minute, time.Hour},
+	finish:  5 * time.Second,
 }
 
 // asked is what Uncloud says to this program: an address to carry, or none, or to look again now.
@@ -305,7 +308,13 @@ func (o *ownAddress) carry(ctx context.Context, name string, certificates issuer
 		}
 	}()
 	return func() {
-		server.Close()
+		// Nobody new is let in, but what's being answered is finished first: whoever let the address go may have asked
+		// by it, and is waiting to hear that it's done.
+		finishing, cancel := context.WithTimeout(context.Background(), o.wait.finish)
+		defer cancel()
+		if server.Shutdown(finishing) != nil {
+			server.Close()
+		}
 		listener.Close()
 		<-done
 	}, nil

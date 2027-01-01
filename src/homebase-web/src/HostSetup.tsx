@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowRight, Check, Copy, ExternalLink, FolderOpen, LoaderCircle, Minus, PackageOpen } from "lucide-react";
-import { api } from "./api";
+import { api, ProblemError, SignedOutError } from "./api";
 import type { ClaimResult, HostState, OwnAddressState, RemoteAccessState } from "./api";
+import { goTo } from "./goTo";
 import { OwnAddressSetup, useOwnAddress } from "./OwnAddress";
 import { SettingRow, SettingsGroup, Switch } from "./Settings";
 import { WizardSteps } from "./Wizard";
@@ -325,11 +326,15 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
   async function removeOwn(name: string) {
     if (!window.confirm(`Stop using ${name}? Links to it stop opening.`)) return;
     setError("");
+    // This page is open at it, and nothing more will be.
+    const leave = window.location.hostname === name && remote?.url ? `${remote.url}/?settings` : null;
     try {
       setOwn(await api<OwnAddressState>("/own-address", { method: "DELETE" }));
-      // This page was open at it, and nothing more will be.
-      if (window.location.hostname === name && remote?.url) window.location.href = `${remote.url}/?settings`;
+      if (leave) goTo(leave);
     } catch (failure) {
+      // With no answer at all, it may have gone with the address. The other one says how things are, either way.
+      const answered = failure instanceof ProblemError || failure instanceof SignedOutError;
+      if (leave && !answered) return goTo(leave);
       setError(failure instanceof Error ? failure.message : "Couldn’t change that just now.");
     }
   }

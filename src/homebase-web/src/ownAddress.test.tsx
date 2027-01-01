@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { RemoteAccessSetting } from "./HostSetup";
 import type { OwnAddressState } from "./api";
+import { goTo } from "./goTo";
+
+vi.mock("./goTo", () => ({ goTo: vi.fn() }));
 
 /** An address of the household's own, in Settings → Access from anywhere (docs/own-address.md). */
 
@@ -22,6 +25,7 @@ let own: OwnAddressState | null;
 let refusal: string | null;
 let status: string;
 let asked: string[];
+let lost: boolean;
 
 const json = (body: unknown, code = 200) =>
   new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } });
@@ -32,6 +36,8 @@ beforeEach(() => {
   refusal = null;
   status = "on";
   asked = [];
+  lost = false;
+  vi.mocked(goTo).mockClear();
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
@@ -45,7 +51,11 @@ beforeEach(() => {
       if (refusal) return Promise.resolve(json({ detail: refusal }, 400));
       own = { ...waiting, status: "checking" };
     }
-    if (method === "DELETE") own = none;
+    if (method === "DELETE") {
+      if (refusal) return Promise.resolve(json({ detail: refusal }, 409));
+      own = none;
+      if (lost) return Promise.reject(new TypeError("Failed to fetch"));
+    }
     return Promise.resolve(json(own));
   });
 });
@@ -133,6 +143,28 @@ describe("an address of their own", () => {
     expect(asked).toEqual(["DELETE /own-address"]);
     expect(screen.getByLabelText("Your own address")).toBeInTheDocument();
     expect(screen.queryByText("Old address")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["once it’s done", false],
+    ["when its answer went with the address", true],
+  ])("goes to the other address %s, for somebody here by this one", async (_, gone) => {
+    lost = gone;
+    own = { ...waiting, name: window.location.hostname, status: "on", opened: true };
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await show();
+    await press("Remove");
+    expect(goTo).toHaveBeenCalledExactlyOnceWith(`${HOME}/?settings`);
+  });
+
+  it("stays, and says why, when it couldn’t be removed", async () => {
+    refusal = "Not just now.";
+    own = { ...waiting, name: window.location.hostname, status: "on", opened: true };
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await show();
+    await press("Remove");
+    expect(goTo).not.toHaveBeenCalled();
+    expect(screen.getByText(refusal)).toBeInTheDocument();
   });
 
   it("says when one that worked has stopped, and shows its record", async () => {
