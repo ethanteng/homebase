@@ -529,7 +529,7 @@ public sealed class ChatSpaceTests : IDisposable
         var guest = app.Anonymous();
         await OkAsync(EnterAsync(guest, "June"));
         var person = Id(await OkAsync(guest.GetAsync("/api/chat/me")));
-        var caller = new ChatCaller(person, "June", Guest: true);
+        var caller = new ChatCaller(person, "June", IsAdmin: false, Guest: true);
 
         await OkAsync(owner.DeleteAsync($"/api/host/chat/guests/{person}"));
         var chat = app.Services.GetRequiredService<ChatService>();
