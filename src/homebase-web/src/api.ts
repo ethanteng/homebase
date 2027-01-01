@@ -125,6 +125,21 @@ export interface RemoteAccessState {
   canChange: boolean;
   /** When Tailscale needs this Uncloud approved again, and its address stops until it is. Missing from an older host. */
   approvedUntil?: string | null;
+  /** An address of the household's own, while it opens this Uncloud. Missing from an older host. */
+  ownUrl?: string | null;
+}
+
+/** An address of the household's own, such as cloud.smithfamily.com (docs/own-address.md). */
+export interface OwnAddressState {
+  /** False until the relay has a place for this home, and then there's nothing to show. */
+  offered: boolean;
+  name: string | null;
+  status: "checking" | "missing" | "different" | "starting" | "on" | "unreachable" | null;
+  /** Whether it has ever opened this Uncloud: one that stopped, rather than one still to come. */
+  opened: boolean;
+  /** What somebody bought: smithfamily.com. */
+  domain: string | null;
+  record: { type: string; name: string; value: string } | null;
 }
 
 export interface ClaimResult {

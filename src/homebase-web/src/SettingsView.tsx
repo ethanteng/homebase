@@ -538,7 +538,7 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
       section: "access",
       value:
         remote.status === "on"
-          ? (remote.hostname ?? remote.url ?? "On")
+          ? (remote.ownUrl?.replace("https://", "") ?? remote.hostname ?? remote.url ?? "On")
           : remote.status === "off"
             ? "Only on your home network"
             : remote.status === "needs_sign_in" || remote.status === "needs_funnel"

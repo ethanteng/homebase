@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowRight, Check, Copy, ExternalLink, FolderOpen, LoaderCircle, Minus, PackageOpen } from "lucide-react";
 import { api } from "./api";
-import type { ClaimResult, HostState, RemoteAccessState } from "./api";
+import type { ClaimResult, HostState, OwnAddressState, RemoteAccessState } from "./api";
+import { OwnAddressSetup, useOwnAddress } from "./OwnAddress";
 import { SettingRow, SettingsGroup, Switch } from "./Settings";
 import { WizardSteps } from "./Wizard";
 
@@ -271,7 +272,8 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
   const [remote, setRemote] = useState<RemoteAccessState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState("");
+  const [own, setOwn] = useOwnAddress(remote?.status === "on");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -313,10 +315,22 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
   async function copy(url: string) {
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setCopied(url);
+      window.setTimeout(() => setCopied(""), 2000);
     } catch {
       // Clipboard access can be refused; the address is on screen to be read either way.
+    }
+  }
+
+  async function removeOwn(name: string) {
+    if (!window.confirm(`Stop using ${name}? Links to it stop opening.`)) return;
+    setError("");
+    try {
+      setOwn(await api<OwnAddressState>("/own-address", { method: "DELETE" }));
+      // This page was open at it, and nothing more will be.
+      if (window.location.hostname === name && remote?.url) window.location.href = `${remote.url}/?settings`;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t change that just now.");
     }
   }
 
@@ -325,8 +339,8 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
   const waiting = remote.status === "needs_sign_in" || remote.status === "needs_funnel";
   const copyButton = (url: string, label: string) => (
     <button type="button" className="button secondary" onClick={() => void copy(url)}>
-      {copied ? <Check size={15} /> : <Copy size={15} />}
-      {copied ? "Copied" : label}
+      {copied === url ? <Check size={15} /> : <Copy size={15} />}
+      {copied === url ? "Copied" : label}
     </button>
   );
   // What stops working without it, said wherever it's off: it's needed even at home.
@@ -396,7 +410,31 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
           </p>
         )}
       </SettingRow>
-      {remote.status === "on" && remote.url && (
+      {own?.status === "on" && own.name && (
+        <SettingRow
+          label="Address"
+          value={
+            <>
+              <a className="setting-link" href={`https://${own.name}`} target="_blank" rel="noreferrer">
+                https://{own.name}
+              </a>
+              <small className="setting-sub">New links use it. Old ones still work.</small>
+            </>
+          }
+          action={
+            <>
+              {copyButton(`https://${own.name}`, "Copy")}
+              <button type="button" className="button secondary" onClick={() => void removeOwn(own.name!)}>
+                Remove
+              </button>
+            </>
+          }
+        />
+      )}
+      {remote.status === "on" && remote.url && own?.status === "on" && (
+        <SettingRow label="Old address" value={remote.url} action={copyButton(remote.url, "Copy")} />
+      )}
+      {remote.status === "on" && remote.url && own?.status !== "on" && (
         <SettingRow
           label="Address"
           value={
@@ -409,6 +447,9 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
           }
           action={copyButton(remote.url, "Copy")}
         />
+      )}
+      {own && own.status !== "on" && (
+        <OwnAddressSetup own={own} onChange={setOwn} onRemove={() => void removeOwn(own.name!)} />
       )}
       <SettingRow
         label="Needed for"

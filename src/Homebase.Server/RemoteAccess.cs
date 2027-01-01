@@ -28,7 +28,11 @@ public sealed record RemoteAccessOptions(
     bool FromEnvironment = false,
     // Where the password vault listens on this computer, for Uncloud's own tunnel to carry on
     // port 8443 of the same name, or null while the vault is off (docs/vault.md).
-    Uri? Vault = null)
+    Uri? Vault = null,
+    // Another relay than Uncloud's for an address of the household's own, and the key it signs with: for running one's
+    // own, and for trying a new one (docs/own-address.md). The tunnel knows Uncloud's.
+    string? OwnRelay = null,
+    string? OwnRelayKey = null)
 {
     public bool IsEnabled => Provider is not RemoteAccessProvider.None;
 
@@ -82,6 +86,12 @@ public sealed record RemoteAccessOptions(
     /// </summary>
     public Regex? ExpiryReport => Provider is RemoteAccessProvider.Builtin ? BuiltinExpiry : null;
 
+    /// <summary>
+    /// How an address of the household's own is doing, and which, said each time it changes. Only Uncloud's own tunnel
+    /// carries one.
+    /// </summary>
+    public Regex? OwnReport => Provider is RemoteAccessProvider.Builtin ? BuiltinOwn : null;
+
     // Uncloud's own tunnel says what it means rather than being read between the lines.
     private static readonly Regex BuiltinAddress =
         new(@"^uncloud-tunnel: url=https://([^\s/]+)/?$", RegexOptions.Multiline);
@@ -95,6 +105,8 @@ public sealed record RemoteAccessOptions(
         new(@"^uncloud-tunnel: expires=(never|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$", RegexOptions.Multiline);
     private static readonly Regex BuiltinVault =
         new(@"^uncloud-tunnel: vault=(https://[^\s/]+)/?$", RegexOptions.Multiline);
+    private static readonly Regex BuiltinOwn =
+        new(@"^uncloud-tunnel: domain=(missing|different|starting|on|unreachable) (\S+)$", RegexOptions.Multiline);
     private static readonly Regex TailscaleAddress =
         new(@"https://([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.ts\.net)", RegexOptions.IgnoreCase);
     private static readonly Regex CloudflareAddress =
@@ -122,7 +134,9 @@ public sealed record RemoteAccessOptions(
         {
             RemoteAccessProvider.Builtin =>
                 $"-target http://127.0.0.1:{port} -state \"{StateDirectory}\" -hostname {Hostname ?? "uncloud"}"
-                + (Vault is { } vault ? $" -vault {vault}" : ""),
+                + (Vault is { } vault ? $" -vault {vault}" : "")
+                + (OwnRelay is { } relay ? $" -relay {relay}" : "")
+                + (OwnRelayKey is { } key ? $" -relay-key {key}" : ""),
             RemoteAccessProvider.Tailscale => $"funnel {port}",
             RemoteAccessProvider.Cloudflare when Tunnel is { Length: > 0 } tunnel =>
                 $"tunnel --url http://127.0.0.1:{port} run {tunnel}",
@@ -178,7 +192,16 @@ public sealed record RemoteAccessOptions(
             TimeSpan.FromSeconds(seconds),
             // A provider named before launch is a decision already taken, whether it named one
             // or said none: either way the interface reports it rather than overruling it.
-            FromEnvironment: configuration["Homebase:RemoteAccess:Provider"] is { Length: > 0 });
+            FromEnvironment: configuration["Homebase:RemoteAccess:Provider"] is { Length: > 0 },
+            OwnRelay: OnTheCommandLine("Relay"),
+            OwnRelayKey: OnTheCommandLine("RelayKey"));
+
+        string? OnTheCommandLine(string name)
+        {
+            if (configuration[$"Homebase:OwnAddress:{name}"]?.Trim() is not { Length: > 0 } given) return null;
+            return Regex.IsMatch(given, @"^[A-Za-z0-9.+/=,-]+\z") ? given
+                : throw new LibraryException($"Homebase__OwnAddress__{name} isn’t something Uncloud can use: “{given}”.");
+        }
     }
 }
 
@@ -208,6 +231,18 @@ public interface ITunnel : IAsyncDisposable
     /// </summary>
     DateTimeOffset? ApprovedUntil => null;
 
+    /// <summary>
+    /// Has the tunnel carry an address of the household's own as well, or stop. It stays open throughout: whoever is
+    /// asking is likely here through it.
+    /// </summary>
+    void CarryOwn(string? name) { }
+
+    /// <summary>Has it look again now at whether that address is ready, rather than when it next would.</summary>
+    void CheckOwn() { }
+
+    /// <summary>Said as that address gets somewhere: how it is, and which.</summary>
+    Action<OwnAddressState>? OwnReported { get => null; set { } }
+
     private static readonly Task<string> NeverSaid = new TaskCompletionSource<string>().Task;
 }
 
@@ -223,6 +258,18 @@ public sealed record Consent(string Kind, string Url)
 
     /// <summary>Allowing that tailnet to be reached from the public internet.</summary>
     public const string Funnel = "needs_funnel";
+}
+
+/// <summary>
+/// An address of the household's own, such as cloud.smithfamily.com, and how it is (docs/own-address.md).
+/// </summary>
+public sealed record OwnAddressState(string Name, string Status)
+{
+    /// <summary>The tunnel hasn't said yet.</summary>
+    public const string Checking = "checking";
+
+    /// <summary>It opens this Uncloud. The others are the tunnel's own words: missing, different, starting, unreachable.</summary>
+    public const string On = "on";
 }
 
 /// <summary>
@@ -290,6 +337,8 @@ public sealed class RemoteAccess(
     // Read on every request, written when a tunnel settles: a field rather than the lock below,
     // so the host check costs nothing on a host nobody is reaching from outside.
     private volatile string? _answering;
+    // An address of the household's own, and how it is. Read on every request too.
+    private volatile OwnAddressState? _own;
 
     public RemoteAccessOptions Options { get { lock (_gate) return _options; } }
 
@@ -343,9 +392,59 @@ public sealed class RemoteAccess(
         Start(open, provider);
     }
 
-    /// <summary>Whether a request arriving under this name is one the tunnel brought in.</summary>
+    /// <summary>
+    /// Whether a request arriving under this name is one the tunnel brought in. That's so of an address of the household's
+    /// own from the moment there is one, not once it's known to work: the tunnel carries it before it can say so, and
+    /// whoever comes by it is as far away as anybody.
+    /// </summary>
     public bool Answers(string host) =>
-        _answering is { } announced && announced.Equals(host, StringComparison.OrdinalIgnoreCase);
+        _answering is { } announced && (announced.Equals(host, StringComparison.OrdinalIgnoreCase)
+            || _own is { } own && own.Name.Equals(host, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The address of the household's own, if there is one, and how it is.</summary>
+    public OwnAddressState? Own => _own;
+
+    /// <summary>That address while it opens this Uncloud, for links to be made with.</summary>
+    public string? OwnUrl => _own is { Status: OwnAddressState.On } own ? $"https://{own.Name}" : null;
+
+    /// <summary>Said each time the household's own address starts to open this Uncloud.</summary>
+    public event Action<string>? OwnOpened;
+
+    /// <summary>
+    /// Has Uncloud's own tunnel carry an address of the household's own beside the one it has, or stop. Kept for every
+    /// tunnel opened from now on, so it comes back with Access from anywhere.
+    /// </summary>
+    public void CarryOwn(string? name)
+    {
+        ITunnel? tunnel;
+        lock (_gate)
+        {
+            if (_own?.Name == name) return;
+            _own = name is null ? null : new OwnAddressState(name, OwnAddressState.Checking);
+            tunnel = _answering is null ? null : _tunnel;
+        }
+        tunnel?.CarryOwn(name);
+    }
+
+    /// <summary>Looks again now at whether that address is ready.</summary>
+    public void CheckOwn()
+    {
+        ITunnel? tunnel;
+        lock (_gate) tunnel = _tunnel;
+        tunnel?.CheckOwn();
+    }
+
+    private void OwnSaid(ITunnel tunnel, OwnAddressState said)
+    {
+        lock (_gate)
+        {
+            // One that has been replaced, or was still on its way when somebody chose another address.
+            if (!ReferenceEquals(_tunnel, tunnel) || _answering is null || _own?.Name != said.Name) return;
+            _own = said;
+        }
+        logger.LogInformation("This Uncloud’s own address, {Name}: {Status}", said.Name, said.Status);
+        if (said.Status == OwnAddressState.On) OwnOpened?.Invoke(said.Name);
+    }
 
     /// <summary>
     /// Opens the tunnel and waits for its address. Blocking, and deliberately so: everything
@@ -672,14 +771,21 @@ public sealed class RemoteAccess(
     private void Settle(string? hostname, string status, string? detail)
     {
         ITunnel? tunnel;
+        string? own;
         lock (_gate)
         {
             _hostname = hostname; _status = status; _detail = detail;
             if (hostname is null) _vault = null;
             tunnel = _tunnel;
+            _answering = hostname;
+            // Whatever was known of the household's own address was this tunnel's, or the last one's, to say.
+            if (_own is { } before) _own = before with { Status = OwnAddressState.Checking };
+            own = _own?.Name;
         }
-        _answering = hostname;
-        if (hostname is not null && tunnel is not null) ListenForVault(tunnel);
+        if (hostname is null || tunnel is null) return;
+        ListenForVault(tunnel);
+        tunnel.OwnReported = said => OwnSaid(tunnel, said);
+        if (own is not null) tunnel.CarryOwn(own);
     }
 
     /// <summary>
@@ -742,6 +848,7 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
     // The one line the program wrote for a person rather than for a log, if it wrote one.
     private string? _trouble;
     private Process? _process;
+    private readonly object _telling = new();
     // When this host has to be approved again, in ticks, or 0 for never. Written by whichever thread
     // reads the line and read by whoever asks.
     private long _approvedUntil;
@@ -752,6 +859,29 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
     public Task Closed => _closed.Task;
     public Task<string> VaultAddress => _vault.Task;
 
+    public Action<OwnAddressState>? OwnReported { get; set; }
+    public void CarryOwn(string? name) => Tell(name is null ? "domain" : $"domain {name}");
+    public void CheckOwn() => Tell("check");
+
+    /// <summary>Asks something of the program, which reads a line at a time.</summary>
+    private void Tell(string line)
+    {
+        if (options.Provider is not RemoteAccessProvider.Builtin || _process is not { } process) return;
+        try
+        {
+            lock (_telling)
+            {
+                process.StandardInput.WriteLine(line);
+                process.StandardInput.Flush();
+            }
+        }
+        catch (Exception failure) when (failure is IOException or InvalidOperationException)
+        {
+            // It has gone. The one opened after it is told for itself.
+            logger.LogDebug(failure, "Couldn’t ask anything of the tunnel");
+        }
+    }
+
     public async Task<string> OpenAsync(int port, Action<Consent> asked, CancellationToken cancellationToken)
     {
         _asked = asked;
@@ -760,6 +890,8 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
             Arguments = options.ArgumentsFor(port),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // What's asked of Uncloud's own tunnel while it runs. Nothing is ever said to the others.
+            RedirectStandardInput = options.Provider is RemoteAccessProvider.Builtin,
             UseShellExecute = false
         };
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
@@ -827,6 +959,8 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
         // Said after the address, so read before what follows stops reading once there is one.
         if (options.VaultAnnouncement?.Match(line) is { Success: true } vault)
             _vault.TrySetResult(vault.Groups[1].Value);
+        if (options.OwnReport?.Match(line) is { Success: true } own)
+            OwnReported?.Invoke(new OwnAddressState(own.Groups[2].Value, own.Groups[1].Value));
         if (options.ExpiryReport?.Match(line) is { Success: true } expiry)
             Interlocked.Exchange(ref _approvedUntil,
                 DateTimeOffset.TryParse(expiry.Groups[1].Value, CultureInfo.InvariantCulture,

@@ -59,6 +59,7 @@ var remote = RemoteAccess.From(
 // A tunnel still waiting to be allowed by a person answers with no address. Uncloud comes up
 // anyway — everyone on the network is waiting for their files — and starts answering to the
 // address as soon as the watch below hears it.
+string? announcedUrl = null;
 if (remote.IsEnabled)
 {
     var announced = remote.Open(builder.Configuration.GetValue("Homebase:Port", 5210));
@@ -76,7 +77,7 @@ if (remote.IsEnabled)
         overlay["Homebase:AllowedHosts"] = Join(builder.Configuration["Homebase:AllowedHosts"], name);
         overlay["Homebase:PublicUrl"] = builder.Configuration["Homebase:PublicUrl"] is { Length: > 0 } configured
             ? configured
-            : $"https://{name}";
+            : announcedUrl = $"https://{name}";
     }
     builder.Configuration.AddInMemoryCollection(overlay);
 }
@@ -113,6 +114,7 @@ static string ConfigDirectory(IServiceProvider provider, string fallback) =>
 builder.Services.AddSingleton(remote);
 builder.Services.AddSingleton(provider => HostBinding.From(provider.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(provider => new ControlDatabase(ConfigDirectory(provider, defaultConfig)));
+builder.Services.AddSingleton(provider => new OwnAddress(remote, provider.GetRequiredService<ControlDatabase>()));
 builder.Services.AddSingleton(provider => new SecretProtector(ConfigDirectory(provider, defaultConfig)));
 builder.Services.AddSingleton(provider => new SettingsStore(ConfigDirectory(provider, defaultConfig)));
 builder.Services.AddSingleton<UserStore>();
@@ -398,9 +400,14 @@ Watchdog.Start(app);
 var binding = app.Services.GetRequiredService<HostBinding>();
 // The address this host is reached at from outside. Read per request rather than once, because a
 // tunnel allowed a minute after startup has an address this host could not have known then. A name
-// this host was actually given always wins: the tunnel is another way in, not a new identity.
-string PublicAddress() =>
-    binding.PublicUrlConfigured ? binding.PublicUrl : remote.State.Url ?? binding.PublicUrl;
+// this host was actually given always wins: the tunnel is another way in, not a new identity. One
+// somebody chose for it in Settings comes next, while it works, and then the tunnel's.
+bool namedBeforehand = binding.PublicUrlConfigured && binding.PublicUrl != announcedUrl;
+string PublicAddress() => (namedBeforehand ? null : remote.OwnUrl)
+    ?? (binding.PublicUrlConfigured ? binding.PublicUrl : remote.State.Url ?? binding.PublicUrl);
+var ownAddress = app.Services.GetRequiredService<OwnAddress>();
+// Before the tunnel remembered below is opened, so it's asked to carry both from the start.
+ownAddress.Resume();
 var relay = app.Services.GetRequiredService<DropboxRelay>();
 // Dropbox app keys somebody set for the host or for themselves, from before every account signed
 // in through Uncloud's own app. Put away once, signing out the connections they made.
@@ -496,7 +503,7 @@ else
 // allowed after startup brings an address this host didn't have when it began announcing.
 string? Reachable()
 {
-    var url = binding.PublicUrlConfigured ? binding.PublicUrl : remote.State.Url;
+    var url = (namedBeforehand ? null : remote.OwnUrl) ?? (binding.PublicUrlConfigured ? binding.PublicUrl : remote.State.Url);
     return Uri.TryCreate(url, UriKind.Absolute, out var uri) && !uri.IsLoopback ? url : null;
 }
 if (app.Configuration.GetValue("Homebase:Announce", true)
@@ -581,7 +588,8 @@ string[] administrative =
     "/api/host",
     "/api/users",
     "/api/folder-picker",
-    "/api/remote-access"
+    "/api/remote-access",
+    "/api/own-address"
 ];
 
 // Behind a proxy that terminates TLS, Kestrel sees plain HTTP on a loopback address while the
@@ -2173,6 +2181,25 @@ app.MapPut("/api/remote-access", async (ReachFromAnywhere request, RemoteAccess 
     return Results.Ok(Reachability(access));
 });
 
+// An address of the household's own, beside the one the tunnel has (docs/own-address.md).
+app.MapGet("/api/own-address", async (OwnAddress own, CancellationToken cancellationToken) =>
+    Results.Ok(await own.DescribeAsync(cancellationToken)));
+app.MapPut("/api/own-address", async (ChooseOwnAddress request, OwnAddress own, CancellationToken cancellationToken) =>
+{
+    await own.ChooseAsync(request.Name, binding.AllowedHosts, cancellationToken);
+    return Results.Ok(await own.DescribeAsync(cancellationToken));
+});
+app.MapPost("/api/own-address/check", async (OwnAddress own, CancellationToken cancellationToken) =>
+{
+    own.Check();
+    return Results.Ok(await own.DescribeAsync(cancellationToken));
+});
+app.MapDelete("/api/own-address", async (OwnAddress own, CancellationToken cancellationToken) =>
+{
+    own.Forget();
+    return Results.Ok(await own.DescribeAsync(cancellationToken));
+});
+
 object Reachability(RemoteAccess access)
 {
     var state = access.State;
@@ -2181,6 +2208,8 @@ object Reachability(RemoteAccess access)
         state.Provider, state.Hostname, state.Url, state.Status, state.Detail, state.SignInUrl,
         state.ApprovedUntil,
         PublicUrl = PublicAddress(),
+        // An address of the household's own, while it opens this Uncloud.
+        access.OwnUrl,
         // Whether this panel may change it at all, or something before launch already decided.
         CanChange = !access.Options.FromEnvironment
     };
