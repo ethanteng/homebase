@@ -121,18 +121,31 @@ public sealed partial class MailStore
         return path;
     }
 
-    /// <summary>Throws away one account's copy: its messages and everything the index says about it.</summary>
+    /// <summary>Whether anything of this account's is kept here: in the index, or its files alone.</summary>
+    public bool Keeps(string accountId)
+    {
+        if (!MailAccount.IsId(accountId)) return false;
+        if (Directory.Exists(Path.Combine(Prepare(), accountId))) return true;
+        using var index = OpenIndex();
+        return index.Accounts().Any(account => account.Account == accountId);
+    }
+
+    /// <summary>
+    /// Throws away one account's copy: its messages and everything the index says about it. Its files go first, so a copy
+    /// whose files can't all be deleted is still listed, and can be deleted again.
+    /// </summary>
     public void Delete(string accountId)
     {
         if (!MailAccount.IsId(accountId)) return;
-        using (var index = OpenIndex())
-            index.Forget(accountId);
-        var folder = Path.Combine(_root, accountId);
+        // Checked before anything is deleted: were .mail itself a link, the account's folder would be somewhere else's.
+        var folder = Path.Combine(Prepare(), accountId);
         if (Directory.Exists(folder))
         {
             PathPolicy.RejectLink(folder);
             Directory.Delete(folder, recursive: true);
         }
+        using var index = OpenIndex();
+        index.Forget(accountId);
     }
 
     /// <summary>

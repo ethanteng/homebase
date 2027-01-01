@@ -142,6 +142,10 @@ export interface MailAccountMailboxes {
   connected: boolean;
   gmail: boolean;
   mailboxes: MailMailbox[];
+  /** Of a kept copy alone: how many messages it has, which deleting it deletes. */
+  messages?: number | null;
+  /** Of a kept copy alone: how many of those Uncloud removed from the provider. */
+  onlyInUncloud?: number | null;
 }
 
 export interface MailMailboxes {

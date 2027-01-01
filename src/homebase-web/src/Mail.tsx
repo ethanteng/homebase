@@ -26,13 +26,14 @@ import type {
   MailDraftSummary,
   MailKeptDraft,
   MailAccount,
+  MailAccountMailboxes,
   MailChanges,
   MailConversation,
   MailConversationSummary,
   MailMailbox,
   MailMailboxes,
 } from "./mailApi";
-import { ConnectForm, MailAccountsPage } from "./MailAccounts";
+import { ConnectForm, DeleteKeptMail, MailAccountsPage } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
 import MailCompose from "./MailCompose";
 import type { ComposeStart, MailOutgoing } from "./MailCompose";
@@ -184,6 +185,8 @@ export default function Mail({
   // Where a range chosen with Shift runs from, and what was chosen before it, which it adds to.
   const anchor = useRef<{ id: number | null; before: ReadonlySet<number> }>({ id: null, before: NONE });
   const [conversation, setConversation] = useState<MailConversation | null>(null);
+  const conversationRef = useRef(conversation);
+  conversationRef.current = conversation;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   // A send that couldn't go, said until it's dismissed or another send is started: a later success must not cover it.
@@ -242,8 +245,11 @@ export default function Mail({
     return () => window.clearTimeout(timer);
   }, [keptDrafts, loadDrafts]);
 
+  const boxesEpoch = useRef(0);
   const loadBoxes = useCallback(async () => {
+    const epoch = ++boxesEpoch.current;
     const answer = await api<MailMailboxes>("/mail/mailboxes");
+    if (epoch !== boxesEpoch.current) return;
     setBoxes(answer);
     // Changes are asked for from the first answer on; each answer to /changes moves it on.
     setCursor((current) => current ?? answer.cursor);
@@ -256,6 +262,13 @@ export default function Mail({
     const timer = window.setInterval(() => void loadAccounts().catch(() => {}), 30000);
     return () => window.clearInterval(timer);
   }, [loadAccounts, loadBoxes, loadDrafts, fail]);
+
+  const waitingForKeptCounts = boxes?.accounts.some((account) => !account.connected && account.messages === null) ?? false;
+  useEffect(() => {
+    if (!waitingForKeptCounts) return;
+    const timer = window.setInterval(() => void loadBoxes().catch(() => {}), 30000);
+    return () => window.clearInterval(timer);
+  }, [waitingForKeptCounts, loadBoxes]);
 
   // The first page of the mailbox, or of what matches the search, with nothing in it chosen yet.
   useEffect(() => {
@@ -882,6 +895,20 @@ export default function Mail({
     void Promise.all([loadAccounts(), loadBoxes(), refreshList(true)]).catch(fail);
   }
 
+  /** A kept copy is gone: what was shown of it goes with it. */
+  function deletedKept(gone: MailAccountMailboxes) {
+    if (where.current.mailbox.startsWith(`${gone.id}:`)) {
+      choose("inbox");
+      clearSelection();
+    } else {
+      const opened = conversationRef.current;
+      if (opened?.account === gone.id) setOpenId((current) => (current === opened.id ? null : current));
+      setList((current) => current && { ...current, items: current.items.filter((item) => item.account !== gone.id) });
+    }
+    setBoxes((current) => current && { ...current, accounts: current.accounts.filter((account) => account.id !== gone.id) });
+    changedAccounts(`The mail kept from ${gone.address ?? "that disconnected account"} was deleted.`);
+  }
+
   function changedAliases(message: string) {
     setNotice(message);
     setError("");
@@ -974,11 +1001,13 @@ export default function Mail({
         )}
         <MailAccountsPage
           accounts={accounts}
+          kept={boxes.accounts.filter((account) => !account.connected)}
           marks={marks}
           onChanged={changedAccounts}
           onAliasesChanged={changedAliases}
           onColor={keepColor}
           onSignatures={keepSignatures}
+          onDeletedKept={deletedKept}
           onSetUpBridge={onSetUpBridge}
         />
       </>
@@ -989,6 +1018,7 @@ export default function Mail({
     return (
       <>
         {heading()}
+        {notices()}
         <section className="mail-welcome">
           <MailIcon size={32} aria-hidden="true" />
           <h2>Bring your mail home</h2>
@@ -1125,7 +1155,20 @@ export default function Mail({
                   </button>
                 </h2>
                 <div className="mail-boxes-own" id={`mail-boxes-${index}`} hidden={!open}>
-                  {!account.connected && <p className="muted mail-boxes-kept">Disconnected. Its mail is still saved here.</p>}
+                  {!account.connected && (
+                    <p className="muted mail-boxes-kept">
+                      Disconnected. Its mail is still saved here.{" "}
+                      <DeleteKeptMail
+                        kept={account}
+                        accounts={accounts}
+                        className="link-button"
+                        onDeleted={deletedKept}
+                        onError={setError}
+                      >
+                        Delete…
+                      </DeleteKeptMail>
+                    </p>
+                  )}
                   {own.map(mailboxButton)}
                 </div>
               </section>

@@ -19,7 +19,10 @@ public sealed record MailAttachment(int Part, string? Name, string Type, long? S
 public sealed record MailMailbox(string Id, string Name, string? Role, long? Unread);
 
 /// <summary>One mail account's mailboxes. A copy kept after its account was disconnected is still here, not connected.</summary>
-public sealed record MailAccountMailboxes(string Id, string? Address, bool Connected, bool Gmail, IReadOnlyList<MailMailbox> Mailboxes);
+/// <param name="Messages">How many whole messages a kept copy has, Trash and all, once its index is ready.</param>
+/// <param name="OnlyInUncloud">How many of those Uncloud took off the provider's server, once the index is ready.</param>
+public sealed record MailAccountMailboxes(string Id, string? Address, bool Connected, bool Gmail, IReadOnlyList<MailMailbox> Mailboxes,
+    long? Messages = null, long? OnlyInUncloud = null);
 
 /// <summary>Every mailbox: those of all accounts together (every inbox in one), then each account's own.</summary>
 /// <param name="Cursor">Where to ask <c>/changes</c> from, to hear of anything after these were counted.</param>
@@ -187,6 +190,18 @@ internal sealed partial class MailIndex
         var accounts = new List<(string, string?, bool)>();
         while (reader.Read()) accounts.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt64(2) != 0));
         return accounts;
+    }
+
+    /// <summary>Whole messages in a kept copy, including any that are in Trash.</summary>
+    public (long Messages, long OnlyInUncloud) KeptCounts(string account)
+    {
+        using var command = Command("""
+            SELECT COUNT(*) FILTER (WHERE downloaded = 1), COUNT(*) FILTER (WHERE removed != 0)
+            FROM messages WHERE account = $account
+            """, ("$account", account));
+        using var reader = command.ExecuteReader();
+        reader.Read();
+        return (reader.GetInt64(0), reader.GetInt64(1));
     }
 
     /// <summary>The labels somebody gave the account's messages on Gmail, without Gmail's own.</summary>
@@ -697,7 +712,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
         return parts;
     }
 
-    public MailMailboxes Mailboxes(IReadOnlyList<MailAccount> connected)
+    public MailMailboxes Mailboxes(IReadOnlyList<MailAccount> connected, bool keptCountsReady = true)
     {
         using var index = store.OpenIndex();
         var cursor = index.Cursor();
@@ -748,7 +763,13 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
                 boxes.AddRange(folders.Where(folder => folder.Role is null)
                     .OrderBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(folder => Box(new MailboxKey(id, MailboxKey.Folder, folder.Name), folder.Name, counted: true)));
-            accounts.Add(new MailAccountMailboxes(id, address, isConnected, gmail, boxes));
+            if (isConnected || !keptCountsReady)
+            {
+                accounts.Add(new MailAccountMailboxes(id, address, isConnected, gmail, boxes));
+                continue;
+            }
+            var (messages, onlyInUncloud) = index.KeptCounts(id);
+            accounts.Add(new MailAccountMailboxes(id, address, false, gmail, boxes, messages, onlyInUncloud));
         }
         return new MailMailboxes(cursor, together, accounts);
     }

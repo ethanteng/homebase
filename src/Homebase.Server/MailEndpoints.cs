@@ -188,22 +188,18 @@ internal static class MailEndpoints
             return Results.Ok(new { removed = true });
         });
 
-        // Disconnecting stops the account and forgets its password. Its copy stays unless keep=false says to delete it.
-        app.MapDelete("/api/mail/accounts/{id}", async (string id, bool? keep, CurrentUser user, MailAccountStore accounts,
-            MailEngine engine) =>
+        // Disconnecting stops the account and forgets its password. Its copy stays unless keep=false says to delete it,
+        // which it can say later too, of a copy kept when its account was disconnected.
+        app.MapDelete("/api/mail/accounts/{id}", async (string id, bool? keep, CurrentUser user, MailEngine engine) =>
         {
-            if (accounts.Find(user.Id, id) is null) throw new LibraryException("There’s no such mail account.", "not_found");
-            await engine.StopAsync(id);
-            accounts.Remove(user.Id, id);
-            var deleted = keep == false;
-            if (deleted) engine.StoreFor(user.Id).Delete(id);
-            return Results.Ok(new { disconnected = true, copyDeleted = deleted });
+            var (disconnected, copyDeleted) = await engine.DisconnectAsync(user.Id, id, keep != false);
+            return Results.Ok(new { disconnected, copyDeleted });
         });
 
         // Reading. Everything comes from the person's own copy, so a kept copy of a disconnected account is read too.
         // Every mailbox: all accounts' together, then each account's own, with what's unread.
         app.MapGet("/api/mail/mailboxes", (CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
-            Results.Ok(engine.ReaderFor(user.Id).Mailboxes(accounts.For(user.Id))));
+            Results.Ok(engine.ReaderFor(user.Id).Mailboxes(accounts.For(user.Id), engine.KeptCountsReady)));
 
         // A page of a mailbox's conversations, newest first. q narrows it to those that match.
         // ids= asks about those conversations alone, for a list catching up on what it shows further down. unread=true is

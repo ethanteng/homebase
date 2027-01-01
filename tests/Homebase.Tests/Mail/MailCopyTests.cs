@@ -792,6 +792,133 @@ public sealed class MailCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_second_delete_is_refused_while_the_first_is_disconnecting()
+    {
+        var copying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hold = 0;
+        await using var app = CreateApp(Options(space: _ =>
+        {
+            if (Volatile.Read(ref hold) != 0)
+            {
+                copying.TrySetResult();
+                resume.Task.GetAwaiter().GetResult();
+            }
+            return new StorageReport(1L << 40, 1L << 40);
+        }));
+        _server.Deliver("INBOX", TestMailServer.Message("Already copied", Monday));
+        var (client, kept, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var route = $"/api/mail/accounts/{kept}?keep=false";
+        Task<HttpResponseMessage> first;
+        try
+        {
+            Volatile.Write(ref hold, 1);
+            _server.Deliver("INBOX", TestMailServer.Message("Copy in progress", Monday.AddHours(1)));
+            engine.Poke(kept);
+            await copying.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            first = client.DeleteAsync(route);
+            await Until(() => engine.Status(kept) is null, () => "The connected mail copy isn't stopping.");
+
+            var second = await client.DeleteAsync(route).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+            Assert.True(Store(root).Keeps(kept));
+        }
+        finally { resume.TrySetResult(); }
+
+        (await first).EnsureSuccessStatusCode();
+        Assert.False(Store(root).Keeps(kept));
+    }
+
+    [Fact]
+    public async Task A_copy_kept_after_disconnecting_can_be_deleted_later_by_its_owner_alone()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Here twice", Monday));
+        var headerOnly = _server.Deliver("INBOX", TestMailServer.Message("Not downloaded", Monday.AddHours(1)));
+        _server.WithheldBodies[headerOnly] = true;
+        await using var app = CreateApp();
+        var (client, kept, root) = await ConnectAsync(app);
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal((2, 1), (index.Counts(kept).Messages, index.Counts(kept).Downloaded));
+        (await client.DeleteAsync($"/api/mail/accounts/{kept}?keep=true")).EnsureSuccessStatusCode();
+        // The same address connected again is another account, with a copy of its own.
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
+        var again = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await PassesAsync(app, again, 1);
+        async Task<JsonElement[]> ListedAsync() => [.. (await client.GetFromJsonAsync<JsonElement>("/api/mail/mailboxes"))
+            .GetProperty("accounts").EnumerateArray()];
+        var listed = await ListedAsync();
+        Assert.Equal([again, kept], listed.Select(account => account.GetProperty("id").GetString()));
+        Assert.Equal(JsonValueKind.Null, listed[0].GetProperty("messages").ValueKind);
+        Assert.Equal(1, listed[1].GetProperty("messages").GetInt64());
+        Assert.Equal(0, listed[1].GetProperty("onlyInUncloud").GetInt64());
+        var rebuilding = new MailReader(Store(root)).Mailboxes([], keptCountsReady: false).Accounts.Single(account => account.Id == kept);
+        Assert.Null(rebuilding.Messages);
+        Assert.Null(rebuilding.OnlyInUncloud);
+
+        // Nobody else can, and it isn't deleted without saying so.
+        var bo = await app.AddUserAsync(client, "bo", mail: true);
+        Assert.Equal(HttpStatusCode.NotFound, (await bo.DeleteAsync($"/api/mail/accounts/{kept}?keep=false")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/mail/accounts/{kept}")).StatusCode);
+        Assert.Single(Directory.GetFiles(Store(root).MessagesOf(kept), "*.eml"));
+
+        var deleted = await client.DeleteAsync($"/api/mail/accounts/{kept}?keep=false");
+        deleted.EnsureSuccessStatusCode();
+        var said = await deleted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(said.GetProperty("disconnected").GetBoolean());
+        Assert.True(said.GetProperty("copyDeleted").GetBoolean());
+
+        Assert.False(Directory.Exists(Path.Combine(root, MailStore.DirectoryName, kept)));
+        Assert.Equal(again, Assert.Single(await ListedAsync()).GetProperty("id").GetString());
+        Assert.Single(Directory.GetFiles(Store(root).MessagesOf(again), "*.eml"));
+        Assert.NotNull(app.Services.GetRequiredService<MailEngine>().Status(again));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/mail/accounts/{kept}?keep=false")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Deleting_a_copy_never_follows_a_link_out_of_the_mail_folder(bool whole)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var account = new string('a', 32);
+        var root = Directory.CreateDirectory(Path.Combine(_host, "linked")).FullName;
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_host, "elsewhere", account)).FullName;
+        var theirs = Path.Combine(elsewhere, "theirs.txt");
+        File.WriteAllText(theirs, "Not mail");
+        var mail = Path.Combine(root, MailStore.DirectoryName);
+        // The mail folder itself a link, or the account's folder in it.
+        if (whole) Directory.CreateSymbolicLink(mail, Path.GetDirectoryName(elsewhere)!);
+        else Directory.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(mail).FullName, account), elsewhere);
+
+        Assert.Throws<LibraryException>(() => Store(root).Delete(account));
+        Assert.True(File.Exists(theirs));
+    }
+
+    [Fact]
+    public async Task A_kept_copy_whose_files_couldnt_be_deleted_is_still_listed_to_delete_again()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        _server.Deliver("INBOX", TestMailServer.Message("Stuck", Monday));
+        await using var app = CreateApp();
+        var (client, kept, root) = await ConnectAsync(app);
+        (await client.DeleteAsync($"/api/mail/accounts/{kept}?keep=true")).EnsureSuccessStatusCode();
+        var messages = Store(root).MessagesOf(kept);
+        var mode = File.GetUnixFileMode(messages);
+        File.SetUnixFileMode(messages, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Assert.ThrowsAny<Exception>(() => Store(root).Delete(kept));
+            using var index = Store(root).OpenIndex();
+            Assert.Equal(1, index.Counts(kept).Messages);
+        }
+        finally { File.SetUnixFileMode(messages, mode); }
+
+        (await client.DeleteAsync($"/api/mail/accounts/{kept}?keep=false")).EnsureSuccessStatusCode();
+        Assert.False(Store(root).Keeps(kept));
+    }
+
+    [Fact]
     public async Task Turning_a_person_off_stops_their_mail_and_turning_them_on_starts_it()
     {
         _server.Deliver("INBOX", TestMailServer.Message("Hello", Monday));

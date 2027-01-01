@@ -1550,6 +1550,136 @@ describe("Acting on a conversation", () => {
     expect(within(reader).queryByRole("toolbar")).not.toBeInTheDocument();
   });
 
+  describe("a copy kept after its account was disconnected", () => {
+    // The same address, connected again: its old copy is another account's.
+    beforeEach(() => {
+      boxes = structuredClone(BOXES);
+      boxes.accounts.push({
+        id: "k1",
+        address: "ada@gmail.com",
+        connected: false,
+        gmail: true,
+        mailboxes: [{ id: "k1:inbox", name: "Inbox", role: "inbox", unread: null }],
+        messages: 1200,
+        onlyInUncloud: 3,
+      });
+      const base = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).replace(/^.*\/api/, "");
+        if (!path.startsWith("/mail/accounts/k1") || init?.method !== "DELETE") return base(input, init);
+        sent.push({ method: "DELETE", path });
+        boxes = { ...boxes, accounts: boxes.accounts.filter((each) => each.id !== "k1") };
+        return Promise.resolve(json({ disconnected: false, copyDeleted: true }));
+      });
+    });
+
+    it("is deleted from beside its mailboxes, which go back to the inbox", async () => {
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      await act(async () => within(nav).getAllByRole("button", { name: /^Inbox/ }).at(-1)!.click());
+      expect(asked.some((path) => path.includes("mailbox=k1%3Ainbox") || path.includes("mailbox=k1:inbox"))).toBe(true);
+      const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+      const remove = within(nav).getByRole("button", { name: "Delete mail kept from ada@gmail.com" });
+      await act(async () => remove.click());
+      expect(sent).toEqual([]);
+      const question = confirm.mock.calls[0][0]!;
+      expect(question).toContain("This deletes 1,200 messages from this Uncloud for good.");
+      expect(question).toContain("Uncloud removed 3 of them from the mail provider");
+      expect(question).toContain("The ada@gmail.com that’s connected now keeps its mail.");
+
+      await act(async () => remove.click());
+      expect(sent).toEqual([{ method: "DELETE", path: "/mail/accounts/k1?keep=false" }]);
+      expect(screen.getByRole("status")).toHaveTextContent("The mail kept from ada@gmail.com was deleted.");
+      expect(screen.queryByText(/Its mail is still saved here/)).not.toBeInTheDocument();
+      expect(within(screen.getByRole("region", { name: "Conversations" })).getByText("Lunch")).toBeInTheDocument();
+    });
+
+    it("is listed with the accounts, where it can only be deleted", async () => {
+      await showAccounts();
+      const nav = screen.getByRole("navigation", { name: "Mail accounts" });
+      await act(async () => within(nav).getByRole("button", { name: /Disconnected/ }).click());
+      expect(screen.getByText("Disconnected · 1,200 messages saved here")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Disconnect / })).not.toBeInTheDocument();
+      vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+      await act(async () => screen.getByRole("button", { name: "Delete mail kept from ada@gmail.com" }).click());
+      expect(sent).toEqual([{ method: "DELETE", path: "/mail/accounts/k1?keep=false" }]);
+      expect(within(nav).queryByText("Disconnected")).not.toBeInTheDocument();
+      // The connected one is shown again.
+      expect(screen.getByRole("button", { name: "Disconnect ada@gmail.com" })).toBeInTheDocument();
+    });
+
+    it("keeps the mailbox selected while deletion was pending", async () => {
+      const base = globalThis.fetch;
+      let finishDelete!: () => void;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method !== "DELETE") return base(input, init);
+        return new Promise<Response>((resolve) => {
+          finishDelete = () => resolve(base(input, init));
+        });
+      });
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      await act(async () => within(nav).getAllByRole("button", { name: /^Inbox/ }).at(-1)!.click());
+      vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+      await act(async () => within(nav).getByRole("button", { name: "Delete mail kept from ada@gmail.com" }).click());
+      const travel = within(nav).getByRole("button", { name: "Travel" });
+      await act(async () => travel.click());
+      await act(async () => finishDelete());
+
+      expect(travel).toHaveAttribute("aria-current", "page");
+      expect(within(nav).queryByText(/Its mail is still saved here/)).not.toBeInTheDocument();
+    });
+
+    it("ignores a mailbox response read before the copy was deleted", async () => {
+      const base = globalThis.fetch;
+      let finishOlder!: () => void;
+      let hold = false;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!hold || String(input) !== "/api/mail/mailboxes") return base(input, init);
+        hold = false;
+        const snapshot = json(boxes);
+        return new Promise<Response>((resolve) => {
+          finishOlder = () => resolve(snapshot);
+        });
+      });
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      await waitFor(() => expect(answerChanges).not.toBeNull());
+      hold = true;
+      await act(async () => answerChanges!({ cursor: 6, conversations: [1], many: false, reset: false }));
+      vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+      await act(async () => within(nav).getByRole("button", { name: "Delete mail kept from ada@gmail.com" }).click());
+      await act(async () => finishOlder());
+
+      expect(within(nav).queryByText(/Its mail is still saved here/)).not.toBeInTheDocument();
+    });
+
+    it("warns when the host cannot supply the message counts", async () => {
+      const copy = boxes.accounts.at(-1)!;
+      copy.messages = null;
+      copy.onlyInUncloud = null;
+      await showAccounts();
+      const nav = screen.getByRole("navigation", { name: "Mail accounts" });
+      await act(async () => within(nav).getByRole("button", { name: /Disconnected/ }).click());
+      expect(screen.queryByText(/0 messages saved here/)).not.toBeInTheDocument();
+      const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+      await act(async () => screen.getByRole("button", { name: "Delete mail kept from ada@gmail.com" }).click());
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("The message count is unavailable."));
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Any mail that’s only in Uncloud"));
+      expect(sent).toEqual([]);
+    });
+
+    it("keeps the disconnected mail visible when an older host cannot delete it", async () => {
+      const copy = boxes.accounts.at(-1)!;
+      delete copy.messages;
+      delete copy.onlyInUncloud;
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      expect(within(nav).getByText(/Its mail is still saved here/)).toBeInTheDocument();
+      expect(within(nav).queryByRole("button", { name: /^Delete mail kept/ })).not.toBeInTheDocument();
+    });
+  });
+
   it("says in words what the provider couldn't do", async () => {
     const base = globalThis.fetch;
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
