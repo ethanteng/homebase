@@ -1608,6 +1608,52 @@ describe("Acting on a conversation", () => {
       expect(screen.getByRole("button", { name: "Disconnect ada@gmail.com" })).toBeInTheDocument();
     });
 
+    it("keeps the mailbox selected while deletion was pending", async () => {
+      const base = globalThis.fetch;
+      let finishDelete!: () => void;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method !== "DELETE") return base(input, init);
+        return new Promise<Response>((resolve) => {
+          finishDelete = () => resolve(base(input, init));
+        });
+      });
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      await act(async () => within(nav).getAllByRole("button", { name: /^Inbox/ }).at(-1)!.click());
+      vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+      await act(async () => within(nav).getByRole("button", { name: "Delete mail kept from ada@gmail.com" }).click());
+      const travel = within(nav).getByRole("button", { name: "Travel" });
+      await act(async () => travel.click());
+      await act(async () => finishDelete());
+
+      expect(travel).toHaveAttribute("aria-current", "page");
+      expect(within(nav).queryByText(/Its mail is still saved here/)).not.toBeInTheDocument();
+    });
+
+    it("ignores a mailbox response read before the copy was deleted", async () => {
+      const base = globalThis.fetch;
+      let finishOlder!: () => void;
+      let hold = false;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!hold || String(input) !== "/api/mail/mailboxes") return base(input, init);
+        hold = false;
+        const snapshot = json(boxes);
+        return new Promise<Response>((resolve) => {
+          finishOlder = () => resolve(snapshot);
+        });
+      });
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      await waitFor(() => expect(answerChanges).not.toBeNull());
+      hold = true;
+      await act(async () => answerChanges!({ cursor: 6, conversations: [1], many: false, reset: false }));
+      vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+      await act(async () => within(nav).getByRole("button", { name: "Delete mail kept from ada@gmail.com" }).click());
+      await act(async () => finishOlder());
+
+      expect(within(nav).queryByText(/Its mail is still saved here/)).not.toBeInTheDocument();
+    });
+
     it("warns when the host cannot supply the message counts", async () => {
       const copy = boxes.accounts.at(-1)!;
       copy.messages = null;

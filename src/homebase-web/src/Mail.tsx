@@ -185,6 +185,8 @@ export default function Mail({
   // Where a range chosen with Shift runs from, and what was chosen before it, which it adds to.
   const anchor = useRef<{ id: number | null; before: ReadonlySet<number> }>({ id: null, before: NONE });
   const [conversation, setConversation] = useState<MailConversation | null>(null);
+  const conversationRef = useRef(conversation);
+  conversationRef.current = conversation;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   // A send that couldn't go, said until it's dismissed or another send is started: a later success must not cover it.
@@ -243,8 +245,11 @@ export default function Mail({
     return () => window.clearTimeout(timer);
   }, [keptDrafts, loadDrafts]);
 
+  const boxesEpoch = useRef(0);
   const loadBoxes = useCallback(async () => {
+    const epoch = ++boxesEpoch.current;
     const answer = await api<MailMailboxes>("/mail/mailboxes");
+    if (epoch !== boxesEpoch.current) return;
     setBoxes(answer);
     // Changes are asked for from the first answer on; each answer to /changes moves it on.
     setCursor((current) => current ?? answer.cursor);
@@ -892,9 +897,14 @@ export default function Mail({
 
   /** A kept copy is gone: what was shown of it goes with it. */
   function deletedKept(gone: MailAccountMailboxes) {
-    if (mailbox.startsWith(`${gone.id}:`)) choose("inbox");
-    if (conversation?.account === gone.id) setOpenId(null);
-    clearSelection();
+    if (where.current.mailbox.startsWith(`${gone.id}:`)) {
+      choose("inbox");
+      clearSelection();
+    } else {
+      const opened = conversationRef.current;
+      if (opened?.account === gone.id) setOpenId((current) => (current === opened.id ? null : current));
+      setList((current) => current && { ...current, items: current.items.filter((item) => item.account !== gone.id) });
+    }
     setBoxes((current) => current && { ...current, accounts: current.accounts.filter((account) => account.id !== gone.id) });
     changedAccounts(`The mail kept from ${gone.address ?? "that disconnected account"} was deleted.`);
   }
@@ -1008,6 +1018,7 @@ export default function Mail({
     return (
       <>
         {heading()}
+        {notices()}
         <section className="mail-welcome">
           <MailIcon size={32} aria-hidden="true" />
           <h2>Bring your mail home</h2>
