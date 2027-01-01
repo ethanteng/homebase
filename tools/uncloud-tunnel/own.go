@@ -30,7 +30,7 @@ const ownPort = 10000
 // knows the keys of its day, so a new one goes in beside the old, a release before the relay starts to use it.
 const (
 	relayZone = "go.uncloud.life"
-	relayKeys = ""
+	relayKeys = "6MGS8sxn23j3BI3VUWLt7cT9RjPlOsEXrg+cysGQV0g="
 )
 
 func keysFrom(text string) ([]ed25519.PublicKey, error) {

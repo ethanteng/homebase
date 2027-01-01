@@ -3,8 +3,8 @@
 A household's Uncloud at an address on a domain they've bought, such as `cloud.smithfamily.com`, beside the
 `uncloud.tail1234.ts.net` one its tunnel has.
 
-**Built, and not on yet.** The host, the tunnel, the web app and the relay are written and tested. Nobody is offered it
-until there's a relay running and its DNS has a place for them ([Turning it on](#turning-it-on)).
+**Built, and not on yet.** The host, the tunnel, the web app and the relay are written and tested, and the relay is
+running. Nobody is offered it until the relay's DNS has a place for them ([Turning it on](#turning-it-on)).
 
 ## Decisions
 
@@ -81,7 +81,7 @@ be made there, and they're counted by their own address when they sign in wrongl
 
 ## Turning it on
 
-In this order:
+The first two steps were done on January 1, 2027. In this order:
 
 1. **Start the relay** on a server with ports 80 and 443 free, and nothing else on it. The smallest there is will do. What
    it costs is its traffic, which is everything that goes to and from homes by their own addresses.
