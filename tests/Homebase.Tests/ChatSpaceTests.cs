@@ -315,6 +315,9 @@ public sealed class ChatSpaceTests : IDisposable
         await OkAsync(EnterAsync(june, "June"));
         var person = Id(Assert.Single(await RequestsAsync(owner, space)));
 
+        await OkAsync(owner.GetAsync("/api/chat/spaces"));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(alex.GetAsync("/api/chat/spaces")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(june.GetAsync("/api/chat/spaces")));
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(alex.GetAsync($"/api/chat/spaces/{space}/requests")));
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(AnswerAsync(alex, space, person, letIn: true)));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(AnswerAsync(june, space, person, letIn: true)));

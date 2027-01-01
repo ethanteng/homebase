@@ -19,7 +19,10 @@ internal static class ChatSpaceEndpoints
 
         // What every space's address starts with, and whether it works for anybody else yet.
         app.MapGet("/api/chat/spaces", (HttpContext context, CurrentUser user, ChatGuests guests) =>
-            Results.Ok(new { at = $"{linkBase(context.Request)}/c/", on = guests.On, reachable = reachable() }));
+        {
+            if (!user.IsAdmin) throw new LibraryException("Only an admin can do that.", "forbidden");
+            return Results.Ok(new { at = $"{linkBase(context.Request)}/c/", on = guests.On, reachable = reachable() });
+        });
         app.MapPost("/api/chat/spaces", (ChatSpaceInput request, CurrentUser user, ChatService chat) =>
             Results.Ok(chat.MakeSpace(ChatGuestEndpoints.Caller(user), request)));
         app.MapPatch("/api/chat/spaces/{id}", (string id, ChatSpaceInput request, CurrentUser user, ChatService chat) =>
