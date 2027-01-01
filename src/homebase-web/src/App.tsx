@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AddressNotice } from "./AddressNotice";
 import type { ReactNode } from "react";
 import {
   AtSign,
@@ -1121,6 +1122,9 @@ export default function App() {
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
             <AccountStars key={me.id}>
             <PageDrafts host="own" account={me.id} />
+            {me.isAdmin && (
+              <AddressNotice inAccessSettings={view === "settings" && settingsSection === "access"} onSignedOut={signedOut} />
+            )}
             {view === "account" ? (
               <MyAccount
                 key={me.id}

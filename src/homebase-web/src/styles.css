@@ -2975,6 +2975,29 @@ tr.away .file-name {
   background: var(--danger-bg);
   color: var(--danger-text);
 }
+/* Over every page, for an administrator: the address has stopped working, or is about to. */
+.address-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--warn);
+  border-radius: 12px;
+  background: var(--warn-bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+.address-notice > svg {
+  color: var(--warn);
+  flex-shrink: 0;
+}
+.address-notice > p {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+}
 /* One to a line in the narrow panel beside the files, side by side once it runs full width. */
 .details-actions {
   display: grid;

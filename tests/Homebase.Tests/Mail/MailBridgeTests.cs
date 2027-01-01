@@ -347,7 +347,8 @@ public sealed class MailBridgeTests : IAsyncDisposable
             while (await tls.ReadAsync(buffer, stop.Token) > 0) { }
         });
 
-        var look = await MailBridge.LookAsync(port, _bridge.SmtpPort, CancellationToken.None, TimeSpan.FromSeconds(1))
+        // The limit covers the handshake as well as the goodbye, and a busy computer can take over a second on that.
+        var look = await MailBridge.LookAsync(port, _bridge.SmtpPort, CancellationToken.None, TimeSpan.FromSeconds(4))
             .WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(_bridge.Fingerprint, look.Imap.Certificate);

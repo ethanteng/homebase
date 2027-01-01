@@ -11,7 +11,8 @@
 //	uncloud-tunnel: vault=https://name.tailnet.ts.net:8443   the password vault's address, with -vault
 //
 // Everything else it prints goes to stderr, where Uncloud keeps the last of it to explain a
-// failure with. The node's identity lives in -state, so neither yes is asked for twice.
+// failure with. The node's identity lives in -state, so neither yes is asked for again until
+// Tailscale wants the host approved again: then it stops, and asks when it's next started.
 //
 // With -vault it carries a second service, the password vault, on port 8443 of the same name:
 // one of the three ports Funnel opens (443, 8443 and 10000). A port of its own makes it an origin
@@ -112,6 +113,30 @@ func main() {
 	}
 	watching()
 	name := strings.TrimSuffix(status.Self.DNSName, ".")
+
+	// Approval can also expire while we're waiting for someone to allow Funnel.
+	go func() {
+		said := ""
+		if !signedOut(ctx, 10*time.Second, func(ctx context.Context) (string, error) {
+			client, err := server.LocalClient()
+			if err != nil {
+				return "", err
+			}
+			status, err := client.StatusWithoutPeers(ctx)
+			if err != nil {
+				return "", err
+			}
+			// Report changes so a warning goes away if key expiry is turned off.
+			if until := approvedUntil(status.Self); until != "" && until != said {
+				said = until
+				say("expires=%s", until)
+			}
+			return status.BackendState, nil
+		}) {
+			return
+		}
+		fail("Tailscale needs this host to be approved again, so %s can't be reached.", name)
+	}()
 
 	// Being on the tailnet is not yet being on the internet. Tailscale asks for that separately,
 	// and asks a person for it, so it is put in front of them the same way the sign-in was rather
@@ -263,6 +288,51 @@ func asksFor(host, name string) bool {
 		host = bare
 	}
 	return strings.EqualFold(strings.TrimSuffix(host, "."), name)
+}
+
+// approvedUntil reports the key expiry from the tailnet. Without a network map, Tailscale can
+// still supply a Self status with local information, but it has no key expiry information.
+func approvedUntil(self *ipnstate.PeerStatus) string {
+	if self == nil || !self.InNetworkMap {
+		return ""
+	}
+	if self.KeyExpiry == nil || self.KeyExpiry.IsZero() {
+		return "never"
+	}
+	return self.KeyExpiry.UTC().Format(time.RFC3339)
+}
+
+// signedOut waits until Tailscale wants this host approved again, and reports whether it does: false
+// when ctx ended first. That happens when the node's key expires, 180 days after it was approved
+// unless the tailnet says otherwise, and when somebody removes the machine in Tailscale.
+//
+// Nothing else says so. The listener stays open and simply never hears from anybody again, so Uncloud
+// would go on calling a dead address on. Ending here has Uncloud open the tunnel again, and a tunnel
+// that starts with no sign-in asks for one.
+//
+// Twice in a row, so a state read in passing doesn't take everybody's way in down.
+func signedOut(ctx context.Context, every time.Duration, state func(context.Context) (string, error)) bool {
+	wanted := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(every):
+		}
+		read, cancel := context.WithTimeout(ctx, every)
+		now, err := state(read)
+		cancel()
+		switch {
+		case err != nil:
+			// Not an answer either way.
+		case now == ipn.NeedsLogin.String():
+			if wanted++; wanted == 2 {
+				return true
+			}
+		default:
+			wanted = 0
+		}
+	}
 }
 
 type clientKey struct{}

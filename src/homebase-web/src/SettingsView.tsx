@@ -224,7 +224,7 @@ export function attentionOf(summary: Summary): Attention[] {
       detail:
         remote.status === "needs_funnel"
           ? "Let Tailscale make this Uncloud reachable from the internet. You only do this once."
-          : "Approve this Uncloud in Tailscale. You only do this once.",
+          : "Approve this Uncloud in Tailscale. Its address doesn’t work until you do.",
       action: "Finish turning it on",
     });
   if (vault?.carried && vault.on && vault.outside === "off")

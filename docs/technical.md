@@ -814,8 +814,26 @@ about the tailnet rather than this host — Funnel allowed for it (Access contro
 `funnel`) and HTTPS certificates turned on (DNS) — and the panel asks for that the same way, as
 *Open it to the internet*. The link behind it is the one Tailscale hands back for turning both on
 at once, so neither is something anybody has to go and find. The public address appears by itself
-once it is through. The node's identity is kept in `tunnel/` beside the accounts, so both are
-asked once and not again.
+once it is through. The node's identity is kept in `tunnel/` beside the accounts, so neither is
+asked again while Tailscale accepts it.
+
+Tailscale stops accepting it when the node's key expires, 180 days after it was approved unless the
+tailnet says otherwise, or when somebody removes the machine. Nothing reaches the address from then
+on, and the tunnel's listener never says so, so the tunnel asks its own status every ten seconds and
+stops when Tailscale wants a sign-in, even while waiting for Funnel approval. Uncloud then opens it
+again, which asks for approval as it did the first time, and **Settings** shows *Approve in Tailscale*.
+For an expired key, the address is the
+same afterwards. Meanwhile **Settings** has to be opened on the host, since the address doesn't work.
+**Disable key expiry**, in the machine's menu in Tailscale, keeps a key from expiring. Uncloud can't
+set that itself: only the tailnet's own administrator can, in the console or with an API credential
+made there, and no consent screen of Tailscale's gives one to an app. A tagged machine's key doesn't
+expire, but the tag has to be written into the tailnet's policy file first, which is more to ask of
+somebody than the menu.
+
+So it's said instead. The tunnel reports when the key expires (`uncloud-tunnel: expires=…`, or
+`never`), `GET /api/remote-access` passes it on as `approvedUntil`, and administrators get a notice
+over every page of the web app from two weeks before, while it can still be read from anywhere. Once the address has
+stopped, the notice links to the approval.
 
 On a host the app set up in an account of its own, the menu's **Access From Anywhere…** opens this
 panel (`/?settings`), because that account's settings are its alone. On a host still running as the

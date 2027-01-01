@@ -368,7 +368,7 @@ export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean
         )}
         {remote.status === "needs_sign_in" && remote.signInUrl && (
           <>
-            <p>Approve this Uncloud in Tailscale, the service that gives it its address. You only do this once.</p>
+            <p>Approve this Uncloud in Tailscale, the service that gives it its address.</p>
             <div className="setting-buttons">
               <a className="button primary" href={remote.signInUrl} target="_blank" rel="noreferrer">
                 <ExternalLink size={15} />

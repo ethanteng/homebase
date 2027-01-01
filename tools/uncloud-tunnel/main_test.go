@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 )
 
 // The patterns from src/Homebase.Server/RemoteAccess.cs, copied verbatim. Uncloud reads this
@@ -26,6 +29,7 @@ var (
 	uncloudReadsSignIn  = regexp.MustCompile(`^uncloud-tunnel: signin=(\S+)$`)
 	uncloudReadsAllow   = regexp.MustCompile(`^uncloud-tunnel: allow=(\S+)$`)
 	uncloudReadsTrouble = regexp.MustCompile(`^uncloud-tunnel: trouble=(.+)$`)
+	uncloudReadsExpiry  = regexp.MustCompile(`^uncloud-tunnel: expires=(never|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$`)
 	uncloudReadsVault   = regexp.MustCompile(`^uncloud-tunnel: vault=(https://[^\s/]+)/?$`)
 )
 
@@ -78,6 +82,84 @@ func TestFailSaysWhyInOneLineUncloudCanRead(t *testing.T) {
 	}
 	if !strings.Contains(found[1], "HTTPS must be enabled") {
 		t.Fatalf("the part that says what to do went missing: %q", found[1])
+	}
+}
+
+func TestUncloudReadsWhenTheHostHasToBeApprovedAgain(t *testing.T) {
+	// A tailnet's own time zone, and a fraction of a second, are both things Uncloud wouldn't read.
+	at := time.Date(2027, 3, 21, 1, 2, 3, 456, time.FixedZone("", -7*60*60))
+	for want, expiry := range map[string]*time.Time{"2027-03-21T08:02:03Z": &at, "never": nil} {
+		report := line("expires=%s", approvedUntil(&ipnstate.PeerStatus{InNetworkMap: true, KeyExpiry: expiry}))
+		found := uncloudReadsExpiry.FindStringSubmatch(report)
+		if found == nil || found[1] != want {
+			t.Errorf("Uncloud reads %q out of %q, not %q", found, report, want)
+		}
+	}
+	if got := approvedUntil(&ipnstate.PeerStatus{InNetworkMap: true, KeyExpiry: &time.Time{}}); got != "never" {
+		t.Errorf("a key that doesn't expire was said to at %s", got)
+	}
+	for _, self := range []*ipnstate.PeerStatus{nil, {HostName: "uncloud"}} {
+		if got := approvedUntil(self); got != "" {
+			t.Errorf("without a network map, key expiry was reported as %q", got)
+		}
+	}
+	for _, message := range []string{"url=https://home.tail9f3a.ts.net", "expires=unknown", "expires="} {
+		if uncloudReadsExpiry.MatchString(line("%s", message)) {
+			t.Errorf("%q was read as a key expiry report", message)
+		}
+	}
+}
+
+func TestAHostTailscaleSignedOutIsNoticed(t *testing.T) {
+	// reads answers with each state in turn, and ends the wait once they've all been read.
+	reads := func(states ...string) bool {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		next := 0
+		return signedOut(ctx, time.Millisecond, func(context.Context) (string, error) {
+			if next == len(states) {
+				stop()
+				return "Running", nil
+			}
+			next++
+			if states[next-1] == "" {
+				return "", errors.New("no answer")
+			}
+			return states[next-1], nil
+		})
+	}
+	if !reads("Running", "NeedsLogin", "NeedsLogin") {
+		t.Error("an expired key went unnoticed, so Uncloud would call a dead address on")
+	}
+	if !reads("NeedsLogin", "", "NeedsLogin") {
+		t.Error("a status that couldn't be read hid an expired key")
+	}
+	for _, states := range [][]string{
+		{"Running", "Running"},
+		{"NeedsLogin", "Running", "NeedsLogin", "Running"},
+		{"Starting", "Starting", "Stopped", "NoState"},
+		{"", "", ""},
+	} {
+		if reads(states...) {
+			t.Errorf("%q took the tunnel down", states)
+		}
+	}
+}
+
+func TestASlowStatusReadDoesNotStopCheckingForSignOut(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	reads := 0
+	found := signedOut(ctx, time.Millisecond, func(read context.Context) (string, error) {
+		reads++
+		if reads == 1 {
+			<-read.Done()
+			return "", read.Err()
+		}
+		return ipn.NeedsLogin.String(), nil
+	})
+	if !found || reads != 3 {
+		t.Fatalf("sign-out after a timed-out read: found = %t, reads = %d", found, reads)
 	}
 }
 
