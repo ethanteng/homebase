@@ -186,6 +186,43 @@ public sealed class MailSendingTests : IAsyncDisposable
         Assert.False(Directory.Exists(Path.Combine(new MailStore(root).Root, id, "outgoing")));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_send_finishing_after_its_accounts_copy_was_deleted_keeps_nothing_of_it(bool theirs)
+    {
+        _server.AddFolder("Sent", "\\Sent");
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var user = Path.GetFileName(root);
+        var held = _server.HoldNextSend();
+        // One somebody wrote, or one Uncloud wrote for them, such as an invitation.
+        var sending = theirs
+            ? client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Late", text = "Hi" })
+            : engine.SendWrittenAsync(user, _server.Address, null, from =>
+            {
+                var message = new MimeMessage { Subject = "Late", Body = new TextPart("plain") { Text = "Hi" } };
+                message.From.Add(from);
+                message.To.Add(new MailboxAddress(null, "ada@elsewhere.test"));
+                return message;
+            }, CancellationToken.None) as Task;
+        try
+        {
+            await held.Holding.WaitAsync(TimeSpan.FromSeconds(10));
+            (await client.DeleteAsync($"/api/mail/accounts/{id}?keep=true")).EnsureSuccessStatusCode();
+            (await client.DeleteAsync($"/api/mail/accounts/{id}?keep=false")).EnsureSuccessStatusCode();
+        }
+        finally { held.LetGo(); }
+
+        // It went, and says so; only the copy to file in Sent isn't kept.
+        await sending;
+        if (sending is Task<HttpResponseMessage> answer) (await answer).EnsureSuccessStatusCode();
+        Assert.Single(_server.Sent);
+        Assert.False(Directory.Exists(Path.Combine(new MailStore(root).Root, id)));
+        Assert.False(new MailStore(root).Keeps(id));
+    }
+
     [Fact]
     public async Task A_message_says_who_replies_go_to_so_an_app_can_show_it_before_sending()
     {

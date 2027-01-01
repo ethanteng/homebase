@@ -44,6 +44,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private readonly HashSet<(string User, string Account)> _deleting = [];
     /// <summary>Account requests in progress, from checking the account through stopping and deleting its copy.</summary>
     private readonly HashSet<(string User, string Account)> _disconnecting = [];
+    /// <summary>The sent messages being kept to file in Sent now, by account, and what finishes once each is.</summary>
+    private readonly List<((string User, string Account) Key, Task Done)> _filing = [];
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
@@ -140,11 +142,17 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     public async Task<(bool Disconnected, bool CopyDeleted)> DisconnectAsync(string userId, string accountId, bool keep)
     {
         if (!MailAccount.IsId(accountId)) throw new LibraryException("There’s no such mail account.", "not_found");
+        Task[] filing;
         lock (_lock)
+        {
             if (!_disconnecting.Add((userId, accountId)))
                 throw new LibraryException("That account is already being disconnected or deleted. Try again shortly.", "conflict");
+            filing = [.. _filing.Where(each => each.Key == (userId, accountId)).Select(each => each.Done)];
+        }
         try
         {
+            // A message just sent may be being written into the copy. None starts to be from here on (FileAsync).
+            await Task.WhenAll(filing);
             var connected = accounts.Find(userId, accountId) is not null;
             if (connected)
             {
@@ -696,8 +704,28 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
     }
 
-    /// <summary>Keeps a message that's been sent to be filed in Sent, where the provider doesn't file it itself.</summary>
+    /// <summary>
+    /// Keeps a message that's been sent to be filed in Sent, where the provider doesn't file it itself. Not once its
+    /// account is disconnected, which may be while it was being sent: nothing would file it, and its copy may be deleted.
+    /// </summary>
     private async Task FileAsync(MailStore store, MailAccount account, MimeKit.MimeMessage message, DateTimeOffset now)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var filing = (Key: (account.UserId, account.Id), Done: (Task)done.Task);
+        lock (_lock)
+        {
+            if (_disconnecting.Contains(filing.Key) || accounts.Find(account.UserId, account.Id) is null) return;
+            _filing.Add(filing);
+        }
+        try { await KeepToFileAsync(store, account, message, now); }
+        finally
+        {
+            lock (_lock) _filing.Remove(filing);
+            done.SetResult();
+        }
+    }
+
+    private async Task KeepToFileAsync(MailStore store, MailAccount account, MimeKit.MimeMessage message, DateTimeOffset now)
     {
         using var index = store.OpenIndex();
         if (index.IsGmail(account.Id) || index.KeepsSent(account.Id) == true) return;
