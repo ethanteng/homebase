@@ -834,8 +834,12 @@ public sealed class MailCopyTests : IAsyncDisposable
     public async Task A_copy_kept_after_disconnecting_can_be_deleted_later_by_its_owner_alone()
     {
         _server.Deliver("INBOX", TestMailServer.Message("Here twice", Monday));
+        var headerOnly = _server.Deliver("INBOX", TestMailServer.Message("Not downloaded", Monday.AddHours(1)));
+        _server.WithheldBodies[headerOnly] = true;
         await using var app = CreateApp();
         var (client, kept, root) = await ConnectAsync(app);
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal((2, 1), (index.Counts(kept).Messages, index.Counts(kept).Downloaded));
         (await client.DeleteAsync($"/api/mail/accounts/{kept}?keep=true")).EnsureSuccessStatusCode();
         // The same address connected again is another account, with a copy of its own.
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
@@ -848,6 +852,9 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal(JsonValueKind.Null, listed[0].GetProperty("messages").ValueKind);
         Assert.Equal(1, listed[1].GetProperty("messages").GetInt64());
         Assert.Equal(0, listed[1].GetProperty("onlyInUncloud").GetInt64());
+        var rebuilding = new MailReader(Store(root)).Mailboxes([], keptCountsReady: false).Accounts.Single(account => account.Id == kept);
+        Assert.Null(rebuilding.Messages);
+        Assert.Null(rebuilding.OnlyInUncloud);
 
         // Nobody else can, and it isn't deleted without saying so.
         var bo = await app.AddUserAsync(client, "bo", mail: true);

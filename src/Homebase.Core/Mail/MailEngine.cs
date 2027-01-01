@@ -37,7 +37,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly MailPictures _pictures = new(options);
-    private Task _rebuilding = Task.CompletedTask;
+    private Task<bool> _rebuilding = Task.FromResult(true);
     /// <summary>The kept copy being put back in its index now, what stops that, and what finishes once it has stopped.</summary>
     private ((string User, string Account) Key, CancellationTokenSource Stop, Task Done)? _restoring;
     /// <summary>The copies being deleted now, which aren't put back in their index meanwhile.</summary>
@@ -80,11 +80,17 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             if (!_disposed && _rebuilding.IsCompleted) _rebuilding = Task.Run(() => RebuildKeptAsync(_stop.Token));
     }
 
-    private async Task RebuildKeptAsync(CancellationToken stop)
+    /// <summary>Whether the index can report complete counts for copies kept after disconnecting.</summary>
+    public bool KeptCountsReady
     {
-        if (host.RootPath is not { } root) return;
+        get { lock (_lock) return _rebuilding.IsCompletedSuccessfully && _rebuilding.Result; }
+    }
+
+    private async Task<bool> RebuildKeptAsync(CancellationToken stop)
+    {
+        if (host.RootPath is not { } root) return true;
         var users = Path.Combine(root, UserPaths.UsersDirectory);
-        if (!Directory.Exists(users)) return;
+        if (!Directory.Exists(users)) return true;
         try
         {
             foreach (var userRoot in Directory.EnumerateDirectories(users))
@@ -97,6 +103,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                 foreach (var kept in Directory.EnumerateDirectories(mail).Select(Path.GetFileName).OfType<string>())
                     if (MailAccount.IsId(kept) && !connected.Contains(kept)) await RestoreAsync(store, (userId, kept), stop);
             }
+            return true;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException
@@ -104,6 +111,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't put kept mail back in its index");
         }
+        return false;
     }
 
     /// <summary>Puts one kept copy back in its index, unless it's being deleted, or until it is.</summary>

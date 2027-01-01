@@ -199,7 +199,7 @@ internal static class MailEndpoints
         // Reading. Everything comes from the person's own copy, so a kept copy of a disconnected account is read too.
         // Every mailbox: all accounts' together, then each account's own, with what's unread.
         app.MapGet("/api/mail/mailboxes", (CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
-            Results.Ok(engine.ReaderFor(user.Id).Mailboxes(accounts.For(user.Id))));
+            Results.Ok(engine.ReaderFor(user.Id).Mailboxes(accounts.For(user.Id), engine.KeptCountsReady)));
 
         // A page of a mailbox's conversations, newest first. q narrows it to those that match.
         // ids= asks about those conversations alone, for a list catching up on what it shows further down. unread=true is

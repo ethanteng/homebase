@@ -1607,6 +1607,31 @@ describe("Acting on a conversation", () => {
       // The connected one is shown again.
       expect(screen.getByRole("button", { name: "Disconnect ada@gmail.com" })).toBeInTheDocument();
     });
+
+    it("warns when the host cannot supply the message counts", async () => {
+      const copy = boxes.accounts.at(-1)!;
+      copy.messages = null;
+      copy.onlyInUncloud = null;
+      await showAccounts();
+      const nav = screen.getByRole("navigation", { name: "Mail accounts" });
+      await act(async () => within(nav).getByRole("button", { name: /Disconnected/ }).click());
+      expect(screen.queryByText(/0 messages saved here/)).not.toBeInTheDocument();
+      const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+      await act(async () => screen.getByRole("button", { name: "Delete mail kept from ada@gmail.com" }).click());
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("The message count is unavailable."));
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Any mail that’s only in Uncloud"));
+      expect(sent).toEqual([]);
+    });
+
+    it("keeps the disconnected mail visible when an older host cannot delete it", async () => {
+      const copy = boxes.accounts.at(-1)!;
+      delete copy.messages;
+      delete copy.onlyInUncloud;
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      expect(within(nav).getByText(/Its mail is still saved here/)).toBeInTheDocument();
+      expect(within(nav).queryByRole("button", { name: /^Delete mail kept/ })).not.toBeInTheDocument();
+    });
   });
 
   it("says in words what the provider couldn't do", async () => {

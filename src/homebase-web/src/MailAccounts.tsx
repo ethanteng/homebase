@@ -988,19 +988,24 @@ export function DeleteKeptMail({
 }) {
   const [busy, setBusy] = useState(false);
   const name = kept.address ?? "this disconnected account";
+  // Hosts that predate deleting kept mail don't send these fields or support the request.
+  if (kept.messages === undefined && kept.onlyInUncloud === undefined) return null;
 
   async function remove() {
-    const count = kept.messages ?? 0;
-    const only = kept.onlyInUncloud ?? 0;
+    const count = kept.messages;
+    const only = kept.onlyInUncloud;
     const again = accounts.some((account) => account.address.toLowerCase() === kept.address?.toLowerCase());
     const question = [
-      `Delete the mail kept from ${name} when it was disconnected? This deletes ${count.toLocaleString()} ${
-        count === 1 ? "message" : "messages"
-      } from this Uncloud for good.`,
-      only > 0 &&
-        `Uncloud removed ${only.toLocaleString()} of them from the mail provider, so after this only an earlier backup may still have ${
-          only === 1 ? "it" : "them"
-        }.`,
+      `Delete the mail kept from ${name} when it was disconnected?`,
+      count == null
+        ? "This deletes all mail in the kept copy for good. The message count is unavailable."
+        : `This deletes ${count.toLocaleString()} ${count === 1 ? "message" : "messages"} from this Uncloud for good.`,
+      only == null
+        ? "Any mail that’s only in Uncloud may survive only in an earlier backup."
+        : only > 0 &&
+          `Uncloud removed ${only.toLocaleString()} of them from the mail provider, so after this only an earlier backup may still have ${
+            only === 1 ? "it" : "them"
+          }.`,
       again && `The ${kept.address} that’s connected now keeps its mail.`,
     ];
     if (!window.confirm(question.filter(Boolean).join(" "))) return;
@@ -1189,8 +1194,9 @@ export function MailAccountsPage({
               <div className="mail-account-title">
                 <h2>{shownKept.address ?? "Disconnected account"}</h2>
                 <span className="muted">
-                  Disconnected · {(shownKept.messages ?? 0).toLocaleString()} {shownKept.messages === 1 ? "message" : "messages"}{" "}
-                  saved here
+                  Disconnected
+                  {shownKept.messages != null &&
+                    ` · ${shownKept.messages.toLocaleString()} ${shownKept.messages === 1 ? "message" : "messages"} saved here`}
                 </span>
               </div>
               <DeleteKeptMail

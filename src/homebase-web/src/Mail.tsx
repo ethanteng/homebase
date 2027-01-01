@@ -258,6 +258,13 @@ export default function Mail({
     return () => window.clearInterval(timer);
   }, [loadAccounts, loadBoxes, loadDrafts, fail]);
 
+  const waitingForKeptCounts = boxes?.accounts.some((account) => !account.connected && account.messages === null) ?? false;
+  useEffect(() => {
+    if (!waitingForKeptCounts) return;
+    const timer = window.setInterval(() => void loadBoxes().catch(() => {}), 30000);
+    return () => window.clearInterval(timer);
+  }, [waitingForKeptCounts, loadBoxes]);
+
   // The first page of the mailbox, or of what matches the search, with nothing in it chosen yet.
   useEffect(() => {
     const controller = new AbortController();
