@@ -88,9 +88,13 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
           label={guest.name}
           value={
             <>
-              {guest.channels.length > 0 ? guest.channels.map((channel) => `#${channel.name}`).join(", ") : "In no channel"}
+              {guest.channels.length > 0 ? guest.channels.map((channel) => `#${channel.name}`).join(", ") : guest.waiting ? `Waiting to join ${guest.space}` : "In no channel"}
               {" · "}
-              {guest.invitedBy ? `invited by ${guest.invitedBy}` : "invited by someone who’s gone"}
+              {guest.invitedBy
+                ? `invited by ${guest.invitedBy}`
+                : guest.space
+                  ? `came to ${guest.space}`
+                  : "invited by someone who’s gone"}
               {" · last here "}
               {day.format(new Date(guest.seenAt))}
             </>

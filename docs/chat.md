@@ -19,7 +19,7 @@ in the web app and in the iPhone app.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
-- [Conversations](#conversations), [tags](#tags), [messages](#messages), [attachments](#attachments) and
+- [Conversations](#conversations), [tags](#tags), [spaces](#spaces), [messages](#messages), [attachments](#attachments) and
   [where you were](#where-you-were)
 - [Threads](#threads), [reactions](#reactions) and [GIFs](#gifs)
 - [Staying current](#staying-current)
@@ -40,8 +40,9 @@ in the web app and in the iPhone app.
 | What it is | Channels and direct messages for the people on this host, and for guests they ask in by link. Uncloud's own, not a chat server. |
 | Who's in it | Every account, unless an administrator turns it off for somebody under **People**. Unlike Mail, it's on by default: a chat is only worth having if everybody's in it. Decided December 2026. |
 | Who can ask guests in | Anybody with Chat, to a channel they're in. An administrator can turn guests off for the whole host. Decided December 2026. |
-| What a guest can reach | The channels they were asked into, the open ones that share a tag with them, and the people in them. No direct messages, no list of everybody, and nothing else in Uncloud. Decided December 2026. |
+| What a guest can reach | The channels they were asked into, the open ones that share a tag or a space with them, and the people in them. No direct messages, no list of everybody, and nothing else in Uncloud. Decided December 2026. |
 | Tags | What groups channels. A guest sees the open channels that share a tag with one of theirs, and joins the ones they want; a channel can have several. Decided December 2026, over being put in all of them and over one tag to a channel. |
+| Spaces | Open channels that stand on their own at an address of their own, as a Slack community does. People ask to join and an administrator lets them in, or anybody with the address joins, or only people with an invitation do. They come as guests, with no account, and nothing is emailed. Decided January 2027. |
 | Threads | Replies kept with the message they answer and out of the conversation, as Slack's are, and a **Threads** list of the ones you're in, in bold when there's something new. Decided December 2026, after a first version without them. |
 | Reactions | Any emoji, with six to hand: 👍 ❤️ 😂 😮 😢 🎉. Decided December 2026. |
 | GIFs | Searched on GIPHY with Uncloud's own production keys, carried in Uncloud's builds, and shown in place. GIPHY doesn't allow copies, so a GIF is loaded from GIPHY by whoever reads it. An administrator can turn GIFs off. Decided December 2026. |
@@ -146,6 +147,44 @@ account sees every open channel anyway, so what a tag changes is what guests see
 
 Built (`ChatService.Tags.cs`, where `OpenToGuest` is the one rule for all of it, `Chat.tsx`, and
 `ChatTags.swift`).
+
+### Spaces
+
+A space is a set of open channels that stand on their own, such as a garden club's, with a page at an address of
+their own where people outside the house can join. A tag says what belongs together; a space adds a door.
+
+- **Made by an administrator**, from a tag or from any open channels. It has a name, an address, a line on
+  what it's about, and a channel people start in. It can be changed later, and channels put in it or taken out.
+- **Its address is `/c/<name>`**, as `/c/garden-club`: up to 40 letters, numbers and dashes, so it's never
+  mistaken for an invitation, whose token is longer. It isn't a secret, and isn't indexed.
+- **Who can join** is one of three, changed whenever:
+  - **People you let in**, the default. They give a name, and an answer if the administrator asks a question, and wait.
+  - **Anyone with the address**, who are in right away.
+  - **Only people you invite**, with a channel's [invitation](#invitations). The address then answers as one that was never made.
+- **Nobody is in a space as such.** Whoever is in one of its channels sees the others, and joins the ones they
+  want, as with a tag.
+- **A channel is in one space at most, and has no tags there.** Putting it in a space takes its tags off, since
+  kept, they'd let everybody who joined the space into whatever else has them on the day it came out. So nothing leads
+  out of a space, or into it but its address and its channels' invitations.
+- **Never #general, a private channel or an archived one.** A channel made in a space can't be private. Anybody
+  with an account who's in the space can make one there.
+- **Before channels are put in**, the dialog says that everybody who joins can read what's in them already.
+- **Somebody waiting** is a guest in no channel, who can reach nothing. Their page asks again every few
+  seconds while it's looked at, and opens the space once they're let in, even if its address changes meanwhile. They have their link to come
+  back by, since nothing is sent to them. Turned away, they're told so there, and a guest in nothing else is gone.
+- **Administrators see who's waiting** in Chat, counted on the space's tab and on Chat itself. Phones aren't told.
+- **Somebody taken out** of one of its channels who joins again waits to be let in, even where anybody can join. That
+  lasts as long as they're a guest here: taken out of the only channel they were in, they're [gone](#removing-guests),
+  and somebody gone can join as anybody new does. Where that matters, let people in yourself.
+- **An account** doesn't ask: a space's channels are open, and everybody with an account can join those. Its tab shows
+  once they're in one.
+- **Stopping being a space** keeps its channels with everybody in them, and turns its name into a tag on them.
+  Not if another channel has that tag, since everybody who joined the space would be let into that one. Its
+  address stops working, and anybody waiting is turned away.
+
+Built for the host and the web app (`ChatService.Spaces.cs`, `ChatSpaceEndpoints.cs`, `ChatSpacePage.tsx`,
+`ChatSpaceSettings.tsx`, `ChatRequests.tsx` and the tabs in `Chat.tsx`). Not in the iPhone app yet, where a
+space's channels are in the list with the rest.
 
 ## Messages
 
@@ -440,7 +479,8 @@ The figures here are where to start, and kept in one place to change.
   client's own address is used, as it is for signing in.
 - **Looking for a guest's email**: an address no guest gave, or joining with one that another did,
   counts the same way.
-- **Joining**: at most 20 people through one link in an hour.
+- **Joining**: at most 20 people through one link in an hour, and at most 20 new guests at a
+  [space's](#spaces) address, asking or joining. At most 200 can be waiting for one space.
 - **Writing**: a guest can send 30 messages a minute, replies included, react 60 times a minute, and
   attach up to 1 GB a day.
 - **Nothing fetched, nothing run**: no link previews, no pictures loaded from the internet other than
@@ -514,8 +554,11 @@ are on is.
 In `chat.db`:
 
 ```sql
-conversations(id, kind, name, topic, private, everyone, created_by, created_at, archived_at)
+conversations(id, kind, name, topic, private, everyone, created_by, created_at, archived_at, space)
                                                        -- kind: channel or direct; everyone: #general
+spaces(id, name, slug, about, joining, question, start, created_by, created_at)
+                                                       -- joining: ask, open or invited; start: a channel
+requests(space, person, name, answer, asked_at)        -- who's waiting to be let in
 people(conversation_id, person_id, guest, joined_at, read_to, closed, notify)
 messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at,
          thread, shown, gif)                           -- thread: the message the thread is on, even when
@@ -529,7 +572,8 @@ reactions(message_id, person_id, emoji, created_at)
 changes(number, conversation_id, kind, ref)            -- what /changes reads
 ```
 
-On a chat already kept, `thread`, `shown` and `gif`, and the `followers`, `reactions`, `tags` and `removed` tables, are
+On a chat already kept, `thread`, `shown`, `gif` and `space`, and the `followers`, `reactions`, `tags`, `removed`, `spaces`
+and `requests` tables, are
 added when it is opened, as `notify` was. `CREATE TABLE` alone does not add columns to `messages`.
 
 `people` names accounts and guests whose rows are in the other database, so nothing cascades between
@@ -545,8 +589,8 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 
 | | |
 | --- | --- |
-| `GET /` | The caller's conversations with what's new in each and what each last said (`last`: who, the start of it on one line, and how many files), the open channels (for a guest, those that share a tag with one of theirs), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
-| `POST /conversations` | A channel, `{ name, topic, private, people }`, or direct messages, `{ kind: "direct", people }`. Built. |
+| `GET /` | The caller's conversations with what's new in each and what each last said (`last`: who, the start of it on one line, and how many files), the open channels (for a guest, those that share a tag or a space with one of theirs), the `spaces` they're in (for an administrator, all of them, with how many are waiting), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
+| `POST /conversations` | A channel, `{ name, topic, private, people, space }`, or direct messages, `{ kind: "direct", people }`. Built. |
 | `GET /conversations/{id}`, `PATCH /conversations/{id}`, `DELETE /conversations/{id}` | One conversation as the caller sees it, with whether they can archive it (`canArchive`) and delete it (`canDelete`), and its `tags`; `{ name, topic, archived, tags, expectedTags }`, where `tags` takes the place of all it had, and is refused (412) when those weren't `expectedTags`; and deleting a channel, for an administrator who can see it. Built. |
 | `GET /conversations/{id}/unseen?tag=…` | Whether tags not saved yet, `tag` once for each, would let in guests of channels the caller isn't shown: `{ unseen }`. For an account in the channel. Built. |
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave, and join what a tag opens to them. Built. |
@@ -555,7 +599,7 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, the GIF chosen (`{ id, width, height, title, user }`, as GIPHY gave them), which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built. |
 | `GET /messages/{id}/thread?before=&after=&limit=` | The message the thread is on and a page of its replies, at most 100, oldest first: the newest if neither is set, those before `before`, or after `after`, as a conversation's messages are. The id may be that message or one of its replies. With everybody who wrote, is mentioned in or reacted to them, how far the caller has read, and whether they follow it. **G**. Built. |
 | `POST /messages/{id}/read`, `PUT /messages/{id}/follow` | `{ to }`: how far the caller has read in a thread; and `{ on }`: following it or not. The id is the message the thread is on, or one of its replies. **G**. Built. |
-| `GET /threads?before=&limit=` | The threads the caller follows, the newest reply first, at most 100. `before` is that newest reply's id. Each comes with its message and its newest reply. **G**. Built. |
+| `GET /threads?before=&limit=&space=` | The threads the caller follows, the newest reply first, at most 100. `before` is that newest reply's id, and `space` keeps to one space, or, empty, to what's in none. Each comes with its message and its newest reply. **G**. Built. |
 | `PUT /messages/{id}/reactions` | `{ emoji, on }`: reacting to a message, or taking the reaction back. **G**. Built. |
 | `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G**. Built. |
 | `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G**. Built. |
@@ -585,9 +629,19 @@ For guests, with no session needed to start:
 | `POST /join/{token}` | `{ name, email? }`: joining, which signs this browser in as the guest. A new guest's answer has their link to come back by. Built. |
 | `POST /back/{token}` | Coming back by link, which signs this browser in. Built. |
 | `POST /back` | `{ email }`: coming back by the address they gave, which does the same. Built. |
+| `GET /space/{name}` | The [space](#spaces) at an address, and how this browser stands with it: in it, waiting or neither. By its id too, for somebody in it or waiting. Built. |
+| `POST /space/{name}` | `{ name, email?, answer? }`: asking to join, or joining, which signs this browser in as the guest. An email another guest here gave brings them back instead. Built. |
 | `GET /me`, `POST /me/link`, `DELETE /me` | The guest's own: their link to come back by, a new one, and signing out. Built. |
 
-For administrators, under `/api/host/chat`, which only an administrator reaches: the channels and how
+For administrators, still under `/api/chat`:
+
+| | |
+| --- | --- |
+| `GET /spaces` | What spaces' addresses start with, and whether anybody outside can open one. Built. |
+| `POST /spaces`, `PATCH /spaces/{id}`, `DELETE /spaces/{id}` | `{ name, slug, about, joining, question, start, add, remove }`, `add` and `remove` being channels: making a space, changing what's given of it, and stopping it being one. Built. |
+| `GET /spaces/{id}/requests`, `POST /spaces/{id}/requests/{person}` | Who's waiting, with what they answered, and `{ letIn }` for one of them. Built. |
+
+And under `/api/host/chat`, which only an administrator reaches: the channels and how
 much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`,
 `DELETE /guests/{id}/email-recovery`, and `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
@@ -602,6 +656,11 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 - **On the left**, channels and then direct messages. **New channel** and **New message** are above,
   and **Find channels** lists the open ones to look in on or join. Channels with [tags](#tags) are under
   each of them, with the open ones there that the person hasn't joined in gray.
+- **Spaces** have a tab each above both, beside **Home** for everything in none, each with how much is new in
+  it (2B, chosen in January 2027). In a space's tab are its channels and threads and, for an administrator,
+  **Requests**, a page of who's waiting (5A). A guest who's only there for one space sees no tabs, and its
+  name in place of *Chat*. Until there's a space there are no tabs, and an administrator has **Make a space**
+  under **Find channels** and beside each tag.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
   messages together, the day between days, and a line where you'd read to. The channel's name, topic
   and people above, and its details: name, topic and tags, who's in it, adding people, leaving, archiving,
@@ -694,9 +753,9 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 
 - **[multi-user.md](multi-user.md)**: members with Chat see each other's names (Roles), `.chat/` in the
   storage layout, and the guest tables in the control database.
-- **The middleware**: the guest cookie, read only for `/api/chat`. `/api/chat/join` and
-  `/api/chat/back` added to what needs no session, and `/c` given `noindex` as `/s` is, with
-  `/api/chat/join` and `/api/chat/back`.
+- **The middleware**: the guest cookie, read only for `/api/chat`. `/api/chat/join`,
+  `/api/chat/back` and `/api/chat/space` added to what needs no session, and `/c` given `noindex` as `/s` is,
+  with those three.
 - **Backups**: `.chat/`, with `chat.db` staged as the control database is, and `.chat/uploads` left out.
   Rebuilding a host from its backup puts `.chat/` back beside `users/`.
 - **Moving and measuring the host**: the Mac app's move and `StorageAllotment` take in `.chat/`.
@@ -732,7 +791,7 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
    channels.
 7. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
    the host, so the relay and Apple still see nothing. Mail is waiting for the same thing.
-8. **Letting each guest in by hand**, instead of straight in from the link.
+8. **Letting each guest in by hand** from a channel's invitation, as a [space](#spaces) can from its address.
 9. **Typing, and who's here.**
 10. **Link previews**, fetched by the host as Mail's pictures are, if at all.
 11. **Taking a channel away**: a channel's messages and attachments as files.

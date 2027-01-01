@@ -1,11 +1,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, Tag, Trash2, UserPlus, Video, X } from "lucide-react";
+import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Orbit, Plus, Search, SlidersHorizontal, SquarePen, Tag, Trash2, UserPlus, Video, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { channelNames, conversationTitle, needsAttention, plainTag, sharesTag, tagGroups } from "./chatApi";
-import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
+import { channelNames, conversationTitle, needsAttention, peopleIn, plainTag, sharesTag, spaceChannels, tagGroups } from "./chatApi";
+import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson, ChatSpace } from "./chatApi";
 import ChatConversationView, { Avatar } from "./ChatConversation";
 import InviteGuests from "./ChatInvite";
+import ChatRequests from "./ChatRequests";
+import ChatSpaceSettings from "./ChatSpaceSettings";
 import ChatThreadView from "./ChatThread";
 import ChatThreadsView from "./ChatThreads";
 import Notice from "./Notice";
@@ -40,13 +42,16 @@ const LAST_OPEN = "uncloud.chat.open";
 
 type Dialog = "channel" | "direct" | "browse" | "details";
 
+/** A space being made, from a tag if it has one, or changed. */
+type Shaping = { space: ChatSpace | null; tag: string | null };
+
 interface Props {
   onSignedOut: () => void;
   /** What needs the person's attention, for Chat in the sidebar: new direct messages and mentions. */
   onAttention: (count: number) => void;
   /**
    * Somebody asked in by link, on their own page (docs/chat.md, What a guest can reach): their channels
-   * and the open ones that share a tag with them, so nothing here offers to make, find or write to anything
+   * and the open ones that share a tag or a space with them, so nothing here offers to make, find or write to anything
    * beyond those.
    */
   guest?: boolean;
@@ -79,7 +84,14 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
   const [everything, setEverything] = useState(0);
   // Threads (docs/chat.md, Threads): the list of the ones the person follows, in place of a conversation,
   // and the one open beside the conversation, by the message it replies to.
-  const [threadsShown, setThreadsShown] = useState(false);
+  // Or the people waiting to be let into the space that's open (docs/chat.md, Spaces).
+  const [pane, setPane] = useState<"threads" | "requests" | null>(null);
+  const threadsShown = pane === "threads";
+  // The space looked at, or null for everything in none. Undefined, it's wherever the conversation open is.
+  const [chosenSpace, setChosenSpace] = useState<string | null | undefined>(undefined);
+  const [shaping, setShaping] = useState<Shaping | null>(null);
+  // The conversation each space, and Home (""), was last left on.
+  const leftOn = useRef(new Map<string, string>());
   const [thread, setThread] = useState<number | null>(null);
   const [threadsRevision, setThreadsRevision] = useState(0);
   const dismissNotice = useCallback(() => setNotice(""), []);
@@ -160,27 +172,39 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
 
   const people = useMemo(() => new Map((overview?.people ?? []).map((person) => [person.id, person])), [overview]);
 
-  const open: ChatConversation | null = useMemo(() => {
-    if (!overview) return null;
+  const { open, space } = useMemo(() => {
+    const none: { open: ChatConversation | null; space: ChatSpace | null } = { open: null, space: null };
+    if (!overview) return none;
+    const spaces = overview.spaces ?? [];
+    const spaceOf = (conversation?: ChatConversation) => spaces.find((one) => one.id === conversation?.space) ?? null;
     const all = [...overview.conversations, ...overview.channels];
-    return (
-      all.find((conversation) => conversation.id === openId) ??
-      overview.conversations.find((conversation) => conversation.everyone) ??
-      overview.conversations[0] ??
-      null
-    );
-  }, [overview, openId]);
+    const last = all.find((conversation) => conversation.id === openId);
+    const home = overview.conversations.filter((conversation) => spaceOf(conversation) === null);
+    const firstOf = (within: ChatSpace | null) => {
+      if (within === null) return home.find((conversation) => conversation.everyone) ?? home[0] ?? null;
+      const there = spaceChannels(overview, within);
+      return there.find((channel) => channel.joined) ?? there[0] ?? null;
+    };
+    const chosen = spaces.find((one) => one.id === chosenSpace);
+    if (chosen || (chosenSpace === null && last)) {
+      const within = chosen ?? null;
+      return { open: last && spaceOf(last) === within ? last : firstOf(within), space: within };
+    }
+    const start = last ?? home.find((conversation) => conversation.everyone) ?? home[0] ?? overview.conversations[0] ?? null;
+    return { open: start, space: spaceOf(start ?? undefined) };
+  }, [overview, openId, chosenSpace]);
   const displayedId = useRef(open?.id);
   displayedId.current = open?.id;
 
   useEffect(() => {
     if (!open) return;
+    leftOn.current.set(space?.id ?? "", open.id);
     try {
       window.localStorage.setItem(LAST_OPEN, open.id);
     } catch {
       // A browser that keeps nothing opens #general next time instead.
     }
-  }, [open]);
+  }, [open, space]);
 
   // Remember the automatically opened conversation too. If the one open has gone, close its thread and
   // details. On a narrow window it's back to the list.
@@ -196,15 +220,26 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
   function show(id: string, withThread: number | null = null) {
     if (id !== open?.id || withThread !== null) setThread(withThread);
     setOpenId(id);
-    setThreadsShown(false);
+    setChosenSpace(undefined);
+    setPane(null);
     setReading(true);
+  }
+
+  /** To a space, or Home, where it was last left. On a narrow window, its list. */
+  function visit(to: ChatSpace | null) {
+    setChosenSpace(to?.id ?? null);
+    setOpenId((current) => leftOn.current.get(to?.id ?? "") ?? current);
+    setThread(null);
+    setPane(null);
+    setReading(false);
   }
 
   useEffect(() => {
     if (opening === null) return;
     setThread(null);
     setOpenId(opening);
-    setThreadsShown(false);
+    setChosenSpace(undefined);
+    setPane(null);
     setReading(true);
     onOpened?.();
   }, [opening, onOpened]);
@@ -233,10 +268,16 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
     }
   }
 
+  const spaces = overview?.spaces ?? [];
+  const inNone = (conversation: ChatConversation) => !spaces.some((one) => one.id === conversation.space);
+  // A guest who's only here for one space has nothing else to go to, and it's called what it is.
+  const only = guest && spaces.length === 1 && !overview?.conversations.some(inNone) ? spaces[0] : null;
+  const title = only?.name ?? "Chat";
+
   const heading = (actions?: ReactNode) => (
     // On a narrow window, a conversation open has the window to itself: what makes new ones is in the list.
     <div className={`page-heading chat-heading${reading ? " reading" : ""}`}>
-      <h1>Chat</h1>
+      <h1>{title}</h1>
       {actions && <div className="heading-actions">{actions}</div>}
     </div>
   );
@@ -260,11 +301,36 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
 
   const me = overview.me;
   const channels = overview.conversations
-    .filter((conversation) => conversation.kind === "channel")
+    .filter((conversation) => conversation.kind === "channel" && inNone(conversation))
     .sort((a, b) => (a.everyone === b.everyone ? (a.name ?? "").localeCompare(b.name ?? "") : a.everyone ? -1 : 1));
   // Channels with tags are under each of them, with the open ones there that they aren't in; the rest are together.
   const untagged = channels.filter((channel) => channel.tags.length === 0);
   const groups = tagGroups(overview);
+  const found = overview.channels.filter(inNone);
+  const within = space ? spaceChannels(overview, space) : [];
+  const administrator = overview.admin === true && !guest;
+  const threadsNew = space ? space.threads : overview.threads - spaces.reduce((total, one) => total + one.threads, 0);
+  const newIn = (here: (conversation: ChatConversation) => boolean) =>
+    needsAttention({ ...overview, conversations: overview.conversations.filter(here), threads: 0, spaces: [] });
+  const tab = (to: ChatSpace | null, name: string, count: number) => {
+    const active = (space?.id ?? null) === (to?.id ?? null);
+    return (
+      <button
+        key={to?.id ?? ""}
+        type="button"
+        className={`chat-tab${active ? " active" : ""}`}
+        aria-current={active ? "true" : undefined}
+        onClick={() => visit(to)}
+      >
+        <span>{name}</span>
+        {count > 0 && (
+          <span className="chat-count" aria-label={`${count.toLocaleString()} new`}>
+            {count > 99 ? "99+" : count}
+          </span>
+        )}
+      </button>
+    );
+  };
   const directs = overview.conversations.filter((conversation) => conversation.kind === "direct" && (!conversation.closed || conversation.id === open?.id));
   // Who can be added, or written to: accounts with Chat. A guest is in their channels by invitation only.
   const others = overview.people.filter((person) => person.active && !person.guest && person.id !== me.id);
@@ -272,7 +338,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
   const row = (conversation: ChatConversation) => {
     const title = conversationTitle(conversation, me.id, people);
     const count = conversation.kind === "direct" ? conversation.unread : conversation.mentions;
-    const active = !threadsShown && conversation.id === open?.id;
+    const active = pane === null && conversation.id === open?.id;
     const withWhom = conversation.people.filter((id) => id !== me.id);
     return (
       <button
@@ -326,38 +392,120 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
           {error}
         </p>
       )}
-      <div className={`chat-layout${reading ? " reading" : ""}${thread !== null && !threadsShown && open ? " threaded" : ""}`}>
+      {spaces.length > 0 && !only && (
+        <nav className={`chat-tabs${reading ? " reading" : ""}`} aria-label="Spaces">
+          {(!guest || overview.conversations.some(inNone)) &&
+            tab(
+              null,
+              "Home",
+              newIn(inNone) + overview.threads - spaces.reduce((total, one) => total + one.threads, 0),
+            )}
+          {spaces.map((one) =>
+            tab(one, one.name, newIn((conversation) => conversation.space === one.id) + one.threads + one.requests),
+          )}
+          {administrator && (
+            <>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Make a space"
+                title="Make a space"
+                onClick={() => setShaping({ space: null, tag: null })}
+              >
+                <Plus size={18} />
+              </button>
+              {space && (
+                <button
+                  type="button"
+                  className="icon-button chat-tabs-settings"
+                  aria-label={`${space.name} settings`}
+                  title={`${space.name} settings`}
+                  onClick={() => setShaping({ space, tag: null })}
+                >
+                  <SlidersHorizontal size={18} />
+                </button>
+              )}
+            </>
+          )}
+        </nav>
+      )}
+      <div className={`chat-layout${reading ? " reading" : ""}${thread !== null && pane === null && open ? " threaded" : ""}`}>
         <nav className="chat-list" aria-label="Conversations">
+          {space && administrator && (space.joining === "ask" || space.requests > 0) && (
+            <button
+              type="button"
+              className={`mail-box chat-row${pane === "requests" ? " active" : ""}${space.requests > 0 ? " unread" : ""}`}
+              aria-current={pane === "requests" ? "page" : undefined}
+              onClick={() => {
+                setPane("requests");
+                setReading(true);
+              }}
+            >
+              <UserPlus size={16} aria-hidden="true" />
+              <span className="mail-box-name">Requests</span>
+              {space.requests > 0 && (
+                <span className="chat-count" aria-label={`${space.requests.toLocaleString()} waiting`}>
+                  {space.requests > 99 ? "99+" : space.requests}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
-            className={`mail-box chat-row chat-threads-row${threadsShown ? " active" : ""}${overview.threads > 0 ? " unread" : ""}`}
+            className={`mail-box chat-row chat-threads-row${threadsShown ? " active" : ""}${threadsNew > 0 ? " unread" : ""}`}
             aria-current={threadsShown ? "page" : undefined}
             onClick={() => {
-              setThreadsShown(true);
+              setPane("threads");
               setReading(true);
             }}
           >
             <MessagesSquare size={16} aria-hidden="true" />
             <span className="mail-box-name">Threads</span>
-            {overview.threads > 0 && (
-              <span className="chat-count" aria-label={`${overview.threads.toLocaleString()} with new replies`}>
-                {overview.threads > 99 ? "99+" : overview.threads}
+            {threadsNew > 0 && (
+              <span className="chat-count" aria-label={`${threadsNew.toLocaleString()} with new replies`}>
+                {threadsNew > 99 ? "99+" : threadsNew}
               </span>
             )}
           </button>
+          {space ? (
+            <>
+              <h2 className="chat-list-head">Channels</h2>
+              {within.map(row)}
+            </>
+          ) : (
+          <>
           {(untagged.length > 0 || !guest) && <h2 className="chat-list-head">Channels</h2>}
           {untagged.map(row)}
           {!guest && (
             <button type="button" className="mail-box chat-row chat-more" onClick={() => setDialog("browse")}>
               <Search size={16} aria-hidden="true" />
               <span className="mail-box-name">
-                Find channels{overview.channels.length > 0 ? ` (${overview.channels.length.toLocaleString()})` : ""}
+                Find channels{found.length > 0 ? ` (${found.length.toLocaleString()})` : ""}
               </span>
+            </button>
+          )}
+          {administrator && spaces.length === 0 && (
+            <button type="button" className="mail-box chat-row chat-more" onClick={() => setShaping({ space: null, tag: null })}>
+              <Orbit size={16} aria-hidden="true" />
+              <span className="mail-box-name">Make a space</span>
             </button>
           )}
           {groups.map((group) => (
             <Fragment key={group.tag}>
-              <h2 className="chat-list-head">{group.tag}</h2>
+              <div className="chat-list-group">
+                <h2 className="chat-list-head">{group.tag}</h2>
+                {administrator && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Make a space from ${group.tag}`}
+                    title="Make a space"
+                    onClick={() => setShaping({ space: null, tag: group.tag })}
+                  >
+                    <Orbit size={15} />
+                  </button>
+                )}
+              </div>
               {group.channels.map(row)}
             </Fragment>
           ))}
@@ -372,9 +520,22 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
               )}
             </>
           )}
+          </>
+          )}
         </nav>
-        {threadsShown ? (
+        {pane === "requests" && space ? (
+          <ChatRequests
+            key={space.id}
+            space={space}
+            revision={overview.cursor}
+            onAnswered={() => load().catch(failed)}
+            onBack={() => setReading(false)}
+            onSignedOut={onSignedOut}
+          />
+        ) : threadsShown ? (
           <ChatThreadsView
+            key={space?.id ?? ""}
+            space={spaces.length > 0 && !only ? (space?.id ?? "") : undefined}
             me={me}
             people={people}
             conversations={[...overview.conversations, ...overview.channels]}
@@ -409,7 +570,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
             <p>Choose a conversation.</p>
           </section>
         )}
-        {open && thread !== null && !threadsShown && (
+        {open && thread !== null && pane === null && (
           <ChatThreadView
             key={`${open.id}/${thread}`}
             conversation={open}
@@ -427,6 +588,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
       {dialog === "channel" && (
         <NewChannel
           others={others}
+          space={space}
           onClose={() => setDialog(null)}
           onMade={async (made) => {
             setDialog(null);
@@ -450,7 +612,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
       )}
       {dialog === "browse" && (
         <FindChannels
-          channels={overview.channels}
+          channels={found}
           onClose={() => setDialog(null)}
           onLook={(id) => {
             setDialog(null);
@@ -460,6 +622,24 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
             setDialog(null);
             void join(channel);
           }}
+        />
+      )}
+      {shaping && (
+        <ChatSpaceSettings
+          space={shaping.space}
+          tag={shaping.tag}
+          channels={[...overview.conversations, ...overview.channels]}
+          onChanged={() => load().catch(failed)}
+          onMade={(made) => visit(made)}
+          onEnded={async (name) => {
+            setShaping(null);
+            setChosenSpace(undefined);
+            setPane(null);
+            await load().catch(failed);
+            setNotice(`${name} is no longer a space. Its channels are still here.`);
+          }}
+          onClose={() => setShaping(null)}
+          onSignedOut={onSignedOut}
         />
       )}
       {dialog === "details" && open && (
@@ -539,11 +719,14 @@ function Choose({
 
 function NewChannel({
   others,
+  space,
   onClose,
   onMade,
   onSignedOut,
 }: {
   others: ChatPerson[];
+  /** The space it's made in, whose channels are open to everybody there. */
+  space: ChatSpace | null;
   onClose: () => void;
   onMade: (made: ChatConversation) => void;
   onSignedOut: () => void;
@@ -562,7 +745,7 @@ function NewChannel({
     try {
       const made = await api<ChatConversation>("/chat/conversations", {
         method: "POST",
-        body: JSON.stringify({ name, topic, private: closed, people: [...chosen] }),
+        body: JSON.stringify({ name, topic, private: closed && !space, people: [...chosen], space: space?.id }),
       });
       onMade(made);
     } catch (failure) {
@@ -573,7 +756,7 @@ function NewChannel({
   }
 
   return (
-    <Sheet title="New channel" onClose={onClose}>
+    <Sheet title={space ? `New channel in ${space.name}` : "New channel"} onClose={onClose}>
       <form className="edit-body" onSubmit={submit}>
         <label className="rename-label" htmlFor="chat-channel-name">
           Name
@@ -599,16 +782,18 @@ function NewChannel({
           maxLength={250}
           autoComplete="off"
         />
-        <label className="chat-check">
-          <input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
-          <span>
-            <strong>Private</strong>
-            <span className="muted">
-              {" "}
-              Only the people in it can see it. Otherwise anybody here with Chat can find it and join.
+        {!space && (
+          <label className="chat-check">
+            <input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
+            <span>
+              <strong>Private</strong>
+              <span className="muted">
+                {" "}
+                Only the people in it can see it. Otherwise anybody here with Chat can find it and join.
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        )}
         {others.length > 0 && (
           <>
             <span className="rename-label">Add people now (optional)</span>
@@ -787,7 +972,7 @@ function Details({
   const writable = conversation.joined && !conversation.archived;
   const changeable = writable && !guest;
   const inIt = conversation.everyone
-    ? [...people.values()].filter((person) => person.active)
+    ? peopleIn(conversation, people)
     : conversation.people.map(
         (id) => people.get(id) ?? { id, name: "Somebody who’s gone", guest: false, active: false },
       );
@@ -823,12 +1008,15 @@ function Details({
   const opened = joining.filter((other) => !other.private && !other.archived);
   const hasGuests = inIt.some((person) => person.guest);
   const known = [...new Set(channels.flatMap((other) => other.tags))].filter((tag) => !sharesTag([tag], tags));
-  // What anybody asked in here will see beside it, and whether a guest who leaves can come back by themself.
-  const beside = channels.filter((other) => !other.private && !other.archived && sharesTag(other.tags, conversation.tags));
+  // What anybody asked in here will see beside it, and whether a guest who leaves can come back by themself. A channel in
+  // a space has the rest of it beside it, and no tags.
+  const near = (other: ChatConversation) =>
+    conversation.space ? other.space === conversation.space : !other.space && sharesTag(other.tags, conversation.tags);
+  const beside = channels.filter((other) => !other.private && !other.archived && near(other));
   const returnable =
     !conversation.private &&
     !conversation.archived &&
-    channels.some((other) => other.joined && sharesTag(other.tags, conversation.tags));
+    channels.some((other) => other.joined && near(other));
   const addable = others.filter((person) => !conversation.people.includes(person.id));
 
   async function act(work: () => Promise<void>) {
@@ -904,7 +1092,7 @@ function Details({
               onChange={(event) => setTopic(event.target.value)}
               autoComplete="off"
             />
-            {!conversation.everyone && (
+            {!conversation.everyone && !conversation.space && (
               <>
                 <span className="rename-label" id="chat-details-tags">
                   Tags

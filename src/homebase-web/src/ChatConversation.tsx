@@ -29,6 +29,7 @@ import {
   dayLabel,
   initialOf,
   isSameDay,
+  peopleIn,
   personHue,
   timeLabel,
   uploadAttachment,
@@ -393,16 +394,12 @@ export default function ChatConversationView({
   const title = conversationTitle(conversation, me.id, people);
   const writable = conversation.joined && !conversation.archived;
   const onCall = conversation.call ?? 0;
-  // Who can be mentioned: everybody in it, or for #general everybody with Chat.
-  const candidates = useMemo(() => {
-    const ids = conversation.everyone ? [...people.keys()] : conversation.people;
-    return ids
-      .map((person) => people.get(person))
-      .filter((person): person is ChatPerson => person !== undefined && person.active && person.id !== me.id);
-  }, [conversation.everyone, conversation.people, people, me.id]);
-  const inIt = conversation.everyone
-    ? [...people.values()].filter((person) => person.active).length
-    : conversation.people.length;
+  // Who can be mentioned: everybody in it.
+  const candidates = useMemo(
+    () => peopleIn(conversation, people).filter((person) => person.active && person.id !== me.id),
+    [conversation, people, me.id],
+  );
+  const inIt = conversation.everyone ? peopleIn(conversation, people).length : conversation.people.length;
   // The line goes above the first message from somebody else the person hadn't seen when they came.
   const firstNew = messages?.findIndex((message) => message.id > newFrom.current && message.author !== me.id) ?? -1;
 

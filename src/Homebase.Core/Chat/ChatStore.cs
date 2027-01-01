@@ -60,7 +60,7 @@ public sealed class ChatStore
     /// <summary>
     /// Columns a chat from before them doesn't have: what each person's phone is told of in each conversation, from
     /// notifications, and a message's thread, whether a reply is in the conversation too, and its GIF, from threads and
-    /// GIFs, and whether it says a call started. Added once, checked again under the write lock so two requests opening the database at once don't both add
+    /// GIFs, and whether it says a call started; and the space a channel is in. Added once, checked again under the write lock so two requests opening the database at once don't both add
     /// them.
     /// </summary>
     private static readonly (string Table, string Column, string Definition)[] Added =
@@ -70,6 +70,7 @@ public sealed class ChatStore
         ("messages", "shown", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "gif", "TEXT"),
         ("messages", "call", "INTEGER NOT NULL DEFAULT 0"),
+        ("conversations", "space", "TEXT"),
     ];
 
     private static void Upgrade(SqliteConnection connection)
@@ -169,7 +170,9 @@ public sealed class ChatStore
             direct_key TEXT UNIQUE,
             created_by TEXT, created_at TEXT NOT NULL, archived_at TEXT,
             -- The newest message's id, to put the most recently used first.
-            last_message INTEGER NOT NULL DEFAULT 0
+            last_message INTEGER NOT NULL DEFAULT 0,
+            -- The space a channel is in, which is at most one, and takes the place of tags (docs/chat.md, Spaces).
+            space TEXT
         );
         CREATE TABLE IF NOT EXISTS people (
             conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -253,6 +256,29 @@ public sealed class ChatStore
             conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
             person TEXT NOT NULL,
             PRIMARY KEY (conversation, person)
+        );
+        -- Channels that stand on their own, at an address people ask to join at or join at (docs/chat.md, Spaces).
+        CREATE TABLE IF NOT EXISTS spaces (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            -- What its address ends in, in small letters.
+            slug TEXT NOT NULL UNIQUE,
+            about TEXT,
+            -- Who can join: ask, open or invited.
+            joining TEXT NOT NULL,
+            question TEXT,
+            -- The channel somebody joining starts in, while it can be joined.
+            start TEXT,
+            created_by TEXT, created_at TEXT NOT NULL
+        );
+        -- Guests who have asked to join a space and haven't been answered. Until they are, they're in none of it.
+        CREATE TABLE IF NOT EXISTS requests (
+            space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+            person TEXT NOT NULL,
+            name TEXT NOT NULL,
+            answer TEXT,
+            asked_at TEXT NOT NULL,
+            PRIMARY KEY (space, person)
         );
         -- What changed, numbered, so the apps can ask what changed since they last looked. A change is to one
         -- conversation (its messages, or what it is and who's in it), to one person (where they've read to, or what

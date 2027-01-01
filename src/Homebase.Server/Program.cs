@@ -562,6 +562,9 @@ string[] anonymous =
     // token is the authority, for that one channel, or that one guest.
     "/api/chat/join",
     "/api/chat/back",
+    // What a space's address shows, and joining it there or asking to (docs/chat.md, Spaces). Its channels stay
+    // closed until somebody's in.
+    ChatSpaceEndpoints.Open,
     // A browser on this computer back from signing in to Google, which comes to 127.0.0.1 whatever address Uncloud is
     // open at. It finishes nothing without the session of whoever started that sign-in.
     CalendarEndpoints.ReturnPath,
@@ -660,7 +663,7 @@ app.Use(async (context, next) =>
     // whoever was sent it all the same.
     if (request.Path.StartsWithSegments("/s") || request.Path.StartsWithSegments("/api/shared")
         || request.Path.StartsWithSegments("/c") || request.Path.StartsWithSegments("/api/chat/join")
-        || request.Path.StartsWithSegments("/api/chat/back")
+        || request.Path.StartsWithSegments("/api/chat/back") || request.Path.StartsWithSegments(ChatSpaceEndpoints.Open)
         || request.Path.StartsWithSegments("/book") || request.Path.StartsWithSegments(BookingEndpoints.Open)
         || request.Path.StartsWithSegments(CallEndpoints.Page) || request.Path.StartsWithSegments(CallEndpoints.Open))
         context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";

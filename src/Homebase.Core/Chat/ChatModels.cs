@@ -37,6 +37,7 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// The tags that group a channel with others (docs/chat.md, Tags), in alphabetical order. For a guest looking in, only
 /// the ones that let them.
 /// </param>
+/// <param name="Space">The space a channel is in, by id (docs/chat.md, Spaces).</param>
 public sealed record ChatConversation(
     string Id,
     string Kind,
@@ -58,7 +59,8 @@ public sealed record ChatConversation(
     string? Notify = null,
     bool CanDelete = false,
     int Call = 0,
-    IReadOnlyList<string>? Tags = null);
+    IReadOnlyList<string>? Tags = null,
+    string? Space = null);
 
 /// <summary>
 /// What a conversation last said: who, the start of it, with mentions kept as &lt;@id&gt; for the app to name, and how
@@ -71,6 +73,8 @@ public sealed record ChatPreview(string Author, string Text, int Attachments);
 /// could join (for a guest, those that share a tag with a channel they're in), and the people they can see, with a <paramref name="Cursor"/> to ask what changed after.
 /// </summary>
 /// <param name="Threads">How many threads they follow have replies they haven't seen (docs/chat.md, Following a thread).</param>
+/// <param name="Spaces">The spaces they're in; for an administrator, every one (docs/chat.md, Spaces).</param>
+/// <param name="Admin">Whether they may make spaces, change them, and let people in.</param>
 /// <param name="Gifs">What to search GIPHY with, while GIFs are on here; null while they're off (docs/chat.md, GIFs).</param>
 public sealed record ChatOverview(
     long Cursor,
@@ -80,7 +84,36 @@ public sealed record ChatOverview(
     IReadOnlyList<ChatPerson> People,
     int Threads = 0,
     ChatGifSettings? Gifs = null,
-    bool Calls = false);
+    bool Calls = false,
+    IReadOnlyList<ChatSpace>? Spaces = null,
+    bool Admin = false);
+
+/// <summary>
+/// Channels that stand on their own (docs/chat.md, Spaces), as somebody in one of them, or an administrator, sees them.
+/// </summary>
+/// <param name="Slug">What its address ends in, after <c>/c/</c>.</param>
+/// <param name="Joining"><c>ask</c>, <c>open</c> or <c>invited</c>.</param>
+/// <param name="Question">What somebody asking to join is asked. Only administrators are given it here.</param>
+/// <param name="Start">The channel somebody joining starts in, or null while there's none they could.</param>
+/// <param name="Requests">How many have asked to join and haven't been answered, for an administrator; 0 for anybody else.</param>
+/// <param name="Threads">Of the threads the person follows with replies they haven't seen, how many are in it.</param>
+public sealed record ChatSpace(
+    string Id, string Name, string Slug, string? About, string Joining, string? Question, string? Start, int Requests, int Threads);
+
+/// <summary>What a space's page shows somebody who opens its address, before they're in it.</summary>
+public sealed record ChatSpaceDoor(
+    string Id, string Name, string Slug, string? About, string Joining, string? Question, int People, IReadOnlyList<string> Channels,
+    string? Standing, string? Start);
+
+/// <summary>Somebody who has asked to join a space.</summary>
+public sealed record ChatRequest(string Id, string Name, string? Answer, DateTimeOffset AskedAt);
+
+/// <summary>A space as an administrator makes or changes it. What's null isn't changed.</summary>
+/// <param name="Add">Channels to put in it, by id.</param>
+/// <param name="Remove">Channels to take out of it, by id.</param>
+public sealed record ChatSpaceInput(
+    string? Name = null, string? Slug = null, string? About = null, string? Joining = null, string? Question = null,
+    string? Start = null, string[]? Add = null, string[]? Remove = null);
 
 /// <summary>A file sent with a message. <paramref name="Kind"/> says how it's shown, or is null when it's only downloaded.</summary>
 public sealed record ChatAttachment(string Id, string Name, long Size, string? Kind);

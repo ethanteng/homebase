@@ -175,20 +175,21 @@ internal static class ChatGuestEndpoints
             return Results.Ok(new { name = (string?)session.Guest.Name, account = (string?)null });
         }
 
-        string? BackLink(HttpContext context, ChatGuestSession session) =>
-            session.Guest.BackToken is { } back ? $"{linkBase(context.Request)}/c/back/{back}" : null;
+        string? BackLink(HttpContext context, ChatGuestSession session) => ChatGuestEndpoints.BackLink(linkBase(context.Request), session);
 
         // ───────────── A guest's own ─────────────
 
         // Who this browser is in Chat, and, for a guest, their link to come back by.
-        app.MapGet("/api/chat/me", (ChatAsker asker, HttpContext context) => Results.Ok(asker.Guest is { } guest
+        app.MapGet("/api/chat/me", (ChatAsker asker, HttpContext context, ChatService chat) => Results.Ok(asker.Guest is { } guest
             ? new
             {
                 kind = "guest",
                 id = guest.Guest.Id,
                 name = guest.Guest.Name,
                 link = BackLink(context, guest),
-                reachable = reachable()
+                reachable = reachable(),
+                // The address of the space they're waiting to be let into, if that's all there is for them yet.
+                waiting = chat.WaitingAt(guest.Guest.Id)
             }
             : (object)new { kind = "account", id = asker.Caller.Id, name = asker.Caller.Name }));
 
@@ -260,6 +261,7 @@ internal static class ChatGuestEndpoints
         app.MapGet("/api/host/chat/guests", (ChatGuests guests, ChatService chat, UserStore users) =>
         {
             var channels = chat.GuestChannels();
+            var spaces = chat.GuestSpaces();
             var names = users.List().ToDictionary(account => account.Id, account => account.DisplayName, StringComparer.Ordinal);
             var now = DateTimeOffset.UtcNow;
             return Results.Ok(new
@@ -273,7 +275,9 @@ internal static class ChatGuestEndpoints
                     guest.CreatedAt,
                     guest.SeenAt,
                     guest.HasEmailRecovery,
-                    channels = channels.GetValueOrDefault(guest.Id) ?? []
+                    channels = channels.GetValueOrDefault(guest.Id) ?? [],
+                    space = spaces.TryGetValue(guest.Id, out var at) ? at.Space : null,
+                    waiting = spaces.TryGetValue(guest.Id, out var standing) && standing.Waiting
                 }).ToList(),
                 invitations = guests.Invitations().Where(invitation => invitation.IsOpen(now)).Select(invitation => new
                 {
@@ -325,6 +329,10 @@ internal static class ChatGuestEndpoints
         throttle.RecordFailure(null, address);
         throw NotOpen();
     }
+
+    /// <summary>A guest's link to come back by, or null when it can't be read any more.</summary>
+    public static string? BackLink(string at, ChatGuestSession session) =>
+        session.Guest.BackToken is { } back ? $"{at}/c/back/{back}" : null;
 
     private static object View(ChatInvitation invitation, string viewer, UserStore users, string at) => new
     {

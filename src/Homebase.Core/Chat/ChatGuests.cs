@@ -181,11 +181,10 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     public bool Count(ChatInvitation invitation)
     {
         var now = Now;
-        var recent = _joins.GetOrAdd(invitation.Id, _ => new LinkedList<DateTimeOffset>());
+        var recent = Recent(invitation.Id);
         lock (recent)
         {
-            while (recent.First is { } oldest && now - oldest.Value >= TimeSpan.FromHours(1)) recent.RemoveFirst();
-            if (recent.Count >= JoinsAnHour) return false;
+            if (!HasRoom(recent, now)) return false;
             using var connection = database.Open();
             var counted = Run(connection, null, """
                 UPDATE chat_invitations SET joined = joined + 1
@@ -197,13 +196,45 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
         }
     }
 
+    private LinkedList<DateTimeOffset> Recent(string link) => _joins.GetOrAdd(link, _ => new LinkedList<DateTimeOffset>());
+
+    private static bool HasRoom(LinkedList<DateTimeOffset> recent, DateTimeOffset now)
+    {
+        while (recent.First is { } oldest && now - oldest.Value >= TimeSpan.FromHours(1)) recent.RemoveFirst();
+        return recent.Count < JoinsAnHour;
+    }
+
+    /// <summary>
+    /// Counts somebody joining a space by its address, or asking to, if it hasn't had as many as an hour allows, as a link
+    /// does. False when it can't take them.
+    /// </summary>
+    public bool CountAtSpace(string space)
+    {
+        var now = Now;
+        var recent = Recent(space);
+        lock (recent)
+        {
+            if (!HasRoom(recent, now)) return false;
+            recent.AddLast(now);
+            return true;
+        }
+    }
+
+    /// <summary>Takes back a join counted at a space when the person didn't join or ask after all.</summary>
+    public void UncountAtSpace(string space)
+    {
+        var recent = Recent(space);
+        lock (recent)
+            if (recent.Count > 0) recent.RemoveLast();
+    }
+
     /// <summary>
     /// Takes back a join counted through an invitation when the person didn't end up in the channel after all, so a link
     /// for a number of people doesn't lose a place, nor the hour one of the joins it allows.
     /// </summary>
     public void Uncount(ChatInvitation invitation)
     {
-        var recent = _joins.GetOrAdd(invitation.Id, _ => new LinkedList<DateTimeOffset>());
+        var recent = Recent(invitation.Id);
         lock (recent)
         {
             using var connection = database.Open();

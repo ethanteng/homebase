@@ -82,20 +82,7 @@ public sealed partial class ChatService
                 ("$id", row.Id), ("$me", caller.Id)) == 0;
             if (joined)
             {
-                if (caller.Guest)
-                {
-                    Sql.Run(connection, transaction, "DELETE FROM removed WHERE conversation = $id AND person = $me",
-                        ("$id", row.Id), ("$me", caller.Id));
-                    Sql.Run(connection, transaction, """
-                        INSERT INTO people(conversation, person, guest, joined_at, read_to) VALUES ($id, $me, 1, $at, $read)
-                        """, ("$id", row.Id), ("$me", caller.Id), ("$at", Sql.Time(options.Clock.GetUtcNow())), ("$read", row.LastMessage));
-                    Sql.Run(connection, transaction, """
-                        INSERT INTO persons(id, name, guest, gone) VALUES ($id, $name, 1, 0)
-                        ON CONFLICT(id) DO UPDATE SET name = excluded.name, guest = 1, gone = 0
-                        """, ("$id", caller.Id), ("$name", caller.Name));
-                    Change(connection, transaction, row.Id, caller.Id, "joined");
-                    Change(connection, transaction, row.Id, null, "people");
-                }
+                if (caller.Guest) AddGuest(connection, transaction, row, RequireLiveGuest(caller.Id));
                 else if (!AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, directory))
                     throw NotOpen();
             }
@@ -103,6 +90,29 @@ public sealed partial class ChatService
         }
         if (joined) Changed();
         return (Describe(connection, caller, conversation), joined);
+    }
+
+    // Called while holding the chat write lock, so a request authenticated before removal cannot put the guest back.
+    private ChatGuest RequireLiveGuest(string person) =>
+        guests.Find(person) ?? throw new LibraryException("You aren’t a guest here any more.", "unauthenticated");
+
+    /// <summary>Puts a guest who isn't in a channel in it, by the name they gave.</summary>
+    private void AddGuest(SqliteConnection connection, SqliteTransaction transaction, Row row, ChatGuest guest)
+    {
+        Sql.Run(connection, transaction, "DELETE FROM removed WHERE conversation = $id AND person = $guest", ("$id", row.Id), ("$guest", guest.Id));
+        Sql.Run(connection, transaction, """
+            INSERT INTO people(conversation, person, guest, joined_at, read_to) VALUES ($id, $guest, 1, $at, $read)
+            """, ("$id", row.Id), ("$guest", guest.Id), ("$at", Sql.Time(options.Clock.GetUtcNow())), ("$read", row.LastMessage));
+        Sql.Run(connection, transaction, """
+            INSERT INTO persons(id, name, guest, gone) VALUES ($guest, $name, 1, 0)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, guest = 1, gone = 0
+            """, ("$guest", guest.Id), ("$name", guest.Name));
+        // In the channel's space now, if it has one, however they came: there's nothing left to ask.
+        if (row.Space is not null && Sql.Run(connection, transaction, "DELETE FROM requests WHERE space = $space AND person = $guest",
+                ("$space", row.Space), ("$guest", guest.Id)) > 0)
+            Change(connection, transaction, null, null, "channels");
+        Change(connection, transaction, row.Id, guest.Id, "joined");
+        Change(connection, transaction, row.Id, null, "people");
     }
 
     /// <summary>The channels each guest is in, for Settings.</summary>
@@ -128,36 +138,58 @@ public sealed partial class ChatService
     /// </summary>
     public void RemoveGuest(string guestId)
     {
-        if (guests.Find(guestId) is null) throw new LibraryException("There’s no such guest. They may have been removed already.", "not_found");
         if (host.RootPath is { } root && File.Exists(Path.Combine(root, ChatStore.DirectoryName, ChatStore.DatabaseName)))
         {
             using var connection = new ChatStore(root).Open();
             using (var transaction = connection.BeginTransaction(deferred: false))
             {
-                foreach (var conversation in Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id",
-                             reader => reader.GetString(0), ("$id", guestId)))
+                var known = guests.Find(guestId) is not null;
+                var channels = Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id AND guest = 1",
+                    reader => reader.GetString(0), ("$id", guestId));
+                var requests = Sql.Run(connection, transaction, "DELETE FROM requests WHERE person = $id", ("$id", guestId));
+                if (!known && channels.Count == 0 && requests == 0) throw GuestNotFound();
+                foreach (var conversation in channels)
                     RemovePerson(connection, transaction, conversation, guestId);
+                if (requests > 0) Change(connection, transaction, null, null, "channels");
+                ForgetGuest(connection, transaction, guestId);
                 transaction.Commit();
             }
-            LetGo(connection, [guestId]);
             Changed();
         }
-        else guests.Remove(guestId);
+        else
+        {
+            if (guests.Find(guestId) is null) throw GuestNotFound();
+            guests.Remove(guestId);
+        }
     }
+
+    private static LibraryException GuestNotFound() =>
+        new("There’s no such guest. They may have been removed already.", "not_found");
 
     /// <summary>
     /// Guests in no channel any more are gone (docs/chat.md, Removing guests): their messages stay, under the name they
-    /// had, and they can't sign in again by any link of theirs.
+    /// had, and they can't sign in again by any link of theirs. One who has asked to join a space stays until they're
+    /// answered, or they'd never learn that they were.
     /// </summary>
     private void LetGo(SqliteConnection connection, IEnumerable<string> guestIds)
     {
         foreach (var guest in guestIds.Distinct(StringComparer.Ordinal))
         {
-            if (Sql.Number(connection, null, "SELECT COUNT(*) FROM people WHERE person = $id", ("$id", guest)) > 0) continue;
-            Sql.Run(connection, null, "UPDATE persons SET gone = 1 WHERE id = $id AND guest = 1", ("$id", guest));
-            Sql.Run(connection, null, "DELETE FROM removed WHERE person = $id", ("$id", guest));
-            guests.Remove(guest);
+            using var transaction = connection.BeginTransaction(deferred: false);
+            if (Sql.Number(connection, transaction, """
+                    SELECT (SELECT COUNT(*) FROM people WHERE person = $id) + (SELECT COUNT(*) FROM requests WHERE person = $id)
+                    """, ("$id", guest)) > 0) continue;
+            ForgetGuest(connection, transaction, guest);
+            transaction.Commit();
         }
+    }
+
+    private void ForgetGuest(SqliteConnection connection, SqliteTransaction transaction, string guest)
+    {
+        Sql.Run(connection, transaction, "UPDATE persons SET gone = 1 WHERE id = $id AND guest = 1", ("$id", guest));
+        Sql.Run(connection, transaction, "DELETE FROM removed WHERE person = $id", ("$id", guest));
+        // Revoke sign-ins before releasing the chat write lock. Removal can be retried if this transaction fails to commit.
+        guests.Remove(guest);
     }
 
     /// <summary>

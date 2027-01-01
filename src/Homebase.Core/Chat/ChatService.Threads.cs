@@ -111,7 +111,8 @@ public sealed partial class ChatService
     /// The threads somebody follows, in conversations they're still in, the one with the newest reply first: a page of
     /// them, or the page after a thread whose newest reply is <paramref name="before"/>.
     /// </summary>
-    public ChatThreads Threads(ChatCaller caller, long? before, int? limit)
+    /// <param name="space">Only those in this space; empty for only those in none; null for all of them.</param>
+    public ChatThreads Threads(ChatCaller caller, long? before, int? limit, string? space = null)
     {
         var most = Math.Clamp(limit ?? ThreadsPage, 1, LargestPage);
         var directory = Everybody();
@@ -123,11 +124,12 @@ public sealed partial class ChatService
                 FROM followers f
                 JOIN messages p ON p.id = f.message
                 JOIN people pe ON pe.conversation = p.conversation AND pe.person = f.person
-                WHERE f.person = $me AND f.following = 1)
+                JOIN conversations c ON c.id = p.conversation
+                WHERE f.person = $me AND f.following = 1 AND ($space IS NULL OR COALESCE(c.space, '') = $space))
             WHERE latest IS NOT NULL AND ($before IS NULL OR latest < $before)
             ORDER BY latest DESC LIMIT $most
             """, reader => (Message: reader.GetInt64(0), Latest: reader.GetInt64(1)),
-            ("$me", caller.Id), ("$before", before), ("$most", most + 1));
+            ("$me", caller.Id), ("$before", before), ("$most", most + 1), ("$space", space));
         var more = followed.Count > most;
         if (more) followed.RemoveAt(followed.Count - 1);
         var ids = JsonSerializer.Serialize(followed.SelectMany(thread => new[] { thread.Message, thread.Latest }));
@@ -145,16 +147,18 @@ public sealed partial class ChatService
     /// How many threads the person follows, in conversations they're in, have replies from others they haven't seen. A
     /// reply sent to the conversation too is new there, and isn't counted again here.
     /// </summary>
-    private static int UnreadThreads(SqliteConnection connection, string me) =>
+    /// <param name="space">Only those in this space, if there is one.</param>
+    private static int UnreadThreads(SqliteConnection connection, string me, string? space = null) =>
         (int)Sql.Number(connection, null, """
             SELECT COUNT(*) FROM followers f
             JOIN messages p ON p.id = f.message
             JOIN people pe ON pe.conversation = p.conversation AND pe.person = f.person
-            WHERE f.person = $me AND f.following = 1 AND EXISTS (
+            JOIN conversations c ON c.id = p.conversation
+            WHERE f.person = $me AND f.following = 1 AND ($space IS NULL OR c.space = $space) AND EXISTS (
                 SELECT 1 FROM messages r
                 WHERE r.thread = f.message AND r.id > f.read_to AND r.author <> $me AND r.deleted_at IS NULL
                   AND r.shown = 0)
-            """, ("$me", me));
+            """, ("$me", me), ("$space", space));
 
     /// <summary>
     /// The conversation a message is in, as the person may see it, and the thread it's in: its own, or, for a reply, the
