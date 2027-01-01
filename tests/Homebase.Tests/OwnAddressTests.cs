@@ -251,6 +251,25 @@ public sealed class OwnAddressTests : IDisposable
         Assert.True((await Shown(admin)).GetProperty("offered").GetBoolean());
     }
 
+    [Fact]
+    public async Task Removing_it_asks_nothing_of_DNS_first()
+    {
+        using (var before = new TestHost(_config))
+        {
+            using var chooser = await before.SignUpAsync("ada");
+            await Choose(chooser);
+        }
+        // Whoever removes it may be here by it, with only moments left to be answered in.
+        using var app = new TestHost(_config);
+        using var admin = await app.SignInAsync("ada");
+        OwnAddress.InDns = _ => throw new SocketException((int)SocketError.TryAgain);
+        using var removed = await admin.DeleteAsync("/api/own-address");
+        removed.EnsureSuccessStatusCode();
+        var shown = await removed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(shown.GetProperty("offered").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, shown.GetProperty("name").ValueKind);
+    }
+
     [Theory]
     [InlineData("203.0.113.7", true)]
     [InlineData("2001:db8::7", true)]

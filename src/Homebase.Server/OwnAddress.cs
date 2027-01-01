@@ -61,8 +61,9 @@ public sealed class OwnAddress
     /// <summary>
     /// What Settings shows. Nothing is offered until the relay has a place for this home: its own name under the relay's,
     /// which is in the relay's DNS or isn't. So who can have an address of their own is decided there, without a release.
+    /// <paramref name="offered"/> is for when that's known already, and not worth asking DNS.
     /// </summary>
-    public async Task<object> DescribeAsync(CancellationToken cancellationToken)
+    public async Task<object> DescribeAsync(CancellationToken cancellationToken, bool offered = false)
     {
         string? name, value, status;
         bool opened;
@@ -77,7 +78,7 @@ public sealed class OwnAddress
         var domain = name is null ? null : Bought(name);
         return new
         {
-            offered = value is not null && (name is not null || await HasAPlaceAsync(value, cancellationToken)),
+            offered = value is not null && (offered || name is not null || await HasAPlaceAsync(value, cancellationToken)),
             name,
             status,
             opened,

@@ -2197,7 +2197,8 @@ app.MapPost("/api/own-address/check", async (OwnAddress own, CancellationToken c
 app.MapDelete("/api/own-address", async (OwnAddress own, CancellationToken cancellationToken) =>
 {
     own.Forget();
-    return Results.Ok(await own.DescribeAsync(cancellationToken));
+    // It had one until now. Whoever asked may be here by it, with only moments left to be answered in.
+    return Results.Ok(await own.DescribeAsync(cancellationToken, offered: true));
 });
 
 object Reachability(RemoteAccess access)
