@@ -190,18 +190,10 @@ internal static class MailEndpoints
 
         // Disconnecting stops the account and forgets its password. Its copy stays unless keep=false says to delete it,
         // which it can say later too, of a copy kept when its account was disconnected.
-        app.MapDelete("/api/mail/accounts/{id}", async (string id, bool? keep, CurrentUser user, MailAccountStore accounts,
-            MailEngine engine) =>
+        app.MapDelete("/api/mail/accounts/{id}", async (string id, bool? keep, CurrentUser user, MailEngine engine) =>
         {
-            var connected = accounts.Find(user.Id, id) is not null;
-            if (connected)
-            {
-                await engine.StopAsync(id);
-                accounts.Remove(user.Id, id);
-            }
-            var deleted = keep == false && await engine.DeleteCopyAsync(user.Id, id);
-            if (!connected && !deleted) throw new LibraryException("There’s no such mail account.", "not_found");
-            return Results.Ok(new { disconnected = connected, copyDeleted = keep == false });
+            var (disconnected, copyDeleted) = await engine.DisconnectAsync(user.Id, id, keep != false);
+            return Results.Ok(new { disconnected, copyDeleted });
         });
 
         // Reading. Everything comes from the person's own copy, so a kept copy of a disconnected account is read too.

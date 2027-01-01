@@ -39,9 +39,11 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private readonly MailPictures _pictures = new(options);
     private Task _rebuilding = Task.CompletedTask;
     /// <summary>The kept copy being put back in its index now, what stops that, and what finishes once it has stopped.</summary>
-    private (string Account, CancellationTokenSource Stop, Task Done)? _restoring;
+    private ((string User, string Account) Key, CancellationTokenSource Stop, Task Done)? _restoring;
     /// <summary>The copies being deleted now, which aren't put back in their index meanwhile.</summary>
-    private readonly HashSet<string> _deleting = new(StringComparer.Ordinal);
+    private readonly HashSet<(string User, string Account)> _deleting = [];
+    /// <summary>Account requests in progress, from checking the account through stopping and deleting its copy.</summary>
+    private readonly HashSet<(string User, string Account)> _disconnecting = [];
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
@@ -88,11 +90,12 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             foreach (var userRoot in Directory.EnumerateDirectories(users))
             {
                 var mail = Path.Combine(userRoot, MailStore.DirectoryName);
-                if (!MailAccount.IsId(Path.GetFileName(userRoot)) || !Directory.Exists(mail)) continue;
-                var connected = accounts.For(Path.GetFileName(userRoot)).Select(account => account.Id).ToHashSet();
+                var userId = Path.GetFileName(userRoot);
+                if (!MailAccount.IsId(userId) || !Directory.Exists(mail)) continue;
+                var connected = accounts.For(userId).Select(account => account.Id).ToHashSet();
                 var store = new MailStore(userRoot);
                 foreach (var kept in Directory.EnumerateDirectories(mail).Select(Path.GetFileName).OfType<string>())
-                    if (MailAccount.IsId(kept) && !connected.Contains(kept)) await RestoreAsync(store, kept, stop);
+                    if (MailAccount.IsId(kept) && !connected.Contains(kept)) await RestoreAsync(store, (userId, kept), stop);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
@@ -104,18 +107,18 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     }
 
     /// <summary>Puts one kept copy back in its index, unless it's being deleted, or until it is.</summary>
-    private async Task RestoreAsync(MailStore store, string accountId, CancellationToken stop)
+    private async Task RestoreAsync(MailStore store, (string User, string Account) key, CancellationToken stop)
     {
         using var one = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock)
         {
-            if (_deleting.Contains(accountId)) return;
-            _restoring = (accountId, one, done.Task);
+            if (_deleting.Contains(key)) return;
+            _restoring = (key, one, done.Task);
         }
         try
         {
-            await store.RebuildAsync(accountId, one.Token);
+            await store.RebuildAsync(key.Account, one.Token);
         }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
         finally
@@ -125,21 +128,41 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
     }
 
-    /// <summary>
-    /// Deletes an account's copy for good, once the account is disconnected: as it is, or any time after, when its copy
-    /// was kept. False when nothing of it is kept here. Not for an account still connected, whose copy would be writing it.
-    /// </summary>
-    public async Task<bool> DeleteCopyAsync(string userId, string accountId)
+    /// <summary>Disconnects an owned account, optionally deleting its copy now or after an earlier disconnect.</summary>
+    public async Task<(bool Disconnected, bool CopyDeleted)> DisconnectAsync(string userId, string accountId, bool keep)
     {
-        if (accounts.Find(userId, accountId) is not null)
-            throw new LibraryException("That account is still connected.", "conflict");
+        if (!MailAccount.IsId(accountId)) throw new LibraryException("There’s no such mail account.", "not_found");
+        lock (_lock)
+            if (!_disconnecting.Add((userId, accountId)))
+                throw new LibraryException("That account is already being disconnected or deleted. Try again shortly.", "conflict");
+        try
+        {
+            var connected = accounts.Find(userId, accountId) is not null;
+            if (connected)
+            {
+                await StopAsync(accountId);
+                accounts.Remove(userId, accountId);
+            }
+            var deleted = !keep && await DeleteCopyAsync(userId, accountId);
+            if (!connected && !deleted) throw new LibraryException("There’s no such mail account.", "not_found");
+            return (connected, !keep);
+        }
+        finally
+        {
+            lock (_lock) _disconnecting.Remove((userId, accountId));
+        }
+    }
+
+    private async Task<bool> DeleteCopyAsync(string userId, string accountId)
+    {
         var store = StoreFor(userId);
         if (!store.Keeps(accountId)) return false;
+        var key = (User: userId, Account: accountId);
         Task? restoring = null;
         lock (_lock)
         {
-            _deleting.Add(accountId);
-            if (_restoring is { } current && current.Account == accountId)
+            _deleting.Add(key);
+            if (_restoring is { } current && current.Key == key)
             {
                 current.Stop.Cancel();
                 restoring = current.Done;
@@ -152,7 +175,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
         finally
         {
-            lock (_lock) _deleting.Remove(accountId);
+            lock (_lock) _deleting.Remove(key);
         }
         Changed(userId);
         return true;
@@ -162,7 +185,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     {
         lock (_lock)
         {
-            if (_disposed || _copies.ContainsKey(account.Id)) return;
+            if (_disposed || _copies.ContainsKey(account.Id) || _disconnecting.Contains((account.UserId, account.Id)) ||
+                accounts.Find(account.UserId, account.Id) is null) return;
             var copy = new MailCopy(account, accounts, () => StoreFor(account.UserId), options,
                 loggers.CreateLogger<MailCopy>(), options.Space ?? (allotment is null ? Storage.For : allotment.Space),
                 () => Changed(account.UserId), () => push?.Arrived(account.UserId), (calendar, from) => answers?.Hear(account.UserId, calendar, from));

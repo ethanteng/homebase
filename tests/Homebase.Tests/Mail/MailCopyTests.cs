@@ -792,6 +792,45 @@ public sealed class MailCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_second_delete_is_refused_while_the_first_is_disconnecting()
+    {
+        var copying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hold = 0;
+        await using var app = CreateApp(Options(space: _ =>
+        {
+            if (Volatile.Read(ref hold) != 0)
+            {
+                copying.TrySetResult();
+                resume.Task.GetAwaiter().GetResult();
+            }
+            return new StorageReport(1L << 40, 1L << 40);
+        }));
+        _server.Deliver("INBOX", TestMailServer.Message("Already copied", Monday));
+        var (client, kept, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var route = $"/api/mail/accounts/{kept}?keep=false";
+        Task<HttpResponseMessage> first;
+        try
+        {
+            Volatile.Write(ref hold, 1);
+            _server.Deliver("INBOX", TestMailServer.Message("Copy in progress", Monday.AddHours(1)));
+            engine.Poke(kept);
+            await copying.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            first = client.DeleteAsync(route);
+            await Until(() => engine.Status(kept) is null, () => "The connected mail copy isn't stopping.");
+
+            var second = await client.DeleteAsync(route).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+            Assert.True(Store(root).Keeps(kept));
+        }
+        finally { resume.TrySetResult(); }
+
+        (await first).EnsureSuccessStatusCode();
+        Assert.False(Store(root).Keeps(kept));
+    }
+
+    [Fact]
     public async Task A_copy_kept_after_disconnecting_can_be_deleted_later_by_its_owner_alone()
     {
         _server.Deliver("INBOX", TestMailServer.Message("Here twice", Monday));
