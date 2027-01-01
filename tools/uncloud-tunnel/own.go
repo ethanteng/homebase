@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
@@ -76,7 +77,7 @@ type ownAddress struct {
 	// Who issues certificates for an address, keeping them in this home.
 	issuer func(name string) issuer
 	// Whether the address, asked for as anybody would ask for it, comes back to this home.
-	round func(ctx context.Context, name string) error
+	round func(ctx context.Context, name string, leaf []byte) error
 
 	wait waits
 }
@@ -177,6 +178,7 @@ func (o *ownAddress) keep(ctx context.Context, name string, look <-chan struct{}
 		}
 	}()
 	gone, refused, notBefore := 0, 0, time.Time{}
+	var leaf []byte
 	for ctx.Err() == nil {
 		wait := o.wait.missing
 		value, err := o.find(ctx, name)
@@ -192,13 +194,13 @@ func (o *ownAddress) keep(ctx context.Context, name string, look <-chan struct{}
 			} else {
 				say(ownDifferent)
 			}
-		case err != nil && said == "":
-			// Nobody to ask yet, as when the computer has only just started. Whatever was so before may well still be.
-			note("couldn't look up %s: %v", name, err)
-			say(ownStarting)
-			wait = o.wait.again
 		case err != nil:
 			note("couldn't look up %s: %v", name, err)
+			// A DNS failure says nothing about the record. Keep advertising a previously working address only
+			// if it still answers through the relay.
+			if said != ownOn || o.round(ctx, name, leaf) != nil {
+				say(ownUnreachable)
+			}
 			wait = o.wait.again
 		default:
 			gone = 0
@@ -217,7 +219,8 @@ func (o *ownAddress) keep(ctx context.Context, name string, look <-chan struct{}
 				wait = time.Until(notBefore)
 				break
 			}
-			if err := certified(ctx, certificates, name); err != nil {
+			cert, err := certified(ctx, certificates, name)
+			if err != nil {
 				if ctx.Err() != nil {
 					return
 				}
@@ -228,12 +231,13 @@ func (o *ownAddress) keep(ctx context.Context, name string, look <-chan struct{}
 				break
 			}
 			refused, notBefore = 0, time.Time{}
-			if err := o.round(ctx, name); err != nil {
+			leaf = cert.Certificate[0]
+			if err := o.round(ctx, name, leaf); err != nil {
 				if ctx.Err() != nil {
 					return
 				}
 				// Once isn't enough to take it off people who are using it.
-				if said == ownOn && o.round(after(ctx, o.wait.again), name) == nil {
+				if said == ownOn && o.round(after(ctx, o.wait.again), name, leaf) == nil {
 					wait = o.wait.on
 					break
 				}
@@ -264,17 +268,21 @@ func after(ctx context.Context, wait time.Duration) context.Context {
 
 // certified waits until name has a certificate, or ctx ends: asking for one can take minutes, and nobody who has moved on
 // to another address waits for it.
-func certified(ctx context.Context, certificates issuer, name string) error {
-	got := make(chan error, 1)
+func certified(ctx context.Context, certificates issuer, name string) (*tls.Certificate, error) {
+	type result struct {
+		cert *tls.Certificate
+		err  error
+	}
+	got := make(chan result, 1)
 	go func() {
-		_, err := certificates.GetCertificate(modern(name))
-		got <- err
+		cert, err := certificates.GetCertificate(modern(name))
+		got <- result{cert: cert, err: err}
 	}()
 	select {
-	case err := <-got:
-		return err
+	case issued := <-got:
+		return issued.cert, issued.err
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
@@ -385,11 +393,10 @@ func letsEncrypt(dir string) func(name string) issuer {
 	}
 }
 
-// roundTrip opens name through the relay, as a browser anywhere would, and is sure it was this home that answered:
-// nobody else has a certificate for it. It asks the relay by the name of this home's own record, since the nearest
-// resolver may remember from before that name wasn't there.
-func roundTrip(relay string, roots *x509.CertPool) func(ctx context.Context, name string) error {
-	return func(ctx context.Context, name string) error {
+// roundTrip opens name through the relay and checks for this home's certificate. A previous home may still have a
+// valid certificate for the same name while the relay is refreshing its route.
+func roundTrip(relay string, roots *x509.CertPool) func(ctx context.Context, name string, leaf []byte) error {
+	return func(ctx context.Context, name string, leaf []byte) error {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		dialer := tls.Dialer{Config: &tls.Config{ServerName: name, RootCAs: roots, MinVersion: tls.VersionTLS12}}
@@ -397,6 +404,11 @@ func roundTrip(relay string, roots *x509.CertPool) func(ctx context.Context, nam
 		if err != nil {
 			return err
 		}
-		return conn.Close()
+		defer conn.Close()
+		peer := conn.(*tls.Conn).ConnectionState().PeerCertificates[0]
+		if !bytes.Equal(peer.Raw, leaf) {
+			return errors.New("the relay answered with another home's certificate")
+		}
+		return nil
 	}
 }

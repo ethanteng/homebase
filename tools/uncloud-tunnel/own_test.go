@@ -95,6 +95,7 @@ type world struct {
 	value  string
 	lookup error
 	refuse error
+	outage error
 }
 
 func (w *world) set(change func()) {
@@ -181,7 +182,15 @@ func newWorld(t *testing.T) *world {
 		issuer: func(name string) issuer {
 			return issued{w.trust.config(name), func() error { w.mu.Lock(); defer w.mu.Unlock(); return w.refuse }}
 		},
-		round: roundTrip(w.relay, w.trust.roots),
+		round: func(ctx context.Context, name string, leaf []byte) error {
+			w.mu.Lock()
+			err := w.outage
+			w.mu.Unlock()
+			if err != nil {
+				return err
+			}
+			return roundTrip(w.relay, w.trust.roots)(ctx, name, leaf)
+		},
 	}
 	done := make(chan struct{})
 	go func() { defer close(done); w.own.run(ctx, w.heard) }()
@@ -386,6 +395,43 @@ func TestWhoeverLetsGoOfTheAddressByItIsAnswered(t *testing.T) {
 				t.Fatal("it still opens")
 			}
 		})
+	}
+}
+
+func TestAnAddressStopsBeingPublishedWhenDNSAndRelayFail(t *testing.T) {
+	w := newWorld(t)
+	w.on()
+	w.set(func() { w.lookup, w.outage = errors.New("DNS timed out"), errors.New("relay unavailable") })
+	w.expect(ownUnreachable)
+	w.set(func() { w.lookup, w.outage = nil, nil })
+	w.expect(ownOn)
+}
+
+func TestAnotherValidCertificateDoesNotConfirmThisHome(t *testing.T) {
+	trust := newAuthority(t)
+	oldHome := trust.config(ownName)
+	newHome := trust.config(ownName)
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", oldHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			conn.(*tls.Conn).Handshake()
+			conn.Close()
+		}
+	}()
+	probe := roundTrip(listener.Addr().String(), trust.roots)
+	if err := probe(t.Context(), ownName, oldHome.Certificates[0].Certificate[0]); err != nil {
+		t.Fatalf("this home's certificate should confirm its route: %v", err)
+	}
+	if err := probe(t.Context(), ownName, newHome.Certificates[0].Certificate[0]); err == nil {
+		t.Fatal("the old home confirmed the new home's route")
 	}
 }
 
