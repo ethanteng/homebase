@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text.Json;
 using Homebase.Core;
+using Homebase.Core.Accounts;
 using Homebase.Server;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -154,6 +156,33 @@ public sealed class OwnAddressTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_replacement_keeps_the_old_address_and_its_history()
+    {
+        using var app = new TestHost(_config);
+        using var admin = await app.SignUpAsync("ada");
+        await Choose(admin);
+        Tunnel.Say("on", Own);
+
+        using (var connection = new ControlDatabase(_config).Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                CREATE TRIGGER refuse_new_address BEFORE INSERT ON host_settings
+                WHEN NEW.key = 'own_address'
+                BEGIN SELECT RAISE(ABORT, 'could not save the replacement'); END;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        using var failure = await admin.PutAsJsonAsync("/api/own-address", new { name = "files.example.com" });
+        Assert.False(failure.IsSuccessStatusCode);
+        var shown = await Shown(admin);
+        Assert.Equal(Own, shown.GetProperty("name").GetString());
+        Assert.True(shown.GetProperty("opened").GetBoolean());
+        Assert.Equal([Own], Tunnel.Carried);
+    }
+
+    [Fact]
     public async Task It_comes_back_with_the_tunnel_and_with_Uncloud()
     {
         using (var app = new TestHost(_config))
@@ -207,6 +236,19 @@ public sealed class OwnAddressTests : IDisposable
         Assert.False((await Shown(admin)).GetProperty("offered").GetBoolean());
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync("/api/own-address", new { name = Own })).StatusCode);
         Assert.Empty(Tunnel.Carried);
+    }
+
+    [Fact]
+    public async Task A_temporary_DNS_error_does_not_cache_an_ineligible_home()
+    {
+        using var app = new TestHost(_config);
+        using var admin = await app.SignUpAsync("ada");
+        OwnAddress.InDns = _ => throw new SocketException((int)SocketError.TryAgain);
+        using var failed = await admin.GetAsync("/api/own-address");
+        Assert.Equal(HttpStatusCode.Conflict, failed.StatusCode);
+
+        OwnAddress.InDns = _places.Contains;
+        Assert.True((await Shown(admin)).GetProperty("offered").GetBoolean());
     }
 
     [Theory]

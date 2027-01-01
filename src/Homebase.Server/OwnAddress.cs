@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using Homebase.Core;
 using Homebase.Core.Accounts;
+using Microsoft.Data.Sqlite;
 
 namespace Homebase.Server;
 
@@ -24,20 +25,31 @@ public sealed class OwnAddress
     private readonly RemoteAccess _remote;
     private readonly ControlDatabase _control;
     private readonly string _relay;
+    private readonly Lock _settings = new();
     private readonly SemaphoreSlim _looking = new(1);
     private (string Name, bool There, DateTimeOffset Until)? _looked;
 
     /// <summary>What says whether a name is in DNS, in place of DNS. Only tests set it.</summary>
     internal static Func<string, bool>? InDns { get; set; }
 
-    public OwnAddress(RemoteAccess remote, ControlDatabase control)
+    public OwnAddress(RemoteAccess remote, ControlDatabase control, ILogger<OwnAddress> logger)
     {
         _remote = remote;
         _control = control;
         _relay = remote.Options.OwnRelay ?? Relay;
         remote.OwnOpened += name =>
         {
-            if (Name == name) control.SetSetting(HostPaths.OwnAddressOpenedSetting, name);
+            lock (_settings)
+            {
+                try
+                {
+                    if (Name == name) control.SetSetting(HostPaths.OwnAddressOpenedSetting, name);
+                }
+                catch (Exception failure) when (failure is SqliteException or IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(failure, "Couldn’t record that this Uncloud’s own address opened");
+                }
+            }
         };
     }
 
@@ -52,16 +64,23 @@ public sealed class OwnAddress
     /// </summary>
     public async Task<object> DescribeAsync(CancellationToken cancellationToken)
     {
-        var name = Name;
-        var value = RecordFor(_remote.State.Hostname);
+        string? name, value, status;
+        bool opened;
+        lock (_settings)
+        {
+            name = Name;
+            value = RecordFor(_remote.State.Hostname);
+            // Said only while Access from anywhere is on, which is what carries it.
+            status = name is null || value is null ? null : _remote.Own?.Status ?? OwnAddressState.Checking;
+            opened = name is not null && _control.Setting(HostPaths.OwnAddressOpenedSetting) == name;
+        }
         var domain = name is null ? null : Bought(name);
         return new
         {
             offered = value is not null && (name is not null || await HasAPlaceAsync(value, cancellationToken)),
             name,
-            // Said only while Access from anywhere is on, which is what carries it.
-            status = name is null || value is null ? null : _remote.Own?.Status ?? OwnAddressState.Checking,
-            opened = name is not null && _control.Setting(HostPaths.OwnAddressOpenedSetting) == name,
+            status,
+            opened,
             domain,
             record = name is null || value is null ? null : new { type = "CNAME", name = name[..^(domain!.Length + 1)], value }
         };
@@ -74,19 +93,36 @@ public sealed class OwnAddress
         var name = Read(typed);
         if (taken.Contains(name) || name.EndsWith(Tailnets, StringComparison.Ordinal) || Within(name, _relay))
             throw new LibraryException("Use an address on a domain you’ve bought, such as cloud.smithfamily.com.");
-        if (name == Name) { Check(); return; }
-        _control.RemoveSetting(HostPaths.OwnAddressOpenedSetting);
-        _control.SetSetting(HostPaths.OwnAddressSetting, name);
-        _remote.CarryOwn(name);
+        lock (_settings)
+        {
+            if (name == Name) { Check(); return; }
+            SetName(name);
+        }
     }
 
     public void Check() => _remote.CheckOwn();
 
     public void Forget()
     {
-        _control.RemoveSetting(HostPaths.OwnAddressSetting);
-        _control.RemoveSetting(HostPaths.OwnAddressOpenedSetting);
-        _remote.CarryOwn(null);
+        lock (_settings) SetName(null);
+    }
+
+    private void SetName(string? name)
+    {
+        using var connection = _control.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM host_settings WHERE key IN ($nameKey, $openedKey);
+            INSERT INTO host_settings(key, value) SELECT $nameKey, $name WHERE $name IS NOT NULL;
+            """;
+        command.Parameters.AddWithValue("$nameKey", HostPaths.OwnAddressSetting);
+        command.Parameters.AddWithValue("$openedKey", HostPaths.OwnAddressOpenedSetting);
+        command.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        _remote.CarryOwn(name);
     }
 
     /// <summary>What the record for this home leads to: uncloud.tail1234.ts.net is uncloud.tail1234.go.uncloud.life.</summary>
@@ -103,7 +139,7 @@ public sealed class OwnAddress
         try
         {
             if (_looked is { } last && last.Name == value && DateTimeOffset.UtcNow < last.Until) return last.There;
-            var there = InDns?.Invoke(value) ?? await Resolves(value, cancellationToken);
+            var there = await Resolves(value, cancellationToken);
             // Settings asks every few seconds while it's open.
             _looked = (value, there, DateTimeOffset.UtcNow + (there ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1)));
             return there;
@@ -116,9 +152,16 @@ public sealed class OwnAddress
         using var soon = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         soon.CancelAfter(TimeSpan.FromSeconds(5));
         // A home it's been taken from has a record of its own that leads nowhere.
-        try { return (await Dns.GetHostAddressesAsync(name, soon.Token)).Any(Somewhere); }
-        catch (SocketException) { return false; }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
+        try { return InDns?.Invoke(name) ?? (await Dns.GetHostAddressesAsync(name, soon.Token)).Any(Somewhere); }
+        catch (SocketException failure) when (failure.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData)
+        {
+            return false;
+        }
+        catch (Exception failure) when (failure is SocketException
+            || failure is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            throw new LibraryException("Uncloud couldn’t check whether it can use an address of its own. Try again in a moment.", "unavailable");
+        }
     }
 
     internal static bool Somewhere(IPAddress address) => !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any);

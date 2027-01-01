@@ -416,22 +416,19 @@ public sealed class RemoteAccess(
     /// </summary>
     public void CarryOwn(string? name)
     {
-        ITunnel? tunnel;
         lock (_gate)
         {
             if (_own?.Name == name) return;
             _own = name is null ? null : new OwnAddressState(name, OwnAddressState.Checking);
-            tunnel = _answering is null ? null : _tunnel;
+            if (_answering is not null) _tunnel?.CarryOwn(name);
         }
-        tunnel?.CarryOwn(name);
     }
 
     /// <summary>Looks again now at whether that address is ready.</summary>
     public void CheckOwn()
     {
-        ITunnel? tunnel;
-        lock (_gate) tunnel = _tunnel;
-        tunnel?.CheckOwn();
+        lock (_gate)
+            if (_own is not null && _answering is not null) _tunnel?.CheckOwn();
     }
 
     private void OwnSaid(ITunnel tunnel, OwnAddressState said)
@@ -771,7 +768,6 @@ public sealed class RemoteAccess(
     private void Settle(string? hostname, string status, string? detail)
     {
         ITunnel? tunnel;
-        string? own;
         lock (_gate)
         {
             _hostname = hostname; _status = status; _detail = detail;
@@ -780,12 +776,14 @@ public sealed class RemoteAccess(
             _answering = hostname;
             // Whatever was known of the household's own address was this tunnel's, or the last one's, to say.
             if (_own is { } before) _own = before with { Status = OwnAddressState.Checking };
-            own = _own?.Name;
+            if (hostname is not null && tunnel is not null)
+            {
+                tunnel.OwnReported = said => OwnSaid(tunnel, said);
+                if (_own is { } own) tunnel.CarryOwn(own.Name);
+            }
         }
         if (hostname is null || tunnel is null) return;
         ListenForVault(tunnel);
-        tunnel.OwnReported = said => OwnSaid(tunnel, said);
-        if (own is not null) tunnel.CarryOwn(own);
     }
 
     /// <summary>
@@ -849,6 +847,9 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
     private string? _trouble;
     private Process? _process;
     private readonly object _telling = new();
+    private string? _domainCommand;
+    private bool _checkRequested;
+    private bool _writing;
     // When this host has to be approved again, in ticks, or 0 for never. Written by whichever thread
     // reads the line and read by whoever asks.
     private long _approvedUntil;
@@ -861,18 +862,45 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
 
     public Action<OwnAddressState>? OwnReported { get; set; }
     public void CarryOwn(string? name) => Tell(name is null ? "domain" : $"domain {name}");
-    public void CheckOwn() => Tell("check");
+    public void CheckOwn() => Tell(null);
 
-    /// <summary>Asks something of the program, which reads a line at a time.</summary>
-    private void Tell(string line)
+    // Keep only the latest selection and one check while the child is busy, or is too old to read these commands.
+    private void Tell(string? domainCommand)
     {
         if (options.Provider is not RemoteAccessProvider.Builtin || _process is not { } process) return;
+        lock (_telling)
+        {
+            if (domainCommand is null) _checkRequested = true;
+            else _domainCommand = domainCommand;
+            if (_writing) return;
+            _writing = true;
+            _ = Task.Run(() => WriteCommandsAsync(process));
+        }
+    }
+
+    private async Task WriteCommandsAsync(Process process)
+    {
         try
         {
-            lock (_telling)
+            while (true)
             {
-                process.StandardInput.WriteLine(line);
-                process.StandardInput.Flush();
+                string? domain;
+                bool check;
+                lock (_telling)
+                {
+                    domain = _domainCommand;
+                    check = _checkRequested;
+                    if (domain is null && !check)
+                    {
+                        _writing = false;
+                        return;
+                    }
+                    _domainCommand = null;
+                    _checkRequested = false;
+                }
+                if (domain is not null) await process.StandardInput.WriteLineAsync(domain);
+                if (check) await process.StandardInput.WriteLineAsync("check");
+                await process.StandardInput.FlushAsync();
             }
         }
         catch (Exception failure) when (failure is IOException or InvalidOperationException)

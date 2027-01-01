@@ -114,7 +114,7 @@ static string ConfigDirectory(IServiceProvider provider, string fallback) =>
 builder.Services.AddSingleton(remote);
 builder.Services.AddSingleton(provider => HostBinding.From(provider.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(provider => new ControlDatabase(ConfigDirectory(provider, defaultConfig)));
-builder.Services.AddSingleton(provider => new OwnAddress(remote, provider.GetRequiredService<ControlDatabase>()));
+builder.Services.AddSingleton<OwnAddress>();
 builder.Services.AddSingleton(provider => new SecretProtector(ConfigDirectory(provider, defaultConfig)));
 builder.Services.AddSingleton(provider => new SettingsStore(ConfigDirectory(provider, defaultConfig)));
 builder.Services.AddSingleton<UserStore>();
