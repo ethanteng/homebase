@@ -31,23 +31,29 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function show(state: unknown, inSettings = false) {
+async function show(state: unknown, inAccessSettings = false) {
   answer = state;
   await act(async () => {
-    render(<AddressNotice inSettings={inSettings} onSignedOut={() => {}} />);
+    render(<AddressNotice inAccessSettings={inAccessSettings} onSignedOut={() => {}} />);
   });
 }
 
 describe("the notice about this Uncloud’s address", () => {
   it("links to the approval once the address has stopped", async () => {
     await show(stopped);
-    expect(screen.getByRole("alert").textContent).toContain("Your Uncloud address isn’t working.");
+    expect(screen.getByRole("alert").textContent).toContain("Your Uncloud address needs approval.");
     expect(screen.getByRole("link", { name: "Approve in Tailscale" }).getAttribute("href")).toBe(stopped.signInUrl);
   });
 
-  it("leaves that to Settings while Settings is open", async () => {
-    await show(stopped, true);
+  it("only hides the approval link on the Settings section that has its own link", async () => {
+    answer = stopped;
+    const onSignedOut = vi.fn();
+    const notice = render(<AddressNotice inAccessSettings={false} onSignedOut={onSignedOut} />);
+    expect(await screen.findByRole("link", { name: "Approve in Tailscale" })).toBeTruthy();
+    notice.rerender(<AddressNotice inAccessSettings onSignedOut={onSignedOut} />);
     expect(screen.queryByRole("alert")).toBeNull();
+    notice.rerender(<AddressNotice inAccessSettings={false} onSignedOut={onSignedOut} />);
+    expect(screen.getByRole("link", { name: "Approve in Tailscale" })).toBeTruthy();
   });
 
   it("says the day it stops two weeks ahead, in Settings too", async () => {
@@ -63,6 +69,8 @@ describe("the notice about this Uncloud’s address", () => {
 
   it.each([
     ["it’s months away", { ...on, approvedUntil: new Date(Date.now() + 170 * DAY).toISOString() }],
+    ["the reported date has passed", { ...on, approvedUntil: new Date(Date.now() - DAY).toISOString() }],
+    ["the reported date is invalid", { ...on, approvedUntil: "never" }],
     ["key expiry is off", { ...on, approvedUntil: null }],
     ["the host is too old to say", on],
     ["Access from anywhere is off", { ...on, status: "off", url: null, hostname: null }],

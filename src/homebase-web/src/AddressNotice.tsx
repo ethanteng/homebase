@@ -12,7 +12,7 @@ const MACHINES = "https://login.tailscale.com/admin/machines";
  * Tailscale wants it approved again. Once it has stopped only the host itself can open Uncloud to read this, so it's
  * said two weeks ahead too, while it can be read from anywhere. It goes by itself once it's put right.
  */
-export function AddressNotice({ inSettings, onSignedOut }: { inSettings: boolean; onSignedOut: () => void }) {
+export function AddressNotice({ inAccessSettings, onSignedOut }: { inAccessSettings: boolean; onSignedOut: () => void }) {
   const { answer: remote } = useRead(
     (signal) => api<RemoteAccessState>("/remote-access", {
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -24,11 +24,11 @@ export function AddressNotice({ inSettings, onSignedOut }: { inSettings: boolean
 
   if (!remote) return null;
 
-  // Settings says this itself, with the same button.
+  // Access from anywhere already has this button.
   if (remote.status === "needs_sign_in" && remote.signInUrl)
-    return inSettings ? null : (
+    return inAccessSettings ? null : (
       <Notice
-        title="Your Uncloud address isn’t working."
+        title="Your Uncloud address needs approval."
         detail="Approve this Uncloud in Tailscale to turn it on."
         href={remote.signInUrl}
         action="Approve in Tailscale"
@@ -36,7 +36,9 @@ export function AddressNotice({ inSettings, onSignedOut }: { inSettings: boolean
     );
 
   const until = remote.status === "on" && remote.approvedUntil ? new Date(remote.approvedUntil) : null;
-  if (!until || until.getTime() - Date.now() > AHEAD) return null;
+  if (!until) return null;
+  const remaining = until.getTime() - Date.now();
+  if (!Number.isFinite(remaining) || remaining <= 0 || remaining > AHEAD) return null;
   return (
     <Notice
       title={`Your Uncloud address stops working on ${until.toLocaleDateString("en-US", { month: "long", day: "numeric" })}.`}
