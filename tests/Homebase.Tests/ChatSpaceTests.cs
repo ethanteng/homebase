@@ -197,6 +197,22 @@ public sealed class ChatSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task Failed_entries_with_a_name_and_unknown_email_count_toward_the_sign_in_limit()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var welcome = await ChannelAsync(owner, "welcome");
+        var space = Id(await MakeAsync(owner, "ask", welcome));
+        var guest = app.Anonymous();
+
+        for (var i = 0; i < 10; i++)
+            Assert.Equal(HttpStatusCode.BadRequest,
+                await StatusAsync(EnterAsync(guest, "June", "june@example.com", new string('a', 501))));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusAsync(EnterAsync(guest, "June", "june@example.com")));
+        Assert.Empty(await RequestsAsync(owner, space));
+    }
+
+    [Fact]
     public async Task Somebody_taken_out_of_an_open_space_has_to_ask_to_come_back()
     {
         var (app, owner) = await StartAsync();

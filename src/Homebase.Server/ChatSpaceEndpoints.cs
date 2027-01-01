@@ -81,21 +81,18 @@ internal static class ChatSpaceEndpoints
             var email = here is not null || string.IsNullOrWhiteSpace(request.Email) ? null : ChatGuests.Email(request.Email);
             var back = email is null ? null : guests.BackByEmail(email);
             var session = here ?? back;
-            if (session is null && email is not null && string.IsNullOrWhiteSpace(request.Name))
-            {
-                // Somebody coming back by an email nobody gave, which counts as a guess, as it does at /api/chat/back.
-                throttle.RecordFailure(null, address);
-                throw new LibraryException("Nobody here uses that email yet. Say what people should call you.", "invalid");
-            }
-            var name = session is null ? ChatGuests.Name(request.Name) : null;
-            var counted = session is null || chat.StandingAt(session.Guest.Id, space.Id) is null;
+            var counted = false;
             var created = false;
             try
             {
-                if (counted && !guests.CountAtSpace(space.Id))
+                if (session is null && email is not null && string.IsNullOrWhiteSpace(request.Name))
+                    throw new LibraryException("Nobody here uses that email yet. Say what people should call you.", "invalid");
+                var name = session is null ? ChatGuests.Name(request.Name) : null;
+                if (session is null || chat.StandingAt(session.Guest.Id, space.Id) is null)
                 {
-                    counted = false;
-                    throw new LibraryException($"A lot of people are joining {space.Name} right now. Try again in an hour.", "too_many_attempts");
+                    if (!guests.CountAtSpace(space.Id))
+                        throw new LibraryException($"A lot of people are joining {space.Name} right now. Try again in an hour.", "too_many_attempts");
+                    counted = true;
                 }
                 if (session is null)
                 {
@@ -115,6 +112,9 @@ internal static class ChatSpaceEndpoints
             }
             catch
             {
+                // A successful new registration uses a place in the space's hourly allowance. An unsuccessful
+                // registration with an unknown email also has to count as a guess, even when it included a name.
+                if (email is not null && back is null) throttle.RecordFailure(null, address);
                 // Neither in nor waiting after all: nobody new to keep, no sign-in left behind, and the place given back.
                 if (created) guests.Remove(session!.Guest.Id);
                 else if (back is not null) guests.SignOut(back.Token);
