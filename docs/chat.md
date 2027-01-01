@@ -170,10 +170,12 @@ their own where people outside the house can join. A tag says what belongs toget
   with an account who's in the space can make one there.
 - **Before channels are put in**, the dialog says that everybody who joins can read what's in them already.
 - **Somebody waiting** is a guest in no channel, who can reach nothing. Their page asks again every few
-  seconds while it's looked at, and opens the space once they're let in. They have their link to come
+  seconds while it's looked at, and opens the space once they're let in, even if its address changes meanwhile. They have their link to come
   back by, since nothing is sent to them. Turned away, they're told so there, and a guest in nothing else is gone.
 - **Administrators see who's waiting** in Chat, counted on the space's tab and on Chat itself. Phones aren't told.
-- **Somebody taken out** of one of its channels who joins again waits to be let in, even where anybody can join.
+- **Somebody taken out** of one of its channels who joins again waits to be let in, even where anybody can join. That
+  lasts as long as they're a guest here: taken out of the only channel they were in, they're [gone](#removing-guests),
+  and somebody gone can join as anybody new does. Where that matters, let people in yourself.
 - **An account** doesn't ask: a space's channels are open, and everybody with an account can join those. Its tab shows
   once they're in one.
 - **Stopping being a space** keeps its channels with everybody in them, and turns its name into a tag on them.
@@ -627,7 +629,7 @@ For guests, with no session needed to start:
 | `POST /join/{token}` | `{ name, email? }`: joining, which signs this browser in as the guest. A new guest's answer has their link to come back by. Built. |
 | `POST /back/{token}` | Coming back by link, which signs this browser in. Built. |
 | `POST /back` | `{ email }`: coming back by the address they gave, which does the same. Built. |
-| `GET /space/{name}` | The [space](#spaces) at an address, and how this browser stands with it: in it, waiting or neither. Built. |
+| `GET /space/{name}` | The [space](#spaces) at an address, and how this browser stands with it: in it, waiting or neither. By its id too, for somebody in it or waiting. Built. |
 | `POST /space/{name}` | `{ name, email?, answer? }`: asking to join, or joining, which signs this browser in as the guest. An email another guest here gave brings them back instead. Built. |
 | `GET /me`, `POST /me/link`, `DELETE /me` | The guest's own: their link to come back by, a new one, and signing out. Built. |
 

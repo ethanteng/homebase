@@ -199,6 +199,27 @@ public sealed class ChatSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task Somebody_waiting_is_still_answered_when_the_address_changes_and_nobody_else_is()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var space = Id(await MakeAsync(owner, "ask", await ChannelAsync(owner, "welcome")));
+        var june = app.Anonymous();
+        await OkAsync(EnterAsync(june, "June"));
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/spaces/{space}", new { slug = "allotment" }));
+
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(june.GetAsync("/api/chat/space/garden-club")));
+        var door = await OkAsync(june.GetAsync($"/api/chat/space/{space}"));
+        Assert.Equal("waiting", door.GetProperty("standing").GetString());
+        Assert.Equal("allotment", door.GetProperty("space").GetProperty("slug").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().GetAsync($"/api/chat/space/{space}")));
+
+        var person = (await RequestsAsync(owner, space))[0].GetProperty("id").GetString()!;
+        await OkAsync(AnswerAsync(owner, space, person, letIn: true));
+        Assert.Equal("in", (await OkAsync(june.GetAsync($"/api/chat/space/{space}"))).GetProperty("standing").GetString());
+    }
+
+    [Fact]
     public async Task Moving_a_guests_channel_into_a_space_resolves_their_request()
     {
         var (app, owner) = await StartAsync();

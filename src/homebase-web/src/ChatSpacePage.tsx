@@ -27,6 +27,8 @@ export default function ChatSpacePage({ slug }: { slug: string }) {
   // What became of their asking, while this page was open.
   const [news, setNews] = useState<"in" | "away" | null>(null);
   const waited = useRef(false);
+  // The space itself, and where it is now: its address can be changed while somebody waits.
+  const place = useRef<{ id: string; slug: string } | null>(null);
   const entering = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -34,8 +36,19 @@ export default function ChatSpacePage({ slug }: { slug: string }) {
   // Says whether it's leaving for their chat.
   const look = useCallback(
     async (signal?: AbortSignal) => {
-      const next = await api<ChatSpaceDoor>(`/chat/space/${encodeURIComponent(slug)}`, { signal });
+      const ask = (at: string) => api<ChatSpaceDoor>(`/chat/space/${encodeURIComponent(at)}`, { signal });
+      const known = waited.current ? place.current : null;
+      const next = await ask(known?.id ?? slug).catch(async (error: unknown) => {
+        // By its id, it answers only whoever is in it or waiting. Anybody else is told at its address, where another
+        // space may be by now.
+        if (!known || !(error instanceof ProblemError) || error.status !== 404) throw error;
+        const there = await ask(known.slug);
+        if (there.space.id !== known.id) throw error;
+        return there;
+      });
       if (signal?.aborted) return false;
+      if (known && next.space.slug !== known.slug) window.history.replaceState(null, "", `/c/${next.space.slug}`);
+      place.current = next.space;
       document.title = `${next.space.name} · Uncloud`;
       if (next.standing === "waiting") waited.current = true;
       else if (waited.current) setNews(next.standing === "in" ? "in" : "away");

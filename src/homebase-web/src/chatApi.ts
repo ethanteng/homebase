@@ -71,6 +71,7 @@ export interface ChatRequest {
 /** What a space's address shows, and how this browser stands with it. */
 export interface ChatSpaceDoor {
   space: {
+    id: string;
     name: string;
     slug: string;
     about: string | null;

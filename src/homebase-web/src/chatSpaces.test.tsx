@@ -91,6 +91,7 @@ beforeEach(() => {
   } as unknown as ChatOverview;
   door = {
     space: {
+      id: SPACE,
       name: "Garden club",
       slug: "garden-club",
       about: "Seeds and plants.",
@@ -118,7 +119,9 @@ beforeEach(() => {
     if (path === "/chat" || path === "/chat/") return Promise.resolve(json(overview));
     if (path === "/chat/spaces" && method === "GET")
       return Promise.resolve(json({ at: "https://home.example/c/", on: true, reachable: true }));
-    if (path === "/chat/space/garden-club" && method === "GET") return Promise.resolve(json(door));
+    // By its id, a space answers only somebody in it or waiting.
+    if (method === "GET" && (path === "/chat/space/garden-club" || (path === `/chat/space/${SPACE}` && door.standing !== null)))
+      return Promise.resolve(json(door));
     return Promise.resolve(json({ detail: "Not here." }, 404));
   });
 });
@@ -356,7 +359,7 @@ describe("A space's own page", () => {
     let submitted = false;
     let checked = 0;
     answer = (path, method) => {
-      if (path !== "/chat/space/garden-club") return undefined;
+      if (path !== "/chat/space/garden-club" && path !== `/chat/space/${SPACE}`) return undefined;
       if (method === "POST") {
         submitted = true;
         return json({ standing: "waiting", start: null, link, isNew: true, reachable: true });
@@ -392,6 +395,29 @@ describe("A space's own page", () => {
     door = { ...door, guest: null, standing: null };
     await act(() => vi.advanceTimersByTimeAsync(6000));
     expect(await screen.findByText("Your request wasn’t accepted.")).toBeInTheDocument();
+  });
+
+  it("keeps waiting when the address changes, even if another space has the old one by now", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.history.replaceState(null, "", "/c/garden-club");
+    door = { ...door, guest: "June", standing: "waiting" };
+    await page();
+    const moved = { ...door, space: { ...door.space, slug: "allotment" } };
+    let gone = false;
+    answer = (path) => {
+      if (path === `/chat/space/${SPACE}`) return gone ? json({ detail: "Nothing to join here." }, 404) : json(moved);
+      if (path === "/chat/space/allotment") return json({ ...moved, guest: null, standing: null });
+      if (path === "/chat/space/garden-club") return json({ ...door, standing: null, space: { ...door.space, id: "8".repeat(32) } });
+      return undefined;
+    };
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(screen.getByRole("heading", { name: "Waiting to be let in" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/c/allotment");
+
+    gone = true;
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(await screen.findByText("Your request wasn’t accepted.")).toBeInTheDocument();
+    window.history.replaceState(null, "", "/");
   });
 
   it("brings back somebody who's been here before with only their email, and goes back to joining", async () => {

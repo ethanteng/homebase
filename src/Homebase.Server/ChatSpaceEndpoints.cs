@@ -44,7 +44,8 @@ internal static class ChatSpaceEndpoints
 
         // ───────────── For whoever opens a space's address ─────────────
 
-        // What it is, and how this browser stands with it. The page asks again while somebody waits.
+        // What it is, and how this browser stands with it. The page asks again while somebody waits, by its id, which
+        // stays the same when its address is changed.
         app.MapGet(Open + "/{slug}", (string slug, HttpContext context, ChatGuests guests, ChatService chat, LoginThrottle throttle) =>
         {
             var account = context.Items[CurrentUser.Key] as CurrentUser;
@@ -53,7 +54,7 @@ internal static class ChatSpaceEndpoints
             var space = At(slug, who, context, guests, chat, throttle);
             return Results.Ok(new
             {
-                space = new { space.Name, space.Slug, space.About, space.Joining, space.Question, space.People, space.Channels },
+                space = new { space.Id, space.Name, space.Slug, space.About, space.Joining, space.Question, space.People, space.Channels },
                 account = account?.Account.DisplayName,
                 guest = guest?.Guest.Name,
                 space.Standing,

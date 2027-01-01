@@ -194,7 +194,8 @@ public sealed partial class ChatService
 
     /// <summary>
     /// The space at an address, if somebody could join it there, or is in it or waiting to be: null otherwise, whether
-    /// there's none, it's by invitation only, or it has no channel to start in. Those all answer the same.
+    /// there's none, it's by invitation only, or it has no channel to start in. Those all answer the same. Somebody in it
+    /// or waiting can ask by its id too, so a new address doesn't lose whoever is waiting at the old one.
     /// </summary>
     public ChatSpaceDoor? SpaceAt(string? slug, string? person)
     {
@@ -203,12 +204,14 @@ public sealed partial class ChatService
         if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return null;
         using var connection = store.Open();
         using var transaction = connection.BeginTransaction(deferred: true);
-        if (FindSpace(connection, transaction, "slug", slug.ToLowerInvariant()) is not { } space) return null;
+        var at = slug.ToLowerInvariant();
+        var named = FindSpace(connection, transaction, "slug", at);
+        if ((named ?? FindSpace(connection, transaction, "id", at)) is not { } space) return null;
         var joined = person is null ? null : JoinedSpaceChannel(connection, transaction, person, space);
         var standing = joined is not null ? "in"
             : person is not null && IsWaiting(connection, transaction, person, space.Id) ? "waiting" : null;
         var channels = OpenChannels(connection, transaction, space.Id);
-        if (standing is null && (space.Joining == JoinByInvitationOnly || channels.Count == 0)) return null;
+        if (standing is null && (named is null || space.Joining == JoinByInvitationOnly || channels.Count == 0)) return null;
         var start = StartOf(space, channels);
         var people = (int)Sql.Number(connection, transaction, """
             SELECT COUNT(DISTINCT p.person) FROM people p JOIN conversations c ON c.id = p.conversation WHERE c.space = $id
