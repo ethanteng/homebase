@@ -143,18 +143,28 @@ public sealed partial class ChatService
             using var connection = new ChatStore(root).Open();
             using (var transaction = connection.BeginTransaction(deferred: false))
             {
-                foreach (var conversation in Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id",
-                             reader => reader.GetString(0), ("$id", guestId)))
+                var known = guests.Find(guestId) is not null;
+                var channels = Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id AND guest = 1",
+                    reader => reader.GetString(0), ("$id", guestId));
+                var requests = Sql.Run(connection, transaction, "DELETE FROM requests WHERE person = $id", ("$id", guestId));
+                if (!known && channels.Count == 0 && requests == 0) throw GuestNotFound();
+                foreach (var conversation in channels)
                     RemovePerson(connection, transaction, conversation, guestId);
-                if (Sql.Run(connection, transaction, "DELETE FROM requests WHERE person = $id", ("$id", guestId)) > 0)
-                    Change(connection, transaction, null, null, "channels");
+                if (requests > 0) Change(connection, transaction, null, null, "channels");
                 ForgetGuest(connection, transaction, guestId);
                 transaction.Commit();
             }
             Changed();
         }
-        else guests.Remove(guestId);
+        else
+        {
+            if (guests.Find(guestId) is null) throw GuestNotFound();
+            guests.Remove(guestId);
+        }
     }
+
+    private static LibraryException GuestNotFound() =>
+        new("There’s no such guest. They may have been removed already.", "not_found");
 
     /// <summary>
     /// Guests in no channel any more are gone (docs/chat.md, Removing guests): their messages stay, under the name they

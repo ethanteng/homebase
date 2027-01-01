@@ -517,6 +517,22 @@ public sealed class ChatSpaceTests : IDisposable
         Assert.Empty(await RequestsAsync(owner, space));
     }
 
+    [Fact]
+    public async Task Removing_a_guest_does_not_remove_account_memberships()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var welcome = await ChannelAsync(owner, "welcome");
+        await MakeAsync(owner, "open", welcome);
+        await OkAsync(EnterAsync(alex));
+        var person = Id((await ListAsync(alex)).GetProperty("me"));
+
+        Assert.Equal(HttpStatusCode.NotFound,
+            await StatusAsync(owner.DeleteAsync($"/api/host/chat/guests/{person}")));
+        Assert.Equal("in", (await DoorAsync(alex)).GetProperty("standing").GetString());
+    }
+
     [Theory]
     [InlineData("ask")]
     [InlineData("open")]
