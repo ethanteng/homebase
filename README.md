@@ -248,7 +248,7 @@ that to everyone. It works at home and away, on any device.
 
 Then, in Tailscale, open [Machines](https://login.tailscale.com/admin/machines), click the **…** menu
 beside your Uncloud and choose **Disable key expiry**. Otherwise the address stops working after 180
-days, until you approve it in Tailscale again.
+days, until you approve it in Tailscale again. Uncloud reminds administrators two weeks before.
 
 To close it again later, turn **Access from anywhere** off in the same place. The address stops
 working at once, without stopping Uncloud on the host.

@@ -123,6 +123,8 @@ export interface RemoteAccessState {
   publicUrl: string;
   // False when a provider was named before launch, which this panel reports rather than changes.
   canChange: boolean;
+  /** When Tailscale needs this Uncloud approved again, and its address stops until it is. Missing from an older host. */
+  approvedUntil?: string | null;
 }
 
 export interface ClaimResult {

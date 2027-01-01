@@ -28,6 +28,7 @@ var (
 	uncloudReadsSignIn  = regexp.MustCompile(`^uncloud-tunnel: signin=(\S+)$`)
 	uncloudReadsAllow   = regexp.MustCompile(`^uncloud-tunnel: allow=(\S+)$`)
 	uncloudReadsTrouble = regexp.MustCompile(`^uncloud-tunnel: trouble=(.+)$`)
+	uncloudReadsExpiry  = regexp.MustCompile(`^uncloud-tunnel: expires=(never|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$`)
 	uncloudReadsVault   = regexp.MustCompile(`^uncloud-tunnel: vault=(https://[^\s/]+)/?$`)
 )
 
@@ -80,6 +81,20 @@ func TestFailSaysWhyInOneLineUncloudCanRead(t *testing.T) {
 	}
 	if !strings.Contains(found[1], "HTTPS must be enabled") {
 		t.Fatalf("the part that says what to do went missing: %q", found[1])
+	}
+}
+
+func TestUncloudReadsWhenTheHostHasToBeApprovedAgain(t *testing.T) {
+	// A tailnet's own time zone, and a fraction of a second, are both things Uncloud wouldn't read.
+	at := time.Date(2027, 3, 21, 1, 2, 3, 456, time.FixedZone("", -7*60*60))
+	for want, expiry := range map[string]*time.Time{"2027-03-21T08:02:03Z": &at, "never": nil} {
+		found := uncloudReadsExpiry.FindStringSubmatch(line("expires=%s", approvedUntil(expiry)))
+		if found == nil || found[1] != want {
+			t.Errorf("Uncloud reads %q out of %q, not %q", found, line("expires=%s", approvedUntil(expiry)), want)
+		}
+	}
+	if got := approvedUntil(&time.Time{}); got != "never" {
+		t.Errorf("a key that doesn't expire was said to at %s", got)
 	}
 }
 

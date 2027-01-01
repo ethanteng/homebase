@@ -2176,6 +2176,7 @@ object Reachability(RemoteAccess access)
     return new
     {
         state.Provider, state.Hostname, state.Url, state.Status, state.Detail, state.SignInUrl,
+        state.ApprovedUntil,
         PublicUrl = PublicAddress(),
         // Whether this panel may change it at all, or something before launch already decided.
         CanChange = !access.Options.FromEnvironment

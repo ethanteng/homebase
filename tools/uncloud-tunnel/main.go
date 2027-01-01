@@ -144,6 +144,7 @@ func main() {
 	say("url=https://%s", name)
 
 	go func() {
+		said := ""
 		if !signedOut(ctx, 10*time.Second, func(ctx context.Context) (string, error) {
 			client, err := server.LocalClient()
 			if err != nil {
@@ -152,6 +153,14 @@ func main() {
 			status, err := client.StatusWithoutPeers(ctx)
 			if err != nil {
 				return "", err
+			}
+			// Said again when it changes: somebody turning key expiry off in Tailscale is what
+			// Uncloud is waiting to hear once it has warned them.
+			if status.Self != nil {
+				if until := approvedUntil(status.Self.KeyExpiry); until != said {
+					said = until
+					say("expires=%s", until)
+				}
 			}
 			return status.BackendState, nil
 		}) {
@@ -281,6 +290,15 @@ func asksFor(host, name string) bool {
 		host = bare
 	}
 	return strings.EqualFold(strings.TrimSuffix(host, "."), name)
+}
+
+// approvedUntil is when Tailscale will want this host approved again, as Uncloud reads it: "never" once
+// key expiry is turned off for it.
+func approvedUntil(expiry *time.Time) string {
+	if expiry == nil || expiry.IsZero() {
+		return "never"
+	}
+	return expiry.UTC().Format(time.RFC3339)
 }
 
 // signedOut waits until Tailscale wants this host approved again, and reports whether it does: false

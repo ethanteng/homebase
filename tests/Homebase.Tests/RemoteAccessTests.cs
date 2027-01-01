@@ -790,6 +790,38 @@ public sealed class RemoteAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task When_the_host_has_to_be_approved_again_is_followed_as_it_changes()
+    {
+        if (!File.Exists("/bin/sh")) return;
+        var folder = Directory.CreateTempSubdirectory("uncloud-expiry-");
+        try
+        {
+            var off = Path.Combine(folder.FullName, "off");
+            var options = Read(new()
+            {
+                ["Homebase:RemoteAccess:Provider"] = "builtin",
+                ["Homebase:RemoteAccess:Command"] = "/bin/sh",
+                ["Homebase:RemoteAccess:Arguments"] =
+                    "-c \"echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; "
+                    + "echo 'uncloud-tunnel: expires=2027-03-21T08:02:03Z'; "
+                    + $"while [ ! -f '{off}' ]; do sleep 0.1; done; "
+                    + "echo 'uncloud-tunnel: expires=never'; sleep 30\""
+            });
+            await using var remote = new RemoteAccess(options, NullLogger.Instance);
+            remote.Start(5210, RemoteAccessProvider.Builtin);
+
+            await Until(() => remote.State.ApprovedUntil is not null);
+            Assert.Equal(new DateTimeOffset(2027, 3, 21, 8, 2, 3, TimeSpan.Zero), remote.State.ApprovedUntil);
+
+            // Key expiry turned off in Tailscale: nothing left to warn anybody of.
+            File.WriteAllText(off, "");
+            await Until(() => remote.State.ApprovedUntil is null);
+            Assert.Equal("on", remote.State.Status);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task A_host_tailscale_signed_out_asks_to_be_approved_again()
     {
         // What uncloud-tunnel does when the host's key expires: it stops, and the next one asks. The

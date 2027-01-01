@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Homebase.Core;
 
@@ -75,6 +76,12 @@ public sealed record RemoteAccessOptions(
     /// </summary>
     public Regex? VaultAnnouncement => Provider is RemoteAccessProvider.Builtin ? BuiltinVault : null;
 
+    /// <summary>
+    /// When the service will want this host approved again, or "never": said once the tunnel is open,
+    /// and again whenever it changes.
+    /// </summary>
+    public Regex? ExpiryReport => Provider is RemoteAccessProvider.Builtin ? BuiltinExpiry : null;
+
     // Uncloud's own tunnel says what it means rather than being read between the lines.
     private static readonly Regex BuiltinAddress =
         new(@"^uncloud-tunnel: url=https://([^\s/]+)/?$", RegexOptions.Multiline);
@@ -84,6 +91,8 @@ public sealed record RemoteAccessOptions(
         new(@"^uncloud-tunnel: allow=(\S+)$", RegexOptions.Multiline);
     private static readonly Regex BuiltinTrouble =
         new(@"^uncloud-tunnel: trouble=(.+)$", RegexOptions.Multiline);
+    private static readonly Regex BuiltinExpiry =
+        new(@"^uncloud-tunnel: expires=(never|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$", RegexOptions.Multiline);
     private static readonly Regex BuiltinVault =
         new(@"^uncloud-tunnel: vault=(https://[^\s/]+)/?$", RegexOptions.Multiline);
     private static readonly Regex TailscaleAddress =
@@ -193,6 +202,12 @@ public interface ITunnel : IAsyncDisposable
     /// </summary>
     Task<string> VaultAddress => NeverSaid;
 
+    /// <summary>
+    /// When this host has to be approved again, which is when its address stops working. Null for a
+    /// tunnel that hasn't said, or that goes on for as long as it's wanted.
+    /// </summary>
+    DateTimeOffset? ApprovedUntil => null;
+
     private static readonly Task<string> NeverSaid = new TaskCompletionSource<string>().Task;
 }
 
@@ -220,7 +235,7 @@ public sealed class TunnelTrouble(string message) : Exception(message);
 /// <summary>What the administrator is shown, and what the host check consults.</summary>
 public sealed record RemoteAccessState(
     string Provider, string? Hostname, string? Url, string Status, string? Detail, string? SignInUrl,
-    string? VaultUrl);
+    string? VaultUrl, DateTimeOffset? ApprovedUntil);
 
 /// <summary>
 /// Keeps a tunnel open for as long as Uncloud is running. The hostname is settled before the
@@ -296,7 +311,8 @@ public sealed class RemoteAccess(
                     _status,
                     _detail,
                     _signIn,
-                    _vault);
+                    _vault,
+                    _hostname is null ? null : _tunnel?.ApprovedUntil);
         }
     }
 
@@ -726,6 +742,12 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
     // The one line the program wrote for a person rather than for a log, if it wrote one.
     private string? _trouble;
     private Process? _process;
+    // When this host has to be approved again, in ticks, or 0 for never. Written by whichever thread
+    // reads the line and read by whoever asks.
+    private long _approvedUntil;
+
+    public DateTimeOffset? ApprovedUntil =>
+        Interlocked.Read(ref _approvedUntil) is > 0 and var ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
     public Task Closed => _closed.Task;
     public Task<string> VaultAddress => _vault.Task;
@@ -805,6 +827,10 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
         // Said after the address, so read before what follows stops reading once there is one.
         if (options.VaultAnnouncement?.Match(line) is { Success: true } vault)
             _vault.TrySetResult(vault.Groups[1].Value);
+        if (options.ExpiryReport?.Match(line) is { Success: true } expiry)
+            Interlocked.Exchange(ref _approvedUntil,
+                DateTimeOffset.TryParse(expiry.Groups[1].Value, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal, out var until) ? until.UtcTicks : 0);
         if (_address.Task.IsCompleted) return;
         if (options.Announcement.Match(line) is { Success: true } found)
             _address.TrySetResult(found.Groups[1].Value);
