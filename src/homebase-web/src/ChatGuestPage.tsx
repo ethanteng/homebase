@@ -1,54 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import { Check, Copy, KeyRound, Link2Off, LoaderCircle, LogOut, MessagesSquare, RefreshCw, Share, X } from "lucide-react";
+import { KeyRound, Link2Off, LogOut, MessagesSquare, RefreshCw, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import type { ChatJoined, ChatJoinInfo, ChatMe } from "./chatApi";
 import Chat from "./Chat";
 import { CopyLink } from "./ChatInvite";
-import Credit from "./Credit";
+import { ARRIVING, arrive, Card, ComeBack, Frame, Loading, navigation, SaveLink } from "./ChatGuestParts";
+import ChatSpacePage from "./ChatSpacePage";
 import { StatusLine } from "./Settings";
-import PublicFrame from "./PublicFrame";
 import type { GuestRoute } from "./chatGuestRoute";
 
-/** The conversation Chat opens with, which an account joining by invitation should land on. */
-const LAST_OPEN = "uncloud.chat.open";
-/** The channel a guest is on their way to, which their page opens itself, and not only its list, on a phone. */
-const ARRIVING = "uncloud.chat.arriving";
-
-/** Leaving for another page, in place of this one in the history. Kept here so tests can see where it goes. */
-export const navigation = { replace: (url: string) => window.location.replace(url) };
-
-function Frame({ actions, wide = false, children }: { actions?: ReactNode; wide?: boolean; children: ReactNode }) {
-  return (
-    <PublicFrame
-      actions={actions}
-      className={wide ? "chat-guest-shell chat-guest-shell-wide" : "chat-guest-shell"}
-      content={wide ? "main-content mail-content chat-content" : undefined}
-      footer={<Credit>Chat by</Credit>}
-    >
-      {children}
-    </PublicFrame>
-  );
-}
-
-function Card({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <div className="empty-state chat-guest-card">
-      {icon}
-      <h1>{title}</h1>
-      {children}
-    </div>
-  );
-}
-
-function Loading({ label }: { label: string }) {
-  return (
-    <div className="file-loading" role="status">
-      <LoaderCircle className="spin" size={24} />
-      {label}
-    </div>
-  );
-}
+export { navigation };
 
 /**
  * Chat for somebody without an account (docs/chat.md, Guests), at /c: the page an invitation opens,
@@ -57,6 +18,7 @@ function Loading({ label }: { label: string }) {
  */
 export default function ChatGuestPage({ route }: { route: GuestRoute }) {
   if (route.page === "join") return <Join token={route.token} />;
+  if (route.page === "space") return <ChatSpacePage slug={route.slug} />;
   if (route.page === "back") return <Back token={route.token} />;
   return <Home />;
 }
@@ -82,17 +44,6 @@ function Join({ token }: { token: string }) {
       });
     return () => controller.abort();
   }, [token]);
-
-  // An account goes to Chat in Uncloud, opened on the channel; a guest to their own Chat here.
-  const arrive = useCallback((conversation: string, guest: boolean) => {
-    try {
-      window.localStorage.setItem(LAST_OPEN, conversation);
-      if (guest) window.sessionStorage.setItem(ARRIVING, conversation);
-    } catch {
-      // A browser that keeps nothing opens on the list instead.
-    }
-    navigation.replace(guest ? "/c" : "/?chat");
-  }, []);
 
   async function join() {
     if (joining.current) return;
@@ -244,146 +195,6 @@ function Join({ token }: { token: string }) {
   );
 }
 
-/**
- * A new guest's own link to come back by (docs/chat.md, Coming back), shown once before their channel,
- * since it's easy to miss afterward. It stays under Your link.
- */
-function SaveLink({ link, reachable, open, onOpen }: { link: string; reachable: boolean; open: string; onOpen: () => void }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Card icon={<KeyRound size={36} />} title="Save your link">
-      <p>Use it to come back to this conversation from any device. Keep it to yourself.</p>
-      <div className="chat-guest-form">
-        <input
-          className="path-input chat-guest-link"
-          readOnly
-          value={link}
-          aria-label="Your personal link"
-          onFocus={(event) => event.target.select()}
-          onClick={(event) => event.currentTarget.select()}
-        />
-        <div className="chat-guest-keep">
-          {typeof navigator.share === "function" && (
-            <button
-              type="button"
-              className="button secondary"
-              // Closing the share sheet without choosing anything isn't a problem to report.
-              onClick={() => void navigator.share({ url: link }).catch(() => {})}
-            >
-              <Share size={16} />
-              Share
-            </button>
-          )}
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() =>
-              void navigator.clipboard?.writeText(link).then(
-                () => setCopied(true),
-                () => setCopied(false),
-              )
-            }
-          >
-            {copied ? <Check size={16} /> : <Copy size={16} />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-        {!reachable && <p className="muted">For now, this link works only on the same network as this Uncloud.</p>}
-        <button type="button" className="button primary" onClick={onOpen}>
-          {open}
-        </button>
-      </div>
-    </Card>
-  );
-}
-
-/** Coming back by the email a guest gave when they joined (docs/chat.md, Coming back), which is all it takes. */
-function ComeBack({
-  open,
-  onBack,
-  other,
-  children,
-}: {
-  open: string;
-  onBack: (account: boolean) => Promise<void> | void;
-  other?: { label: string; act: () => void };
-  children?: ReactNode;
-}) {
-  const [email, setEmail] = useState("");
-  const [signedIn, setSignedIn] = useState<{ account: boolean } | null>(null);
-  const returning = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-
-  async function comeBack() {
-    if (returning.current) return;
-    returning.current = true;
-    setBusy(true);
-    setProblem("");
-    try {
-      let identity = signedIn;
-      if (identity === null) {
-        const back = await api<{ account: string | null }>("/chat/back", { method: "POST", body: JSON.stringify({ email }) });
-        identity = { account: back.account !== null };
-        setSignedIn(identity);
-      }
-      // Retry opening the channel with the session already issued if that step fails.
-      await onBack(identity.account);
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Uncloud couldn’t do that.");
-      returning.current = false;
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card icon={<MessagesSquare size={36} />} title="Welcome back">
-      <form
-        className="chat-guest-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void comeBack();
-        }}
-      >
-        {signedIn === null && (
-          <>
-            <label className="rename-label" htmlFor="chat-back-email">
-              Your email
-            </label>
-            <input
-              id="chat-back-email"
-              className="path-input"
-              type="email"
-              value={email}
-              maxLength={254}
-              autoComplete="email"
-              autoFocus
-              disabled={busy}
-              aria-invalid={problem !== ""}
-              aria-describedby={problem ? "chat-back-problem" : undefined}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </>
-        )}
-        {problem && (
-          <p id="chat-back-problem" className="chat-guest-problem" role="alert">
-            {problem}
-          </p>
-        )}
-        <button type="submit" className="button primary" disabled={busy || (signedIn === null && email.trim() === "")}>
-          {signedIn && problem ? "Try again" : open}
-        </button>
-        {other && signedIn === null && (
-          <button type="button" className="chat-guest-other" disabled={busy} onClick={other.act}>
-            {other.label}
-          </button>
-        )}
-      </form>
-      {children}
-    </Card>
-  );
-}
-
 function Back({ token }: { token: string }) {
   const [failure, setFailure] = useState<{ words: string; gone: boolean } | null>(null);
   const [byEmail, setByEmail] = useState(false);
@@ -451,7 +262,8 @@ function Home() {
   useEffect(() => {
     const controller = new AbortController();
     api<ChatMe>("/chat/me", { signal: controller.signal })
-      .then(setMe)
+      // Somebody waiting to be let into a space has nothing here yet, but the page they're waiting at.
+      .then((who) => (who.kind === "guest" && who.waiting ? navigation.replace(`/c/${who.waiting}`) : setMe(who)))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof SignedOutError) setOut(true);

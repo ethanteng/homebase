@@ -20,6 +20,8 @@ internal static class ChatEndpoints
     {
         // Guests: invitations, joining, coming back, and Settings' list of them (docs/chat.md, Guests).
         app.MapChatGuests(linkBase, reachable);
+        // Spaces: making them, letting people in, and the page at each one's address (docs/chat.md, Spaces).
+        app.MapChatSpaces(linkBase, reachable);
 
         // The list: the person's conversations, the open channels they could join, and the people they can see.
         // The iPhone app says so (?app=iphone), and is given its own GIPHY key rather than the web's.
@@ -30,7 +32,7 @@ internal static class ChatEndpoints
         app.MapPost("/api/chat/conversations", (NewChatConversation request, CurrentUser user, ChatService chat) =>
             Results.Ok(request.Kind == ChatService.Direct
                 ? chat.StartDirect(Caller(user), request.People)
-                : chat.CreateChannel(Caller(user), request.Name, request.Topic, request.Private, request.People)));
+                : chat.CreateChannel(Caller(user), request.Name, request.Topic, request.Private, request.People, request.Space)));
         app.MapGet("/api/chat/conversations/{id}", (string id, ChatAsker asker, ChatService chat) =>
             Results.Ok(chat.Conversation(asker.Caller, id)));
         app.MapPatch("/api/chat/conversations/{id}", (string id, ChangeChatConversation request, CurrentUser user, ChatService chat) =>
@@ -96,8 +98,8 @@ internal static class ChatEndpoints
         });
         app.MapPut("/api/chat/messages/{id:long}/follow", (long id, FollowChatThread request, ChatAsker asker, ChatService chat) =>
             Results.Ok(new { following = chat.Follow(asker.Caller, id, request.On) }));
-        app.MapGet("/api/chat/threads", (long? before, int? limit, ChatAsker asker, ChatService chat) =>
-            Results.Ok(chat.Threads(asker.Caller, before, limit)));
+        app.MapGet("/api/chat/threads", (long? before, int? limit, string? space, ChatAsker asker, ChatService chat) =>
+            Results.Ok(chat.Threads(asker.Caller, before, limit, space)));
 
         // Reacting to a message with an emoji, or taking the reaction back (docs/chat.md, Reactions).
         app.MapPut("/api/chat/messages/{id:long}/reactions", (long id, ChatReactionRequest request, ChatAsker asker, ChatService chat) =>
@@ -223,7 +225,8 @@ internal static class ChatEndpoints
     private static ChatCaller Caller(CurrentUser user) => ChatGuestEndpoints.Caller(user);
 }
 
-public sealed record NewChatConversation(string? Kind, string? Name, string? Topic = null, bool Private = false, string[]? People = null);
+public sealed record NewChatConversation(string? Kind, string? Name, string? Topic = null, bool Private = false, string[]? People = null,
+    string? Space = null);
 public sealed record ChangeChatConversation(string? Name = null, string? Topic = null, bool? Archived = null,
     string[]? Tags = null, string[]? ExpectedTags = null);
 public sealed record ChatPeopleRequest(string[]? People);

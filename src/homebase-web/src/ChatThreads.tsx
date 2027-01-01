@@ -12,6 +12,8 @@ interface Props {
   conversations: ChatConversation[];
   /** Moves on whenever /changes says a thread the person follows changed. */
   revision: number;
+  /** Only those in this space; "" for those in none (docs/chat.md, Spaces). Left out, all of them. */
+  space?: string;
   onOpen: (conversation: string, message: number) => void;
   onBack: () => void;
   onSignedOut: () => void;
@@ -22,7 +24,7 @@ interface Props {
  * thread): where each is, its message and its newest reply, in bold while there are replies they
  * haven't seen. Opening one shows it beside its conversation.
  */
-export default function ChatThreadsView({ me, people, conversations, revision, onOpen, onBack, onSignedOut }: Props) {
+export default function ChatThreadsView({ me, people, conversations, revision, space, onOpen, onBack, onSignedOut }: Props) {
   const [threads, setThreads] = useState<ChatThreads["threads"] | null>(null);
   const [named, setNamed] = useState<Record<string, ChatPerson>>({});
   const [more, setMore] = useState(false);
@@ -37,9 +39,10 @@ export default function ChatThreadsView({ me, people, conversations, revision, o
     [onSignedOut],
   );
 
+  const within = space === undefined ? "" : `space=${encodeURIComponent(space)}`;
   useEffect(() => {
     const controller = new AbortController();
-    api<ChatThreads>("/chat/threads", { signal: controller.signal })
+    api<ChatThreads>(`/chat/threads${within && `?${within}`}`, { signal: controller.signal })
       .then((page) => {
         setThreads(page.threads);
         setNamed((current) => ({ ...current, ...page.people }));
@@ -50,13 +53,13 @@ export default function ChatThreadsView({ me, people, conversations, revision, o
         if (!controller.signal.aborted) failed(failure);
       });
     return () => controller.abort();
-  }, [revision, failed]);
+  }, [revision, within, failed]);
 
   async function showMore() {
     if (!threads || threads.length === 0) return;
     setLoadingMore(true);
     try {
-      const page = await api<ChatThreads>(`/chat/threads?before=${threads.at(-1)!.latest.id}`);
+      const page = await api<ChatThreads>(`/chat/threads?before=${threads.at(-1)!.latest.id}${within && `&${within}`}`);
       setThreads((current) => [...(current ?? []), ...page.threads]);
       setNamed((current) => ({ ...current, ...page.people }));
       setMore(page.more);

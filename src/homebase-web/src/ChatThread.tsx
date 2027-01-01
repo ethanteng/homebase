@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, BellOff, LoaderCircle, X } from "lucide-react";
 import { api, SignedOutError } from "./api";
-import { conversationTitle } from "./chatApi";
+import { conversationTitle, peopleIn } from "./chatApi";
 import type { ChatConversation, ChatGifSettings, ChatMessage, ChatPerson, ChatThread } from "./chatApi";
 import { Composer, deletedAs, merge, Message, postMessage, reactTo } from "./ChatConversation";
 import type { Outgoing } from "./ChatConversation";
@@ -204,12 +204,10 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
   // The line goes above the first reply from somebody else the person hadn't seen when they opened it.
   const firstNew = replies.findIndex((reply) => reply.id > (newFrom.current ?? Number.POSITIVE_INFINITY) && reply.author !== me.id);
   const writable = conversation.joined && !conversation.archived;
-  const candidates = useMemo(() => {
-    const ids = conversation.everyone ? [...people.keys()] : conversation.people;
-    return ids
-      .map((person) => people.get(person))
-      .filter((person): person is ChatPerson => person !== undefined && person.active && person.id !== me.id);
-  }, [conversation.everyone, conversation.people, people, me.id]);
+  const candidates = useMemo(
+    () => peopleIn(conversation, people).filter((person) => person.active && person.id !== me.id),
+    [conversation, people, me.id],
+  );
 
   function replaced(message: ChatMessage) {
     if (thread && message.id === thread.message.id) setThread({ ...thread, message });

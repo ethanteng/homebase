@@ -105,8 +105,8 @@ public sealed partial class ChatService(
                       AND (m.thread IS NULL OR m.shown = 1))
             FROM conversations c JOIN people p ON p.conversation = c.id AND p.person = $me
             ORDER BY c.last_message DESC, c.created_at DESC
-            """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(10), Closed: reader.GetInt64(11) != 0,
-                Notify: reader.Text(12), Unread: reader.GetInt32(13), Mentions: reader.GetInt32(14)),
+            """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(11), Closed: reader.GetInt64(12) != 0,
+                Notify: reader.Text(13), Unread: reader.GetInt32(14), Mentions: reader.GetInt32(15)),
             ("$me", caller.Id));
         var people = PeopleOf(connection, mine.Select(row => row.Row.Id));
         var said = Previews(connection);
@@ -145,7 +145,7 @@ public sealed partial class ChatService(
 
         return new ChatOverview(cursor, Person(connection, directory, caller.Id), conversations, channels,
             seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
-            UnreadThreads(connection, caller.Id), gifs.For(iphone), calls?.On == true);
+            UnreadThreads(connection, caller.Id), gifs.For(iphone), calls?.On == true, SpacesOf(connection, caller), caller is { IsAdmin: true, Guest: false });
     }
 
     /// <summary>One conversation as the person sees it, for after they've made, joined or changed it.</summary>
@@ -157,8 +157,9 @@ public sealed partial class ChatService(
 
     // ───────────────────────────── Making and changing conversations ─────────────────────────────
 
-    /// <summary>A channel, which its maker is in, with whoever else they name who has Chat.</summary>
-    public ChatConversation CreateChannel(ChatCaller caller, string? name, string? topic, bool isPrivate, IReadOnlyList<string>? people)
+    /// <summary>A channel, which its maker is in, with whoever else they name who has Chat; and in a space, if they name one they're in.</summary>
+    public ChatConversation CreateChannel(ChatCaller caller, string? name, string? topic, bool isPrivate, IReadOnlyList<string>? people,
+        string? space = null)
     {
         RequireAccount(caller);
         var called = ChannelName(name);
@@ -172,14 +173,17 @@ public sealed partial class ChatService(
         {
             EnsureEveryone(connection, transaction);
             RequireFreeName(connection, transaction, called, except: null);
+            if (space is not null) RequireSpaceFor(connection, transaction, caller, space, isPrivate);
             Sql.Run(connection, transaction, """
-                INSERT INTO conversations(id, kind, name, name_key, topic, private, created_by, created_at)
-                VALUES ($id, 'channel', $name, $key, $topic, $private, $by, $at)
-                """, ("$id", id), ("$name", called), ("$key", Key(called)), ("$topic", about),
+                INSERT INTO conversations(id, kind, name, name_key, topic, private, created_by, created_at, space)
+                VALUES ($id, 'channel', $name, $key, $topic, $private, $by, $at, $space)
+                """, ("$space", space), ("$id", id), ("$name", called), ("$key", Key(called)), ("$topic", about),
                 ("$private", isPrivate ? 1 : 0), ("$by", caller.Id), ("$at", now));
             foreach (var person in others.Prepend(caller.Id))
                 AddPerson(connection, transaction, id, person, guest: false, readTo: 0, directory);
             if (!isPrivate) Change(connection, transaction, null, null, "channels");
+            // A space's guests can look in on it from now on.
+            if (space is not null) Change(connection, transaction, null, null, "spaces");
             transaction.Commit();
         }
         Changed();
@@ -650,6 +654,8 @@ public sealed partial class ChatService(
     public async Task<ChatUpload> UploadAsync(ChatCaller caller, Stream content, string? name, CancellationToken cancellationToken)
     {
         var store = Store();
+        // Somebody still waiting to be let into a space is a guest already, and has nowhere to send anything to.
+        if (caller.Guest && !IsAnywhere(store, caller.Id)) throw new LibraryException("You aren’t in a channel yet.", "forbidden");
         ForgetUploads(store);
         var id = Ids.New();
         var path = store.UploadOf(id);
@@ -983,6 +989,9 @@ public sealed partial class ChatService(
                         RemovePerson(connection, transaction, conversation, person);
                     Sql.Run(connection, transaction, "UPDATE persons SET gone = 1 WHERE id = $id", ("$id", person));
                 }
+                foreach (var person in Sql.Rows(connection, transaction, "SELECT DISTINCT person FROM requests", reader => reader.GetString(0))
+                             .Where(person => !known.Contains(person)).ToList())
+                    Sql.Run(connection, transaction, "DELETE FROM requests WHERE person = $id", ("$id", person));
                 if (strangers.Count > 0) Change(connection, transaction, null, null, "people");
                 transaction.Commit();
             }
@@ -1004,24 +1013,24 @@ public sealed partial class ChatService(
 
     private sealed record Row(
         string Id, string Kind, string? Name, string? Topic, bool Private, bool Everyone, string? CreatedBy,
-        DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt, long LastMessage)
+        DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt, long LastMessage, string? Space)
     {
         public bool Archived => ArchivedAt is not null;
     }
 
     private const string Columns =
-        "c.id, c.kind, c.name, c.topic, c.private, c.everyone, c.created_by, c.created_at, c.archived_at, c.last_message";
+        "c.id, c.kind, c.name, c.topic, c.private, c.everyone, c.created_by, c.created_at, c.archived_at, c.last_message, c.space";
 
     private static Row ReadRow(SqliteDataReader reader) => new(reader.GetString(0), reader.GetString(1), reader.Text(2),
         reader.Text(3), reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.Text(6), reader.Time(7)!.Value, reader.Time(8),
-        reader.GetInt64(9));
+        reader.GetInt64(9), reader.Text(10));
 
     private static Row? Find(SqliteConnection connection, SqliteTransaction? transaction, string id) =>
         Sql.Rows(connection, transaction, $"SELECT {Columns} FROM conversations c WHERE c.id = $id", ReadRow, ("$id", id)).FirstOrDefault();
 
     /// <summary>
     /// Whether the person may see this conversation, and how: in it, or looking in at an open channel, which anybody
-    /// with Chat may, and a guest when it shares a tag with a channel of theirs. #general has every account with Chat in
+    /// with Chat may, and a guest when it shares a tag, or a space, with a channel of theirs. #general has every account with Chat in
     /// it, so one that isn't yet is put in it.
     /// Anything else is <em>not found</em>, as if it weren't there.
     /// </summary>
@@ -1337,7 +1346,7 @@ public sealed partial class ChatService(
     private ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
         int mentions, bool closed, Said? last, IReadOnlyList<string>? tags, string? notify = null) =>
         new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
-            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row), OnCall(row.Id, joined), tags ?? []);
+            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row), OnCall(row.Id, joined), tags ?? [], row.Space);
 
     /// <summary>The newest message still in a conversation, as its preview, and when it was sent.</summary>
     private sealed record Said(ChatPreview Preview, DateTimeOffset At);

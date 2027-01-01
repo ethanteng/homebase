@@ -36,13 +36,70 @@ export interface ChatConversation {
   call?: number;
   /** What groups it with other channels (docs/chat.md, Tags). A guest looking in is given only the ones that let them. */
   tags: string[];
+  /** The space it's in, by id (docs/chat.md, Spaces). Missing from an older host. */
+  space?: string | null;
+}
+
+/** Channels that stand on their own, at an address people join at or ask to (docs/chat.md, Spaces). */
+export interface ChatSpace {
+  id: string;
+  name: string;
+  /** What its address ends in, after /c/. */
+  slug: string;
+  about: string | null;
+  joining: ChatJoining;
+  /** What somebody asking to join is asked. Only administrators are given it. */
+  question: string | null;
+  /** The channel somebody joining starts in, or null while there's none they could. */
+  start: string | null;
+  /** How many are waiting to be let in, for an administrator. */
+  requests: number;
+  /** Of the threads with replies they haven't seen, how many are in it. */
+  threads: number;
+}
+
+/** Who can join a space: whoever an administrator lets in, anybody with its address, or only people with an invitation. */
+export type ChatJoining = "ask" | "open" | "invited";
+
+export interface ChatRequest {
+  id: string;
+  name: string;
+  answer: string | null;
+  askedAt: string;
+}
+
+/** What a space's address shows, and how this browser stands with it. */
+export interface ChatSpaceDoor {
+  space: {
+    name: string;
+    slug: string;
+    about: string | null;
+    joining: ChatJoining;
+    question: string | null;
+    people: number;
+    channels: string[];
+  };
+  account: string | null;
+  guest: string | null;
+  standing: "in" | "waiting" | null;
+  start: string | null;
+  link: string | null;
+  reachable: boolean;
+}
+
+export interface ChatEntered {
+  standing: "in" | "waiting";
+  start: string | null;
+  link: string | null;
+  isNew: boolean;
+  reachable: boolean;
 }
 
 export interface ChatOverview {
   cursor: number;
   me: ChatPerson;
   conversations: ChatConversation[];
-  /** Open channels the person isn't in, to look in on and join: for a guest, those that share a tag with one of theirs. */
+  /** Open channels the person isn't in, to look in on and join: for a guest, those that share a tag or a space with one of theirs. */
   channels: ChatConversation[];
   people: ChatPerson[];
   /** How many threads they follow have replies they haven't seen (docs/chat.md, Following a thread). */
@@ -51,6 +108,10 @@ export interface ChatOverview {
   gifs: ChatGifSettings | null;
   /** Whether there are calls here. Missing from an older host. */
   calls?: boolean;
+  /** The spaces they're in, or every one for an administrator. Missing from an older host. */
+  spaces?: ChatSpace[];
+  /** Whether they may make spaces and let people in. */
+  admin?: boolean;
 }
 
 export interface ChatGifSettings {
@@ -177,6 +238,16 @@ export interface ChatUpload {
   kind: string | null;
 }
 
+/**
+ * Who's in a conversation, of the people the caller knows. Everybody with an account is in #general, and no guest, even
+ * one the caller knows from a channel of theirs.
+ */
+export function peopleIn(conversation: ChatConversation, people: ReadonlyMap<string, ChatPerson>): ChatPerson[] {
+  return conversation.everyone
+    ? [...people.values()].filter((person) => person.active && !person.guest)
+    : conversation.people.flatMap((id) => people.get(id) ?? []);
+}
+
 /** What a conversation is called: a channel's name, or who direct messages are with. */
 export function conversationTitle(
   conversation: ChatConversation,
@@ -191,7 +262,7 @@ export function conversationTitle(
 
 /**
  * What needs the person's attention, for Chat in the sidebar: new direct messages, mentions in
- * channels, and threads they follow with new replies. Everything else new in a channel shows only as
+ * channels, threads they follow with new replies, and people waiting to be let into a space. Everything else new in a channel shows only as
  * bold in the list. Direct messages they've closed are out of the list until somebody writes in them
  * again, so they don't count until then: the number would otherwise point at a conversation they
  * can't open.
@@ -201,8 +272,28 @@ export function needsAttention(overview: ChatOverview): number {
     (total, conversation) =>
       total +
       (conversation.closed ? 0 : conversation.kind === "direct" ? conversation.unread : conversation.mentions),
-    overview.threads ?? 0,
+    (overview.threads ?? 0) + (overview.spaces ?? []).reduce((total, space) => total + space.requests, 0),
   );
+}
+
+/** A space's channels, with the one people start in first. */
+export function spaceChannels(overview: ChatOverview, space: ChatSpace): ChatConversation[] {
+  return [...overview.conversations, ...overview.channels]
+    .filter((channel) => channel.space === space.id)
+    .sort((a, b) =>
+      a.id === space.start ? -1 : b.id === space.start ? 1 : (a.name ?? "").localeCompare(b.name ?? ""),
+    );
+}
+
+/** An address for a space, made from its name: "Garden club" is at garden-club. */
+export function spaceSlug(name: string): string {
+  const plain = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-");
+  return plain.replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
 }
 
 /** The six reactions offered first (docs/chat.md, Reactions). */
@@ -310,7 +401,7 @@ export interface ChatJoined {
 
 /** Who this browser is in Chat: a guest, with their link to come back by, or somebody with an account. */
 export type ChatMe =
-  | { kind: "guest"; id: string; name: string; link: string | null; reachable: boolean }
+  | { kind: "guest"; id: string; name: string; link: string | null; reachable: boolean; waiting?: string | null }
   | { kind: "account"; id: string; name: string };
 
 /** Every guest and open invitation on the host, for Settings. */
@@ -324,6 +415,9 @@ export interface ChatHostGuests {
     seenAt: string;
     hasEmailRecovery: boolean;
     channels: { id: string; name: string }[];
+    /** The space they're in, or waiting to be let into, by name. */
+    space?: string | null;
+    waiting?: boolean;
   }[];
   invitations: {
     id: string;

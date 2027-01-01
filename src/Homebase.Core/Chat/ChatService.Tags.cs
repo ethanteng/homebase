@@ -14,18 +14,24 @@ public sealed partial class ChatService
     public const int LongestTag = 40;
 
     /// <summary>
-    /// The open channels a guest who isn't in them may look in on, as a condition on <c>conversations c</c>: ones sharing
-    /// a tag with a channel they're in, and that nobody took them out of. Everything a guest can reach without being in
-    /// it is decided here.
+    /// The open channels a guest who isn't in them may look in on, as a condition on <c>conversations c</c>: ones in the
+    /// same space as a channel they're in, or, where neither is in a space, sharing a tag with one; and that nobody took
+    /// them out of. Everything a guest can reach
+    /// without being in it is decided here.
     /// </summary>
     private const string OpenToGuest = """
         c.kind = 'channel' AND c.private = 0 AND c.everyone = 0 AND c.archived_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.person = $me)
         AND NOT EXISTS (SELECT 1 FROM removed r WHERE r.conversation = c.id AND r.person = $me)
-        AND EXISTS (
-            SELECT 1 FROM tags t JOIN tags mine ON mine.tag_key = t.tag_key
-            JOIN people p ON p.conversation = mine.conversation AND p.person = $me
-            WHERE t.conversation = c.id)
+        AND (
+            (c.space IS NULL AND EXISTS (
+                SELECT 1 FROM tags t JOIN tags mine ON mine.tag_key = t.tag_key
+                JOIN people p ON p.conversation = mine.conversation AND p.person = $me
+                JOIN conversations theirs ON theirs.id = mine.conversation AND theirs.space IS NULL
+                WHERE t.conversation = c.id))
+            OR (c.space IS NOT NULL AND EXISTS (
+                SELECT 1 FROM conversations theirs JOIN people p ON p.conversation = theirs.id AND p.person = $me
+                WHERE theirs.space = c.space)))
         """;
 
     private static bool IsOpenToGuest(SqliteConnection connection, SqliteTransaction? transaction, string guest, string id) =>
@@ -71,6 +77,8 @@ public sealed partial class ChatService
         if (wanted.Count > MostTags) throw new LibraryException($"A channel can have up to {MostTags} tags.", "invalid");
         if (wanted.Count > 0 && row.Everyone)
             throw new LibraryException("Everybody with an account is in this channel, so it can’t have tags.", "invalid");
+        if (wanted.Count > 0 && row.Space is not null)
+            throw new LibraryException("A channel in a space can’t have tags.", "invalid");
         foreach (var key in wanted.Keys.ToList())
             if (Sql.Rows(connection, transaction, """
                     SELECT t.tag FROM tags t JOIN conversations c ON c.id = t.conversation
@@ -100,10 +108,11 @@ public sealed partial class ChatService
         var (row, standing) = Reach(connection, null, caller, id);
         if (standing != Standing.Member) throw new LibraryException("Join the channel to change it.", "forbidden");
         if (tags.Count > MostTags) throw new LibraryException($"A channel can have up to {MostTags} tags.", "invalid");
-        if (row.Kind != Channel || row.Private || row.Everyone || row.Archived) return false;
+        // In a space, a tag lets nobody in.
+        if (row.Kind != Channel || row.Private || row.Everyone || row.Archived || row.Space is not null) return false;
         return tags.Select(tag => Key(Tag(tag))).ToList().Any(key => Sql.Number(connection, null, """
             SELECT COUNT(*) FROM tags t JOIN conversations c ON c.id = t.conversation
-            WHERE t.tag_key = $key AND c.id <> $id AND (c.private = 1 OR c.archived_at IS NOT NULL)
+            WHERE t.tag_key = $key AND c.id <> $id AND c.space IS NULL AND (c.private = 1 OR c.archived_at IS NOT NULL)
               AND NOT EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.person = $me)
               AND (c.archived_at IS NULL OR EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.guest = 1))
               AND NOT EXISTS (SELECT 1 FROM tags s JOIN tags mine ON mine.tag_key = s.tag_key AND mine.conversation = $id
