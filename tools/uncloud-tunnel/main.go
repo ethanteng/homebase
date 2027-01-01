@@ -1,14 +1,15 @@
 // Command uncloud-tunnel carries one Uncloud to the public internet over Tailscale Funnel.
 //
 // It is a Tailscale node in its own right — the library, not the daemon — so nothing has to be
-// installed on the host and nobody has to meet a command line. Uncloud runs it, reads four kinds
-// of line from its output, and stops it on the way out:
+// installed on the host and nobody has to meet a command line. Uncloud runs it, reads these
+// lines from its output, and stops it on the way out:
 //
 //	uncloud-tunnel: signin=https://login.tailscale.com/a/…   somebody has to allow this host, once
 //	uncloud-tunnel: allow=https://login.tailscale.com/f/…    somebody has to allow Funnel, once
 //	uncloud-tunnel: url=https://name.tailnet.ts.net          the address it now answers to
 //	uncloud-tunnel: trouble=…                                why it is giving up, for a person
 //	uncloud-tunnel: vault=https://name.tailnet.ts.net:8443   the password vault's address, with -vault
+//	uncloud-tunnel: domain=on cloud.smithfamily.com          how an address of the home's own is doing (own.go)
 //
 // Everything else it prints goes to stderr, where Uncloud keeps the last of it to explain a
 // failure with. The node's identity lives in -state, so neither yes is asked for again until
@@ -32,6 +33,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -41,6 +43,8 @@ import (
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
+
+	"uncloud.life/uncloud-tunnel/record"
 )
 
 func main() {
@@ -48,8 +52,14 @@ func main() {
 	dir := flag.String("state", "", "directory holding this node's identity (required)")
 	hostname := flag.String("hostname", "uncloud", "the name to ask the tailnet for")
 	vault := flag.String("vault", "", "where the password vault is listening, to carry it on port 8443; empty leaves it closed")
+	relay := flag.String("relay", relayZone, "the name addresses of a home's own lead to")
+	relayKey := flag.String("relay-key", relayKeys, "the public keys that relay signs with, separated by commas")
 	flag.Parse()
 
+	keys, err := keysFrom(*relayKey)
+	if err != nil {
+		fail("uncloud-tunnel needs -relay-key to be a relay's public key: %v.", err)
+	}
 	if *dir == "" {
 		fail("uncloud-tunnel needs -state, a directory it can keep this node's identity in.")
 	}
@@ -169,6 +179,25 @@ func main() {
 
 	if vaultOrigin != nil {
 		openVault(ctx, server, name, vaultOrigin)
+	}
+
+	// Without a key there's no telling the relay from anybody else, so there's no address but this one.
+	if value, ok := record.For(name, *relay); ok && len(keys) > 0 {
+		own := &ownAddress{
+			home: name, zone: *relay, origin: origin, keys: keys, wait: realWaits,
+			say: func(state, name string) { say("domain=%s %s", state, name) },
+			find: func(ctx context.Context, name string) (string, error) {
+				return record.Finder{}.Value(ctx, name, *relay)
+			},
+			listen: func() (net.Listener, error) {
+				return server.ListenFunnel("tcp", fmt.Sprintf(":%d", ownPort), tsnet.FunnelOnly())
+			},
+			issuer: letsEncrypt(filepath.Join(*dir, "own-address")),
+			round:  roundTrip(net.JoinHostPort(value, "443"), nil),
+		}
+		heard := make(chan asked)
+		go listenTo(os.Stdin, heard)
+		go own.run(ctx, heard)
 	}
 
 	carry := serving(carrier(origin, name))

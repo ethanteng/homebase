@@ -16,4 +16,10 @@ public static class HostPaths
 
     /// <summary>Whether this host opens a way in from outside, and by which tunnel.</summary>
     public const string RemoteAccessSetting = "remote_access";
+
+    /// <summary>An address of the household's own, such as cloud.smithfamily.com, if it has one.</summary>
+    public const string OwnAddressSetting = "own_address";
+
+    /// <summary>The same address once it has opened this Uncloud, which tells one that stopped from one still to come.</summary>
+    public const string OwnAddressOpenedSetting = "own_address_opened";
 }

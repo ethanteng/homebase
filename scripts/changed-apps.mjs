@@ -19,7 +19,7 @@ const NOT_IN_MAC_APP = [
   /^(api|docs|landing|lib|services|tests)\//,
   /^scripts\/linux\//,
   /^scripts\/(changed-apps(\.test)?\.mjs|check\.sh|emoji-(data\.py|names\.(py|txt))|package-linux\.sh|rerun-unplaced-jobs\.sh|run\.sh|smoke-linux\.sh|upgrades(\.test)?\.mjs)$/,
-  /^tools\/([^/]+-spike\/|uncloud-tunnel\/.*_test\.go$)/,
+  /^tools\/([^/]+-spike\/|uncloud-tunnel\/(.*_test\.go$|relay\/|cmd\/uncloud-relay\/))/,
   /^src\/Uncloud\.(Cli|iOS)\//,
   // The note editor's own page for the iPhone, the website's build, and the web app's tests.
   /^src\/homebase-web\/(note-editor\.html|vite\.(landing|phone)\.config\.ts|vitest\.config\.ts)$/,

@@ -849,6 +849,14 @@ that is generically trying again.
 Anyone with an account signs in at that address exactly as they would at home, with the same
 username and password; remote access is another door, not another set of keys.
 
+### An address of the household's own
+
+Beside the `ts.net` address, a household can have one on a domain it has bought, such as
+`cloud.smithfamily.com`, through a relay of Uncloud's that passes connections on without being able to
+read them. Settings asks for the address and shows one DNS record to add. It's only offered where the
+relay's DNS has a place for that Uncloud, which today is nowhere. [own-address.md](own-address.md) has
+how it works, and how to run the relay.
+
 ### Bringing your own tunnel
 
 If you already run Tailscale or Cloudflare on this host, Uncloud will drive those instead of its
@@ -886,6 +894,7 @@ Homebase__RemoteAccess__Hostname=files.example.com \
 | `Homebase__RemoteAccess__Tunnel` | The name of a Cloudflare tunnel to run, instead of a throwaway one. |
 | `Homebase__RemoteAccess__Command` | Where the tunnel program lives, if it isn't on the `PATH`. |
 | `Homebase__RemoteAccess__Arguments` | The whole command line, replacing what Uncloud would have run. `{port}` is substituted. |
+| `Homebase__OwnAddress__Relay`, `Homebase__OwnAddress__RelayKey` | Another relay than Uncloud's for [an address of the household's own](own-address.md), and the public key it signs with. |
 | `Homebase__RemoteAccess__TimeoutSeconds` | How long to wait for an address before giving up. 180 by default, because the bundled tunnel waits for its first certificate before announcing one. |
 
 Under `builtin` there is nothing to install: `./scripts/build-tunnel.sh` builds the tunnel (it needs
@@ -1679,7 +1688,7 @@ src/Homebase.Core/       Filesystem boundaries, SQLite cache, the import engine
   Importing/            Contract for future importer adapters
 src/Homebase.Server/     ASP.NET Core API, host binding, tunnel and Syncthing supervision, macOS picker
 src/homebase-web/        React + TypeScript + Vite
-tools/uncloud-tunnel/    The bundled tunnel: a Tailscale node built from tsnet (Go)
+tools/uncloud-tunnel/    The bundled tunnel: a Tailscale node built from tsnet (Go), and Uncloud's relay (relay/, cmd/uncloud-relay/)
 tools/uncloud-reader/    Reads PDFs, scans and photos on a Mac host (Swift)
 tests/Homebase.Tests/    Integration tests against real temporary files and SQLite
 src/homebase-web/src/*.test.tsx   Front-end tests: the app rendered in jsdom, host answers stood in
