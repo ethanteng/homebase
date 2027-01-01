@@ -77,7 +77,7 @@ public sealed record RemoteAccessOptions(
     public Regex? VaultAnnouncement => Provider is RemoteAccessProvider.Builtin ? BuiltinVault : null;
 
     /// <summary>
-    /// When the service will want this host approved again, or "never": said once the tunnel is open,
+    /// When the service will want this host approved again, or "never": said after sign-in,
     /// and again whenever it changes.
     /// </summary>
     public Regex? ExpiryReport => Provider is RemoteAccessProvider.Builtin ? BuiltinExpiry : null;

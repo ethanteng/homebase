@@ -114,6 +114,30 @@ func main() {
 	watching()
 	name := strings.TrimSuffix(status.Self.DNSName, ".")
 
+	// Approval can also expire while we're waiting for someone to allow Funnel.
+	go func() {
+		said := ""
+		if !signedOut(ctx, 10*time.Second, func(ctx context.Context) (string, error) {
+			client, err := server.LocalClient()
+			if err != nil {
+				return "", err
+			}
+			status, err := client.StatusWithoutPeers(ctx)
+			if err != nil {
+				return "", err
+			}
+			// Report changes so a warning goes away if key expiry is turned off.
+			if until := approvedUntil(status.Self); until != "" && until != said {
+				said = until
+				say("expires=%s", until)
+			}
+			return status.BackendState, nil
+		}) {
+			return
+		}
+		fail("Tailscale needs this host to be approved again, so %s can't be reached.", name)
+	}()
+
 	// Being on the tailnet is not yet being on the internet. Tailscale asks for that separately,
 	// and asks a person for it, so it is put in front of them the same way the sign-in was rather
 	// than failing here and retrying into the same wall for as long as anybody leaves it running.
@@ -142,32 +166,6 @@ func main() {
 	// Only once it is actually carrying traffic, because Uncloud answers to this name from the
 	// moment it hears it.
 	say("url=https://%s", name)
-
-	go func() {
-		said := ""
-		if !signedOut(ctx, 10*time.Second, func(ctx context.Context) (string, error) {
-			client, err := server.LocalClient()
-			if err != nil {
-				return "", err
-			}
-			status, err := client.StatusWithoutPeers(ctx)
-			if err != nil {
-				return "", err
-			}
-			// Said again when it changes: somebody turning key expiry off in Tailscale is what
-			// Uncloud is waiting to hear once it has warned them.
-			if status.Self != nil {
-				if until := approvedUntil(status.Self.KeyExpiry); until != said {
-					said = until
-					say("expires=%s", until)
-				}
-			}
-			return status.BackendState, nil
-		}) {
-			return
-		}
-		fail("Tailscale needs this host to be approved again, so %s can't be reached.", name)
-	}()
 
 	if vaultOrigin != nil {
 		openVault(ctx, server, name, vaultOrigin)
@@ -292,13 +290,16 @@ func asksFor(host, name string) bool {
 	return strings.EqualFold(strings.TrimSuffix(host, "."), name)
 }
 
-// approvedUntil is when Tailscale will want this host approved again, as Uncloud reads it: "never" once
-// key expiry is turned off for it.
-func approvedUntil(expiry *time.Time) string {
-	if expiry == nil || expiry.IsZero() {
+// approvedUntil reports the key expiry from the tailnet. Without a network map, Tailscale can
+// still supply a Self status with local information, but it has no key expiry information.
+func approvedUntil(self *ipnstate.PeerStatus) string {
+	if self == nil || !self.InNetworkMap {
+		return ""
+	}
+	if self.KeyExpiry == nil || self.KeyExpiry.IsZero() {
 		return "never"
 	}
-	return expiry.UTC().Format(time.RFC3339)
+	return self.KeyExpiry.UTC().Format(time.RFC3339)
 }
 
 // signedOut waits until Tailscale wants this host approved again, and reports whether it does: false
@@ -318,7 +319,10 @@ func signedOut(ctx context.Context, every time.Duration, state func(context.Cont
 			return false
 		case <-time.After(every):
 		}
-		switch now, err := state(ctx); {
+		read, cancel := context.WithTimeout(ctx, every)
+		now, err := state(read)
+		cancel()
+		switch {
 		case err != nil:
 			// Not an answer either way.
 		case now == ipn.NeedsLogin.String():

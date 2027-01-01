@@ -820,8 +820,9 @@ asked again while Tailscale accepts it.
 Tailscale stops accepting it when the node's key expires, 180 days after it was approved unless the
 tailnet says otherwise, or when somebody removes the machine. Nothing reaches the address from then
 on, and the tunnel's listener never says so, so the tunnel asks its own status every ten seconds and
-stops when Tailscale wants a sign-in. Uncloud then opens it again, which asks for approval as it did
-the first time, and **Settings** shows *Approve in Tailscale*. For an expired key, the address is the
+stops when Tailscale wants a sign-in, even while waiting for Funnel approval. Uncloud then opens it
+again, which asks for approval as it did the first time, and **Settings** shows *Approve in Tailscale*.
+For an expired key, the address is the
 same afterwards. Meanwhile **Settings** has to be opened on the host, since the address doesn't work.
 **Disable key expiry**, in the machine's menu in Tailscale, keeps a key from expiring. Uncloud can't
 set that itself: only the tailnet's own administrator can, in the console or with an API credential

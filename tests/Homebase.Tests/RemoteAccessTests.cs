@@ -821,8 +821,10 @@ public sealed class RemoteAccessTests : IDisposable
         finally { folder.Delete(recursive: true); }
     }
 
-    [Fact]
-    public async Task A_host_tailscale_signed_out_asks_to_be_approved_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_host_tailscale_signed_out_asks_to_be_approved_again(bool waitingForFunnel)
     {
         // What uncloud-tunnel does when the host's key expires: it stops, and the next one asks. The
         // panel has to go from On to the link by itself, because nobody is told to turn it off and on.
@@ -831,21 +833,25 @@ public sealed class RemoteAccessTests : IDisposable
         try
         {
             string At(string name) => Path.Combine(folder.FullName, name);
+            var firstReport = waitingForFunnel
+                ? "uncloud-tunnel: allow=https://login.tailscale.com/f/funnel"
+                : "uncloud-tunnel: url=https://home.tail9f3a.ts.net";
             var options = Read(new()
             {
                 ["Homebase:RemoteAccess:Provider"] = "builtin",
                 ["Homebase:RemoteAccess:Command"] = "/bin/sh",
                 ["Homebase:RemoteAccess:Arguments"] =
                     $"-c \"if [ ! -f '{At("opened")}' ]; then touch '{At("opened")}'; "
-                    + "echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; "
-                    + $"while [ ! -f '{At("expired")}' ]; do sleep 0.1; done; exit 1; fi; "
+                    + $"echo '{firstReport}'; "
+                    + $"while [ ! -f '{At("expired")}' ]; do sleep 0.1; done; "
+                    + "echo 'uncloud-tunnel: trouble=Tailscale needs this host to be approved again.'; exit 1; fi; "
                     + "echo 'uncloud-tunnel: signin=https://login.tailscale.com/a/1f2e3d'; "
                     + $"while [ ! -f '{At("approved")}' ]; do sleep 0.1; done; "
                     + "echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; sleep 30\""
             });
             await using var remote = new RemoteAccess(options, NullLogger.Instance);
             remote.Start(5210, RemoteAccessProvider.Builtin);
-            await Until(() => remote.State.Status == "on");
+            await Until(() => remote.State.Status == (waitingForFunnel ? "needs_funnel" : "on"));
 
             File.WriteAllText(At("expired"), "");
             await Until(() => remote.State.Status == "needs_sign_in");
