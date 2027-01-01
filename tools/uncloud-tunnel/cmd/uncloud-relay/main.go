@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/netutil"
+
 	"uncloud.life/uncloud-tunnel/relay"
 )
 
@@ -47,11 +49,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	redirects, err := net.Listen("tcp", *plain)
+	if err != nil {
+		visitors.Close()
+		log.Fatal(err)
+	}
 	server := &http.Server{
-		Addr: *plain, Handler: passing.OnToHTTPS(), ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second,
+		Handler: passing.OnToHTTPS(), ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 	}
-	go func() { log.Fatal(server.ListenAndServe()) }()
+	const maxRedirectConnections = 2000
+	go func() { log.Fatal(server.Serve(netutil.LimitListener(redirects, maxRedirectConnections))) }()
 	log.Printf("carrying names that lead to %s", *zone)
 	log.Fatal(passing.Serve(visitors))
 }

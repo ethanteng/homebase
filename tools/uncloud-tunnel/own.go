@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
+	"golang.org/x/net/netutil"
 
 	"uncloud.life/uncloud-tunnel/greeting"
 	"uncloud.life/uncloud-tunnel/record"
@@ -26,6 +27,9 @@ import (
 
 // ownPort is where the relay reaches this home for an address of its own: the last of the three Funnel opens.
 const ownPort = 10000
+
+// Bound connections before reading a greeting on the public Funnel port. The relay itself allows 400 per home.
+const maxOwnConnections = 400
 
 // relayZone and relayKeys are Uncloud's relay: the name homes' records lead to, and who signs what it says. Each release
 // knows the keys of its day, so a new one goes in beside the old, a release before the relay starts to use it.
@@ -311,7 +315,7 @@ func (o *ownAddress) carry(ctx context.Context, name string, certificates issuer
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := server.ServeTLS(fromTheRelay(listener, o.keys, o.home, name), "", ""); !errors.Is(err, http.ErrServerClosed) && ctx.Err() == nil {
+		if err := server.ServeTLS(fromTheRelay(listener, o.keys, o.home, name, maxOwnConnections), "", ""); !errors.Is(err, http.ErrServerClosed) && ctx.Err() == nil {
 			note("stopped carrying %s: %v", name, err)
 		}
 	}()
@@ -330,12 +334,12 @@ func (o *ownAddress) carry(ctx context.Context, name string, certificates issuer
 
 // fromTheRelay hands on only the connections that open with the relay's greeting for name, each saying it comes from
 // the visitor. The port is open to the whole internet, and anything else there is turned away.
-func fromTheRelay(listener net.Listener, keys []ed25519.PublicKey, home, name string) net.Listener {
-	r := &relayed{Listener: listener, ready: make(chan net.Conn), closed: make(chan struct{})}
+func fromTheRelay(listener net.Listener, keys []ed25519.PublicKey, home, name string, limit int) net.Listener {
+	r := &relayed{Listener: netutil.LimitListener(listener, limit), ready: make(chan net.Conn), closed: make(chan struct{})}
 	go func() {
 		defer close(r.closed)
 		for {
-			conn, err := listener.Accept()
+			conn, err := r.Listener.Accept()
 			if err != nil {
 				r.err = err
 				return

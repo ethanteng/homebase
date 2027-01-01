@@ -435,6 +435,56 @@ func TestAnotherValidCertificateDoesNotConfirmThisHome(t *testing.T) {
 	}
 }
 
+type observedListener struct {
+	net.Listener
+	accepted chan struct{}
+}
+
+func (l observedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err == nil {
+		l.accepted <- struct{}{}
+	}
+	return conn, err
+}
+
+func TestPendingGreetingUsesAConnectionSlot(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan struct{}, 2)
+	bounded := fromTheRelay(observedListener{listener, accepted}, nil, ownHome, ownName, 1)
+	defer bounded.Close()
+	connect := func() net.Conn {
+		t.Helper()
+		conn, err := net.Dial("tcp", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	}
+	waitForAccept := func() {
+		t.Helper()
+		select {
+		case <-accepted:
+		case <-time.After(time.Second):
+			t.Fatal("a connection slot was not made available")
+		}
+	}
+	first := connect()
+	waitForAccept()
+	connect()
+	select {
+	case <-accepted:
+		t.Fatal("a second connection was accepted while the first was waiting to send a greeting")
+	case <-time.After(100 * time.Millisecond):
+	}
+	first.Close()
+	waitForAccept()
+}
+
 func TestWhatUncloudAsksForIsReadALineAtATime(t *testing.T) {
 	heard := make(chan asked, 10)
 	listenTo(strings.NewReader("domain Cloud.Example.com\ncheck\nnonsense here\n\ndomain\r\n"), heard)
