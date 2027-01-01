@@ -982,7 +982,9 @@ Claude, or another AI, can search and read it too, where somebody lets it: [conn
   /api/users/{id}/mail` with `{ on }`, each person's `mail` (`on`, and how many `accounts`) in
   `GET /api/users`, and `mail` in `GET /api/session` for the apps to show it only to whoever has it.
 - **Disconnecting an account** stops it and asks whether to keep the copy, saying how many messages
-  are only in Uncloud, which deleting it deletes for good. **Deleting a person**
+  are only in Uncloud, which deleting it deletes for good. A copy that was kept can be deleted any time
+  after. The same address connected again is another account, with a copy of its own, so deleting the old
+  one leaves it alone. **Deleting a person**
   leaves their folder, mail included, as it leaves their files, and the administrator is told where.
 - **Two people's Gmail accounts** each have their own daily allowance and copy at the same time. The
   host's own connection is shared, and the engine gives each account a turn.
@@ -998,10 +1000,10 @@ a copy kept after its account was disconnected is read like any other.
 | | |
 | --- | --- |
 | `GET /providers` | The services Uncloud knows the servers of. Built. |
-| `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Each says when its mail leaves the provider (`removal`: `unit`, `amount`, `since`), how a sentence names the provider (`serviceName`), and how many messages are only in Uncloud (`copy.onlyInUncloud`). Built. |
+| `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Each says when its mail leaves the provider (`removal`: `unit`, `amount`, `since`), how a sentence names the provider (`serviceName`), and how many messages are only in Uncloud (`copy.onlyInUncloud`). `DELETE /accounts/{id}?keep=false` deletes its copy too, or one kept from before. Built. |
 | `PATCH /accounts/{id}` | `{ removal: { unit, amount } }`: when its mail leaves the provider's server once copied and backed up ([Removing mail from the provider](#removing-mail-from-the-provider)). `unit` is `never`, or `hours`, `days`, `weeks`, `months` or `years`, as many as `amount` (0 is right away, at most 1,000). Refused while backups are off, unless to never. `{ color }`: what the apps mark it with ([Account colors](#account-colors)). Built. |
 | `GET /accounts/{id}/removal?unit=&amount=` | What that setting would take off, asked before it's saved: `messages` copied, which go after the next backup, `notCopied`, which follow, and whether `backups` are on. Without `unit`, the account's setting as it is. Built. |
-| `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, All Mail, Junk and Trash likewise, then each account's own: its inbox, Starred, Sent, Drafts and Archive where it has them, All Mail always ([All Mail](#all-mail)), Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing (not All Mail). Built. |
+| `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, All Mail, Junk and Trash likewise, then each account's own: its inbox, Starred, Sent, Drafts and Archive where it has them, All Mail always ([All Mail](#all-mail)), Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing (not All Mail). A copy kept after its account was disconnected (`connected` false) says how many `messages` it has, and how many are `onlyInUncloud`. Built. |
 | `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
 | `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, who the provider delivered it to (`deliveredTo`), flags, labels, folders, its text, whether it was HTML, its attachments, and whether it's only in Uncloud (`onlyInUncloud`). Reading it asks for any message not downloaded yet to be downloaded first, and each of those says in `waiting` what's happening to it. Built. |
 | `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
@@ -1066,10 +1068,11 @@ only when Mail is opened):
   **Color** ([Account colors](#account-colors)) and **Removing mail** (**Change…**, which says how
   many messages a choice takes off before saving it). Disconnecting keeps its copy or not: deleting a
   copy with mail only in Uncloud says how many messages it deletes for good. On a phone's width the
-  list goes above the account. A message only in Uncloud is marked so in the conversation.
+  list goes above the account. Copies kept after their accounts were disconnected are listed last, each
+  with **Delete…** alone, which says how many messages that is. A message only in Uncloud is marked so in the conversation.
 - **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, All Mail, Junk and
   Trash, then each account's own; with one account, only what's its own is under it. A copy kept after its
-  account was disconnected is there too. Clicking an account's address folds its folders and labels
+  account was disconnected is there too, with **Delete…**. Clicking an account's address folds its folders and labels
   away under it, which this browser remembers; folded, it still shows how many conversations in its
   inbox are unread. A narrower window has them in a menu above the list.
 - **The list**, newest first: who, how many messages (a pill after the names, so it's never read

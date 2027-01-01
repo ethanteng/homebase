@@ -38,6 +38,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private readonly CancellationTokenSource _stop = new();
     private readonly MailPictures _pictures = new(options);
     private Task _rebuilding = Task.CompletedTask;
+    /// <summary>The kept copy being put back in its index now, what stops that, and what finishes once it has stopped.</summary>
+    private (string Account, CancellationTokenSource Stop, Task Done)? _restoring;
+    /// <summary>The copies being deleted now, which aren't put back in their index meanwhile.</summary>
+    private readonly HashSet<string> _deleting = new(StringComparer.Ordinal);
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
@@ -88,7 +92,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                 var connected = accounts.For(Path.GetFileName(userRoot)).Select(account => account.Id).ToHashSet();
                 var store = new MailStore(userRoot);
                 foreach (var kept in Directory.EnumerateDirectories(mail).Select(Path.GetFileName).OfType<string>())
-                    if (MailAccount.IsId(kept) && !connected.Contains(kept)) await store.RebuildAsync(kept, stop);
+                    if (MailAccount.IsId(kept) && !connected.Contains(kept)) await RestoreAsync(store, kept, stop);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
@@ -97,6 +101,61 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't put kept mail back in its index");
         }
+    }
+
+    /// <summary>Puts one kept copy back in its index, unless it's being deleted, or until it is.</summary>
+    private async Task RestoreAsync(MailStore store, string accountId, CancellationToken stop)
+    {
+        using var one = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock)
+        {
+            if (_deleting.Contains(accountId)) return;
+            _restoring = (accountId, one, done.Task);
+        }
+        try
+        {
+            await store.RebuildAsync(accountId, one.Token);
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
+        finally
+        {
+            lock (_lock) _restoring = null;
+            done.SetResult();
+        }
+    }
+
+    /// <summary>
+    /// Deletes an account's copy for good, once the account is disconnected: as it is, or any time after, when its copy
+    /// was kept. False when nothing of it is kept here. Not for an account still connected, whose copy would be writing it.
+    /// </summary>
+    public async Task<bool> DeleteCopyAsync(string userId, string accountId)
+    {
+        if (accounts.Find(userId, accountId) is not null)
+            throw new LibraryException("That account is still connected.", "conflict");
+        var store = StoreFor(userId);
+        if (!store.Keeps(accountId)) return false;
+        Task? restoring = null;
+        lock (_lock)
+        {
+            _deleting.Add(accountId);
+            if (_restoring is { } current && current.Account == accountId)
+            {
+                current.Stop.Cancel();
+                restoring = current.Done;
+            }
+        }
+        try
+        {
+            if (restoring is not null) await restoring;
+            store.Delete(accountId);
+        }
+        finally
+        {
+            lock (_lock) _deleting.Remove(accountId);
+        }
+        Changed(userId);
+        return true;
     }
 
     public void Start(MailAccount account)

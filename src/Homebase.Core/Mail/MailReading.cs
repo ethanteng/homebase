@@ -19,7 +19,10 @@ public sealed record MailAttachment(int Part, string? Name, string Type, long? S
 public sealed record MailMailbox(string Id, string Name, string? Role, long? Unread);
 
 /// <summary>One mail account's mailboxes. A copy kept after its account was disconnected is still here, not connected.</summary>
-public sealed record MailAccountMailboxes(string Id, string? Address, bool Connected, bool Gmail, IReadOnlyList<MailMailbox> Mailboxes);
+/// <param name="Messages">Of a kept copy alone, how many messages it has, Trash and all: what deleting it deletes.</param>
+/// <param name="OnlyInUncloud">Of a kept copy alone, how many of those Uncloud took off the provider's server.</param>
+public sealed record MailAccountMailboxes(string Id, string? Address, bool Connected, bool Gmail, IReadOnlyList<MailMailbox> Mailboxes,
+    long? Messages = null, long? OnlyInUncloud = null);
 
 /// <summary>Every mailbox: those of all accounts together (every inbox in one), then each account's own.</summary>
 /// <param name="Cursor">Where to ask <c>/changes</c> from, to hear of anything after these were counted.</param>
@@ -748,7 +751,13 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
                 boxes.AddRange(folders.Where(folder => folder.Role is null)
                     .OrderBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(folder => Box(new MailboxKey(id, MailboxKey.Folder, folder.Name), folder.Name, counted: true)));
-            accounts.Add(new MailAccountMailboxes(id, address, isConnected, gmail, boxes));
+            if (isConnected)
+            {
+                accounts.Add(new MailAccountMailboxes(id, address, true, gmail, boxes));
+                continue;
+            }
+            var counts = index.Counts(id);
+            accounts.Add(new MailAccountMailboxes(id, address, false, gmail, boxes, counts.Messages + counts.Deleted, index.OnlyInUncloud(id)));
         }
         return new MailMailboxes(cursor, together, accounts);
     }

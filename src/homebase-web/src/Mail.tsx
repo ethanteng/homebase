@@ -26,13 +26,14 @@ import type {
   MailDraftSummary,
   MailKeptDraft,
   MailAccount,
+  MailAccountMailboxes,
   MailChanges,
   MailConversation,
   MailConversationSummary,
   MailMailbox,
   MailMailboxes,
 } from "./mailApi";
-import { ConnectForm, MailAccountsPage } from "./MailAccounts";
+import { ConnectForm, DeleteKeptMail, MailAccountsPage } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
 import MailCompose from "./MailCompose";
 import type { ComposeStart, MailOutgoing } from "./MailCompose";
@@ -882,6 +883,15 @@ export default function Mail({
     void Promise.all([loadAccounts(), loadBoxes(), refreshList(true)]).catch(fail);
   }
 
+  /** A kept copy is gone: what was shown of it goes with it. */
+  function deletedKept(gone: MailAccountMailboxes) {
+    if (mailbox.startsWith(`${gone.id}:`)) choose("inbox");
+    if (conversation?.account === gone.id) setOpenId(null);
+    clearSelection();
+    setBoxes((current) => current && { ...current, accounts: current.accounts.filter((account) => account.id !== gone.id) });
+    changedAccounts(`The mail kept from ${gone.address ?? "that disconnected account"} was deleted.`);
+  }
+
   function changedAliases(message: string) {
     setNotice(message);
     setError("");
@@ -974,11 +984,13 @@ export default function Mail({
         )}
         <MailAccountsPage
           accounts={accounts}
+          kept={boxes.accounts.filter((account) => !account.connected)}
           marks={marks}
           onChanged={changedAccounts}
           onAliasesChanged={changedAliases}
           onColor={keepColor}
           onSignatures={keepSignatures}
+          onDeletedKept={deletedKept}
           onSetUpBridge={onSetUpBridge}
         />
       </>
@@ -1125,7 +1137,20 @@ export default function Mail({
                   </button>
                 </h2>
                 <div className="mail-boxes-own" id={`mail-boxes-${index}`} hidden={!open}>
-                  {!account.connected && <p className="muted mail-boxes-kept">Disconnected. Its mail is still saved here.</p>}
+                  {!account.connected && (
+                    <p className="muted mail-boxes-kept">
+                      Disconnected. Its mail is still saved here.{" "}
+                      <DeleteKeptMail
+                        kept={account}
+                        accounts={accounts}
+                        className="link-button"
+                        onDeleted={deletedKept}
+                        onError={setError}
+                      >
+                        Delete…
+                      </DeleteKeptMail>
+                    </p>
+                  )}
                   {own.map(mailboxButton)}
                 </div>
               </section>

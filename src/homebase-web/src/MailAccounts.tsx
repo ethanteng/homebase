@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Check, ChevronDown, LoaderCircle, Plus } from "lucide-react";
 import { api } from "./api";
 import MailEditor, { SignaturePreview } from "./MailEditor";
@@ -21,6 +21,7 @@ import {
 import type {
   AccountColor,
   MailAccount,
+  MailAccountMailboxes,
   MailAlias,
   MailSignature,
   MailProvider,
@@ -966,24 +967,91 @@ function ColorSetting({
   );
 }
 
+/**
+ * Deletes a copy kept after its account was disconnected, once somebody says yes to how much that is.
+ * The same address may be connected again, so it's said that the mail it has now stays.
+ */
+export function DeleteKeptMail({
+  kept,
+  accounts,
+  className,
+  children,
+  onDeleted,
+  onError,
+}: {
+  kept: MailAccountMailboxes;
+  accounts: MailAccount[];
+  className: string;
+  children: ReactNode;
+  onDeleted: (kept: MailAccountMailboxes) => void;
+  onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const name = kept.address ?? "this disconnected account";
+
+  async function remove() {
+    const count = kept.messages ?? 0;
+    const only = kept.onlyInUncloud ?? 0;
+    const again = accounts.some((account) => account.address.toLowerCase() === kept.address?.toLowerCase());
+    const question = [
+      `Delete the mail kept from ${name} when it was disconnected? This deletes ${count.toLocaleString()} ${
+        count === 1 ? "message" : "messages"
+      } from this Uncloud for good.`,
+      only > 0 &&
+        `Uncloud removed ${only.toLocaleString()} of them from the mail provider, so after this only an earlier backup may still have ${
+          only === 1 ? "it" : "them"
+        }.`,
+      again && `The ${kept.address} that’s connected now keeps its mail.`,
+    ];
+    if (!window.confirm(question.filter(Boolean).join(" "))) return;
+    setBusy(true);
+    onError("");
+    try {
+      await api(`/mail/accounts/${kept.id}?keep=false`, { method: "DELETE" });
+      onDeleted(kept);
+    } catch (failure) {
+      onError(failure instanceof Error ? failure.message : "Couldn’t delete that mail.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={busy}
+      onClick={() => void remove()}
+      aria-label={`Delete mail kept from ${name}`}
+    >
+      {children}
+    </button>
+  );
+}
+
 /** Connecting another account is shown beside the list in place of one. */
 const CONNECT = "connect";
 
 /**
  * Mail › Accounts (docs/mail.md, The web app): the accounts in a list, and beside it the one chosen, in
  * sections of its own: the addresses it sends as with each one's signature, its color, and when its mail
- * leaves the provider; disconnecting it; or, chosen from the list, connecting another.
+ * leaves the provider; disconnecting it; or, chosen from the list, connecting another. Copies kept after
+ * their accounts were disconnected are listed last, to delete.
  */
 export function MailAccountsPage({
   accounts,
+  kept,
   marks,
   onChanged,
   onAliasesChanged,
   onColor,
   onSignatures,
+  onDeletedKept,
   onSetUpBridge,
 }: {
   accounts: MailAccount[];
+  /** Copies kept after their accounts were disconnected. */
+  kept: MailAccountMailboxes[];
   marks: Map<string, number>;
   onChanged: (notice: string) => void;
   /** An alias added, checked again or removed, or a setting changed: only the accounts need reading again. */
@@ -992,6 +1060,8 @@ export function MailAccountsPage({
   onColor: (account: MailAccount) => void;
   /** One account as it is now, after one of its addresses' signatures was saved or removed. */
   onSignatures: (account: MailAccount) => void;
+  /** A kept copy was deleted. */
+  onDeletedKept: (kept: MailAccountMailboxes) => void;
   /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
   onSetUpBridge?: () => void;
 }) {
@@ -1049,13 +1119,15 @@ export function MailAccountsPage({
   // The account shown beside the list, or connecting another; the first until another is chosen, and
   // the one just connected once it's here.
   const [chosen, setChosen] = useState<string | null>(null);
-  const shown = chosen === CONNECT ? null : (accounts.find((account) => account.id === chosen) ?? accounts[0] ?? null);
-  const connecting = shown === null;
+  const shownKept = kept.find((account) => account.id === chosen) ?? null;
+  const shown =
+    chosen === CONNECT || shownKept ? null : (accounts.find((account) => account.id === chosen) ?? accounts[0] ?? null);
+  const connecting = shown === null && shownKept === null;
 
   return (
     <div className="mail-accounts-page">
       <nav className="mail-accounts-nav" aria-label="Mail accounts">
-        {accounts.length > 0 && (
+        {accounts.length + kept.length > 0 && (
           <ul>
             {accounts.map((account) => (
               <li key={account.id}>
@@ -1071,6 +1143,25 @@ export function MailAccountsPage({
                     <span className={account.copy.state === "failed" ? "mail-copy-problem" : "muted"}>
                       {account.copy.state === "failed" ? "Needs attention" : account.providerName}
                     </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+            {kept.map((account) => (
+              <li key={account.id}>
+                <button
+                  type="button"
+                  className="mail-accounts-nav-item"
+                  aria-current={account.id === shownKept?.id ? "true" : undefined}
+                  onClick={() => {
+                    setError("");
+                    setChosen(account.id);
+                  }}
+                >
+                  <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
+                  <span className="mail-accounts-nav-text">
+                    <strong>{account.address ?? "Disconnected account"}</strong>
+                    <span className="muted">Disconnected</span>
                   </span>
                 </button>
               </li>
@@ -1091,7 +1182,35 @@ export function MailAccountsPage({
         </button>
       </nav>
       <div className="mail-account-detail">
-        {shown ? (
+        {shownKept ? (
+          <>
+            <header className="mail-account-head">
+              <span className={`account-mark m${marks.get(shownKept.id) ?? 0}`} aria-hidden="true" />
+              <div className="mail-account-title">
+                <h2>{shownKept.address ?? "Disconnected account"}</h2>
+                <span className="muted">
+                  Disconnected · {(shownKept.messages ?? 0).toLocaleString()} {shownKept.messages === 1 ? "message" : "messages"}{" "}
+                  saved here
+                </span>
+              </div>
+              <DeleteKeptMail
+                key={shownKept.id}
+                kept={shownKept}
+                accounts={accounts}
+                className="button danger-outline"
+                onDeleted={onDeletedKept}
+                onError={setError}
+              >
+                Delete…
+              </DeleteKeptMail>
+            </header>
+            {error && (
+              <p className="error-message" role="alert">
+                {error}
+              </p>
+            )}
+          </>
+        ) : shown ? (
           <>
             <header className="mail-account-head">
               <span className={`account-mark m${marks.get(shown.id) ?? 0}`} aria-hidden="true" />
