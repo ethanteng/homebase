@@ -346,6 +346,12 @@ public sealed partial class ChatService
             if (channels.All(channel => channel.Id != input.Start)) throw new LibraryException("New people have to start in one of its channels.", "invalid");
             Sql.Run(connection, transaction, "UPDATE spaces SET start = $start WHERE id = $id", ("$id", id), ("$start", input.Start));
         }
+        // Moving a channel into the space also moves its members in, so their requests are already satisfied.
+        if (input.Add is { Length: > 0 })
+            Sql.Run(connection, transaction, """
+                DELETE FROM requests WHERE space = $space AND person IN (
+                    SELECT p.person FROM people p JOIN conversations c ON c.id = p.conversation WHERE c.space = $space)
+                """, ("$space", id));
         // What guests may look in on changes with a space's channels, so everybody's list is read again.
         Change(connection, transaction, null, null, "spaces");
     }

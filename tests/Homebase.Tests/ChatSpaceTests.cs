@@ -197,6 +197,27 @@ public sealed class ChatSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task Moving_a_guests_channel_into_a_space_resolves_their_request()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var welcome = await ChannelAsync(owner, "welcome");
+        var seeds = await ChannelAsync(owner, "seeds");
+        var space = Id(await MakeAsync(owner, "ask", welcome));
+        var guest = app.Anonymous();
+        var url = (await OkAsync(owner.PostAsJsonAsync($"/api/chat/conversations/{seeds}/invitations", new { })))
+            .GetProperty("invitation").GetProperty("url").GetString()!;
+        await OkAsync(guest.PostAsJsonAsync($"/api/chat/join/{url[(url.LastIndexOf('/') + 1)..]}", new { name = "June" }));
+        await OkAsync(EnterAsync(guest));
+        Assert.Single(await RequestsAsync(owner, space));
+
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/spaces/{space}", new { add = new[] { seeds } }));
+
+        Assert.Equal("in", (await DoorAsync(guest)).GetProperty("standing").GetString());
+        Assert.Empty(await RequestsAsync(owner, space));
+    }
+
+    [Fact]
     public async Task Failed_entries_with_a_name_and_unknown_email_count_toward_the_sign_in_limit()
     {
         var (app, owner) = await StartAsync();
