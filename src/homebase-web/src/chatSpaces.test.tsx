@@ -251,6 +251,21 @@ describe("Spaces in Chat", () => {
     expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: `/chat/spaces/${SPACE}` });
   });
 
+  it("does not send the old joining policy when an admin edits only the description", async () => {
+    overview.spaces = [garden({ joining: "open" })];
+    answer = (path, method) => path === `/chat/spaces/${SPACE}` && method === "PATCH" ? json(garden({ joining: "invited" })) : undefined;
+    chat();
+    fireEvent.click(await screen.findByRole("button", { name: "Garden club" }));
+    fireEvent.click(tabs().getByRole("button", { name: "Garden club settings" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    overview.spaces = [garden({ joining: "invited" })];
+
+    fireEvent.change(dialog.getByLabelText("What it’s about"), { target: { value: "Seed swaps" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent[0].body).toEqual({ about: "Seed swaps", add: [], remove: [] });
+  });
+
   it("makes a channel in the space that's open, which can't be private", async () => {
     answer = (path, method) =>
       path === "/chat/conversations" && method === "POST" ? json(channel("7".repeat(32), "tools", { space: SPACE })) : undefined;

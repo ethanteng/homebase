@@ -99,12 +99,12 @@ export default function ChatSpaceSettings({
     void act(async () => {
       const already = new Set(possible.filter((channel) => space && channel.space === space.id).map((channel) => channel.id));
       const fields = {
-        name,
-        slug,
-        about,
-        joining,
-        question,
-        start,
+        name: !space || name !== space.name ? name : undefined,
+        slug: !space || slug !== space.slug ? slug : undefined,
+        about: !space || about !== (space.about ?? "") ? about : undefined,
+        joining: !space || joining !== space.joining ? joining : undefined,
+        question: !space || question !== (space.question ?? "") ? question : undefined,
+        start: !space || start !== space.start ? start : undefined,
         add: [...chosen].filter((id) => !already.has(id)),
         remove: [...already].filter((id) => !chosen.has(id)),
       };
@@ -165,6 +165,7 @@ export default function ChatSpaceSettings({
           maxLength={40}
           autoComplete="off"
           autoFocus={!space}
+          disabled={busy}
           onChange={(event) => setName(event.target.value)}
         />
         <label className="rename-label" htmlFor="chat-space-slug">
@@ -179,6 +180,7 @@ export default function ChatSpaceSettings({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
+            disabled={busy}
             onChange={(event) => setSlug(event.target.value.toLowerCase().replace(/[\s_]+/g, "-"))}
           />
         </div>
@@ -191,9 +193,10 @@ export default function ChatSpaceSettings({
           value={about}
           maxLength={250}
           autoComplete="off"
+          disabled={busy}
           onChange={(event) => setAbout(event.target.value)}
         />
-        <fieldset className="chat-space-joining">
+        <fieldset className="chat-space-joining" disabled={busy}>
           <legend className="rename-label">Who can join</legend>
           {JOINING.map(({ id, label }) => (
             <div key={id}>
@@ -220,7 +223,7 @@ export default function ChatSpaceSettings({
             </div>
           ))}
         </fieldset>
-        <fieldset className="chat-space-chosen">
+        <fieldset className="chat-space-chosen" disabled={busy}>
           <legend className="rename-label">Channels</legend>
           {possible.length === 0 && <p className="field-help">Make an open channel first. Private ones can’t be in a space.</p>}
           {possible.map((channel) => (
