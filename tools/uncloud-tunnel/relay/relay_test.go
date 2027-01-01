@@ -102,6 +102,23 @@ func TestManyAtOnceAskOnce(t *testing.T) {
 	}
 }
 
+func TestAnOverloadedRelayDoesNotUseAnExpiredRoute(t *testing.T) {
+	now := time.Now()
+	r := &routes{now: func() time.Time { return now }}
+	const name = "cloud.example.com"
+	const home = "home.tail9f3a.ts.net"
+	r.get(t.Context(), name, func(context.Context) (string, error) { return home, nil })
+	r.asking = mostAsking
+	now = now.Add(knownFor)
+	if got, err := r.get(t.Context(), name, nil); got != home || err != nil {
+		t.Fatalf("the previous route should still be available: %q, %v", got, err)
+	}
+	now = now.Add(keptFor)
+	if got, err := r.get(t.Context(), name, nil); got != "" || err == nil {
+		t.Fatalf("the expired route was used: %q, %v", got, err)
+	}
+}
+
 func TestNobodyTakesEverybodysRoom(t *testing.T) {
 	var open counted
 	first, ok := open.enter("", 3, "from a", 2)

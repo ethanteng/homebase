@@ -327,7 +327,7 @@ func (r *routes) get(ctx context.Context, name string, look func(context.Context
 		}
 		if r.asking >= mostAsking {
 			defer r.mu.Unlock()
-			if one != nil && one.home != "" {
+			if one != nil && one.home != "" && r.time().Sub(one.seen) < keptFor {
 				return one.home, nil
 			}
 			return "", errors.New("too many names at once")
