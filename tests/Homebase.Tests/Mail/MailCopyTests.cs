@@ -829,6 +829,26 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/mail/accounts/{kept}?keep=false")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Deleting_a_copy_never_follows_a_link_out_of_the_mail_folder(bool whole)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var account = new string('a', 32);
+        var root = Directory.CreateDirectory(Path.Combine(_host, "linked")).FullName;
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_host, "elsewhere", account)).FullName;
+        var theirs = Path.Combine(elsewhere, "theirs.txt");
+        File.WriteAllText(theirs, "Not mail");
+        var mail = Path.Combine(root, MailStore.DirectoryName);
+        // The mail folder itself a link, or the account's folder in it.
+        if (whole) Directory.CreateSymbolicLink(mail, Path.GetDirectoryName(elsewhere)!);
+        else Directory.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(mail).FullName, account), elsewhere);
+
+        Assert.Throws<LibraryException>(() => Store(root).Delete(account));
+        Assert.True(File.Exists(theirs));
+    }
+
     [Fact]
     public async Task A_kept_copy_whose_files_couldnt_be_deleted_is_still_listed_to_delete_again()
     {

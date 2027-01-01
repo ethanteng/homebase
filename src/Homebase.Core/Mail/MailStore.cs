@@ -125,7 +125,7 @@ public sealed partial class MailStore
     public bool Keeps(string accountId)
     {
         if (!MailAccount.IsId(accountId)) return false;
-        if (Directory.Exists(Path.Combine(_root, accountId))) return true;
+        if (Directory.Exists(Path.Combine(Prepare(), accountId))) return true;
         using var index = OpenIndex();
         return index.Accounts().Any(account => account.Account == accountId);
     }
@@ -137,7 +137,8 @@ public sealed partial class MailStore
     public void Delete(string accountId)
     {
         if (!MailAccount.IsId(accountId)) return;
-        var folder = Path.Combine(_root, accountId);
+        // Checked before anything is deleted: were .mail itself a link, the account's folder would be somewhere else's.
+        var folder = Path.Combine(Prepare(), accountId);
         if (Directory.Exists(folder))
         {
             PathPolicy.RejectLink(folder);
