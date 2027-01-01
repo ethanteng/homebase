@@ -790,6 +790,46 @@ public sealed class RemoteAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task A_host_tailscale_signed_out_asks_to_be_approved_again()
+    {
+        // What uncloud-tunnel does when the host's key expires: it stops, and the next one asks. The
+        // panel has to go from On to the link by itself, because nobody is told to turn it off and on.
+        if (!File.Exists("/bin/sh")) return;
+        var folder = Directory.CreateTempSubdirectory("uncloud-expired-");
+        try
+        {
+            string At(string name) => Path.Combine(folder.FullName, name);
+            var options = Read(new()
+            {
+                ["Homebase:RemoteAccess:Provider"] = "builtin",
+                ["Homebase:RemoteAccess:Command"] = "/bin/sh",
+                ["Homebase:RemoteAccess:Arguments"] =
+                    $"-c \"if [ ! -f '{At("opened")}' ]; then touch '{At("opened")}'; "
+                    + "echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; "
+                    + $"while [ ! -f '{At("expired")}' ]; do sleep 0.1; done; exit 1; fi; "
+                    + "echo 'uncloud-tunnel: signin=https://login.tailscale.com/a/1f2e3d'; "
+                    + $"while [ ! -f '{At("approved")}' ]; do sleep 0.1; done; "
+                    + "echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; sleep 30\""
+            });
+            await using var remote = new RemoteAccess(options, NullLogger.Instance);
+            remote.Start(5210, RemoteAccessProvider.Builtin);
+            await Until(() => remote.State.Status == "on");
+
+            File.WriteAllText(At("expired"), "");
+            await Until(() => remote.State.Status == "needs_sign_in");
+            Assert.Equal("https://login.tailscale.com/a/1f2e3d", remote.State.SignInUrl);
+            Assert.Null(remote.State.Url);
+            Assert.False(remote.Answers("home.tail9f3a.ts.net"));
+
+            File.WriteAllText(At("approved"), "");
+            await Until(() => remote.State.Status == "on");
+            Assert.Equal("https://home.tail9f3a.ts.net", remote.State.Url);
+            Assert.Null(remote.State.SignInUrl);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void Uncloud_own_tunnel_carries_the_vault_only_while_it_is_on()
     {
         var options = Read(new() { ["Homebase:RemoteAccess:Provider"] = "builtin" });

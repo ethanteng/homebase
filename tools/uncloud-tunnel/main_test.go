@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -78,6 +80,42 @@ func TestFailSaysWhyInOneLineUncloudCanRead(t *testing.T) {
 	}
 	if !strings.Contains(found[1], "HTTPS must be enabled") {
 		t.Fatalf("the part that says what to do went missing: %q", found[1])
+	}
+}
+
+func TestAHostTailscaleSignedOutIsNoticed(t *testing.T) {
+	// reads answers with each state in turn, and ends the wait once they've all been read.
+	reads := func(states ...string) bool {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		next := 0
+		return signedOut(ctx, time.Millisecond, func(context.Context) (string, error) {
+			if next == len(states) {
+				stop()
+				return "Running", nil
+			}
+			next++
+			if states[next-1] == "" {
+				return "", errors.New("no answer")
+			}
+			return states[next-1], nil
+		})
+	}
+	if !reads("Running", "NeedsLogin", "NeedsLogin") {
+		t.Error("an expired key went unnoticed, so Uncloud would call a dead address on")
+	}
+	if !reads("NeedsLogin", "", "NeedsLogin") {
+		t.Error("a status that couldn't be read hid an expired key")
+	}
+	for _, states := range [][]string{
+		{"Running", "Running"},
+		{"NeedsLogin", "Running", "NeedsLogin", "Running"},
+		{"Starting", "Starting", "Stopped", "NoState"},
+		{"", "", ""},
+	} {
+		if reads(states...) {
+			t.Errorf("%q took the tunnel down", states)
+		}
 	}
 }
 
