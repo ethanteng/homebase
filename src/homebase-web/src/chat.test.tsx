@@ -213,7 +213,7 @@ beforeEach(() => {
         }),
       );
     }
-    if (path === "/chat/threads")
+    if (path.startsWith("/chat/threads?"))
       return Promise.resolve(
         json({
           threads: Object.entries(threads).map(([parent, replies]) => ({
@@ -259,8 +259,8 @@ describe("Chat", () => {
     const attention = vi.fn();
     const list = await show(attention);
     expect(within(list).getByRole("button", { name: /general/ })).toHaveAttribute("aria-current", "page");
-    // Who it's with, for direct messages; a count for mentions and new direct messages.
-    expect(within(list).getByRole("button", { name: /Alex/ })).toHaveTextContent("4");
+    // A count for mentions, and, on their own tab, new direct messages.
+    expect(screen.getByRole("button", { name: /^Messages/ })).toHaveTextContent("4");
     expect(within(list).getByRole("button", { name: /garden/ })).toHaveTextContent("2");
     expect(within(list).getByRole("button", { name: /Find channels \(1\)/ })).toBeInTheDocument();
     // New direct messages and mentions, for the sidebar.

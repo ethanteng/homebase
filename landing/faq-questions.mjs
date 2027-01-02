@@ -68,7 +68,7 @@ export const QUESTIONS = [
     q: "Can family and friends without an account join our chats?",
     a: [
       "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make.",
-      "Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.",
+      "Guests see only the channels they’re invited to and the people in them, whom they can message, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.",
       "Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are stored on your Mac, with access controlled by channel membership and household accounts. See the help guide for host-level access details.",
     ],
   },

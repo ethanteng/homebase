@@ -247,7 +247,7 @@ export const PAGES = {
         "LastPass comparison"
       ],
       [
-        "help#passwords",
+        "help/passwords",
         "Password setup guide"
       ],
       [
@@ -312,7 +312,7 @@ export const PAGES = {
         "How backup works"
       ],
       [
-        "help#emails",
+        "help/mail",
         "Email setup guide"
       ],
       [
@@ -409,7 +409,7 @@ export const PAGES = {
       ],
       [
         "Invite guests by link",
-        "Relatives and friends can join an invited channel from a browser without a full Uncloud account. Guests cannot browse household files or direct messages."
+        "Relatives and friends can join an invited channel from a browser without a full Uncloud account. They can message the people they share a channel with, and cannot browse household files."
       ],
       [
         "Threads and reactions",
@@ -436,7 +436,7 @@ export const PAGES = {
         "File storage"
       ],
       [
-        "help#chats",
+        "help/chat",
         "Chat help"
       ],
       [
@@ -495,7 +495,7 @@ export const PAGES = {
     "detail": "An admin turns calls on in Settings. They need Access from anywhere, with your Mac awake and online. Up to 10 people can be on a call, and your household can have two calls going at once. Calls travel through LiveKit, a video company. It can’t see or hear them, but it does learn network addresses and when people join and leave.",
     "links": [
       [
-        "help#calls",
+        "help/calls",
         "Video calls help"
       ],
       [
@@ -562,7 +562,7 @@ export const PAGES = {
     "detail": "Uncloud Backup is the optional offsite protection built into your personal cloud. IDrive e2 provides the cloud storage; Uncloud handles encryption, scheduling and recovery. You can also use a separate Time Machine drive for an additional local copy. Syncing alone is not a backup.",
     "links": [
       [
-        "help#offsite-backup",
+        "help/backup#offsite-backup",
         "Set up Uncloud Backup"
       ],
       [
@@ -821,12 +821,12 @@ export const PAGES = {
       [
         "Install Uncloud",
         "Choose Store everyone’s files here, enter your install code and choose where to store files. Leave Keep this Mac awake selected, then create the first account in your browser.",
-        "help#set-up-host"
+        "help/set-up#set-up-host"
       ],
       [
         "Turn on remote access",
         "In Settings, turn on Access from anywhere and approve the connection in Tailscale. Open a sample file on your phone using cellular data to check that it works away from home.",
-        "help#access-anywhere"
+        "help/set-up#access-anywhere"
       ],
       [
         "Keep the Mac online",
@@ -846,7 +846,7 @@ export const PAGES = {
         "Recommended storage"
       ],
       [
-        "help#set-up",
+        "help/set-up",
         "Setup guide"
       ],
       [
@@ -923,8 +923,8 @@ export const PAGES = {
 };
 export const FEATURE_SLUGS = Object.keys(PAGES);
 const ORIGIN = "https://www.uncloud.life";
-const TRACKING = "<!-- Only the public landing site sends measurement. Local/preview builds stay quiet. -->\n    <script>\n      window.dataLayer = window.dataLayer || [];\n      function gtag() { dataLayer.push(arguments); }\n      gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });\n      if (new URLSearchParams(location.search).get('measurement_debug') === '1') {\n        gtag('set', { debug_mode: true });\n      }\n      if (['uncloud.life', 'www.uncloud.life'].includes(location.hostname)) {\n        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\n        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],\n        j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=\n        'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);\n        })(window,document,'script','dataLayer','GTM-KS2XST5Z');\n      }\n    </script>";
-const FOOTER = "<footer class=\"site-footer\">\n        __DIRECTORY__\n        <div class=\"footer-links\">\n          <a class=\"partners-link\" href=\"/help\">Help</a>\n          <a class=\"partners-link\" href=\"/faq\">FAQ</a>\n          <a class=\"partners-link\" href=\"/hardware\">Buy more storage</a>\n          <a class=\"partners-link\" href=\"/partners\">For Partners</a>\n          <span class=\"social-links\">\n            <a id=\"instagram-footer\" class=\"instagram-link\" href=\"https://www.instagram.com/uncloudlife/\" aria-label=\"Uncloud on Instagram\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><rect x=\"2.6\" y=\"2.6\" width=\"18.8\" height=\"18.8\" rx=\"5.4\"/><circle cx=\"12\" cy=\"12\" r=\"4.4\"/></g><circle cx=\"17.5\" cy=\"6.5\" r=\"1.35\" fill=\"currentColor\"/></svg>\n            </a>\n            <a id=\"x-footer\" class=\"x-link\" href=\"https://x.com/uncloudlife\" aria-label=\"Uncloud on X\">\n              <svg viewBox=\"-1.5 -1.5 27 27\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z\"/></svg>\n            </a>\n            <a id=\"youtube-footer\" class=\"youtube-link\" href=\"https://www.youtube.com/@Uncloud-life\" aria-label=\"Uncloud on YouTube\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/></svg>\n            </a>\n            <a id=\"github-footer\" class=\"github-link\" href=\"https://github.com/ethanteng/homebase\" aria-label=\"Uncloud on GitHub\">\n              <svg viewBox=\"0 0 16 16\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>\n            </a>\n          </span>\n        </div>\n        <div class=\"footer-legal\">\n          <p>© 2026 Baud Studios</p>\n          <a href=\"/privacy\">Privacy</a>\n          <a href=\"/terms\">Terms</a>\n        </div>\n      </footer>";
+export const TRACKING = "<!-- Only the public landing site sends measurement. Local/preview builds stay quiet. -->\n    <script>\n      window.dataLayer = window.dataLayer || [];\n      function gtag() { dataLayer.push(arguments); }\n      gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });\n      if (new URLSearchParams(location.search).get('measurement_debug') === '1') {\n        gtag('set', { debug_mode: true });\n      }\n      if (['uncloud.life', 'www.uncloud.life'].includes(location.hostname)) {\n        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\n        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],\n        j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=\n        'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);\n        })(window,document,'script','dataLayer','GTM-KS2XST5Z');\n      }\n    </script>";
+export const FOOTER = "<footer class=\"site-footer\">\n        __DIRECTORY__\n        <div class=\"footer-links\">\n          <a class=\"partners-link\" href=\"/help\">Help</a>\n          <a class=\"partners-link\" href=\"/faq\">FAQ</a>\n          <a class=\"partners-link\" href=\"/hardware\">Buy more storage</a>\n          <a class=\"partners-link\" href=\"/partners\">For Partners</a>\n          <span class=\"social-links\">\n            <a id=\"instagram-footer\" class=\"instagram-link\" href=\"https://www.instagram.com/uncloudlife/\" aria-label=\"Uncloud on Instagram\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><rect x=\"2.6\" y=\"2.6\" width=\"18.8\" height=\"18.8\" rx=\"5.4\"/><circle cx=\"12\" cy=\"12\" r=\"4.4\"/></g><circle cx=\"17.5\" cy=\"6.5\" r=\"1.35\" fill=\"currentColor\"/></svg>\n            </a>\n            <a id=\"x-footer\" class=\"x-link\" href=\"https://x.com/uncloudlife\" aria-label=\"Uncloud on X\">\n              <svg viewBox=\"-1.5 -1.5 27 27\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z\"/></svg>\n            </a>\n            <a id=\"youtube-footer\" class=\"youtube-link\" href=\"https://www.youtube.com/@Uncloud-life\" aria-label=\"Uncloud on YouTube\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/></svg>\n            </a>\n            <a id=\"github-footer\" class=\"github-link\" href=\"https://github.com/ethanteng/homebase\" aria-label=\"Uncloud on GitHub\">\n              <svg viewBox=\"0 0 16 16\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>\n            </a>\n          </span>\n        </div>\n        <div class=\"footer-legal\">\n          <p>© 2026 Baud Studios</p>\n          <a href=\"/privacy\">Privacy</a>\n          <a href=\"/terms\">Terms</a>\n        </div>\n      </footer>";
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 // FAQ answers show the support address as a link; the structured data keeps it as plain text.
 const linkEmail = (html) => html.replaceAll("hello@uncloud.life", '<a href="mailto:hello@uncloud.life">hello@uncloud.life</a>');
@@ -1075,7 +1075,7 @@ const DETAIL_LINKS = {
     "Migration guide"
   ],
   "passwords": [
-    "help#passwords",
+    "help/passwords",
     "Password setup guide"
   ],
   "email": [
@@ -1083,11 +1083,11 @@ const DETAIL_LINKS = {
     "How backup protects your email"
   ],
   "chat": [
-    "help#chats",
+    "help/chat",
     "Chat help"
   ],
   "video-calls": [
-    "help#calls",
+    "help/calls",
     "Video calls help"
   ],
   "personal-cloud-software": [
@@ -1095,7 +1095,7 @@ const DETAIL_LINKS = {
     "Compare personal clouds"
   ],
   "mac-personal-cloud": [
-    "help#set-up",
+    "help/set-up",
     "Read the full setup guide"
   ]
 };

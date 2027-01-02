@@ -1,0 +1,75 @@
+<p>This part is for the person who takes care of Uncloud. It takes about five minutes. If you’re choosing a host or a drive, see <a href="/mac-personal-cloud">how to turn a Mac mini into a personal cloud</a>.</p>
+
+<h2 id="what-you-need">What you need</h2>
+<ul>
+  <li>A Mac that can stay at home, plugged in and switched on.</li>
+  <li>Enough space for everyone’s files, on the Mac itself or on an external drive. An external drive must be formatted for Mac (APFS or Mac OS Extended).</li>
+  <li>The Mac’s administrator password. macOS asks for it once, during setup.</li>
+  <li>Your install code, from the email you got when you bought Uncloud. It looks like <strong>K7QM-3XPD-9TWA-HF2R</strong>.</li>
+</ul>
+
+<h2 id="get-the-app">1. Get the app</h2>
+<ol>
+  <li>Download Uncloud for your Mac. To check which kind you have, open the Apple menu → <strong>About This Mac</strong>. It says <strong>Chip: Apple M…</strong> or <strong>Processor: Intel</strong>.
+    <ul>
+      <li><a href="https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg">Uncloud for Apple silicon (M1 and later)</a></li>
+      <li><a href="https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-x64.dmg">Uncloud for Intel Macs</a></li>
+    </ul>
+  </li>
+  <li>Open the download and drag <strong>Uncloud</strong> onto the <strong>Applications</strong> folder.</li>
+  <li>Open Uncloud from Applications. The first time, macOS asks if you’re sure. Click <strong>Open</strong>.</li>
+</ol>
+<p>Uncloud lives in the menu bar at the top of the screen, as a cloud icon. It doesn’t appear in the Dock.</p>
+
+<h2 id="set-up-host">2. Set up the Uncloud computer</h2>
+<ol>
+  <li>Uncloud asks <strong>How will you use this Mac?</strong> Choose <strong>Store everyone’s files here</strong>.</li>
+  <li>Enter your install code and click <strong>Continue</strong>. The Mac must be online for Uncloud to check it.</li>
+  <li>Choose where files are kept. <strong>Stored on this Mac</strong> is the default. To use an external drive, click <strong>Use an external drive or another folder</strong>.</li>
+  <li>Leave <strong>Keep this Mac awake</strong> checked. A Mac that’s asleep can’t hand anyone their files.</li>
+  <li>Click <strong>Set Up</strong> and enter the Mac’s administrator password.</li>
+</ol>
+<p>Your browser then opens.</p>
+<p class="note">If macOS never shows the password box, Uncloud offers <strong>Finish in Terminal</strong>. A Terminal window opens and asks for the same password there. The Uncloud window carries on once it’s done.</p>
+
+<h2 id="create-account">3. Create your account</h2>
+<p>In the browser, enter your name, a username and a password of at least 10 characters, then click <strong>Continue</strong>. This first account is the admin: it can add people and change settings.</p>
+<figure class="shot shot-narrow">
+  <img src="./create-account.webp" width="680" height="605" alt="The Create your account page, with fields for your name, a username and a password." loading="lazy" />
+</figure>
+<p>You’ll land on <strong>Home</strong>. Uncloud is ready to use on this Mac.</p>
+
+<h2 id="stay-on">4. Keep the Uncloud computer on</h2>
+<p>People can only reach their files while the Uncloud computer is on and awake. Uncloud stops a Mac sleeping while it’s the Uncloud computer, and a desktop Mac starts up again by itself after a power cut. The <strong>Overview</strong> in <strong>Settings</strong> lists anything that could still stop it.</p>
+<figure class="shot">
+  <img src="./this-mac.webp" width="702" height="320" alt="The Settings overview, saying two things need attention: this Mac goes to sleep after a minute, and it sleeps when its lid is closed." loading="lazy" />
+  <figcaption>Settings shows what could keep the Uncloud computer from staying on.</figcaption>
+</figure>
+<ul>
+  <li>Keep a laptop plugged in with the lid open. A closed laptop sleeps.</li>
+  <li>If FileVault is on (it usually is), Uncloud starts after a restart only once somebody signs in to the Mac. Leave FileVault on: it protects everyone’s files if the Mac is stolen.</li>
+</ul>
+
+<h2 id="access-anywhere">5. Turn on Access from anywhere</h2>
+<p>Until you do this, Uncloud only works on the Uncloud computer itself. Turn it on so that people can use Uncloud from their own devices, other computers can sync, and shared links work. Booking links, passwords, Chat guests, video calls and connected apps need it too.</p>
+<ol>
+  <li>Open <strong>Settings</strong> → <strong>Access from anywhere</strong> and turn it on.</li>
+  <li>Click <strong>Approve in Tailscale</strong>. Tailscale is a free service Uncloud uses for its secure connection. Sign in or make an account.</li>
+  <li>If Uncloud then shows <strong>Open in Tailscale</strong>, click it and say yes. This lets your Uncloud be reached from outside your home.</li>
+  <li>After a minute, Uncloud shows your address, something like <code>https://uncloud.tail1234.ts.net</code>.</li>
+  <li>In Tailscale, open <a href="https://login.tailscale.com/admin/machines">Machines</a>, click the <strong>…</strong> menu beside your Uncloud, and choose <strong>Disable key expiry</strong>. With Tailscale’s default settings, the key expires after 180 days and your address stops working until you approve it again. Uncloud reminds administrators two weeks before the key expires.</li>
+</ol>
+<figure class="shot">
+  <img src="./settings.webp" width="800" height="306" alt="The Access from anywhere section of Settings, switched off, listing what needs it: computers syncing, shared links and Chat guest invitations." loading="lazy" />
+</figure>
+<p>Send that address to everyone in your household. It works at home and away, on any device. It doesn’t change if your internet provider changes your IP address, and there are no router settings to change.</p>
+<p>To close it again, turn the same switch off. Uncloud keeps working on the Uncloud computer.</p>
+<p class="note">This connection is fine for everyday files. Very large files, like hours of video, are slow to download from outside your home.</p>
+
+<h2 id="next-steps">6. What next</h2>
+<ul>
+  <li><a href="#people">Add everyone else</a>.</li>
+  <li><a href="#iphone">Get the iPhone app</a>.</li>
+  <li>Bring in your <a href="#add-files">files</a>, <a href="#emails">emails</a> and <a href="#calendar">calendars</a>.</li>
+  <li><a href="#backup">Set up a backup</a> before anyone relies on Uncloud.</li>
+</ul>

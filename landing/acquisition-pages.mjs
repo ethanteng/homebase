@@ -178,7 +178,7 @@ export const PAGES = {
       { label: "Read and change notes", a: "Yes", b: "Yes" },
       { label: "Share a note", a: "Yes", b: "Yes, by link" },
     ], note: "Evernote’s features as its plans page lists them.", source: "https://evernote.com/compare-plans", sourceLabel: "Evernote plans" },
-    sw: { section: "evernote", more: { href: "/help#from-evernote", label: "How importing from Evernote works" }, heading: "How to move from Evernote", intro: "Setup takes about 5 minutes. Then bring your notebooks over.",
+    sw: { section: "evernote", more: { href: "/help/add-files#from-evernote", label: "How importing from Evernote works" }, heading: "How to move from Evernote", intro: "Setup takes about 5 minutes. Then bring your notebooks over.",
       steps: [
         install,
         { title: "Export your notebooks", body: "In the Evernote app on a Mac or PC, export each notebook as an ENEX file." },
@@ -215,7 +215,7 @@ export const PAGES = {
       { label: "Read and change pages", a: "Yes", b: "Yes" },
       { label: "Share a page", a: "Yes", b: "Yes, by link" },
     ], note: "Notion’s features as its pricing page lists them.", source: "https://www.notion.com/pricing", sourceLabel: "Notion pricing" },
-    sw: { section: "notion", more: { href: "/help#from-notion", label: "How importing from Notion works" }, heading: "How to move from Notion", intro: "Setup takes about 5 minutes. Then bring your pages over.",
+    sw: { section: "notion", more: { href: "/help/add-files#from-notion", label: "How importing from Notion works" }, heading: "How to move from Notion", intro: "Setup takes about 5 minutes. Then bring your pages over.",
       steps: [
         install,
         { title: "Export from Notion", body: "In Notion on a computer, choose Settings, General, then Export all workspace content, as HTML. Notion emails you when it’s ready." },
@@ -250,7 +250,7 @@ export const PAGES = {
       { label: "People", a: "5", b: "Unlimited" },
       { label: "Apps", a: "1Password’s", b: "Bitwarden’s free apps" },
     ], note: "On November 25, 2026, 1Password said an attacker had copied customer names and email addresses. It says vaults weren’t accessed.", source: "https://techcrunch.com/2026/11/25/1password-said-hackers-broke-into-its-internal-systems-but-customer-passwords-are-safe/", sourceLabel: "TechCrunch" },
-    sw: { section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from 1Password", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
+    sw: { section: "other", more: { href: "/help/passwords#passwords-import", label: "How importing passwords works" }, heading: "How to move from 1Password", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
       steps: [
         install,
         turnOn,
@@ -284,7 +284,7 @@ export const PAGES = {
       { label: "People", a: "6", b: "Unlimited" },
       { label: "Apps", a: "LastPass’s", b: "Bitwarden’s free apps" },
     ], note: "In December 2022, LastPass said attackers had copied backups of customers’ encrypted vaults.", source: "https://blog.lastpass.com/posts/2022/12/notice-of-recent-security-incident", sourceLabel: "LastPass" },
-    sw: { section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from LastPass", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
+    sw: { section: "other", more: { href: "/help/passwords#passwords-import", label: "How importing passwords works" }, heading: "How to move from LastPass", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
       steps: [
         install,
         turnOn,
@@ -321,7 +321,7 @@ export const PAGES = {
       { label: "Search messages", a: "Yes", b: "No" },
       { label: "Apps and workflows", a: "Yes", b: "No" },
     ], note: "Slack’s features as its pricing and help pages list them.", source: "https://slack.com/help/articles/27204752526611", sourceLabel: "Slack’s free plan limits" },
-    sw: { section: "slack", hint: "Set up your channels and invite everyone", more: { href: "/help#chats", label: "How Uncloud’s chat works" }, heading: "How to move from Slack", intro: "Setup takes about 5 minutes. Your old messages stay in Slack, so export any you want to keep before you cancel.",
+    sw: { section: "slack", hint: "Set up your channels and invite everyone", more: { href: "/help/chat", label: "How Uncloud’s chat works" }, heading: "How to move from Slack", intro: "Setup takes about 5 minutes. Your old messages stay in Slack, so export any you want to keep before you cancel.",
       steps: [
         install,
         { title: "Make your channels", body: "Everyone at home starts in #general. Add a channel for each trip, project or group." },
@@ -358,7 +358,7 @@ export const PAGES = {
       { label: "Screen sharing", a: "Yes", b: "Yes, from a computer" },
       { label: "Recording", a: "Yes", b: "No" },
     ], note: "Zoom’s limits as its pricing and support pages list them.", source: "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0067966", sourceLabel: "Zoom’s meeting time limits" },
-    sw: { section: "zoom", hint: "Turn on calls and send your new link", more: { href: "/help#calls", label: "How Uncloud’s video calls work" }, heading: "How to move from Zoom", intro: "Setup takes about 5 minutes. There’s nothing to copy over.",
+    sw: { section: "zoom", hint: "Turn on calls and send your new link", more: { href: "/help/calls", label: "How Uncloud’s video calls work" }, heading: "How to move from Zoom", intro: "Setup takes about 5 minutes. There’s nothing to copy over.",
       steps: [
         install,
         { title: "Turn on calls", body: "In Settings, turn on Access from anywhere, then Allow calls." },

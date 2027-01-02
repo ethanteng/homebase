@@ -60,7 +60,8 @@ public sealed class ChatStore
     /// <summary>
     /// Columns a chat from before them doesn't have: what each person's phone is told of in each conversation, from
     /// notifications, and a message's thread, whether a reply is in the conversation too, and its GIF, from threads and
-    /// GIFs, and whether it says a call started; and the space a channel is in. Added once, checked again under the write lock so two requests opening the database at once don't both add
+    /// GIFs, and whether it says a call started; the space a channel is in; and whether direct messages are still a request,
+    /// and a space lets its people write to each other. Added once, checked again under the write lock so two requests opening the database at once don't both add
     /// them.
     /// </summary>
     private static readonly (string Table, string Column, string Definition)[] Added =
@@ -71,6 +72,8 @@ public sealed class ChatStore
         ("messages", "gif", "TEXT"),
         ("messages", "call", "INTEGER NOT NULL DEFAULT 0"),
         ("conversations", "space", "TEXT"),
+        ("people", "pending", "INTEGER NOT NULL DEFAULT 0"),
+        ("spaces", "messages", "INTEGER NOT NULL DEFAULT 1"),
     ];
 
     private static void Upgrade(SqliteConnection connection)
@@ -186,6 +189,8 @@ public sealed class ChatStore
             -- What their phone is told of here: all, mentions or none; nothing said is the conversation's own
             -- (all for direct messages, mentions for a channel).
             notify TEXT,
+            -- Direct messages somebody else started with a guest in them, which this person hasn't accepted yet.
+            pending INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (conversation, person)
         );
         CREATE INDEX IF NOT EXISTS ix_people_person ON people(person);
@@ -269,7 +274,14 @@ public sealed class ChatStore
             question TEXT,
             -- The channel somebody joining starts in, while it can be joined.
             start TEXT,
-            created_by TEXT, created_at TEXT NOT NULL
+            created_by TEXT, created_at TEXT NOT NULL,
+            -- Whether being in it together is enough to write to each other, where one of the two is a guest.
+            messages INTEGER NOT NULL DEFAULT 1
+        );
+        -- Who has blocked whom. Neither can write to the other (docs/chat.md, Direct messages with guests).
+        CREATE TABLE IF NOT EXISTS blocks (
+            person TEXT NOT NULL, blocked TEXT NOT NULL, at TEXT NOT NULL,
+            PRIMARY KEY (person, blocked)
         );
         -- Guests who have asked to join a space and haven't been answered. Until they are, they're in none of it.
         CREATE TABLE IF NOT EXISTS requests (

@@ -25,6 +25,8 @@ import { chatCallPath } from "./callApi";
 import { api, formatSize, SignedOutError } from "./api";
 import {
   attachmentUrl,
+  canReach,
+  canWrite,
   conversationTitle,
   dayLabel,
   initialOf,
@@ -48,6 +50,7 @@ import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatTe
 import type { Chosen } from "./chatText";
 import { askingForEmoji, closedEmoji, emojiNamed, findEmoji, loadEmojiNames } from "./chatEmoji";
 import type { FoundEmoji, NamedEmoji } from "./chatEmoji";
+import { DirectBar, PersonName } from "./ChatDirect";
 import GifPicker from "./ChatGifPicker";
 import { chosenTone, EmojiPicker, Reactions } from "./ChatReactions";
 import { lookUp } from "./giphy";
@@ -92,6 +95,8 @@ interface Props {
   onScreen: boolean;
   onRead: (id: string, to: number) => void;
   onJoin: () => void;
+  /** Accepts somebody's first message, or turns it down. */
+  onAnswer: (accept: boolean) => Promise<void>;
   onDetails: () => void;
   onBack: () => void;
   onNotice: (text: string) => void;
@@ -149,6 +154,7 @@ export default function ChatConversationView({
   onScreen,
   onRead,
   onJoin,
+  onAnswer,
   onDetails,
   onBack,
   onNotice,
@@ -392,7 +398,10 @@ export default function ChatConversationView({
 
   const channel = conversation.kind === "channel";
   const title = conversationTitle(conversation, me.id, people);
-  const writable = conversation.joined && !conversation.archived;
+  const writable = canWrite(conversation);
+  const reachable = canReach(conversation);
+  const withWhom = channel ? [] : conversation.people.filter((person) => person !== me.id);
+  const other = withWhom.length === 1 ? people.get(withWhom[0]) : undefined;
   const onCall = conversation.call ?? 0;
   // Who can be mentioned: everybody in it.
   const candidates = useMemo(
@@ -426,12 +435,14 @@ export default function ChatConversationView({
           <h2>
             {channel &&
               (conversation.private ? <Lock size={17} aria-label="Private" /> : <Hash size={18} aria-hidden="true" />)}
+            {other && <Avatar person={other} small />}
             <span>{title}</span>
+            {other?.guest && <small className="chat-guest">Guest</small>}
           </h2>
           {conversation.topic && <p className="muted chat-topic">{conversation.topic}</p>}
         </div>
         <div className="chat-head-actions">
-          {calls && writable && (
+          {calls && reachable && (
             // In a tab of its own, so the conversation stays open beside the call.
             <a
               className={`button ${onCall > 0 ? "primary" : "secondary"} chat-call`} href={chatCallPath(id)} target="_blank" rel="noopener"
@@ -529,7 +540,8 @@ export default function ChatConversationView({
                   me={me.id}
                   together={together}
                   editing={editing === message.id}
-                  canChange={message.author === me.id && writable}
+                  canChange={message.author === me.id && conversation.joined && !conversation.archived}
+                  canEdit={reachable || conversation.state === "waiting"}
                   onEdit={() => setEditing(message.id)}
                   onCancel={() => setEditing(null)}
                   onSave={(body) => void edit(message, body)}
@@ -537,7 +549,7 @@ export default function ChatConversationView({
                   onSaveAttachment={me.guest ? undefined : (attachment) => void save(attachment)}
                   onShown={settle}
                   candidates={candidates}
-                  canReact={writable}
+                  canReact={reachable}
                   onReact={(emoji, on) => void react(message, emoji, on)}
                   gifs={gifs}
                   threadOpen={openThread === message.id}
@@ -566,6 +578,8 @@ export default function ChatConversationView({
             Join #{title}
           </button>
         </div>
+      ) : !writable ? (
+        <DirectBar conversation={conversation} other={other} onAnswer={onAnswer} />
       ) : (
         <Composer
           key={id}
@@ -595,6 +609,7 @@ export function Message({
   together,
   editing,
   canChange,
+  canEdit = true,
   onEdit,
   onCancel,
   onSave,
@@ -615,6 +630,8 @@ export function Message({
   together: boolean;
   editing: boolean;
   canChange: boolean;
+  /** Whether what it says can be changed, and not only deleted. */
+  canEdit?: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onSave: (body: string) => void;
@@ -651,7 +668,7 @@ export function Message({
       <div className="chat-message-main">
         {!together && (
           <div className="chat-message-meta">
-            <strong>{author?.name ?? "Somebody"}</strong>
+            <PersonName person={author} />
             {author?.guest && <span className="chat-guest">Guest</span>}
             {author && !author.active && !author.guest && <span className="muted chat-gone">no longer here</span>}
             <time className="muted" dateTime={message.createdAt} title={when}>
@@ -740,7 +757,7 @@ export function Message({
               <MessageSquareReply size={16} />
             </button>
           )}
-          {canChange && !message.gif && (
+          {canChange && canEdit && !message.gif && (
             <button type="button" className="icon-button" aria-label="Edit message" title="Edit" onClick={onEdit}>
               <Pencil size={16} />
             </button>

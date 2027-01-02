@@ -15,7 +15,7 @@ laptop in sync with it. There's no monthly storage bill, and nobody else holds y
 > anything important onto it.
 
 **The [help guide at uncloud.life/help](https://www.uncloud.life/help)** has all of this with
-screenshots, for the people who use Uncloud. Its source is [`landing/help.html`](landing/help.html):
+screenshots, for the people who use Uncloud. Its source is [`landing/help-topics/`](landing/help-topics/):
 when something here changes, change it there too.
 
 - [How it works](#how-it-works)

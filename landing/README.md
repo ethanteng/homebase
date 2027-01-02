@@ -262,11 +262,21 @@ The page's title and description stay in `faq.html` and name the structured data
 
 ## Help page
 
-`/help` is the user-facing guide: setting up the Uncloud computer, adding people, bringing files in, syncing computers, sharing by link, settings, backup and troubleshooting. Every full footer links to it as "Help", and the FAQ's opening line points to it. It's plain HTML in `help.html`, with its own styles in `help.css`: a contents list beside the page on wide screens, and under the title on narrow ones.
+`/help` is the user-facing guide. It lists the subjects in groups, and each has a page at `/help/<subject>`: setting up, adding people, bringing files in, chats, settings, backup and the rest. Every full footer links to it as "Help", and the FAQ's opening line points to it.
 
-The screenshots are WebP files in `help/`, taken from a throwaway Uncloud with a made-up household (Sam, Jordan and Riley Taylor) at 1280 × 800 and twice the pixels, then cropped. Retake one when the screen it shows changes, keep the same file name, and update the image's `width` and `height` (half its pixel size) in `help.html`. `help.test.cjs` fails if a screenshot the page shows is missing, a contents link has no section, the page drops out of the build or the sitemap, or a footer lacks the link.
+What each page says is in `help-topics/<subject>.html`, as plain HTML under the page's title. The list of subjects, their titles and everything around them are in [`help-pages.mjs`](help-pages.mjs). After changing either:
 
-When the app changes what someone sees or does, update `help.html` and the repository README together.
+```sh
+node landing/help-pages.mjs
+```
+
+- **To link to another part of the guide** from `help-topics`, write `href="#name"`, with the name of the page or of the heading, whichever page it's on. The generator finds it, and stops if it isn't there.
+- **Names stay.** The guide was one page until January 2027, and emails, the Mac app and bookmarks link to `/help#name`. A script on `/help` sends those on to the right page, so a heading that's renamed or moved keeps its `id`. New links go straight to `/help/<subject>#name`.
+- **A new subject** also goes in `public/sitemap.xml`.
+
+The screenshots are WebP files in `help/`, taken from a throwaway Uncloud with a made-up household (Sam, Jordan and Riley Taylor) at 1280 × 800 and twice the pixels, then cropped. Retake one when the screen it shows changes, keep the same file name, and update the image's `width` and `height` (half its pixel size) where it's shown. `help.test.cjs` fails if a page is stale, a screenshot is missing, a link into the guide or one of its old names leads nowhere, a page drops out of the build or the sitemap, or a footer lacks the link.
+
+When the app changes what someone sees or does, update the subject's page and the repository README together.
 
 ## Storage page
 

@@ -125,7 +125,7 @@ public sealed partial class ChatService
         using var connection = store.Open();
         foreach (var group in Sql.Rows(connection, null, """
                      SELECT p.person, c.id, c.name FROM people p JOIN conversations c ON c.id = p.conversation
-                     WHERE p.guest = 1 ORDER BY c.name_key
+                     WHERE p.guest = 1 AND c.kind = 'channel' ORDER BY c.name_key
                      """, reader => (Person: reader.GetString(0), Channel: new ChatGuestChannel(reader.GetString(1), reader.GetString(2))))
                      .GroupBy(row => row.Person, StringComparer.Ordinal))
             channels[group.Key] = group.Select(row => row.Channel).ToList();
@@ -167,7 +167,7 @@ public sealed partial class ChatService
         new("There’s no such guest. They may have been removed already.", "not_found");
 
     /// <summary>
-    /// Guests in no channel any more are gone (docs/chat.md, Removing guests): their messages stay, under the name they
+    /// Guests in no channel any more are gone (docs/chat.md, Removing guests), whoever they had direct messages with: their messages stay, under the name they
     /// had, and they can't sign in again by any link of theirs. One who has asked to join a space stays until they're
     /// answered, or they'd never learn that they were.
     /// </summary>
@@ -177,8 +177,13 @@ public sealed partial class ChatService
         {
             using var transaction = connection.BeginTransaction(deferred: false);
             if (Sql.Number(connection, transaction, """
-                    SELECT (SELECT COUNT(*) FROM people WHERE person = $id) + (SELECT COUNT(*) FROM requests WHERE person = $id)
+                    SELECT (SELECT COUNT(*) FROM people p JOIN conversations c ON c.id = p.conversation WHERE p.person = $id AND c.kind = 'channel')
+                         + (SELECT COUNT(*) FROM requests WHERE person = $id)
                     """, ("$id", guest)) > 0) continue;
+            // Direct messages keep nobody here: with no channel, there's nobody left they could write to.
+            foreach (var direct in Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id",
+                         reader => reader.GetString(0), ("$id", guest)))
+                RemovePerson(connection, transaction, direct, guest);
             ForgetGuest(connection, transaction, guest);
             transaction.Commit();
         }
@@ -188,6 +193,7 @@ public sealed partial class ChatService
     {
         Sql.Run(connection, transaction, "UPDATE persons SET gone = 1 WHERE id = $id AND guest = 1", ("$id", guest));
         Sql.Run(connection, transaction, "DELETE FROM removed WHERE person = $id", ("$id", guest));
+        ForgetBlocks(connection, transaction, guest);
         // Revoke sign-ins before releasing the chat write lock. Removal can be retried if this transaction fails to commit.
         guests.Remove(guest);
     }

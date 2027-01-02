@@ -221,9 +221,9 @@ internal sealed class CallHost(CallService calls, CallEndpoints.Places places, C
     {
         calls.Changed += Tell;
         calls.Came += push.Arrived;
-        // Whoever leaves a conversation, or is taken out of it, leaves its call. Any other place is anybody's who was let in.
+        // Whoever leaves a conversation, is taken out of it, or can't be written to in it any more, leaves its call. Any other place is anybody's who was let in.
         calls.Belongs = (place, who) => !place.StartsWith(CallPlace.Chat, StringComparison.Ordinal)
-            || (chat.IsIn(who, place[CallPlace.Chat.Length..]) && people.IsOn(who));
+            || (chat.CanCall(who, place[CallPlace.Chat.Length..]) && people.IsOn(who));
         calls.Find = places.Now;
         calls.Start();
         return Task.CompletedTask;

@@ -1,0 +1,65 @@
+<p>The Uncloud app keeps a folder on your Mac the same as your files in Uncloud. Add, change or delete a file on one and the same happens on the other, at home or away.</p>
+<p class="note">The Uncloud computer needs <a href="#access-anywhere">Access from anywhere</a> turned on, even for a laptop at home. <strong>Computers</strong> tells you if it’s off.</p>
+
+<h2 id="connect-mac">Connect a Mac</h2>
+<ol>
+  <li><a href="#get-the-app">Get the app</a> on the Mac you want to connect, and open it.</li>
+  <li>Choose <strong>Connect to your Uncloud</strong>. The app looks for your Uncloud by itself.</li>
+  <li>Click <strong>Sign in to connect</strong>. Your browser opens. Sign in to Uncloud and click <strong>Add this computer</strong>.</li>
+</ol>
+<p>That’s it. Your files appear in a folder called <strong>Uncloud</strong> in your home folder, and stay in step both ways.</p>
+<figure class="shot">
+  <img src="./computers.webp" width="800" height="312" alt="The Computers page, with the address computers use to reach this Uncloud, two steps to add a computer, and Other ways to connect." loading="lazy" />
+</figure>
+<p>Other ways to connect:</p>
+<ul>
+  <li><strong>With your phone.</strong> If your phone is signed in to Uncloud, click <strong>Scan with a phone that’s signed in instead</strong>, scan the code, and tap <strong>Add this computer</strong>.</li>
+  <li><strong>Away from home</strong>, or if the app can’t find your Uncloud, enter the address you use in your browser.</li>
+  <li><strong>With a pairing code.</strong> In Uncloud, open <strong>Computers</strong> → <strong>Other ways to connect</strong> → <strong>Get a pairing code</strong>. In the app, choose <strong>Other ways to connect</strong> → <strong>Type a pairing code</strong>.</li>
+</ul>
+
+<h2 id="what-syncs">Choose what stays in sync</h2>
+<p><strong>Computers</strong> lists each of your computers, whether it’s connected, and how far along it is. Under <strong>What stays in sync</strong>, click <strong>Choose what to sync</strong> or <strong>Sync another folder</strong> to pick a folder, or all of your files, then <strong>Start syncing</strong>.</p>
+<p><strong>Stop syncing</strong> stops a folder syncing. The files stay where they are on both sides. <strong>Remove</strong> stops syncing with a computer. Nothing is deleted on either side.</p>
+<p>If the Uncloud computer runs out of room, new files wait on your laptop, and Computers says how many are waiting.</p>
+
+<h2 id="menu-bar">The menu bar</h2>
+<p>Click the Uncloud icon in your Mac’s menu bar to see whether you’re up to date, syncing, paused, or can’t reach Uncloud. From there you can also:</p>
+<ul>
+  <li><strong>Open Uncloud Folder</strong> or <strong>Open Uncloud in Browser</strong>.</li>
+  <li><strong>Pause Syncing</strong> and <strong>Resume Syncing</strong>.</li>
+  <li><strong>Disconnect This Computer…</strong> to stop syncing this Mac.</li>
+  <li><strong>Open at Login</strong>. Leave it checked so syncing starts when you sign in.</li>
+</ul>
+
+<h2 id="sync-good-to-know">Deleted files and conflicts</h2>
+<ul>
+  <li><strong>Deleting a file on your laptop deletes it in Uncloud too.</strong> Syncing isn’t a backup.</li>
+  <li>Files deleted or replaced on a synced computer are kept on the Uncloud computer for 30 days. There’s no button to get them back yet. Email <a href="mailto:hello@uncloud.life">hello@uncloud.life</a> and we’ll help.</li>
+  <li>If a file changes on both sides at once, you get both versions. One has <code>sync-conflict</code> in its name.</li>
+  <li>Your synced files are on your laptop, so you can open them even when the Uncloud computer is off. Changes catch up when it’s back.</li>
+</ul>
+
+<h2 id="linux">Linux computers</h2>
+<p>Uncloud for Linux is a command, so it works on a server with no screen. In a terminal on that computer, signed in as whoever’s files it will sync:</p>
+<ol>
+  <li>Install it. This is also how you update it:<br /><code>curl -fsSL https://www.uncloud.life/linux.sh | sh</code></li>
+  <li>Connect it, with the address you open Uncloud at:<br /><code>uncloud connect https://uncloud.example.ts.net</code></li>
+  <li>Open the link it shows on your phone or another computer, or scan the code, and approve it.</li>
+</ol>
+<p>What you’ve chosen under <strong>Computers</strong> appears in the <code>Uncloud</code> folder in your home folder.</p>
+<p>To sync a folder that’s already on that computer, from where it is, run <code>uncloud sync ~/Documents</code>. Then open <strong>Computers</strong> in Uncloud and click <strong>Start syncing</strong> beside it. <code>uncloud unsync ~/Documents</code> stops it.</p>
+<p>To sync only folders like that, connect with <code>uncloud connect https://uncloud.example.ts.net --folder ~/Documents</code>.</p>
+<p><code>uncloud status</code> says how syncing is going and when there’s an update. <code>uncloud pause</code>, <code>uncloud resume</code> and <code>uncloud disconnect</code> do what they say.</p>
+<p>It needs a 64-bit Intel, AMD or ARM computer. It doesn’t run on Alpine Linux.</p>
+
+<h2 id="windows-linux">Windows computers</h2>
+<p>There’s no Uncloud app for Windows yet; it’s coming soon. Until then, you can sync with a free app called Syncthing:</p>
+<ol>
+  <li>Install <a href="https://syncthing.net/downloads/">Syncthing</a> on the computer and open it.</li>
+  <li>In Uncloud, open <strong>Computers</strong> → <strong>Other ways to connect</strong>. Under <strong>Windows, with Syncthing</strong>, click <strong>Copy this Uncloud’s ID</strong>.</li>
+  <li>In Syncthing, click <strong>Add Remote Device</strong> and paste it.</li>
+  <li>In Syncthing, click <strong>Actions → Show ID</strong> and copy the computer’s ID.</li>
+  <li>Back in Uncloud, paste it and click <strong>Add computer</strong>.</li>
+  <li>Click <strong>Choose what to sync</strong>, pick a folder and click <strong>Start syncing</strong>. Accept the folder when Syncthing offers it.</li>
+</ol>

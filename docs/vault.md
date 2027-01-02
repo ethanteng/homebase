@@ -415,7 +415,7 @@ Inc., and help with Uncloud's vault comes from Uncloud, not from them.
   - bringing passwords in from LastPass and elsewhere
   - and, for an administrator, setting up the household organization, and who's waiting to be
     confirmed into it
-- **Help**: a section in the README and in [`landing/help.html`](../landing/help.html), and the
+- **Help**: a section in the README and in [`landing/help-topics/passwords.html`](../landing/help-topics/passwords.html), and the
   Bitwarden apps' own help for the rest.
 
 ## Moving from LastPass

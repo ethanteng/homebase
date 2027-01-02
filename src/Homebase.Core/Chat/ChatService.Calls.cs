@@ -18,6 +18,12 @@ public sealed partial class ChatService
         if (row.Archived) throw Archived();
         if (row.Kind == Channel) return $"#{row.Name}";
         var directory = Everybody();
+        var state = StateOf(connection, null, caller.Id, row, directory);
+        if (state is not (null or DirectOpen))
+        {
+            RequireWritable(state);
+            throw new LibraryException("You can call each other once the message is accepted.", "forbidden");
+        }
         var names = (PeopleOf(connection, [row.Id]).GetValueOrDefault(row.Id) ?? []).Select(person => Person(connection, directory, person).Name).ToList();
         return names.Count switch
         {

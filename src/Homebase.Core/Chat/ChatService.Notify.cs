@@ -100,6 +100,7 @@ public sealed partial class ChatService
                 FROM messages m
                 JOIN conversations c ON c.id = m.conversation
                 JOIN people p ON p.conversation = m.conversation AND p.person = $me AND p.guest = 0
+                    AND (p.pending = 0 OR p.closed = 0)
                 LEFT JOIN followers f ON f.message = m.thread AND f.person = $me
                 WHERE m.created_at > $since AND m.author <> $me AND m.deleted_at IS NULL)
             WHERE notify <> '{NotifyNone}' AND id > CASE WHEN visible THEN read_to ELSE IFNULL(thread_read_to, 0) END
@@ -119,7 +120,11 @@ public sealed partial class ChatService
     private static List<string> Told(SqliteConnection connection, SqliteTransaction transaction, Row row, string author,
         Dictionary<string, ChatPerson> directory, Func<string, bool> byChoice, Func<string, bool> mentioned) =>
         Sql.Rows(connection, transaction,
-                "SELECT person, notify FROM people WHERE conversation = $id AND person <> $author AND guest = 0",
+                // Of a request, once, however often it's deleted and written again, and not at all once it's turned down.
+                """
+                SELECT person, notify FROM people WHERE conversation = $id AND person <> $author AND guest = 0
+                  AND (pending = 0 OR (closed = 0 AND (SELECT COUNT(*) FROM messages WHERE conversation = $id) = 1))
+                """,
                 reader => (Person: reader.GetString(0), Notify: Notifying(row, reader.Text(1))), ("$id", row.Id), ("$author", author))
             .Where(one => byChoice(one.Notify) || (one.Notify != NotifyNone && mentioned(one.Person)))
             .Where(one => directory.TryGetValue(one.Person, out var person) && person.Active)

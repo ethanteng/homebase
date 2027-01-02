@@ -26,14 +26,14 @@ public sealed partial class ChatService
     [GeneratedRegex("^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$")]
     private static partial Regex SlugPattern();
 
-    private sealed record SpaceRow(string Id, string Name, string Slug, string? About, string Joining, string? Question, string? Start);
+    private sealed record SpaceRow(string Id, string Name, string Slug, string? About, string Joining, string? Question, string? Start, bool Messages);
 
     private static SpaceRow? FindSpace(SqliteConnection connection, SqliteTransaction? transaction, string column, string? value) =>
-        Sql.Rows(connection, transaction, $"SELECT id, name, slug, about, joining, question, start FROM spaces WHERE {column} = $value", ReadSpace,
+        Sql.Rows(connection, transaction, $"SELECT id, name, slug, about, joining, question, start, messages FROM spaces WHERE {column} = $value", ReadSpace,
             ("$value", value)).FirstOrDefault();
 
     private static SpaceRow ReadSpace(SqliteDataReader reader) => new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
-        reader.Text(3), reader.GetString(4), reader.Text(5), reader.Text(6));
+        reader.Text(3), reader.GetString(4), reader.Text(5), reader.Text(6), reader.GetInt64(7) != 0);
 
     /// <summary>The channels of a space somebody could join now, by name.</summary>
     private static List<Row> OpenChannels(SqliteConnection connection, SqliteTransaction? transaction, string space) =>
@@ -61,14 +61,16 @@ public sealed partial class ChatService
     private static bool IsAnywhere(ChatStore store, string person)
     {
         using var connection = store.Open();
-        return Sql.Number(connection, null, "SELECT COUNT(*) FROM people WHERE person = $person", ("$person", person)) > 0;
+        return Sql.Number(connection, null, """
+            SELECT COUNT(*) FROM people p JOIN conversations c ON c.id = p.conversation WHERE p.person = $person AND c.kind = 'channel'
+            """, ("$person", person)) > 0;
     }
 
     /// <summary>The spaces somebody is in, by name; for an administrator, every one, with how many are waiting.</summary>
     private static List<ChatSpace> SpacesOf(SqliteConnection connection, ChatCaller caller)
     {
         var admin = caller is { IsAdmin: true, Guest: false };
-        return Sql.Rows(connection, null, "SELECT id, name, slug, about, joining, question, start FROM spaces", ReadSpace)
+        return Sql.Rows(connection, null, "SELECT id, name, slug, about, joining, question, start, messages FROM spaces", ReadSpace)
             .Where(space => admin || IsInSpace(connection, null, caller.Id, space.Id))
             .OrderBy(space => space.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(space => View(connection, caller, space)).ToList();
@@ -80,7 +82,7 @@ public sealed partial class ChatService
         return new ChatSpace(space.Id, space.Name, space.Slug, space.About, space.Joining, admin ? space.Question : null,
             StartOf(space, OpenChannels(connection, null, space.Id))?.Id,
             admin ? (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM requests WHERE space = $id", ("$id", space.Id)) : 0,
-            UnreadThreads(connection, caller.Id, space.Id));
+            UnreadThreads(connection, caller.Id, space.Id), space.Messages);
     }
 
     // ───────────────────────────── For administrators ─────────────────────────────
@@ -233,7 +235,9 @@ public sealed partial class ChatService
         using var connection = Store().Open();
         return Sql.Rows(connection, null, """
             SELECT s.slug FROM requests r JOIN spaces s ON s.id = r.space
-            WHERE r.person = $person AND NOT EXISTS (SELECT 1 FROM people p WHERE p.person = $person) ORDER BY r.asked_at DESC LIMIT 1
+            WHERE r.person = $person AND NOT EXISTS (
+                SELECT 1 FROM people p JOIN conversations c ON c.id = p.conversation WHERE p.person = $person AND c.kind = 'channel')
+            ORDER BY r.asked_at DESC LIMIT 1
             """, reader => reader.GetString(0), ("$person", person)).FirstOrDefault();
     }
 
@@ -329,6 +333,8 @@ public sealed partial class ChatService
             Sql.Run(connection, transaction, "UPDATE spaces SET question = $question WHERE id = $id", ("$id", id),
                 ("$question", question.Length == 0 ? null : question));
         }
+        if (input.Messages is { } messages)
+            Sql.Run(connection, transaction, "UPDATE spaces SET messages = $on WHERE id = $id", ("$id", id), ("$on", messages ? 1 : 0));
         foreach (var channel in (input.Add ?? []).Distinct(StringComparer.Ordinal))
         {
             var row = Ids.IsId(channel) ? Find(connection, transaction, channel) : null;

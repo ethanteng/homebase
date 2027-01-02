@@ -3,12 +3,13 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Connect, type Plugin } from "vite";
 import { SLUGS } from "../../landing/acquisition-pages.mjs";
 import { FEATURE_SLUGS } from "../../landing/feature-pages.mjs";
+import { HELP_PAGES } from "../../landing/help-pages.mjs";
 
 const root = fileURLToPath(new URL("../../landing", import.meta.url));
 const pages = [
   "index", ...SLUGS, ...FEATURE_SLUGS,
   "backup-pricing", "backup-ready", "switch", "download-icloud-photos", "leave-dropbox-without-losing-files",
-  "faq", "help", "hardware", "partners", "partners-one-pager", "privacy", "terms", "thanks",
+  "faq", "help", ...HELP_PAGES, "hardware", "partners", "partners-one-pager", "privacy", "terms", "thanks",
 ];
 
 // On Vercel, /video, /video/embed and /video/captions are rewrites to api/video.js. This answers

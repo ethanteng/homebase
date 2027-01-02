@@ -589,7 +589,6 @@ describe("Channels that share a tag", () => {
       "Channels",
       "Boats",
       "Lake house",
-      "Direct messages",
     ]);
     expect(within(list).getAllByRole("button", { name: "packing" })).toHaveLength(2);
   });

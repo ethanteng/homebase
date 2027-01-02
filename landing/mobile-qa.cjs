@@ -12,16 +12,18 @@ const output = path.resolve(__dirname, "../artifacts/mobile-qa");
 const widths = [320, 375, 390, 430, 768];
 const types = { ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".svg":"image/svg+xml", ".webp":"image/webp", ".png":"image/png", ".jpg":"image/jpeg", ".woff2":"font/woff2" };
 fs.mkdirSync(output,{recursive:true});
-const routes = fs.readdirSync(root).filter(x=>x.endsWith(".html")).map(x=>x.slice(0,-5)).sort();
-assert.ok(routes.includes("index") && routes.includes("backup") && routes.includes("compare"),"Missing built pages");
+const routes = fs.readdirSync(root,{recursive:true}).filter(x=>x.endsWith(".html")).map(x=>x.slice(0,-5).split(path.sep).join("/")).sort();
+assert.ok(routes.includes("index") && routes.includes("backup") && routes.includes("compare") && routes.includes("help/chat"),"Missing built pages");
 const server = http.createServer((req,res)=>{
   const url = new URL(req.url, "http://127.0.0.1");
   if (url.pathname==="/video" || url.pathname.startsWith("/video/") || url.pathname==="/buy") {res.writeHead(204);return res.end();}
   let name = path.resolve(root,"."+decodeURIComponent(url.pathname));
   if(name===root)name=path.join(root,"index.html");
   if(!name.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
-  if(!fs.existsSync(name)&&fs.existsSync(name+".html"))name+=".html";
-  if(!fs.existsSync(name)||!fs.statSync(name).isFile()){res.writeHead(404);return res.end();}
+  const isFile=x=>fs.existsSync(x)&&fs.statSync(x).isFile();
+  // /help is help.html, with the folder its subjects are in beside it.
+  if(!isFile(name)&&isFile(name+".html"))name+=".html";
+  if(!isFile(name)){res.writeHead(404);return res.end();}
   res.writeHead(200,{"Content-Type":types[path.extname(name)]||"application/octet-stream"});
   fs.createReadStream(name).pipe(res);
 });

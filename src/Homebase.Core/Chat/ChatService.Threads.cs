@@ -111,7 +111,8 @@ public sealed partial class ChatService
     /// The threads somebody follows, in conversations they're still in, the one with the newest reply first: a page of
     /// them, or the page after a thread whose newest reply is <paramref name="before"/>.
     /// </summary>
-    /// <param name="space">Only those in this space; empty for only those in none; null for all of them.</param>
+    /// <param name="space">A space ID, "direct" for direct messages, "home" for channels without a space, an empty string
+    /// for everything without a space, or null for all threads.</param>
     public ChatThreads Threads(ChatCaller caller, long? before, int? limit, string? space = null)
     {
         var most = Math.Clamp(limit ?? ThreadsPage, 1, LargestPage);
@@ -125,7 +126,10 @@ public sealed partial class ChatService
                 JOIN messages p ON p.id = f.message
                 JOIN people pe ON pe.conversation = p.conversation AND pe.person = f.person
                 JOIN conversations c ON c.id = p.conversation
-                WHERE f.person = $me AND f.following = 1 AND ($space IS NULL OR COALESCE(c.space, '') = $space))
+                WHERE f.person = $me AND f.following = 1 AND (
+                    $space IS NULL OR c.space = $space
+                    OR (c.space IS NULL AND ($space = '' OR ($space = 'home' AND c.kind = 'channel')))
+                    OR ($space = 'direct' AND c.kind = 'direct')))
             WHERE latest IS NOT NULL AND ($before IS NULL OR latest < $before)
             ORDER BY latest DESC LIMIT $most
             """, reader => (Message: reader.GetInt64(0), Latest: reader.GetInt64(1)),
@@ -147,14 +151,14 @@ public sealed partial class ChatService
     /// How many threads the person follows, in conversations they're in, have replies from others they haven't seen. A
     /// reply sent to the conversation too is new there, and isn't counted again here.
     /// </summary>
-    /// <param name="space">Only those in this space, if there is one.</param>
+    /// <param name="space">Only those in this space, or in direct messages (<see cref="InDirect"/>), if there is one.</param>
     private static int UnreadThreads(SqliteConnection connection, string me, string? space = null) =>
         (int)Sql.Number(connection, null, """
             SELECT COUNT(*) FROM followers f
             JOIN messages p ON p.id = f.message
             JOIN people pe ON pe.conversation = p.conversation AND pe.person = f.person
             JOIN conversations c ON c.id = p.conversation
-            WHERE f.person = $me AND f.following = 1 AND ($space IS NULL OR c.space = $space) AND EXISTS (
+            WHERE f.person = $me AND f.following = 1 AND ($space IS NULL OR c.space = $space OR (c.kind = 'direct' AND $space = 'direct')) AND EXISTS (
                 SELECT 1 FROM messages r
                 WHERE r.thread = f.message AND r.id > f.read_to AND r.author <> $me AND r.deleted_at IS NULL
                   AND r.shown = 0)
@@ -248,6 +252,9 @@ public sealed partial class ChatService
             var (row, standing) = Reach(connection, transaction, caller, message.Conversation);
             if (standing != Standing.Member) throw new LibraryException("Join the channel to react in it.", "forbidden");
             if (row.Archived) throw Archived();
+            var state = StateOf(connection, transaction, caller.Id, row, directory);
+            RequireWritable(state);
+            if (state is DirectRequest) throw new LibraryException("Accept the message first.", "forbidden");
             var now = options.Clock.GetUtcNow();
             if (on)
             {

@@ -111,14 +111,14 @@ public sealed class ChatGuestTests : IDisposable
         Assert.True(page2.GetProperty("people").GetProperty(author).GetProperty("guest").GetBoolean());
         Assert.True(page2.GetProperty("people").GetProperty(author).GetProperty("active").GetBoolean());
 
-        // Nothing else in Chat: another private channel, #general, an open channel, direct messages, making a channel,
-        // asking anybody else in, renaming, or the host's own view.
+        // Nothing else in Chat: another private channel, #general, an open channel, writing to somebody they share no
+        // channel with, making a channel, asking anybody else in, renaming, or the host's own view.
         foreach (var hidden in new[] { other, general, open })
             Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.GetAsync($"/api/chat/conversations/{hidden}/messages")));
         // An open channel is only theirs to join when it shares a tag with one of theirs (ChatTagTests).
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.PostAsync($"/api/chat/conversations/{open}/join", null)));
-        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.PostAsJsonAsync("/api/chat/conversations",
-            new { kind = "direct", people = new[] { await IdAsync(owner) } })));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.PostAsJsonAsync("/api/chat/conversations",
+            new { kind = "direct", people = new[] { await IdAsync(alex) } })));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.PostAsJsonAsync("/api/chat/conversations", new { name = "mine" })));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.PostAsJsonAsync($"/api/chat/conversations/{trip}/invitations", new { })));
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.PatchAsJsonAsync($"/api/chat/conversations/{trip}", new { name = "ours" })));
