@@ -253,7 +253,7 @@ public sealed partial class ChatService
             if (standing != Standing.Member) throw new LibraryException("Join the channel to react in it.", "forbidden");
             if (row.Archived) throw Archived();
             var state = StateOf(connection, transaction, caller.Id, row, directory);
-            RequireReachable(state);
+            RequireWritable(state);
             if (state is DirectRequest) throw new LibraryException("Accept the message first.", "forbidden");
             var now = options.Clock.GetUtcNow();
             if (on)

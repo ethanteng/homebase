@@ -155,11 +155,13 @@ public sealed class ChatGuestDirectTests : IDisposable
         await OkAsync(walt.PatchAsJsonAsync($"/api/chat/messages/{first}", new { body = "About your lemon tree" }));
         var chat = app.Services.GetRequiredService<ChatService>();
         Assert.Throws<LibraryException>(() => chat.CallTitle(new ChatCaller(juneId, "June", false, Guest: true), direct));
-        Assert.Equal(HttpStatusCode.Forbidden,
-            await StatusAsync(june.PutAsJsonAsync($"/api/chat/messages/{first}/reactions", new { emoji = "👍", on = true })));
+        foreach (var participant in new[] { walt, june })
+            Assert.Equal(HttpStatusCode.Forbidden,
+                await StatusAsync(participant.PutAsJsonAsync($"/api/chat/messages/{first}/reactions", new { emoji = "👍", on = true })));
 
         Assert.Equal("open", State(await OkAsync(AnswerAsync(june, direct, true))));
         Assert.Equal("open", State(await ConversationAsync(walt, direct)));
+        await OkAsync(walt.PutAsJsonAsync($"/api/chat/messages/{first}/reactions", new { emoji = "👍", on = true }));
         await OkAsync(SendAsync(june, direct, "Yes?"));
         await OkAsync(SendAsync(walt, direct, "Try a bigger pot."));
         Assert.Contains("June", chat.CallTitle(new ChatCaller(juneId, "June", false, Guest: true), direct));
