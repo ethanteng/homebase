@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Check, Clock, Hash, Link2Off, Users } from "lucide-react";
 import { api, ProblemError } from "./api";
-import { arrive, Card, ComeBack, Frame, Loading, navigation, SaveLink } from "./ChatGuestParts";
+import { arrive, Before, Card, ComeBack, EMAIL_WHY, Frame, Loading, navigation, Other, SaveLink } from "./ChatGuestParts";
 import { CopyLink } from "./ChatInvite";
 import type { ChatEntered, ChatSpaceDoor } from "./chatApi";
 
@@ -288,7 +287,7 @@ export default function ChatSpacePage({ slug }: { slug: string }) {
                   onChange={(event) => setEmail(event.target.value)}
                 />
                 <p id="chat-guest-email-why" className="muted">
-                  Only to make coming back easier. We won’t email you.
+                  {EMAIL_WHY}
                 </p>
               </>
             )}
@@ -309,23 +308,6 @@ export default function ChatSpacePage({ slug }: { slug: string }) {
         )}
       </div>
     </Frame>
-  );
-}
-
-function Before({ disabled = false, onUse }: { disabled?: boolean; onUse: () => void }) {
-  return (
-    <Other asked="Been here before?" label="Use your email" disabled={disabled} onUse={onUse} />
-  );
-}
-
-function Other({ asked, label, disabled, onUse }: { asked: string; label: ReactNode; disabled: boolean; onUse: () => void }) {
-  return (
-    <p className="muted chat-space-other">
-      {asked}{" "}
-      <button type="button" className="chat-guest-other" disabled={disabled} onClick={onUse}>
-        {label}
-      </button>
-    </p>
   );
 }
 

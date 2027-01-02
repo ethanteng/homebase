@@ -445,7 +445,7 @@ for when their browser forgets them.
 - **Their link is shown right after they join**, before their channel, with **Share** and **Copy**,
   and is on their page afterward, under **Your link**. Opening it, at `/c/back/<token>`, signs that
   browser in as them. It lasts as long as they do.
-- **Their email address is asked for with their name, and can be left out.** **I've been here before**
+- **Their email address is asked for with their name, and can be left out.** **Use your email**
   on an invitation, open or not, and `/c` on a browser that isn't signed in, ask for it and sign that
   browser in. Nothing is ever sent to it.
 - **The sign-in page leads there too**, for a guest who only knows this Uncloud's address: **I'm a chat
@@ -456,7 +456,8 @@ for when their browser forgets them.
 - **Nobody checks the address is theirs**, so whoever knows this Uncloud's address and a guest's email
   can come in as that guest: read their channels and their direct messages, and write as them. That was weighed and
   chosen in December 2026, over a password beside it, and over it working only from the channel's invitation, and again
-  for direct messages in January 2027.
+  for direct messages in January 2027. Invitations said so beside the email until then; they and a space's page now say
+  only that it's to make coming back easier, and the help page says the rest.
   Looking for addresses is slowed as wrong passwords are.
 - **One guest to an address.** Somebody joining with one another guest gave is told so, not signed in
   as them. It can't be changed or added later. Only its hash is kept, so nobody can read it back.

@@ -280,7 +280,7 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         if (address is not null && ReadGuests(connection, transaction, "WHERE email_hash = $email", ("$email", address)).Count > 0)
-            throw new LibraryException("A guest here already uses that email. If that’s you, choose “I’ve been here before.”", "conflict");
+            throw new LibraryException("A guest here already uses that email. If that’s you, choose “Use your email.”", "conflict");
         Run(connection, transaction, """
             INSERT INTO chat_guests(id, display_name, invited_by, created_at, seen_at, back_hash, back_token, email_hash)
             VALUES ($id, $name, $by, $now, $now, $hash, $token, $email)

@@ -200,3 +200,24 @@ export function ComeBack({
     </Card>
   );
 }
+
+/** Beside the email somebody new can give, on an invitation and a space's page alike. */
+export const EMAIL_WHY = "Only to make coming back easier. We won’t email you.";
+
+/** The way to coming back by email, from a page that asks somebody new to join. */
+export function Before({ disabled = false, onUse }: { disabled?: boolean; onUse: () => void }) {
+  return (
+    <Other asked="Been here before?" label="Use your email" disabled={disabled} onUse={onUse} />
+  );
+}
+
+export function Other({ asked, label, disabled, onUse }: { asked: string; label: ReactNode; disabled: boolean; onUse: () => void }) {
+  return (
+    <p className="muted chat-guest-aside">
+      {asked}{" "}
+      <button type="button" className="chat-guest-other" disabled={disabled} onClick={onUse}>
+        {label}
+      </button>
+    </p>
+  );
+}
