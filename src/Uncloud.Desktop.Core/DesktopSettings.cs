@@ -42,6 +42,9 @@ public sealed record DesktopSettings
     /// </summary>
     public string? AnnouncedUpdate { get; init; }
 
+    /// <summary>The installed version running when the last update notice was shown.</summary>
+    public string? UpdateNoticeShownFor { get; init; }
+
     public bool IsPaired => Mode is DesktopMode.Computer && HostDeviceId is { Length: > 0 };
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

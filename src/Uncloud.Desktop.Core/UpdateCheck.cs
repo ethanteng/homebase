@@ -49,6 +49,8 @@ public sealed class UpdateCheck(HttpClient http, string? current, Uri feed, Uri 
     /// <summary>Whether this copy has a version to compare at all.</summary>
     public bool CanCheck => Parse(current) is not null;
 
+    internal string? CurrentVersion => current;
+
     /// <summary>
     /// The newer version there is to download, or null when this is the latest. Throws when the
     /// answer can't be had or read — offline, or the release part way through being replaced — so

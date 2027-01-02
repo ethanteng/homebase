@@ -82,8 +82,10 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.Equal("1.1842", update?.Version);
     }
 
-    [Fact]
-    public async Task A_newer_version_is_announced_once_and_stays_in_the_menu()
+    [Theory]
+    [InlineData("0.512")]
+    [InlineData("0.530")]
+    public async Task A_newer_version_is_announced_once_until_an_update_is_installed(string installed)
     {
         var release = new Release("""{"version": "0.512", "build": "abc1234"}""");
         await using (var controller = Controller(release))
@@ -120,12 +122,30 @@ public sealed class UpdateCheckTests : IDisposable
             Assert.Equal("0.530", later.Settings.AnnouncedUpdate);
         }
 
-        // Once that's installed, the next one is announced.
-        await using (var updated = Controller(new Release("""{"version": "0.541", "build": "0a1b2c3"}"""), "0.530"))
+        // The first download may have been saved before the next one was published.
+        await using (var updated = Controller(new Release("""{"version": "0.541", "build": "0a1b2c3"}"""), installed))
         {
             await updated.CheckForUpdateAsync(CancellationToken.None);
             Assert.True(updated.ShouldAnnounceUpdate);
         }
+    }
+
+    [Fact]
+    public async Task A_notice_saved_by_an_older_build_is_remembered_until_an_update_is_installed()
+    {
+        new DesktopSettings { AnnouncedUpdate = "0.512" }.Save(_paths);
+        var release = new Release("""{"version": "0.530"}""");
+
+        await using (var reopened = Controller(release))
+        {
+            await reopened.CheckForUpdateAsync(CancellationToken.None);
+            Assert.False(reopened.ShouldAnnounceUpdate);
+            Assert.Equal("0.530", reopened.Settings.AnnouncedUpdate);
+        }
+
+        await using var updated = Controller(release, "0.512");
+        await updated.CheckForUpdateAsync(CancellationToken.None);
+        Assert.True(updated.ShouldAnnounceUpdate);
     }
 
     [Fact]

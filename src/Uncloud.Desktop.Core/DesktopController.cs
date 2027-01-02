@@ -206,12 +206,15 @@ public sealed class DesktopController(
     /// </summary>
     public bool ShouldAnnounceUpdate => AvailableUpdate is not null && !ToldOfUpdate;
 
-    private bool ToldOfUpdate => updates?.IsWaiting(Settings.AnnouncedUpdate) is true;
+    private bool ToldOfUpdate => updates is { } check && (Settings.UpdateNoticeShownFor is { } installedVersion
+        ? check.CurrentVersion == installedVersion
+        : check.IsWaiting(Settings.AnnouncedUpdate));
 
     /// <summary>Remembers that <see cref="AvailableUpdate"/> was announced, so it's only in the menu from now on.</summary>
     public void AnnouncedUpdate()
     {
-        if (AvailableUpdate is { } update) Save(Settings with { AnnouncedUpdate = update.Version });
+        if (AvailableUpdate is { } update)
+            Save(Settings with { AnnouncedUpdate = update.Version, UpdateNoticeShownFor = updates?.CurrentVersion });
     }
 
     /// <summary>
@@ -232,7 +235,8 @@ public sealed class DesktopController(
             AvailableUpdate = found;
             _updateCheckFailed = false;
             // Told already, of an earlier one: this takes its place without another announcement.
-            if (found is not null && ToldOfUpdate && Settings.AnnouncedUpdate != found.Version) AnnouncedUpdate();
+            if (found is not null && ToldOfUpdate && (Settings.AnnouncedUpdate != found.Version || Settings.UpdateNoticeShownFor is null))
+                AnnouncedUpdate();
         }
         // Nothing the app does waits on this, so nothing it does stops for it either. Said in the log
         // once each time it starts failing, not every quarter of an hour that it goes on failing.
