@@ -83,6 +83,9 @@ final class ChatModel {
     /// The threads the person follows, for Threads at the top of the list, once it's been opened.
     private(set) var followed: ChatThreads?
     private(set) var followedFailure: String?
+    /// Who's waiting to be let into each space, for an administrator, once Requests has been opened.
+    private(set) var requests: [String: [ChatRequest]] = [:]
+    private(set) var requestsFailure: String?
     /// The newest-reply id a further page of followed threads was asked from, while that page is on its way.
     @ObservationIgnored private var loadingFollowedBefore: Int64?
     /// Where the Chat tab is: a conversation, a thread in one, or the threads followed.
@@ -159,10 +162,8 @@ final class ChatModel {
         return everybody
     }
 
-    /// Who can be written to or added: accounts with Chat, not the person themself.
-    var others: [ChatPerson] {
-        (overview?.people ?? []).filter { $0.active && !$0.guest && $0.id != me?.id }
-    }
+    /// Who can be added: accounts with Chat, not the person themself.
+    var others: [ChatPerson] { overview?.accounts ?? [] }
 
     func conversation(_ id: String) -> ChatConversation? {
         overview?.conversations.first { $0.id == id } ?? overview?.channels.first { $0.id == id }
@@ -412,6 +413,8 @@ final class ChatModel {
                 threads[id, default: Thread()].messages = Self.merge(shown, [sent])
                 toldRead[id] = max(toldRead[id] ?? 0, sent.id)
             }
+            // The first message to a guest is a request, after which there's no writing more until they accept.
+            if conversation(id)?.state == ChatDirectState.new { Task { await load() } }
             if let parent = thread {
                 var shown = replies[parent] ?? Replies()
                 shown.replies = Self.merge(shown.replies, [sent])
@@ -689,6 +692,55 @@ final class ChatModel {
         }
     }
 
+    // MARK: Direct messages with guests
+
+    /// Opens the direct messages with somebody, unless the person has gone somewhere else meanwhile.
+    func message(_ person: ChatPerson) async {
+        let from = path
+        guard let direct = await act(nil, { try await $0.startDirect(with: [person.id]) }), path == from else { return }
+        path.append(.conversation(direct.id))
+    }
+
+    /// Accepts a request, or turns it down, which closes it.
+    func answer(_ id: String, accept: Bool) async {
+        guard await act(nil, { try await $0.answerDirect(id, accept: accept) }) != nil, !accept else { return }
+        if let first = path.firstIndex(where: { $0.conversation == id }) { path.removeSubrange(first...) }
+    }
+
+    /// Blocks somebody, or stops. What's at the foot of their messages says so there; anywhere else, a notice does.
+    func block(_ person: ChatPerson, _ on: Bool) async {
+        guard await act(nil, { try await $0.blockInChat(person.id, on) }) != nil else { return }
+        if let id = path.last?.conversation, let open = conversation(id), !open.isChannel, open.people.contains(person.id) { return }
+        notice = on ? "You blocked \(person.name)." : "You unblocked \(person.name)."
+    }
+
+    // MARK: Asking to join a space
+
+    /// Who's waiting, in every space somebody is.
+    func loadRequests() async {
+        for space in overview?.spacesAsked ?? [] {
+            do {
+                let waiting = try await ask { try await $0.chatRequests(for: space.id) }
+                requests[space.id] = waiting
+                requestsFailure = nil
+            } catch is CancellationError {
+                return
+            } catch {
+                requestsFailure = Self.words(error)
+            }
+        }
+    }
+
+    /// Lets somebody into a space or turns them away. Answered here or by somebody else first, the list says who's left.
+    func answer(_ request: ChatRequest, in space: String, letIn: Bool) async {
+        if await act(nil, { try await $0.answerChatRequest(request.id, for: space, letIn: letIn) }) != nil {
+            requests[space]?.removeAll { $0.id == request.id }
+        } else {
+            await load()
+            await loadRequests()
+        }
+    }
+
     // MARK: Attachments
 
     /// A picture sent in a conversation, kept while the app runs.
@@ -798,17 +850,18 @@ final class ChatModel {
     }
 }
 
-/// Where the Chat tab can go: a conversation, a thread in one, or the threads followed.
+/// Where the Chat tab can go: a conversation, a thread in one, the threads followed, or who's asking to join a space.
 enum ChatRoute: Hashable {
     case conversation(String)
     case thread(conversation: String, parent: Int64)
     case threads
+    case requests
 
-    /// The conversation it's in, unless it's the list of threads.
+    /// The conversation it's in, if it's in one.
     var conversation: String? {
         switch self {
         case .conversation(let id), .thread(let id, _): id
-        case .threads: nil
+        case .threads, .requests: nil
         }
     }
 }
@@ -819,6 +872,7 @@ extension ChatConversation {
         ChatConversation(id: id, kind: kind, name: name, topic: topic, isPrivate: isPrivate, everyone: everyone, archived: archived,
                          joined: joined, people: people, readTo: message, unread: 0, mentions: 0,
                          lastMessage: max(lastMessage, message), lastMessageAt: lastMessageAt, closed: closed,
-                         canArchive: canArchive, canDelete: canDelete, last: last, notify: notify, tags: tags, call: call)
+                         canArchive: canArchive, canDelete: canDelete, last: last, notify: notify, tags: tags, call: call,
+                         space: space, state: state)
     }
 }

@@ -207,8 +207,8 @@ their own where people outside the house can join. A tag says what belongs toget
   address stops working, and anybody waiting is turned away.
 
 Built for the host and the web app (`ChatService.Spaces.cs`, `ChatSpaceEndpoints.cs`, `ChatSpacePage.tsx`,
-`ChatSpaceSettings.tsx`, `ChatRequests.tsx` and the tabs in `Chat.tsx`). Not in the iPhone app yet, where a
-space's channels are in the list with the rest.
+`ChatSpaceSettings.tsx`, `ChatRequests.tsx` and the tabs in `Chat.tsx`). In [the iPhone app](#the-iphone-app) a space's
+channels are in the list with the rest, and administrators let people in; making and changing spaces is in the browser.
 
 ## Messages
 
@@ -743,6 +743,14 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   isn't.
 - **Guests use the browser.** The app signs in with an account.
 - **[Tags](#tags)** are set in a channel's details. The list stays most recent first, not grouped by them.
+- **[Direct messages with guests](#direct-messages-with-guests)** are in the list with the rest. A request has
+  **Block**, **Delete** and **Accept** in place of writing, and where nothing can be written a line says why. Tapping
+  somebody's picture on a message opens a menu with **Message** and **Block** (chosen in January 2027 over a card), and
+  **New Message** offers the guests who can be written to. Built (`ChatGuestViews.swift`).
+- **[Spaces](#spaces)**: the space's name is beside its channel's in the list, in **Find Channels** and at the top of the
+  conversation (chosen in January 2027 over choosing a space above the list). While somebody is waiting to be let in, an
+  administrator has **Requests** first in the list, which opens who they are and what they answered, with **Turn Away**
+  and **Let In**. Spaces are made and changed in the browser. Built (`ChatGuestViews.swift`).
 - **Touch and hold a message** (design A, chosen in December 2026 over the thread as a sheet over the
   conversation, and over swiping to reply with the phone's own menu): everything else dims, the
   message stays where it was, the six reactions are above it with **+** for any emoji from the emoji
@@ -822,16 +830,14 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 4. **Somebody posting what they shouldn't**: who can delete another person's message. Perhaps
    whoever made the channel and administrators, but then administrators can do something to a
    private channel they can't read.
-5. **Direct messages with guests on the iPhone.** The app lists them with the rest. Accepting, blocking and writing first
-   are in the browser.
-6. **Search**, with SQLite's full-text search as Mail has it, guests searching only their own
+5. **Search**, with SQLite's full-text search as Mail has it, guests searching only their own
    channels.
-7. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
+6. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
    the host, so the relay and Apple still see nothing. Mail is waiting for the same thing.
-8. **Letting each guest in by hand** from a channel's invitation, as a [space](#spaces) can from its address.
-9. **Typing, and who's here.**
-10. **Link previews**, fetched by the host as Mail's pictures are, if at all.
-11. **Taking a channel away**: a channel's messages and attachments as files.
+7. **Letting each guest in by hand** from a channel's invitation, as a [space](#spaces) can from its address.
+8. **Typing, and who's here.**
+9. **Link previews**, fetched by the host as Mail's pictures are, if at all.
+10. **Taking a channel away**: a channel's messages and attachments as files.
 
 ## Phases
 

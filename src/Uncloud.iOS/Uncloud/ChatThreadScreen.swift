@@ -45,7 +45,9 @@ struct ChatThreadScreen: View {
                     Text("Thread").font(.headline)
                     if let conversation {
                         let name = conversation.title(me: me, people: people)
-                        Text(conversation.isChannel ? "#\(name)" : name).font(.caption).foregroundStyle(.secondary)
+                        Text([conversation.isChannel ? "#\(name)" : name, chat.overview?.spaceName(of: conversation)]
+                            .compactMap(\.self).joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
@@ -67,8 +69,10 @@ struct ChatThreadScreen: View {
                         .frame(maxWidth: .infinity)
                         .padding()
                         .background(.bar)
-                } else if conversation.joined {
+                } else if conversation.canWrite || (conversation.joined && editing != nil) {
                     ChatComposer(conversation: conversation, thread: parent, editing: $editing)
+                } else if conversation.joined {
+                    ChatDirectBar(conversation: conversation)
                 }
             }
         }
@@ -85,12 +89,12 @@ struct ChatThreadScreen: View {
         let shown = thread.replies
         let from = newFrom ?? (thread.following ? thread.readTo : .max)
         let firstNew = shown.first { $0.id > from && $0.author != me }?.id
-        let writable = conversation?.joined == true && conversation?.archived == false
+        let writable = conversation?.canReach == true, changeable = conversation?.canChangeOwn == true
         let count = max(message.replies?.count ?? 0, thread.more ? 0 : shown.filter { !$0.deleted }.count)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    row(message, together: false, people: people, me: me, writable: writable)
+                    row(message, together: false, people: people, me: me, writable: writable, changeable: changeable)
                     HStack {
                         VStack { Divider() }
                         Text(count == 0 ? "No replies yet" : count == 1 ? "1 reply" : "\(count) replies")
@@ -115,7 +119,7 @@ struct ChatThreadScreen: View {
                             $0.author == reply.author && !$0.deleted
                                 && reply.createdAt.timeIntervalSince($0.createdAt) < Self.together
                         } ?? false
-                        row(reply, together: together, people: people, me: me, writable: writable)
+                        row(reply, together: together, people: people, me: me, writable: writable, changeable: changeable)
                             .id(reply.id)
                     }
                     if thread.more {
@@ -159,13 +163,13 @@ struct ChatThreadScreen: View {
         }
     }
 
-    private func row(_ message: ChatMessage, together: Bool, people: [String: ChatPerson], me: String, writable: Bool)
-        -> some View {
+    private func row(_ message: ChatMessage, together: Bool, people: [String: ChatPerson], me: String, writable: Bool,
+                     changeable: Bool) -> some View {
         ChatMessageRow(message: message, author: people[message.author], people: people, me: me, together: together,
                        canReact: writable && !message.deleted, onThread: nil) { frame in
             chat.hold(ChatModel.Held(message: message, frame: frame, together: together, people: people, me: me,
                                        canReact: writable && !message.deleted,
-                                       canChange: message.author == me && writable && !message.deleted, onReply: nil,
+                                       canChange: message.author == me && changeable && !message.deleted, onReply: nil,
                                        onEdit: { editing = message }))
         }
     }
@@ -186,8 +190,9 @@ struct ChatThreadsScreen: View {
                         Button {
                             chat.path.append(.thread(conversation: thread.message.conversation, parent: thread.message.id))
                         } label: {
-                            ChatFollowedRow(thread: thread, conversation: chat.conversation(thread.message.conversation),
-                                            me: me, people: people)
+                            let conversation = chat.conversation(thread.message.conversation)
+                            ChatFollowedRow(thread: thread, conversation: conversation, me: me, people: people,
+                                            space: conversation.flatMap { chat.overview?.spaceName(of: $0) })
                         }
                         .buttonStyle(.plain)
                         .onAppear {
@@ -227,6 +232,7 @@ struct ChatFollowedRow: View {
     let conversation: ChatConversation?
     let me: String
     let people: [String: ChatPerson]
+    var space: String?
 
     var body: some View {
         let unread = thread.message.replies?.unread ?? 0
@@ -236,6 +242,7 @@ struct ChatFollowedRow: View {
                      ?? "A conversation")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
+                if let space { Text(space).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                 Spacer()
                 Text(ChatTime.list(thread.latest.createdAt)).font(.caption).foregroundStyle(.secondary)
                 if unread > 0 {

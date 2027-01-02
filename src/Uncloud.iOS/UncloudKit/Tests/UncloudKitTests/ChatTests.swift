@@ -49,6 +49,91 @@ struct ChatTests {
         #expect(host.requests.first?.url?.path == "/api/chat")
     }
 
+    /// A guest's request, a space with people waiting, and who the person has blocked (docs/chat.md).
+    private static let guests = #"""
+    {"cursor":3,"me":{"id":"\#(me)","name":"Sam","guest":false,"active":true},
+     "conversations":[
+      {"id":"w","kind":"channel","name":"welcome","topic":null,"private":false,"everyone":false,"archived":false,"joined":true,
+       "people":["\#(me)","\#(jo)"],"readTo":0,"unread":0,"mentions":0,"lastMessage":1,"closed":false,"canArchive":false,"space":"s"},
+      {"id":"d","kind":"direct","name":null,"topic":null,"private":true,"everyone":false,"archived":false,"joined":true,
+       "people":["\#(me)","\#(jo)"],"readTo":0,"unread":1,"mentions":0,"lastMessage":2,"closed":false,"canArchive":false,
+       "space":null,"state":"request"}],
+     "channels":[],
+     "people":[{"id":"\#(alex)","name":"Alex Ng","guest":false,"active":true},{"id":"\#(jo)","name":"Jo Ann","guest":true,"active":true},
+       {"id":"k","name":"Kit","guest":true,"active":true},{"id":"\#(me)","name":"Sam","guest":false,"active":true}],
+     "spaces":[{"id":"s","name":"Garden club","slug":"garden-club","about":null,"joining":"ask","question":"Which house?","start":"w",
+       "requests":2,"threads":0,"messages":true},
+      {"id":"q","name":"Book club","slug":"book-club","about":null,"joining":"open","question":null,"start":null,"requests":0,"threads":0,
+       "messages":true}],
+     "admin":true,"canMessage":["\#(jo)","\#(alex)"],"blocked":["k"],"directThreads":0}
+    """#
+
+    @Test func readsGuestRequestsAndSpaces() async throws {
+        let host = StubHost { _ in .json(Self.guests) }
+        let overview = try await host.client(token: "t").chat()
+        let welcome = overview.conversations[0], request = overview.conversations[1]
+        #expect(overview.spaceName(of: welcome) == "Garden club")
+        #expect(overview.spaceName(of: request) == nil)
+        #expect(request.state == ChatDirectState.request)
+        #expect(overview.spacesAsked.map(\.id) == ["s"])
+        // Written to: accounts, and the guests something is shared with. Added to a channel: accounts only.
+        #expect(overview.writable.map(\.name) == ["Alex Ng", "Jo Ann"])
+        #expect(overview.accounts.map(\.name) == ["Alex Ng"])
+        let kit = overview.people[2]
+        #expect(!overview.canWrite(to: kit) && overview.canBlock(kit) && overview.hasBlocked(kit))
+        #expect(!overview.canBlock(overview.people[0]))
+        // Kept when something else in the list changes.
+        let read = overview.with(threads: 1)
+        #expect(read.spaces == overview.spaces && read.admin == true && read.canMessage == overview.canMessage && read.blocked == ["k"])
+    }
+
+    @Test func offersNothingNewFromAHostFromBeforeIt() async throws {
+        let host = StubHost { _ in .json(Self.overview) }
+        let overview = try await host.client(token: "t").chat()
+        let jo = try #require(overview.people.first { $0.guest })
+        #expect(overview.writable.map(\.name) == ["Alex Ng"])
+        #expect(!overview.canWrite(to: jo) && !overview.canBlock(jo) && overview.spacesAsked.isEmpty)
+        #expect(overview.conversations.allSatisfy { $0.canWrite && $0.canReach && $0.canChangeOwn })
+    }
+
+    @Test func writesReactsAndChangesAsARequestAllows() {
+        func can(_ state: String?) -> [Bool] {
+            let direct = ChatConversation(id: "d", kind: "direct", state: state)
+            return [direct.canWrite, direct.canReach, direct.canChangeOwn]
+        }
+        #expect(can(nil) == [true, true, true])
+        #expect(can(ChatDirectState.open) == [true, true, true])
+        #expect(can(ChatDirectState.new) == [true, false, false])
+        #expect(can(ChatDirectState.waiting) == [false, false, true])
+        for state in [ChatDirectState.request, ChatDirectState.blocked, ChatDirectState.ended, "something later"] {
+            #expect(can(state) == [false, false, false])
+        }
+        #expect(!ChatConversation(id: "c", archived: true).canWrite)
+        #expect(!ChatConversation(id: "c", joined: false).canChangeOwn)
+    }
+
+    @Test func answersRequestsAndBlocks() async throws {
+        let host = StubHost { request in
+            switch request.url?.path {
+            case "/api/chat/conversations/d/answer":
+                .json(#"{"id":"d","kind":"direct","private":true,"everyone":false,"archived":false,"joined":true,"people":[],"readTo":0,"unread":0,"mentions":0,"lastMessage":2,"closed":false,"canArchive":false,"state":"open"}"#)
+            case "/api/chat/spaces/s/requests":
+                .json(#"{"requests":[{"id":"r","name":"Rosa","answer":"Number 31","askedAt":"2027-01-01T10:00:00+00:00"}]}"#)
+            default: .json("{}")
+            }
+        }
+        let client = host.client(token: "t")
+        #expect(try await client.answerDirect("d", accept: true).state == ChatDirectState.open)
+        try await client.blockInChat("k", true)
+        #expect(try await client.chatRequests(for: "s").map(\.answer) == ["Number 31"])
+        try await client.answerChatRequest("r", for: "s", letIn: false)
+        #expect(host.requests.map(\.httpMethod) == ["POST", "PUT", "GET", "POST"])
+        #expect(host.requests[1].url?.path == "/api/chat/people/k/block")
+        #expect(host.requests[3].url?.path == "/api/chat/spaces/s/requests/r")
+        #expect(host.requests[1].httpBody == Data(#"{"on":true}"#.utf8))
+        #expect(host.requests[3].httpBody == Data(#"{"letIn":false}"#.utf8))
+    }
+
     @Test func deletesAChannelWhereTheHostSaysItMay() async throws {
         let host = StubHost { request in
             request.httpMethod == "DELETE" ? .json(#"{"deleted":true}"#)

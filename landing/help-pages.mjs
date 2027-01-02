@@ -15,7 +15,6 @@ export const GROUPS = [
     { slug: "people", top: "people", title: "Add people", blurb: "Accounts, admins, and signing in for the first time." },
     { slug: "iphone", top: "iphone", title: "Get the iPhone app", blurb: "Sign in, and back up your phone’s photos." },
     { slug: "computers", top: "sync", title: "Sync your computers", blurb: "Macs, Linux and Windows." },
-    { slug: "home", top: "home", title: "Home", blurb: "Widgets for the day, the weather and what’s new." },
   ] },
   { title: "Files and notes", topics: [
     { slug: "files", top: "files", title: "Your files", blurb: "Find, organize and restore them." },
@@ -29,9 +28,12 @@ export const GROUPS = [
     { slug: "chat", top: "chats", title: "Chats", blurb: "Channels, direct messages, guests and spaces." },
     { slug: "calls", top: "calls", title: "Video calls", blurb: "Start a call, and make a room of your own." },
   ] },
-  { title: "Passwords and apps", topics: [
-    { slug: "passwords", top: "passwords", title: "Passwords", blurb: "Make a vault, import into it, and share logins." },
+  { title: "Widgets", topics: [
+    { slug: "home", top: "home", title: "Home", blurb: "Widgets for the day, the weather and what’s new." },
     { slug: "connected-apps", top: "connected-apps", title: "Let an AI app use Uncloud", blurb: "Claude, ChatGPT and others, if you choose." },
+  ] },
+  { title: "Passwords", topics: [
+    { slug: "passwords", top: "passwords", title: "Passwords", blurb: "Make a vault, import into it, and share logins." },
   ] },
   { title: "Take care of Uncloud", topics: [
     { slug: "settings", top: "settings", title: "Settings and the menu bar", blurb: "What each setting does, adding a drive, and updating." },
