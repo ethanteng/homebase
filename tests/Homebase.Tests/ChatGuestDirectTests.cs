@@ -307,6 +307,25 @@ public sealed class ChatGuestDirectTests : IDisposable
     }
 
     [Fact]
+    public async Task Retrying_an_unblock_does_not_reopen_a_request_turned_down_since()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var (walt, waltId) = await GuestAsync(app, owner, trip, "Walt");
+        var (june, juneId) = await GuestAsync(app, owner, trip, "June");
+        await OkAsync(BlockAsync(june, waltId));
+        await OkAsync(BlockAsync(june, waltId, on: false));
+
+        var direct = Id(await OkAsync(StartAsync(walt, juneId)));
+        await OkAsync(SendAsync(walt, direct, "Hi"));
+        await OkAsync(AnswerAsync(june, direct, false));
+        await OkAsync(BlockAsync(june, waltId, on: false));
+
+        Assert.True(Assert.Single(await DirectsAsync(june)).GetProperty("closed").GetBoolean());
+    }
+
+    [Fact]
     public async Task Sharing_nothing_any_more_leaves_what_was_written_and_nobody_can_add_to_it()
     {
         var (app, owner) = await StartAsync();

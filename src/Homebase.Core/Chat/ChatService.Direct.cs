@@ -202,15 +202,17 @@ public sealed partial class ChatService
                 || Sql.Number(connection, transaction, "SELECT COUNT(*) FROM persons WHERE id = $id AND gone = 0", ("$id", person)) == 0)
                 throw new LibraryException("They aren’t here any more.", "not_found");
             if (!caller.Guest && !IsGuest(connection, transaction, person)) throw new LibraryException("Only guests can be blocked.", "invalid");
+            var changed = on
+                ? Sql.Run(connection, transaction, "INSERT OR IGNORE INTO blocks(person, blocked, at) VALUES ($me, $person, $at)",
+                    ("$me", caller.Id), ("$person", person), ("$at", Sql.Time(options.Clock.GetUtcNow())))
+                : Sql.Run(connection, transaction, "DELETE FROM blocks WHERE person = $me AND blocked = $person",
+                    ("$me", caller.Id), ("$person", person));
+            // A retry must leave any decision made about the conversation since the first attempt intact.
+            if (changed == 0) return;
+
             var key = string.Join(',', new[] { caller.Id, person }.Order(StringComparer.Ordinal));
             var conversation = Sql.Rows(connection, transaction, "SELECT id, last_message FROM conversations WHERE direct_key = $key",
                 reader => (Id: reader.GetString(0), Last: reader.GetInt64(1)), ("$key", key)).Cast<(string Id, long Last)?>().FirstOrDefault();
-            if (on)
-                Sql.Run(connection, transaction, "INSERT OR IGNORE INTO blocks(person, blocked, at) VALUES ($me, $person, $at)",
-                    ("$me", caller.Id), ("$person", person), ("$at", Sql.Time(options.Clock.GetUtcNow())));
-            else
-                Sql.Run(connection, transaction, "DELETE FROM blocks WHERE person = $me AND blocked = $person",
-                    ("$me", caller.Id), ("$person", person));
             // Out of the blocker's list with what was written in it seen, and back when they change their mind.
             if (conversation is { } direct)
                 Sql.Run(connection, transaction, """
