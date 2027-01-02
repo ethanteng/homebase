@@ -129,12 +129,15 @@ export function Popover({
   anchor,
   label,
   className,
+  start = false,
   onClose,
   children,
 }: {
   anchor: RefObject<HTMLElement | null>;
   label: string;
   className?: string;
+  /** Lined up with the start of what opened it, rather than its end. */
+  start?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -150,9 +153,9 @@ export function Popover({
     // Above what opened it when there's room, as the composer's pickers want; below it otherwise.
     const above = at.top - height - margin;
     const top = above >= margin ? above : Math.min(at.bottom + margin, window.innerHeight - height - margin);
-    const left = Math.min(Math.max(margin, at.right - width), window.innerWidth - width - margin);
+    const left = Math.min(Math.max(margin, start ? at.left : at.right - width), window.innerWidth - width - margin);
     setPlace({ top: Math.max(margin, top), left });
-  }, [anchor]);
+  }, [anchor, start]);
 
   useEffect(() => {
     const away = (event: MouseEvent) => {

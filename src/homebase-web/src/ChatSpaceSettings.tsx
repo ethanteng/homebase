@@ -61,6 +61,7 @@ export default function ChatSpaceSettings({
   const slug = slugDraft ?? spaceSlug(name);
   const [about, setAbout] = useState(space?.about ?? "");
   const [joining, setJoining] = useState<ChatJoining>(space?.joining ?? "ask");
+  const [messages, setMessages] = useState(space?.messages ?? true);
   const [question, setQuestion] = useState(space?.question ?? "");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(had);
   const [startChosen, setStart] = useState<string | null>(space?.start ?? null);
@@ -104,6 +105,7 @@ export default function ChatSpaceSettings({
         about: !space || about !== (space.about ?? "") ? about : undefined,
         joining: !space || joining !== space.joining ? joining : undefined,
         question: !space || question !== (space.question ?? "") ? question : undefined,
+        messages: !space || messages !== (space.messages ?? true) ? messages : undefined,
         start: !space || start !== space.start ? start : undefined,
         add: [...chosen].filter((id) => !already.has(id)),
         remove: [...already].filter((id) => !chosen.has(id)),
@@ -223,6 +225,18 @@ export default function ChatSpaceSettings({
             </div>
           ))}
         </fieldset>
+        <div className="chat-space-messages">
+          <span id="chat-space-messages">Members can message each other</span>
+          <button
+            type="button"
+            role="switch"
+            className="switch"
+            aria-checked={messages}
+            aria-labelledby="chat-space-messages"
+            disabled={busy}
+            onClick={() => setMessages(!messages)}
+          />
+        </div>
         <fieldset className="chat-space-chosen" disabled={busy}>
           <legend className="rename-label">Channels</legend>
           {possible.length === 0 && <p className="field-help">Make an open channel first. Private ones can’t be in a space.</p>}

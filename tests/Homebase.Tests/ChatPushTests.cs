@@ -81,6 +81,33 @@ public sealed class ChatPushTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guests_request_is_told_once_however_often_its_written_and_everything_once_accepted()
+    {
+        using var app = new TestHost(Path.Combine(_temporary, "Config"), mailPush: _relay,
+            settings: new Dictionary<string, string?> { ["Homebase:Chat:PushGapSeconds"] = "0" });
+        var owner = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(owner, _host);
+        var alex = await app.AddUserAsync(owner, "alex");
+        await OkAsync(alex.PutAsJsonAsync("/api/chat/device", new { token = AlexPhone, sandbox = true }));
+        var trip = (await OkAsync(alex.PostAsJsonAsync("/api/chat/conversations", new { name = "trip" }))).GetProperty("id").GetString()!;
+        var url = (await OkAsync(alex.PostAsJsonAsync($"/api/chat/conversations/{trip}/invitations", new { })))
+            .GetProperty("invitation").GetProperty("url").GetString()!;
+        var walt = app.Anonymous();
+        await OkAsync(walt.PostAsJsonAsync($"/api/chat/join/{url[(url.LastIndexOf('/') + 1)..]}", new { name = "Walt" }));
+        var direct = (await OkAsync(walt.PostAsJsonAsync("/api/chat/conversations", new { kind = "direct", people = new[] { await IdAsync(alex) } })))
+            .GetProperty("id").GetString()!;
+
+        var first = (await PostAsync(walt, direct, "Hello")).GetProperty("id").GetInt64();
+        Assert.Equal([AlexPhone], await ToldAsync(1));
+        await OkAsync(walt.DeleteAsync($"/api/chat/messages/{first}"));
+        await PostAsync(walt, direct, "Hello again");
+        Assert.Empty(await ToldAsync(0));
+        await OkAsync(alex.PostAsJsonAsync($"/api/chat/conversations/{direct}/answer", new { accept = true }));
+        await PostAsync(walt, direct, "Thanks");
+        Assert.Equal([AlexPhone], await ToldAsync(1));
+    }
+
+    [Fact]
     public async Task Direct_messages_and_mentions_are_told_to_the_phones_of_whoever_has_them_on()
     {
         using var app = new TestHost(Path.Combine(_temporary, "Config"), mailPush: _relay,

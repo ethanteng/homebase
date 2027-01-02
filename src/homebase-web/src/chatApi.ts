@@ -38,7 +38,16 @@ export interface ChatConversation {
   tags: string[];
   /** The space it's in, by id (docs/chat.md, Spaces). Missing from an older host. */
   space?: string | null;
+  /** How the person stands with direct messages that have a guest in them. Null for anything else. */
+  state?: ChatDirectState | null;
 }
+
+/**
+ * Direct messages with a guest in them (docs/chat.md, Direct messages with guests): nothing written yet; the person's
+ * request, not accepted so far; somebody's request to them; accepted; the other blocked by them; or over, when they share
+ * nothing any more or the other has blocked them, which isn't said.
+ */
+export type ChatDirectState = "new" | "waiting" | "request" | "open" | "blocked" | "ended";
 
 /** Channels that stand on their own, at an address people join at or ask to (docs/chat.md, Spaces). */
 export interface ChatSpace {
@@ -56,6 +65,8 @@ export interface ChatSpace {
   requests: number;
   /** Of the threads with replies they haven't seen, how many are in it. */
   threads: number;
+  /** Whether its people can write to each other. Missing from an older host. */
+  messages?: boolean;
 }
 
 /** Who can join a space: whoever an administrator lets in, anybody with its address, or only people with an invitation. */
@@ -113,6 +124,12 @@ export interface ChatOverview {
   spaces?: ChatSpace[];
   /** Whether they may make spaces and let people in. */
   admin?: boolean;
+  /** Who they can write to, by id. Missing from an older host. */
+  canMessage?: string[];
+  /** Who they've blocked, by id. */
+  blocked?: string[];
+  /** Of the threads with replies they haven't seen, how many are in direct messages. */
+  directThreads?: number;
 }
 
 export interface ChatGifSettings {
@@ -276,6 +293,13 @@ export function needsAttention(overview: ChatOverview): number {
     (overview.threads ?? 0) + (overview.spaces ?? []).reduce((total, space) => total + space.requests, 0),
   );
 }
+
+/** Whether the person can write in a conversation: in it, and, with a guest in it, not waiting on or cut off from them. */
+export const canWrite = (conversation: ChatConversation) =>
+  conversation.joined && !conversation.archived && [undefined, null, "new", "open"].includes(conversation.state);
+
+/** Whether they can react and call there, which a request doesn't allow before it's accepted. */
+export const canReach = (conversation: ChatConversation) => canWrite(conversation) && conversation.state !== "new";
 
 /** A space's channels, with the one people start in first. */
 export function spaceChannels(overview: ChatOverview, space: ChatSpace): ChatConversation[] {

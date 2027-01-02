@@ -29,10 +29,11 @@ internal static class ChatEndpoints
             Results.Ok(chat.Overview(asker.Caller, iphone: app == "iphone")));
 
         // A channel ({ name, topic, private, people }), or direct messages ({ kind: "direct", people }).
-        app.MapPost("/api/chat/conversations", (NewChatConversation request, CurrentUser user, ChatService chat) =>
+        app.MapPost("/api/chat/conversations", (NewChatConversation request, ChatAsker asker, ChatService chat) =>
             Results.Ok(request.Kind == ChatService.Direct
-                ? chat.StartDirect(Caller(user), request.People)
-                : chat.CreateChannel(Caller(user), request.Name, request.Topic, request.Private, request.People, request.Space)));
+                ? chat.StartDirect(asker.Caller, request.People)
+                // A guest writes to people, and makes nothing.
+                : chat.CreateChannel(Caller(asker.Account ?? throw SignedOut()), request.Name, request.Topic, request.Private, request.People, request.Space)));
         app.MapGet("/api/chat/conversations/{id}", (string id, ChatAsker asker, ChatService chat) =>
             Results.Ok(chat.Conversation(asker.Caller, id)));
         app.MapPatch("/api/chat/conversations/{id}", (string id, ChangeChatConversation request, CurrentUser user, ChatService chat) =>
@@ -54,10 +55,18 @@ internal static class ChatEndpoints
             chat.Leave(asker.Caller, id);
             return Results.Ok(new { left = true });
         });
-        app.MapPost("/api/chat/conversations/{id}/close", (string id, CurrentUser user, ChatService chat) =>
+        app.MapPost("/api/chat/conversations/{id}/close", (string id, ChatAsker asker, ChatService chat) =>
         {
-            chat.Close(Caller(user), id);
+            chat.Close(asker.Caller, id);
             return Results.Ok(new { closed = true });
+        });
+        // Direct messages with a guest (docs/chat.md): accepting a request or turning it down, and blocking somebody or not.
+        app.MapPost("/api/chat/conversations/{id}/answer", (string id, AnswerChatDirect request, ChatAsker asker, ChatService chat) =>
+            Results.Ok(chat.AnswerDirect(asker.Caller, id, request.Accept)));
+        app.MapPut("/api/chat/people/{person}/block", (string person, BlockChatPerson request, ChatAsker asker, ChatService chat) =>
+        {
+            chat.Block(asker.Caller, person, request.On);
+            return Results.Ok(new { blocked = request.On });
         });
         app.MapPost("/api/chat/conversations/{id}/people", (string id, ChatPeopleRequest request, CurrentUser user, ChatService chat) =>
             Results.Ok(chat.AddPeople(Caller(user), id, request.People)));
@@ -221,6 +230,8 @@ internal static class ChatEndpoints
         });
     }
 
+    private static LibraryException SignedOut() => new("Sign in to Uncloud to continue.", "unauthenticated");
+
     /// <summary>Who's asking, from the session alone.</summary>
     private static ChatCaller Caller(CurrentUser user) => ChatGuestEndpoints.Caller(user);
 }
@@ -229,6 +240,8 @@ public sealed record NewChatConversation(string? Kind, string? Name, string? Top
     string? Space = null);
 public sealed record ChangeChatConversation(string? Name = null, string? Topic = null, bool? Archived = null,
     string[]? Tags = null, string[]? ExpectedTags = null);
+public sealed record AnswerChatDirect(bool Accept);
+public sealed record BlockChatPerson(bool On);
 public sealed record ChatPeopleRequest(string[]? People);
 public sealed record PostChatMessage(string? Body, string[]? Attachments = null, long? Thread = null, bool? Shown = null,
     ChatGifInput? Gif = null);

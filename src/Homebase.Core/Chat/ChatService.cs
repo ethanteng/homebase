@@ -96,7 +96,7 @@ public sealed partial class ChatService(
         var cursor = Cursor(connection, null);
 
         var mine = Sql.Rows(connection, null, $"""
-            SELECT {Columns}, p.read_to, p.closed, p.notify,
+            SELECT {Columns}, p.read_to, p.closed, p.notify, p.pending,
                 (SELECT COUNT(*) FROM messages m
                     WHERE m.conversation = c.id AND m.id > p.read_to AND m.author <> $me AND m.deleted_at IS NULL
                       AND (m.thread IS NULL OR m.shown = 1)),
@@ -105,8 +105,8 @@ public sealed partial class ChatService(
                       AND (m.thread IS NULL OR m.shown = 1))
             FROM conversations c JOIN people p ON p.conversation = c.id AND p.person = $me
             ORDER BY c.last_message DESC, c.created_at DESC
-            """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(11), Closed: reader.GetInt64(12) != 0,
-                Notify: reader.Text(13), Unread: reader.GetInt32(14), Mentions: reader.GetInt32(15)),
+            """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(12), Closed: reader.GetInt64(13) != 0,
+                Notify: reader.Text(14), Pending: reader.GetInt64(15) != 0, Unread: reader.GetInt32(16), Mentions: reader.GetInt32(17)),
             ("$me", caller.Id));
         var people = PeopleOf(connection, mine.Select(row => row.Row.Id));
         var said = Previews(connection);
@@ -126,16 +126,23 @@ public sealed partial class ChatService(
         var channels = open.Select(row => View(caller, row, joined: false, openPeople.GetValueOrDefault(row.Id) ?? [],
             readTo: 0, unread: 0, mentions: 0, closed: false, said.GetValueOrDefault(row.Id), tags.GetValueOrDefault(row.Id))).ToList();
 
+        // Who they could write to where one of the two is a guest, and how they stand with each they have messages with.
+        var writable = Writable(connection, null, caller.Id, directory);
+        var states = mine.ToDictionary(row => row.Row.Id, row => StateOf(connection, null, caller.Id, row.Row, directory, writable), StringComparer.Ordinal);
+        // Somebody who opened a message to them and wrote nothing isn't anything to show them.
+        mine.RemoveAll(row => states[row.Row.Id] is not null && row.Pending && !said.ContainsKey(row.Row.Id));
+
         var conversations = mine.Select(row => View(caller, row.Row, joined: true, people.GetValueOrDefault(row.Row.Id) ?? [],
             row.ReadTo, row.Unread, row.Mentions, row.Closed, said.GetValueOrDefault(row.Row.Id),
-            tags.GetValueOrDefault(row.Row.Id), Notifying(row.Row, row.Notify))).ToList();
+            tags.GetValueOrDefault(row.Row.Id), Notifying(row.Row, row.Notify), states[row.Row.Id])).ToList();
 
         // Who they can see: everybody with Chat, for an account, and anybody in their conversations, who may have gone.
         // A guest sees only the people in their own channels, and in those a tag opens to them.
         var seen = new Dictionary<string, ChatPerson>(StringComparer.Ordinal);
         if (!caller.Guest)
             foreach (var person in directory.Values.Where(person => person.Active)) seen[person.Id] = person;
-        foreach (var id in people.Values.Concat(caller.Guest ? openPeople.Values : []).SelectMany(ids => ids))
+        foreach (var id in people.Values.Concat(caller.Guest ? openPeople.Values : []).SelectMany(ids => ids)
+                     .Concat(writable).Concat(conversations.Where(one => one.State is not null).SelectMany(one => one.People)))
             if (!seen.ContainsKey(id)) seen[id] = Person(connection, directory, id);
         // Who last wrote may have left since. The list still names them, as their message does, and only for a
         // conversation this answer already includes.
@@ -143,9 +150,12 @@ public sealed partial class ChatService(
             if (last is { } preview && !seen.ContainsKey(preview.Author))
                 seen[preview.Author] = Person(connection, directory, preview.Author);
 
+        var canMessage = caller.Guest ? writable : writable.Concat(directory.Values
+            .Where(person => person.Active && person.Id != caller.Id).Select(person => person.Id));
         return new ChatOverview(cursor, Person(connection, directory, caller.Id), conversations, channels,
             seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
-            UnreadThreads(connection, caller.Id), gifs.For(iphone), calls?.On == true, SpacesOf(connection, caller), caller is { IsAdmin: true, Guest: false });
+            UnreadThreads(connection, caller.Id), gifs.For(iphone), calls?.On == true, SpacesOf(connection, caller), caller is { IsAdmin: true, Guest: false },
+            canMessage.ToList(), BlockedBy(connection, caller.Id), UnreadThreads(connection, caller.Id, InDirect));
     }
 
     /// <summary>One conversation as the person sees it, for after they've made, joined or changed it.</summary>
@@ -193,11 +203,16 @@ public sealed partial class ChatService(
     /// <summary>
     /// Direct messages between the person and those they name, who have to have Chat. With the same people as ones
     /// already started, those are opened again rather than another made, as sharing the same files twice gives the same link.
+    /// With a guest in them they're between two people, and start as a request (docs/chat.md, Direct messages with guests).
     /// </summary>
     public ChatConversation StartDirect(ChatCaller caller, IReadOnlyList<string>? people)
     {
-        RequireAccount(caller);
         var directory = Everybody();
+        var named = (people ?? []).Where(id => id != caller.Id).Distinct(StringComparer.Ordinal).ToList();
+        if (named.Count > 0 && (caller.Guest || named.Any(id => !directory.ContainsKey(id))))
+            return named.Count == 1
+                ? StartWithGuest(caller, named[0])
+                : throw new LibraryException("Messages with a guest are between two people.", "invalid");
         var others = Others(caller, people, directory);
         if (others.Count == 0) throw new LibraryException("Choose who to write to.", "invalid");
         if (others.Count + 1 > MostInDirect)
@@ -474,6 +489,15 @@ public sealed partial class ChatService(
             var (row, standing) = Reach(connection, transaction, caller, id);
             if (standing != Standing.Member) throw new LibraryException("Join the channel to write in it.", "forbidden");
             if (row.Archived) throw Archived();
+            var state = StateOf(connection, transaction, caller.Id, row, directory);
+            RequireWritable(state);
+            // Answering is accepting, from an app that doesn't ask as much as from one that does.
+            if (state is DirectRequest)
+            {
+                Sql.Run(connection, transaction, "UPDATE people SET pending = 0 WHERE conversation = $id AND person = $me",
+                    ("$id", row.Id), ("$me", caller.Id));
+                Change(connection, transaction, row.Id, null, "conversation");
+            }
             if (caller.Guest && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM messages WHERE author = $me AND created_at > $since",
                     ("$me", caller.Id), ("$since", Sql.Time(now.AddMinutes(-1)))) >= GuestMessagesAMinute)
                 throw new LibraryException("That’s a lot of messages at once. Wait a minute, then send this again.", "too_many_attempts");
@@ -524,11 +548,11 @@ public sealed partial class ChatService(
                 // What somebody wrote, they've seen.
                 Sql.Run(connection, transaction, "UPDATE people SET read_to = $message WHERE conversation = $id AND person = $me",
                     ("$id", row.Id), ("$me", caller.Id), ("$message", messageId));
-                // Direct messages somebody closed come back into their list.
-                foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND closed = 1",
+                // Direct messages somebody closed come back into their list, but not a request they turned down.
+                foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND closed = 1 AND pending = 0",
                              reader => reader.GetString(0), ("$id", row.Id)))
                     Change(connection, transaction, row.Id, person, "opened");
-                Sql.Run(connection, transaction, "UPDATE people SET closed = 0 WHERE conversation = $id", ("$id", row.Id));
+                Sql.Run(connection, transaction, "UPDATE people SET closed = 0 WHERE conversation = $id AND pending = 0", ("$id", row.Id));
             }
             Change(connection, transaction, row.Id, null, "message");
             if (parent is { } replied)
@@ -563,6 +587,8 @@ public sealed partial class ChatService(
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var row = Own(connection, transaction, caller, messageId);
+            var state = StateOf(connection, transaction, caller.Id, row, directory);
+            RequireReachable(state);
             var (thread, isGif, isCall) = Sql.Rows(connection, transaction, "SELECT thread, gif IS NOT NULL, call FROM messages WHERE id = $message",
                 reader => (reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0), reader.GetInt64(1) != 0, reader.GetInt64(2) != 0), ("$message", messageId)).Single();
             if (isCall) throw new LibraryException("That a call started can’t be changed. You can delete it.", "invalid");
@@ -575,7 +601,8 @@ public sealed partial class ChatService(
             var before = Mentioned(connection, transaction, messageId);
             Sql.Run(connection, transaction, "DELETE FROM mentions WHERE message = $message", ("$message", messageId));
             Mention(connection, transaction, row, messageId, text, directory);
-            told = ToTellOfEdit(connection, transaction, row, caller.Id, messageId, before, directory);
+            // Whoever a request is to was told of it once, when it came.
+            told = state is DirectWaiting ? [] : ToTellOfEdit(connection, transaction, row, caller.Id, messageId, before, directory);
             Change(connection, transaction, row.Id, null, "message");
             if (thread is { } parent)
             {
@@ -915,6 +942,7 @@ public sealed partial class ChatService(
             uploads = Sql.Rows(connection, transaction, "SELECT id FROM uploads WHERE person = $id", reader => reader.GetString(0), ("$id", userId));
             Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", userId));
             Sql.Run(connection, transaction, "DELETE FROM followers WHERE person = $id", ("$id", userId));
+            ForgetBlocks(connection, transaction, userId);
             Change(connection, transaction, null, null, "people");
             transaction.Commit();
         }
@@ -978,6 +1006,7 @@ public sealed partial class ChatService(
                         reader => reader.GetString(0), ("$id", person)));
                     Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", person));
                     Sql.Run(connection, transaction, "DELETE FROM followers WHERE person = $id", ("$id", person));
+                    ForgetBlocks(connection, transaction, person);
                 }
                 if (gone.Count > 0) Change(connection, transaction, null, null, "people");
                 transaction.Commit();
@@ -994,6 +1023,7 @@ public sealed partial class ChatService(
                                  reader => reader.GetString(0), ("$id", person)))
                         RemovePerson(connection, transaction, conversation, person);
                     Sql.Run(connection, transaction, "UPDATE persons SET gone = 1 WHERE id = $id", ("$id", person));
+                    ForgetBlocks(connection, transaction, person);
                 }
                 foreach (var person in Sql.Rows(connection, transaction, "SELECT DISTINCT person FROM requests", reader => reader.GetString(0))
                              .Where(person => !known.Contains(person)).ToList())
@@ -1019,17 +1049,17 @@ public sealed partial class ChatService(
 
     private sealed record Row(
         string Id, string Kind, string? Name, string? Topic, bool Private, bool Everyone, string? CreatedBy,
-        DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt, long LastMessage, string? Space)
+        DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt, long LastMessage, string? Space, string? DirectKey)
     {
         public bool Archived => ArchivedAt is not null;
     }
 
     private const string Columns =
-        "c.id, c.kind, c.name, c.topic, c.private, c.everyone, c.created_by, c.created_at, c.archived_at, c.last_message, c.space";
+        "c.id, c.kind, c.name, c.topic, c.private, c.everyone, c.created_by, c.created_at, c.archived_at, c.last_message, c.space, c.direct_key";
 
     private static Row ReadRow(SqliteDataReader reader) => new(reader.GetString(0), reader.GetString(1), reader.Text(2),
         reader.Text(3), reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.Text(6), reader.Time(7)!.Value, reader.Time(8),
-        reader.GetInt64(9), reader.Text(10));
+        reader.GetInt64(9), reader.Text(10), reader.Text(11));
 
     private static Row? Find(SqliteConnection connection, SqliteTransaction? transaction, string id) =>
         Sql.Rows(connection, transaction, $"SELECT {Columns} FROM conversations c WHERE c.id = $id", ReadRow, ("$id", id)).FirstOrDefault();
@@ -1343,7 +1373,8 @@ public sealed partial class ChatService(
             WHERE n.person = $me AND m.conversation = $id AND m.id > $read AND m.deleted_at IS NULL
               AND (m.thread IS NULL OR m.shown = 1)
             """, ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
-        return View(caller, row, joined: true, people, readTo, unread, mentions, closed, last, tags, Notifying(row, notify));
+        return View(caller, row, joined: true, people, readTo, unread, mentions, closed, last, tags, Notifying(row, notify),
+            StateOf(connection, null, caller.Id, row, Everybody()));
     }
 
     /// <summary>
@@ -1351,9 +1382,11 @@ public sealed partial class ChatService(
     /// not one deleted since.
     /// </summary>
     private ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
-        int mentions, bool closed, Said? last, IReadOnlyList<string>? tags, string? notify = null) =>
-        new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
-            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row), OnCall(row.Id, joined), tags ?? [], row.Space);
+        int mentions, bool closed, Said? last, IReadOnlyList<string>? tags, string? notify = null, string? state = null) =>
+        new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined,
+            // With a guest, who it's between, even once one of them has gone.
+            state is null ? people : row.DirectKey!.Split(','), readTo, unread, mentions,
+            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview, notify, CanDelete(caller, row), OnCall(row.Id, joined), tags ?? [], row.Space, state);
 
     /// <summary>The newest message still in a conversation, as its preview, and when it was sent.</summary>
     private sealed record Said(ChatPreview Preview, DateTimeOffset At);

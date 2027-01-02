@@ -38,6 +38,10 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// the ones that let them.
 /// </param>
 /// <param name="Space">The space a channel is in, by id (docs/chat.md, Spaces).</param>
+/// <param name="State">
+/// How the person stands with direct messages that have a guest in them: <c>new</c>, <c>waiting</c>, <c>request</c>,
+/// <c>open</c>, <c>blocked</c> or <c>ended</c> (docs/chat.md, Direct messages with guests). Null for any other conversation.
+/// </param>
 public sealed record ChatConversation(
     string Id,
     string Kind,
@@ -60,7 +64,8 @@ public sealed record ChatConversation(
     bool CanDelete = false,
     int Call = 0,
     IReadOnlyList<string>? Tags = null,
-    string? Space = null);
+    string? Space = null,
+    string? State = null);
 
 /// <summary>
 /// What a conversation last said: who, the start of it, with mentions kept as &lt;@id&gt; for the app to name, and how
@@ -76,6 +81,9 @@ public sealed record ChatPreview(string Author, string Text, int Attachments);
 /// <param name="Spaces">The spaces they're in; for an administrator, every one (docs/chat.md, Spaces).</param>
 /// <param name="Admin">Whether they may make spaces, change them, and let people in.</param>
 /// <param name="Gifs">What to search GIPHY with, while GIFs are on here; null while they're off (docs/chat.md, GIFs).</param>
+/// <param name="CanMessage">Who they can start direct messages with, by id.</param>
+/// <param name="Blocked">Who they've blocked, by id.</param>
+/// <param name="DirectThreads">Of <paramref name="Threads"/>, how many are in direct messages.</param>
 public sealed record ChatOverview(
     long Cursor,
     ChatPerson Me,
@@ -86,7 +94,10 @@ public sealed record ChatOverview(
     ChatGifSettings? Gifs = null,
     bool Calls = false,
     IReadOnlyList<ChatSpace>? Spaces = null,
-    bool Admin = false);
+    bool Admin = false,
+    IReadOnlyList<string>? CanMessage = null,
+    IReadOnlyList<string>? Blocked = null,
+    int DirectThreads = 0);
 
 /// <summary>
 /// Channels that stand on their own (docs/chat.md, Spaces), as somebody in one of them, or an administrator, sees them.
@@ -97,8 +108,10 @@ public sealed record ChatOverview(
 /// <param name="Start">The channel somebody joining starts in, or null while there's none they could.</param>
 /// <param name="Requests">How many have asked to join and haven't been answered, for an administrator; 0 for anybody else.</param>
 /// <param name="Threads">Of the threads the person follows with replies they haven't seen, how many are in it.</param>
+/// <param name="Messages">Whether being in it together is enough to write to each other (docs/chat.md, Direct messages with guests).</param>
 public sealed record ChatSpace(
-    string Id, string Name, string Slug, string? About, string Joining, string? Question, string? Start, int Requests, int Threads);
+    string Id, string Name, string Slug, string? About, string Joining, string? Question, string? Start, int Requests, int Threads,
+    bool Messages = true);
 
 /// <summary>What a space's page shows somebody who opens its address, before they're in it.</summary>
 public sealed record ChatSpaceDoor(
@@ -113,7 +126,7 @@ public sealed record ChatRequest(string Id, string Name, string? Answer, DateTim
 /// <param name="Remove">Channels to take out of it, by id.</param>
 public sealed record ChatSpaceInput(
     string? Name = null, string? Slug = null, string? About = null, string? Joining = null, string? Question = null,
-    string? Start = null, string[]? Add = null, string[]? Remove = null);
+    string? Start = null, string[]? Add = null, string[]? Remove = null, bool? Messages = null);
 
 /// <summary>A file sent with a message. <paramref name="Kind"/> says how it's shown, or is null when it's only downloaded.</summary>
 public sealed record ChatAttachment(string Id, string Name, long Size, string? Kind);

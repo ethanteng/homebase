@@ -241,15 +241,18 @@ describe("Spaces in Chat", () => {
     fireEvent.click(tabs().getByRole("button", { name: "Garden club settings" }));
     let dialog = within(await screen.findByRole("dialog"));
     fireEvent.click(dialog.getByRole("radio", { name: "Anyone with the address" }));
+    const writing = dialog.getByRole("switch", { name: "Members can message each other" });
+    expect(writing).toBeChecked();
+    fireEvent.click(writing);
     fireEvent.click(dialog.getByRole("checkbox", { name: "seeds" }));
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent[0]).toMatchObject({ method: "PATCH", body: { joining: "open", add: [], remove: [SEEDS] } });
+    expect(sent[0]).toMatchObject({ method: "PATCH", body: { joining: "open", messages: false, add: [], remove: [SEEDS] } });
 
     fireEvent.click(tabs().getByRole("button", { name: "Garden club settings" }));
     dialog = within(await screen.findByRole("dialog"));
     fireEvent.click(dialog.getByRole("button", { name: "Stop being a space" }));
-    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Spaces" })).toBeNull());
+    await waitFor(() => expect(tabs().queryByRole("button", { name: /^Garden club/ })).toBeNull());
     expect(window.confirm).toHaveBeenCalled();
     expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: `/chat/spaces/${SPACE}` });
   });
