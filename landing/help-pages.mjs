@@ -231,8 +231,10 @@ ${indent(body, 4)}
 
     <p class="help-stuck">${stuck}</p>
     <nav class="help-next" aria-label="More help">
-      ${beside(TOPICS[index - 1], "Previous", "help-previous")}
-      ${beside(TOPICS[index + 1], "Next", "help-following")}
+${indent([
+  beside(TOPICS[index - 1], "Previous", "help-previous"),
+  beside(TOPICS[index + 1], "Next", "help-following"),
+].filter(Boolean).join("\n"), 6)}
     </nav>
   </article>
 </main>`,
