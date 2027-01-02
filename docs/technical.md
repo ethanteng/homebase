@@ -1777,11 +1777,13 @@ acquired by Runner of type hosted even after multiple attempts"), and then nothi
 and while no newer push to main has a CI run of its own (one that changed only the website has none). Those
 re-runs can use paid Macs instead ([When GitHub has no Macs](#when-github-has-no-macs)). Publishing never moves `mac-latest` back to an older
 commit than the one it's on. Beside them is
-`version.json` (`{"version": "0.N", "build": "<sha>"}`, written by the packaging script), uploaded
+`version.json` (`{"version": "1.N", "build": "<sha>"}`, written by the packaging script), uploaded
 after the disk images so it never names a version that isn't there yet. The app fetches it at most
 every six hours, or a quarter of an hour after a failed try (`UpdateCheck`), and when the version is
 higher than its own it says so once in a window with a **Download** button for this Mac's disk image,
-and in the menu from then on. Which version it announced is kept in `desktop.json`. A build that
+and in the menu from then on, with a dot on the menu bar icon. Versions that come out before one is installed only change which one the menu,
+and that window if it's still open, offers; the next window is for the first version after an update. Which
+version it last offered is kept in `desktop.json`. A build that
 wasn't packaged has no version, and never checks. The zips the app was first
 published as are removed from the release. Before the disk image is kept,
 `scripts/smoke-macos-app.sh` opens the built app on the runner, once as a Mac nobody has set up and

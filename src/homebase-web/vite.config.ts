@@ -12,7 +12,7 @@ function git(args: string) {
   }
 }
 const commits = git("rev-list --count HEAD");
-const version = process.env.UNCLOUD_VERSION || (commits ? `0.${commits}` : "");
+const version = process.env.UNCLOUD_VERSION || (commits ? `1.${commits}` : "");
 const build = process.env.UNCLOUD_BUILD || git("rev-parse --short HEAD");
 
 export default defineConfig({

@@ -22,7 +22,7 @@ case "$runtime" in
 esac
 
 version="$(git describe --tags --always 2>/dev/null || echo 0)"
-short_version="0.$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+short_version="1.$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 # Shown under the logo on the web page and in the app's own windows, the same in both: the web
 # build (vite.config.ts) and the app's project file read these.
 UNCLOUD_VERSION="$short_version"

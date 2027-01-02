@@ -200,13 +200,21 @@ public sealed class DesktopController(
     /// <summary>A newer Uncloud to download, as last checked; null when this is the latest, or before anything was checked.</summary>
     public AvailableUpdate? AvailableUpdate { get; private set; }
 
-    /// <summary>Whether to announce <see cref="AvailableUpdate"/>, which is done once for each version.</summary>
-    public bool ShouldAnnounceUpdate => AvailableUpdate is { } update && Settings.AnnouncedUpdate != update.Version;
+    /// <summary>
+    /// Whether to announce <see cref="AvailableUpdate"/>. That's done once until an update is installed, however many
+    /// versions come out meanwhile: somebody already told there's a newer one isn't told again for each after it.
+    /// </summary>
+    public bool ShouldAnnounceUpdate => AvailableUpdate is not null && !ToldOfUpdate;
+
+    private bool ToldOfUpdate => updates is { } check && (Settings.UpdateNoticeShownFor is { } installedVersion
+        ? check.CurrentVersion == installedVersion
+        : check.IsWaiting(Settings.AnnouncedUpdate));
 
     /// <summary>Remembers that <see cref="AvailableUpdate"/> was announced, so it's only in the menu from now on.</summary>
     public void AnnouncedUpdate()
     {
-        if (AvailableUpdate is { } update) Save(Settings with { AnnouncedUpdate = update.Version });
+        if (AvailableUpdate is { } update)
+            Save(Settings with { AnnouncedUpdate = update.Version, UpdateNoticeShownFor = updates?.CurrentVersion });
     }
 
     /// <summary>
@@ -226,6 +234,16 @@ public sealed class DesktopController(
                 _logger.LogInformation("Uncloud {Version} is available to download", found.Version);
             AvailableUpdate = found;
             _updateCheckFailed = false;
+            // A confirmed withdrawal clears the CLI's cached offer, while the notice still counts.
+            if (found is null && Settings.AnnouncedUpdate is not null)
+                Save(Settings with
+                {
+                    AnnouncedUpdate = null,
+                    UpdateNoticeShownFor = ToldOfUpdate ? updates.CurrentVersion : Settings.UpdateNoticeShownFor
+                });
+            // Told already, of an earlier one: this takes its place without another announcement.
+            else if (found is not null && ToldOfUpdate && (Settings.AnnouncedUpdate != found.Version || Settings.UpdateNoticeShownFor is null))
+                AnnouncedUpdate();
         }
         // Nothing the app does waits on this, so nothing it does stops for it either. Said in the log
         // once each time it starts failing, not every quarter of an hour that it goes on failing.

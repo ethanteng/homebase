@@ -16,7 +16,7 @@ case "$runtime" in
 esac
 
 # The same number as the Mac app built from the same commit.
-UNCLOUD_VERSION="0.$(git rev-list --count HEAD)"
+UNCLOUD_VERSION="1.$(git rev-list --count HEAD)"
 UNCLOUD_BUILD="$(git rev-parse --short HEAD)"
 export UNCLOUD_VERSION UNCLOUD_BUILD
 

@@ -10,8 +10,8 @@ public sealed record AvailableUpdate(string Version, Uri Download);
 /// <summary>
 /// Whether there is a newer Uncloud to download. For the Mac app, every build of main that passes CI replaces
 /// the disk images in the <c>mac-latest</c> release, with a small <c>version.json</c> beside them
-/// saying which version they are — the same <c>0.N</c> this app was stamped with, which only goes
-/// up. That file is uploaded after the disk images, so it never names a version that isn't there
+/// saying which version they are — the same <c>1.N</c> this app was stamped with (<c>0.N</c> until
+/// January 2027), which only goes up. That file is uploaded after the disk images, so it never names a version that isn't there
 /// to download yet.
 /// </summary>
 /// <param name="current">
@@ -49,6 +49,8 @@ public sealed class UpdateCheck(HttpClient http, string? current, Uri feed, Uri 
     /// <summary>Whether this copy has a version to compare at all.</summary>
     public bool CanCheck => Parse(current) is not null;
 
+    internal string? CurrentVersion => current;
+
     /// <summary>
     /// The newer version there is to download, or null when this is the latest. Throws when the
     /// answer can't be had or read — offline, or the release part way through being replaced — so
@@ -56,15 +58,17 @@ public sealed class UpdateCheck(HttpClient http, string? current, Uri feed, Uri 
     /// </summary>
     public async Task<AvailableUpdate?> CheckAsync(CancellationToken cancellationToken)
     {
-        if (!CanCheck) return null;
+        if (Parse(current) is not { } installed) return null;
         using var answer = await http.GetAsync(feed, cancellationToken);
         answer.EnsureSuccessStatusCode();
-        var latest = await answer.Content.ReadFromJsonAsync<Latest>(cancellationToken)
-            ?? throw new JsonException("The version file was empty.");
-        return latest.Version is { } version && IsNewer(version, current)
-            ? new AvailableUpdate(version, Download)
-            : null;
+        var latest = await answer.Content.ReadFromJsonAsync<Latest>(cancellationToken);
+        if (latest?.Version is not { } version || Parse(version) is not { } published)
+            throw new JsonException("The release file did not contain a valid version.");
+        return published > installed ? new AvailableUpdate(version, Download) : null;
     }
+
+    /// <summary>Whether a version is newer than this copy, so that it's still waiting to be installed.</summary>
+    public bool IsWaiting(string? version) => IsNewer(version, current);
 
     /// <summary>Whether one version comes after another. False when either isn't one.</summary>
     public static bool IsNewer(string? version, string? than) =>

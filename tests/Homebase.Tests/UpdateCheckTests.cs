@@ -40,6 +40,7 @@ public sealed class UpdateCheckTests : IDisposable
     [InlineData("0.512", "0.512")]
     [InlineData("0.1000", "0.999")]
     [InlineData("0.1000", "0.512")]
+    [InlineData("1.1842", "0.1900")]
     public async Task The_same_version_or_an_older_one_is_not_offered(string mine, string published)
     {
         var release = new Release($$"""{"version": "{{published}}", "build": "abc1234"}""");
@@ -66,13 +67,24 @@ public sealed class UpdateCheckTests : IDisposable
         // The release part way through being replaced, before it has a version file again.
         await Assert.ThrowsAsync<HttpRequestException>(() => check(new Release("Not Found", HttpStatusCode.NotFound)));
         await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => check(new Release("<html>")));
-        // A version file that doesn't name a version offers nothing.
-        Assert.Null(await check(new Release("""{"build": "abc1234"}""")));
-        Assert.Null(await check(new Release("""{"version": "soon"}""")));
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => check(new Release("""{"build": "abc1234"}""")));
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => check(new Release("""{"version": "soon"}""")));
     }
 
     [Fact]
-    public async Task A_newer_version_is_announced_once_and_stays_in_the_menu()
+    public async Task A_copy_from_when_versions_began_with_0_is_offered_one_that_begins_with_1()
+    {
+        var release = new Release("""{"version": "1.1842", "build": "abc1234"}""");
+
+        var update = await new UpdateCheck(new HttpClient(release), "0.1835", Architecture.Arm64).CheckAsync(CancellationToken.None);
+
+        Assert.Equal("1.1842", update?.Version);
+    }
+
+    [Theory]
+    [InlineData("0.512")]
+    [InlineData("0.530")]
+    public async Task A_newer_version_is_announced_once_until_an_update_is_installed(string installed)
     {
         var release = new Release("""{"version": "0.512", "build": "abc1234"}""");
         await using (var controller = Controller(release))
@@ -99,12 +111,57 @@ public sealed class UpdateCheckTests : IDisposable
             Assert.False(reopened.ShouldAnnounceUpdate);
         }
 
-        // A version newer still is.
+        // Nor is one newer still, while neither has been installed. It takes the other's place, in
+        // the menu and in what `uncloud status` reads.
         await using (var later = Controller(new Release("""{"version": "0.530", "build": "def5678"}""")))
         {
             await later.CheckForUpdateAsync(CancellationToken.None);
-            Assert.True(later.ShouldAnnounceUpdate);
+            Assert.Equal("0.530", later.AvailableUpdate?.Version);
+            Assert.False(later.ShouldAnnounceUpdate);
+            Assert.Equal("0.530", later.Settings.AnnouncedUpdate);
         }
+
+        // The first download may have been saved before the next one was published.
+        await using (var updated = Controller(new Release("""{"version": "0.541", "build": "0a1b2c3"}"""), installed))
+        {
+            await updated.CheckForUpdateAsync(CancellationToken.None);
+            Assert.True(updated.ShouldAnnounceUpdate);
+        }
+    }
+
+    [Fact]
+    public async Task A_notice_saved_by_an_older_build_is_remembered_until_an_update_is_installed()
+    {
+        new DesktopSettings { AnnouncedUpdate = "0.512" }.Save(_paths);
+        var release = new Release("""{"version": "0.530"}""");
+
+        await using (var reopened = Controller(release))
+        {
+            await reopened.CheckForUpdateAsync(CancellationToken.None);
+            Assert.False(reopened.ShouldAnnounceUpdate);
+            Assert.Equal("0.530", reopened.Settings.AnnouncedUpdate);
+        }
+
+        await using var updated = Controller(release, "0.512");
+        await updated.CheckForUpdateAsync(CancellationToken.None);
+        Assert.True(updated.ShouldAnnounceUpdate);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_update_is_cleared_without_showing_another_notice()
+    {
+        new DesktopSettings { AnnouncedUpdate = "1.110" }.Save(_paths);
+        await using (var controller = Controller(new Release("""{"version": "1.100"}"""), "1.100"))
+        {
+            await controller.CheckForUpdateAsync(CancellationToken.None);
+            Assert.Null(controller.AvailableUpdate);
+            Assert.Null(DesktopSettings.Load(_paths).AnnouncedUpdate);
+        }
+
+        await using var reopened = Controller(new Release("""{"version": "1.120"}"""), "1.100");
+        await reopened.CheckForUpdateAsync(CancellationToken.None);
+        Assert.Equal("1.120", reopened.AvailableUpdate?.Version);
+        Assert.False(reopened.ShouldAnnounceUpdate);
     }
 
     [Fact]
@@ -129,9 +186,9 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.Null(controller.AvailableUpdate);
     }
 
-    private DesktopController Controller(Release release) =>
+    private DesktopController Controller(Release release, string current = "0.498") =>
         new(_paths, _temporary, NullLoggerFactory.Instance, new HttpClient(),
-            updates: new UpdateCheck(new HttpClient(release), "0.498", Architecture.Arm64));
+            updates: new UpdateCheck(new HttpClient(release), current, Architecture.Arm64));
 
     public void Dispose()
     {
