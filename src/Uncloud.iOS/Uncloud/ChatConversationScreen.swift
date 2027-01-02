@@ -905,10 +905,10 @@ struct ChatDetailsSheet: View {
         // Nor can a channel in a space, which takes their place.
         let taggable = changeable && !current.everyone && current.tags != nil && current.space == nil
         let channels = ((chat.overview?.conversations ?? []) + (chat.overview?.channels ?? [])).filter { $0.isChannel && $0.id != current.id }
-        let wanted = tags.adding(typing)
+        let wanted = taggable ? tags.adding(typing) : ChatTagChoice(current.tags ?? [])
         let added = current.isPrivate ? [] : wanted.added
-        // Save waits for the answer.
-        let checking = asked != added
+        // Save waits for the answer when editing tags.
+        let checking = taggable && asked != added
         let addable = chat.others.filter { !current.people.contains($0.id) }
         NavigationStack {
             Form {
