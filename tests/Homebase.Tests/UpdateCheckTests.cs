@@ -99,11 +99,21 @@ public sealed class UpdateCheckTests : IDisposable
             Assert.False(reopened.ShouldAnnounceUpdate);
         }
 
-        // A version newer still is.
+        // Nor is one newer still, while neither has been installed. It takes the other's place, in
+        // the menu and in what `uncloud status` reads.
         await using (var later = Controller(new Release("""{"version": "0.530", "build": "def5678"}""")))
         {
             await later.CheckForUpdateAsync(CancellationToken.None);
-            Assert.True(later.ShouldAnnounceUpdate);
+            Assert.Equal("0.530", later.AvailableUpdate?.Version);
+            Assert.False(later.ShouldAnnounceUpdate);
+            Assert.Equal("0.530", later.Settings.AnnouncedUpdate);
+        }
+
+        // Once that's installed, the next one is announced.
+        await using (var updated = Controller(new Release("""{"version": "0.541", "build": "0a1b2c3"}"""), "0.530"))
+        {
+            await updated.CheckForUpdateAsync(CancellationToken.None);
+            Assert.True(updated.ShouldAnnounceUpdate);
         }
     }
 
@@ -129,9 +139,9 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.Null(controller.AvailableUpdate);
     }
 
-    private DesktopController Controller(Release release) =>
+    private DesktopController Controller(Release release, string current = "0.498") =>
         new(_paths, _temporary, NullLoggerFactory.Instance, new HttpClient(),
-            updates: new UpdateCheck(new HttpClient(release), "0.498", Architecture.Arm64));
+            updates: new UpdateCheck(new HttpClient(release), current, Architecture.Arm64));
 
     public void Dispose()
     {

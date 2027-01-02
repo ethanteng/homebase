@@ -66,6 +66,9 @@ public sealed class UpdateCheck(HttpClient http, string? current, Uri feed, Uri 
             : null;
     }
 
+    /// <summary>Whether a version is newer than this copy, so that it's still waiting to be installed.</summary>
+    public bool IsWaiting(string? version) => IsNewer(version, current);
+
     /// <summary>Whether one version comes after another. False when either isn't one.</summary>
     public static bool IsNewer(string? version, string? than) =>
         Parse(version) is { } theirs && Parse(than) is { } mine && theirs > mine;

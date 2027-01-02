@@ -36,8 +36,9 @@ public sealed record DesktopSettings
     public bool AskedToKeepAwake { get; init; }
 
     /// <summary>
-    /// The newer Uncloud the app last said was ready to download. Each version is announced once, in
-    /// a window; after that the menu says so until it's installed.
+    /// The newer Uncloud there is to download, once somebody has been told there is one. They're told
+    /// once, in a window; after that the menu says so until one is installed, and a version that
+    /// comes out meanwhile takes this one's place.
     /// </summary>
     public string? AnnouncedUpdate { get; init; }
 

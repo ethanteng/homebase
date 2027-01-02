@@ -1781,7 +1781,9 @@ commit than the one it's on. Beside them is
 after the disk images so it never names a version that isn't there yet. The app fetches it at most
 every six hours, or a quarter of an hour after a failed try (`UpdateCheck`), and when the version is
 higher than its own it says so once in a window with a **Download** button for this Mac's disk image,
-and in the menu from then on. Which version it announced is kept in `desktop.json`. A build that
+and in the menu from then on. Versions that come out before one is installed only change which one the menu,
+and that window if it's still open, offers; the next window is for the first version after an update. Which
+version it last offered is kept in `desktop.json`. A build that
 wasn't packaged has no version, and never checks. The zips the app was first
 published as are removed from the release. Before the disk image is kept,
 `scripts/smoke-macos-app.sh` opens the built app on the runner, once as a Mac nobody has set up and

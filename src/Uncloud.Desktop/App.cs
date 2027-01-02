@@ -123,13 +123,14 @@ public sealed class App : Application
     /// Says once, in a window, that there's a newer Uncloud to download, and in the menu from then on
     /// until it's installed. Opening the window records that, including when it was opened from the
     /// menu. Never over the setup window, which may be in the middle of something: it waits until
-    /// that's closed.
+    /// that's closed. Left open until a later version is out, the window offers that one instead.
     /// </summary>
     private async Task CheckForUpdateAsync()
     {
         await _controller.CheckForUpdateAsync(CancellationToken.None);
         if (_started && _setup is null && _controller.ShouldAnnounceUpdate)
             ShowSetup(null, SetupStart.NewVersion);
+        _setup?.RefreshNewVersion();
         RebuildMenu();
     }
 
