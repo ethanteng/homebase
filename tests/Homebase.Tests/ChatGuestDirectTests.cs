@@ -385,11 +385,20 @@ public sealed class ChatGuestDirectTests : IDisposable
         var first = (await OkAsync(SendAsync(owner, direct, "Hello"))).GetProperty("id").GetInt64();
         await OkAsync(AnswerAsync(walt, direct, true));
         await OkAsync(SendAsync(walt, direct, "Hi", first));
+        var channelMessage = (await OkAsync(SendAsync(owner, trip, "Hello everyone"))).GetProperty("id").GetInt64();
+        await OkAsync(SendAsync(walt, trip, "Hi everyone", channelMessage));
         var list = await ListAsync(owner);
-        Assert.Equal(1, list.GetProperty("threads").GetInt32());
+        Assert.Equal(2, list.GetProperty("threads").GetInt32());
         Assert.Equal(1, list.GetProperty("directThreads").GetInt32());
-        Assert.Single((await OkAsync(owner.GetAsync("/api/chat/threads?space=direct"))).GetProperty("threads").EnumerateArray());
-        Assert.Empty((await OkAsync(owner.GetAsync("/api/chat/threads?space="))).GetProperty("threads").EnumerateArray());
+
+        async Task<long[]> Parents(string scope) =>
+            (await OkAsync(owner.GetAsync($"/api/chat/threads?space={scope}"))).GetProperty("threads").EnumerateArray()
+            .Select(thread => thread.GetProperty("message").GetProperty("id").GetInt64()).ToArray();
+
+        Assert.Equal([first], await Parents("direct"));
+        Assert.Equal([channelMessage], await Parents("home"));
+        // Older clients use the empty filter for direct messages and channels outside of spaces.
+        Assert.Equal([channelMessage, first], await Parents(""));
     }
 
     [Fact]

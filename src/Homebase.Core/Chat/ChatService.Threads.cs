@@ -111,7 +111,8 @@ public sealed partial class ChatService
     /// The threads somebody follows, in conversations they're still in, the one with the newest reply first: a page of
     /// them, or the page after a thread whose newest reply is <paramref name="before"/>.
     /// </summary>
-    /// <param name="space">Only those in this space, in direct messages (<see cref="InDirect"/>), or, empty, in channels in no space; null for all of them.</param>
+    /// <param name="space">A space ID, "direct" for direct messages, "home" for channels without a space, an empty string
+    /// for everything without a space, or null for all threads.</param>
     public ChatThreads Threads(ChatCaller caller, long? before, int? limit, string? space = null)
     {
         var most = Math.Clamp(limit ?? ThreadsPage, 1, LargestPage);
@@ -125,7 +126,10 @@ public sealed partial class ChatService
                 JOIN messages p ON p.id = f.message
                 JOIN people pe ON pe.conversation = p.conversation AND pe.person = f.person
                 JOIN conversations c ON c.id = p.conversation
-                WHERE f.person = $me AND f.following = 1 AND ($space IS NULL OR CASE c.kind WHEN 'direct' THEN 'direct' ELSE COALESCE(c.space, '') END = $space))
+                WHERE f.person = $me AND f.following = 1 AND (
+                    $space IS NULL OR c.space = $space
+                    OR (c.space IS NULL AND ($space = '' OR ($space = 'home' AND c.kind = 'channel')))
+                    OR ($space = 'direct' AND c.kind = 'direct')))
             WHERE latest IS NOT NULL AND ($before IS NULL OR latest < $before)
             ORDER BY latest DESC LIMIT $most
             """, reader => (Message: reader.GetInt64(0), Latest: reader.GetInt64(1)),

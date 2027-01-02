@@ -386,9 +386,12 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
   const found = overview.channels.filter(inNone);
   const within = space ? spaceChannels(overview, space) : [];
   const administrator = overview.admin === true && !guest;
+  const splitThreads = overview.directThreads !== undefined;
   const directThreads = overview.directThreads ?? 0;
   const homeThreads = overview.threads - directThreads - spaces.reduce((total, one) => total + one.threads, 0);
-  const threadsNew = !tabbed ? overview.threads : space ? space.threads : place === DIRECT ? directThreads : homeThreads;
+  // An older host groups DMs with channels outside of spaces.
+  const threadScope = tabbed ? (space?.id ?? (splitThreads ? (place === DIRECT ? DIRECT : "home") : HOME)) : undefined;
+  const threadsNew = !tabbed ? overview.threads : space ? space.threads : place === DIRECT && splitThreads ? directThreads : homeThreads;
   const newIn = (here: (conversation: ChatConversation) => boolean) =>
     needsAttention({ ...overview, conversations: overview.conversations.filter(here), threads: 0, spaces: [] });
   const tab = (to: string, name: string, count: number) => {
@@ -629,7 +632,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
         ) : threadsShown ? (
           <ChatThreadsView
             key={place}
-            space={tabbed ? place : undefined}
+            space={threadScope}
             me={me}
             people={people}
             conversations={[...overview.conversations, ...overview.channels]}

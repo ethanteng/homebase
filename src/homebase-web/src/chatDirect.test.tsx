@@ -146,6 +146,14 @@ describe("The Messages tab", () => {
     // Threads in the channels are the other tab's.
     fireEvent.click(tabs().getByRole("button", { name: "Home" }));
     fireEvent.click(list().getByRole("button", { name: /Threads/ }));
+    await waitFor(() => expect(asked).toContain("/chat/threads?space=home"));
+  });
+
+  it("uses the existing thread list when the host cannot split direct threads", async () => {
+    delete overview.directThreads;
+    await chat();
+    openMessages();
+    fireEvent.click(list().getByRole("button", { name: /Threads/ }));
     await waitFor(() => expect(asked).toContain("/chat/threads?space="));
   });
 

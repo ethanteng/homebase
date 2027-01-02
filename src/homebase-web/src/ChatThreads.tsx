@@ -12,7 +12,7 @@ interface Props {
   conversations: ChatConversation[];
   /** Moves on whenever /changes says a thread the person follows changed. */
   revision: number;
-  /** Only those in this space, or in direct messages with "direct"; "" for channels in none (docs/chat.md, Spaces). Left out, all of them. */
+  /** A space ID, "direct" for DMs, "home" for channels without a space, or "" for both. Left out, all threads. */
   space?: string;
   onOpen: (conversation: string, message: number) => void;
   onBack: () => void;
