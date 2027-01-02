@@ -36,7 +36,7 @@ const input = form.elements.question;
 const send = form.querySelector("button");
 
 let messages = [];
-let asking = false;
+let pending = null;
 
 function keep() {
   try {
@@ -49,9 +49,9 @@ function keep() {
 function recall() {
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEPT));
-    return Array.isArray(kept?.messages) ? kept : { messages: [], open: false };
+    return Array.isArray(kept?.messages) ? kept : null;
   } catch {
-    return { messages: [], open: false };
+    return null;
   }
 }
 
@@ -151,28 +151,51 @@ function label() {
   input.placeholder = messages.length ? "Ask another question" : "Ask a question";
 }
 
+function showRetry(message) {
+  const again = make("button", { type: "button" }, "Try again");
+  again.addEventListener("click", () => {
+    input.focus();
+    ask();
+  });
+  add(make("div", { class: "help-chat-failed" },
+    make("p", {}, message, " You can also email ", make("a", { href: `mailto:${EMAIL}` }, EMAIL), "."), again));
+}
+
+function showConversation() {
+  log.replaceChildren(...messages.map(show));
+  if (messages.at(-1)?.from === "you") showRetry("This question is still unanswered.");
+  label();
+  log.scrollTop = log.scrollHeight;
+}
+
 /** Asks the last question there is, which has no answer yet. */
 async function ask() {
-  asking = true;
+  if (pending) return;
+  const request = new AbortController();
+  pending = request;
   send.disabled = true;
   log.querySelector(".help-chat-failed")?.remove();
   const looking = make("p", { class: "help-chat-looking" }, "Looking in the guide…");
   add(looking);
   let answer = null;
+  const timeout = setTimeout(() => request.abort(), 60_000);
   try {
     const response = await fetch("/api/help-chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages: messages.slice(-MAX_MESSAGES).map(({ from, text }) => ({ from, text })) }),
-      signal: AbortSignal.timeout(60_000),
+      signal: request.signal,
     });
     const result = await response.json();
     if (response.ok && typeof result.answer === "string") answer = { from: "help", text: result.answer, sources: result.sources, email: result.email };
   } catch {
     // Offline, too slow, or not our own answer: they can try again.
+  } finally {
+    clearTimeout(timeout);
   }
+  if (pending !== request) return;
   looking.remove();
-  asking = false;
+  pending = null;
   send.disabled = false;
   if (answer) {
     messages.push(answer);
@@ -180,13 +203,7 @@ async function ask() {
     add(show(answer, messages.length - 1));
     return;
   }
-  const again = make("button", { type: "button" }, "Try again");
-  again.addEventListener("click", () => {
-    input.focus();
-    ask();
-  });
-  add(make("div", { class: "help-chat-failed" },
-    make("p", {}, "That didn’t work. Try again in a minute, or email ", make("a", { href: `mailto:${EMAIL}` }, EMAIL), "."), again));
+  showRetry("That didn’t work. You can try again later.");
 }
 
 function open() {
@@ -199,8 +216,6 @@ function open() {
   fit();
   log.scrollTop = log.scrollHeight;
   keep();
-  // Asked just before going to another page, or while there was no connection.
-  if (messages.at(-1)?.from === "you" && !asking) ask();
 }
 
 button.addEventListener("click", () => {
@@ -228,7 +243,7 @@ log.addEventListener("click", (event) => {
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const text = input.value.trim();
-  if (!text || asking) return;
+  if (!text || pending) return;
   // One that failed is replaced by what's asked instead.
   if (messages.at(-1)?.from === "you") {
     messages.pop();
@@ -263,11 +278,24 @@ phone.addEventListener("change", () => {
 });
 
 const kept = recall();
-messages = kept.messages;
-log.append(...messages.map(show));
+messages = kept?.messages ?? [];
+showConversation();
 document.body.append(button, panel);
-if (kept.open && !phone.matches) {
+if (kept?.open && !phone.matches) {
   open();
   // Opening takes the focus, which on a new page belongs to the page.
   document.activeElement?.blur();
 }
+
+// A restored page can be older than the conversation in this tab. A request made by that page
+// must never replace answers from a page the visitor has since used.
+window.addEventListener("pagehide", () => {
+  pending?.abort();
+  pending = null;
+});
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  messages = recall()?.messages ?? messages;
+  send.disabled = false;
+  showConversation();
+});
