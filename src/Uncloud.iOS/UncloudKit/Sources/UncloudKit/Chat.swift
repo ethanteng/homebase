@@ -70,12 +70,28 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
     public let tags: [String]?
     /// How many are on its call now (docs/calls.md), for whoever is in it. Nil from a host from before calls.
     public let call: Int?
+    /// The space a channel is in, by id (docs/chat.md, Spaces).
+    public let space: String?
+    /// How the person stands with direct messages that have a guest in them: a `ChatDirectState`. Nil for any other
+    /// conversation, and from a host from before them.
+    public let state: String?
 
     public var isChannel: Bool { kind == "channel" }
 
+    /// Whether the person can write in it: in it, and, with a guest in it, not waiting on them or cut off from them.
+    public var canWrite: Bool {
+        joined && !archived && (state == nil || state == ChatDirectState.new || state == ChatDirectState.open)
+    }
+
+    /// Whether they can react and call there, which waits for a request to be accepted.
+    public var canReach: Bool { canWrite && state != ChatDirectState.new }
+
+    /// Whether they can change or delete what they wrote, which they can while it waits to be accepted too.
+    public var canChangeOwn: Bool { canReach || joined && !archived && state == ChatDirectState.waiting }
+
     enum CodingKeys: String, CodingKey {
         case id, kind, name, topic, everyone, archived, joined, people, readTo, unread, mentions, lastMessage,
-             lastMessageAt, closed, canArchive, canDelete, last, notify, tags, call
+             lastMessageAt, closed, canArchive, canDelete, last, notify, tags, call, space, state
         case isPrivate = "private"
     }
 
@@ -83,7 +99,7 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
                 everyone: Bool = false, archived: Bool = false, joined: Bool = true, people: [String] = [], readTo: Int64 = 0,
                 unread: Int = 0, mentions: Int = 0, lastMessage: Int64 = 0, lastMessageAt: Date? = nil, closed: Bool = false,
                 canArchive: Bool = false, canDelete: Bool? = nil, last: ChatPreview? = nil, notify: String? = nil,
-                tags: [String]? = nil, call: Int? = nil) {
+                tags: [String]? = nil, call: Int? = nil, space: String? = nil, state: String? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -105,6 +121,8 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
         self.notify = notify
         self.tags = tags
         self.call = call
+        self.space = space
+        self.state = state
     }
 
     /// What it's called: a channel's name, or for direct messages who else is in it.
@@ -122,6 +140,54 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
     /// What needs the person's attention in it: new direct messages, and in a channel what mentions them. A closed one
     /// isn't in the list, so it counts for nothing until somebody writes in it again.
     public var attention: Int { closed ? 0 : isChannel ? mentions : unread }
+}
+
+/// How the person stands with direct messages that have a guest in them (docs/chat.md, Direct messages with guests), as
+/// the host names it.
+public enum ChatDirectState {
+    /// Nothing written yet: the first message is a request.
+    public static let new = "new"
+    /// The person's request, not accepted so far.
+    public static let waiting = "waiting"
+    /// Somebody's request to the person.
+    public static let request = "request"
+    public static let open = "open"
+    /// The other blocked by the person.
+    public static let blocked = "blocked"
+    /// Over: they share nothing any more, or the other has blocked the person, which isn't said.
+    public static let ended = "ended"
+}
+
+/// Channels that stand on their own (docs/chat.md, Spaces), as far as the app shows them.
+public struct ChatSpace: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    /// What somebody asking to join is asked, for an administrator.
+    public let question: String?
+    /// How many have asked to join and haven't been answered, for an administrator; 0 for anybody else.
+    public let requests: Int
+
+    public init(id: String, name: String, question: String? = nil, requests: Int = 0) {
+        self.id = id
+        self.name = name
+        self.question = question
+        self.requests = requests
+    }
+}
+
+/// Somebody who has asked to join a space, with what they answered if it asks something.
+public struct ChatRequest: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let answer: String?
+    public let askedAt: Date
+
+    public init(id: String, name: String, answer: String? = nil, askedAt: Date) {
+        self.id = id
+        self.name = name
+        self.answer = answer
+        self.askedAt = askedAt
+    }
 }
 
 /// What this app searches GIPHY with while GIFs are on: its own key, and the highest rating to ask for (docs/chat.md, GIFs).
@@ -150,9 +216,18 @@ public struct ChatOverview: Codable, Sendable, Equatable {
     public let gifs: ChatGifSettings?
     /// Whether conversations here have calls. Nil from a host from before them.
     public let calls: Bool?
+    /// The spaces the person is in; for an administrator, every one. Nil from a host from before spaces.
+    public let spaces: [ChatSpace]?
+    /// Whether they let people into spaces.
+    public let admin: Bool?
+    /// Who they can write to, by id, the guests they share something with included. Nil from a host from before those could be.
+    public let canMessage: [String]?
+    /// Who they've blocked, by id. Nil from a host from before blocking.
+    public let blocked: [String]?
 
     public init(cursor: Int64, me: ChatPerson, conversations: [ChatConversation], channels: [ChatConversation] = [],
-                people: [ChatPerson], threads: Int? = nil, gifs: ChatGifSettings? = nil, calls: Bool? = nil) {
+                people: [ChatPerson], threads: Int? = nil, gifs: ChatGifSettings? = nil, calls: Bool? = nil,
+                spaces: [ChatSpace]? = nil, admin: Bool? = nil, canMessage: [String]? = nil, blocked: [String]? = nil) {
         self.cursor = cursor
         self.me = me
         self.conversations = conversations
@@ -161,13 +236,45 @@ public struct ChatOverview: Codable, Sendable, Equatable {
         self.threads = threads
         self.gifs = gifs
         self.calls = calls
+        self.spaces = spaces
+        self.admin = admin
+        self.canMessage = canMessage
+        self.blocked = blocked
     }
 
     /// The same list with something changed: conversations, or how many threads have something new.
     public func with(conversations: [ChatConversation]? = nil, threads: Int? = nil) -> ChatOverview {
         ChatOverview(cursor: cursor, me: me, conversations: conversations ?? self.conversations, channels: channels,
-                     people: people, threads: threads ?? self.threads, gifs: gifs, calls: calls)
+                     people: people, threads: threads ?? self.threads, gifs: gifs, calls: calls, spaces: spaces, admin: admin,
+                     canMessage: canMessage, blocked: blocked)
     }
+
+    /// The accounts with Chat, but for the person: who can be added to a channel.
+    public var accounts: [ChatPerson] { people.filter { $0.active && !$0.guest && $0.id != me.id } }
+
+    /// Who the person can write to, in the host's order, which is by name: every account, and the guests they share a channel or a space with.
+    public var writable: [ChatPerson] {
+        guard let canMessage else { return accounts }
+        let ids = Set(canMessage)
+        return people.filter { ids.contains($0.id) }
+    }
+
+    public func canWrite(to person: ChatPerson) -> Bool {
+        canMessage.map { $0.contains(person.id) } ?? (person.active && !person.guest && person.id != me.id)
+    }
+
+    /// Whether the person can block somebody, or stop: only guests are blocked by an account.
+    public func canBlock(_ person: ChatPerson) -> Bool { blocked != nil && person.guest && person.active && person.id != me.id }
+
+    public func hasBlocked(_ person: ChatPerson) -> Bool { blocked?.contains(person.id) ?? false }
+
+    /// The name of the space a channel is in, where the person is shown it.
+    public func spaceName(of conversation: ChatConversation) -> String? {
+        conversation.space.flatMap { id in spaces?.first { $0.id == id }?.name }
+    }
+
+    /// The spaces somebody is waiting to be let into, for an administrator.
+    public var spacesAsked: [ChatSpace] { admin == true ? (spaces ?? []).filter { $0.requests > 0 } : [] }
 
     /// The list as the app shows it: what's been used most recently first, without direct messages that were closed.
     public var recent: [ChatConversation] {
@@ -534,6 +641,32 @@ extension UncloudClient {
     /// Takes direct messages out of the list until somebody writes in them again.
     public func closeDirect(_ id: String) async throws {
         try await acknowledged(request("POST", "/api/chat/conversations/\(id)/close"))
+    }
+
+    /// Accepts somebody's request to write to the person, or turns it down, which they aren't told.
+    public func answerDirect(_ id: String, accept: Bool) async throws -> ChatConversation {
+        struct Answer: Encodable { let accept: Bool }
+        return try await send(json: Answer(accept: accept), "POST", "/api/chat/conversations/\(id)/answer")
+    }
+
+    /// Blocks a guest, so neither can write to the other, or stops blocking them.
+    public func blockInChat(_ person: String, _ on: Bool) async throws {
+        struct Block: Encodable { let on: Bool }
+        try await acknowledged(request("PUT", "/api/chat/people/\(person)/block", body: try JSONEncoder().encode(Block(on: on))))
+    }
+
+    /// Who's waiting to be let into a space, the last to ask first. For an administrator.
+    public func chatRequests(for space: String) async throws -> [ChatRequest] {
+        struct Requests: Decodable { let requests: [ChatRequest] }
+        let answer: Requests = try await get("/api/chat/spaces/\(space)/requests")
+        return answer.requests
+    }
+
+    /// Lets somebody who asked into a space, or turns them away.
+    public func answerChatRequest(_ person: String, for space: String, letIn: Bool) async throws {
+        struct Answer: Encodable { let letIn: Bool }
+        try await acknowledged(request("POST", "/api/chat/spaces/\(space)/requests/\(person)",
+                                       body: try JSONEncoder().encode(Answer(letIn: letIn))))
     }
 
     public func addToChannel(_ id: String, people: [String]) async throws -> ChatConversation {

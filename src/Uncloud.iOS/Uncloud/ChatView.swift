@@ -40,6 +40,7 @@ struct ChatView: View {
                     case .conversation(let id): ChatConversationScreen(id: id)
                     case .thread(let conversation, let parent): ChatThreadScreen(conversationId: conversation, parent: parent)
                     case .threads: ChatThreadsScreen()
+                    case .requests: ChatRequestsScreen()
                     }
                 }
         }
@@ -67,17 +68,21 @@ struct ChatView: View {
                 }
             }
             // Above a conversation's own box for writing, which the tab's safe area doesn't know about.
-            .padding(.bottom, chat.path.last.map { $0 == .threads ? 0 : 64 } ?? 0)
+            .padding(.bottom, chat.path.last?.conversation == nil ? 0 : 64)
         }
         .sheet(item: $sheet) { shown in
-            switch shown {
-            case .direct:
-                NewDirectSheet { id in chat.path = [.conversation(id)] }
-            case .channel:
-                NewChannelSheet { id in chat.path = [.conversation(id)] }
-            case .find:
-                FindChannelsSheet { id in chat.path = [.conversation(id)] }
+            Group {
+                switch shown {
+                case .direct:
+                    NewDirectSheet { id in chat.path = [.conversation(id)] }
+                case .channel:
+                    NewChannelSheet { id in chat.path = [.conversation(id)] }
+                case .find:
+                    FindChannelsSheet { id in chat.path = [.conversation(id)] }
+                }
             }
+            // Put up from outside the stack, they don't get what's given to it above, and can't be drawn without it.
+            .environment(chat)
         }
         .quickLookPreview($chat.preview)
         .alert("Can’t Do That", isPresented: $chat.showingFailure, presenting: chat.failure) { _ in
@@ -104,19 +109,28 @@ struct ChatListView: View {
             if let overview = chat.overview {
                 let people = chat.people
                 List {
+                    let asked = overview.spacesAsked
+                    if !asked.isEmpty {
+                        NavigationLink(value: ChatRoute.requests) { ChatRequestsRow(spaces: asked) }
+                    }
                     // Threads followed, first, as Slack puts them (the iPhone's design A).
                     NavigationLink(value: ChatRoute.threads) {
                         ChatThreadsRow(unread: overview.threads ?? 0)
                     }
                     ForEach(overview.recent) { conversation in
                     NavigationLink(value: ChatRoute.conversation(conversation.id)) {
-                        ChatRow(conversation: conversation, me: overview.me.id, people: people)
+                        ChatRow(conversation: conversation, me: overview.me.id, people: people,
+                                space: overview.spaceName(of: conversation))
                     }
                     .swipeActions(edge: .trailing) {
-                        if !conversation.isChannel {
+                        if conversation.state == ChatDirectState.request {
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                Task { await chat.answer(conversation.id, accept: false) }
+                            }
+                        } else if !conversation.isChannel {
                             Button("Close", systemImage: "xmark") {
                                 Task {
-                                    await chat.act("Closed. It’ll come back when someone writes in it.") {
+                                    await chat.act(conversation.closedNotice) {
                                         try await $0.closeDirect(conversation.id)
                                     }
                                 }
@@ -150,7 +164,7 @@ struct ChatListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("New Message", systemImage: "square.and.pencil") { sheet = .direct }
-                        .disabled(chat.others.isEmpty)
+                        .disabled(chat.overview?.writable.isEmpty ?? true)
                     Button("New Channel", systemImage: "number") { sheet = .channel }
                     Button("Find Channels", systemImage: "magnifyingglass") { sheet = .find }
                 } label: {
@@ -187,12 +201,44 @@ struct ChatThreadsRow: View {
     }
 }
 
+/// Who's asking to join a space, first of all while anybody is, for an administrator (docs/chat.md, Spaces).
+struct ChatRequestsRow: View {
+    let spaces: [ChatSpace]
+
+    var body: some View {
+        let waiting = spaces.reduce(0) { $0 + $1.requests }
+        HStack(spacing: 12) {
+            Image(systemName: "person.2")
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 44, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Requests").font(.body.weight(.semibold))
+                Text(spaces.map(\.name), format: .list(type: .and))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Text(waiting, format: .number)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(minWidth: 20, minHeight: 20)
+                .padding(.horizontal, 4)
+                .background(.tint, in: .capsule)
+                .accessibilityLabel("\(waiting) waiting")
+        }
+    }
+}
+
 /// One conversation in the list: who or what it is, when it was last used, what it last said, and whether anything in
 /// it needs the person.
 struct ChatRow: View {
     let conversation: ChatConversation
     let me: String
     let people: [String: ChatPerson]
+    /// The space it's in, beside its name: two spaces can each have a #welcome.
+    var space: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -202,6 +248,11 @@ struct ChatRow: View {
                     Text(conversation.title(me: me, people: people))
                         .font(.body.weight(conversation.unread > 0 ? .semibold : .regular))
                         .lineLimit(1)
+                        .layoutPriority(1)
+                    if let space {
+                        Text(space).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if conversation.other(than: me).flatMap({ people[$0] })?.guest == true { GuestTag() }
                     if conversation.archived {
                         Image(systemName: "archivebox")
                             .font(.caption)
@@ -219,6 +270,8 @@ struct ChatRow: View {
                         Text(ChatTime.list(at))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .layoutPriority(2)
                     }
                 }
                 HStack(alignment: .top, spacing: 6) {
@@ -384,7 +437,7 @@ struct ChatAttachmentBanner: View {
 
 // MARK: Starting conversations
 
-/// Everybody with Chat, ticked to choose.
+/// People, ticked to choose. Choosing a guest lets go of whoever else was: direct messages with one are between two.
 struct ChoosePeople: View {
     let people: [ChatPerson]
     @Binding var chosen: Set<String>
@@ -392,11 +445,19 @@ struct ChoosePeople: View {
     var body: some View {
         ForEach(people) { person in
             Button {
-                if chosen.contains(person.id) { chosen.remove(person.id) } else { chosen.insert(person.id) }
+                if chosen.contains(person.id) {
+                    chosen.remove(person.id)
+                } else if person.guest {
+                    chosen = [person.id]
+                } else {
+                    chosen.subtract(people.filter(\.guest).map(\.id))
+                    chosen.insert(person.id)
+                }
             } label: {
                 HStack(spacing: 12) {
                     ChatAvatar(person: person)
-                    Text(person.name).foregroundStyle(.primary)
+                    Text(person.name).foregroundStyle(Color.primary)
+                    if person.guest { GuestTag() }
                     Spacer()
                     if chosen.contains(person.id) {
                         Image(systemName: "checkmark").foregroundStyle(.tint)
@@ -417,13 +478,18 @@ struct NewDirectSheet: View {
     @State private var busy = false
 
     var body: some View {
+        let people = chat.overview?.writable ?? []
+        let available = Set(people.map(\.id))
         NavigationStack {
             List {
                 Section {
-                    ChoosePeople(people: chat.others, chosen: $chosen)
+                    ChoosePeople(people: people, chosen: $chosen)
                 } footer: {
                     Text("Up to \(ChatLimits.mostInDirect - 1) people. Only the people in it can see it.")
                 }
+            }
+            .onChange(of: available) { _, available in
+                chosen.formIntersection(available)
             }
             .navigationTitle("New Message")
             .navigationBarTitleDisplayMode(.inline)
@@ -431,6 +497,8 @@ struct NewDirectSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") {
+                        let current = Set((chat.overview?.writable ?? []).map(\.id))
+                        guard !busy, !chosen.isEmpty, chosen.isSubset(of: current) else { return }
                         busy = true
                         let people = Array(chosen)
                         Task {
@@ -441,7 +509,7 @@ struct NewDirectSheet: View {
                             busy = false
                         }
                     }
-                    .disabled(chosen.isEmpty || chosen.count > ChatLimits.mostInDirect - 1 || busy)
+                    .disabled(chosen.isEmpty || !chosen.isSubset(of: available) || chosen.count > ChatLimits.mostInDirect - 1 || busy)
                 }
             }
         }
@@ -520,7 +588,13 @@ struct FindChannelsSheet: View {
                     HStack(spacing: 12) {
                         ChatAvatar(conversation: channel, me: chat.me?.id ?? "", people: chat.people, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(channel.name ?? "channel").foregroundStyle(.primary)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(channel.name ?? "channel").foregroundStyle(Color.primary).layoutPriority(1)
+                                if let space = chat.overview?.spaceName(of: channel) {
+                                    Text(space).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                            .lineLimit(1)
                             Text(channel.topic.flatMap { $0.isEmpty ? nil : $0 }
                                  ?? "\(channel.people.count) \(channel.people.count == 1 ? "person" : "people")")
                                 .font(.subheadline)

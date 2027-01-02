@@ -49,7 +49,16 @@ struct ChatConversationScreen: View {
         .navigationTitle(conversation.map { title($0, me: me, people: people) } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let calls = model.calls, let conversation, conversation.joined, !conversation.archived {
+            if let conversation, let space = chat.overview?.spaceName(of: conversation) {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(title(conversation, me: me, people: people)).font(.headline)
+                        Text(space).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                }
+            }
+            if let calls = model.calls, let conversation, conversation.canReach {
                 ToolbarItem(placement: .topBarTrailing) {
                     let on = conversation.call ?? 0
                     let mine = calls.isOn(.chat(id))
@@ -94,8 +103,10 @@ struct ChatConversationScreen: View {
                     .buttonStyle(.borderedProminent)
                     .padding()
                     .background(.bar)
-                } else {
+                } else if conversation.canWrite || editing != nil {
                     ChatComposer(conversation: conversation, editing: $editing)
+                } else {
+                    ChatDirectBar(conversation: conversation)
                 }
             }
         }
@@ -165,7 +176,7 @@ struct ChatConversationScreen: View {
                             $0.author == message.author && !$0.deleted && $0.call != true
                                 && message.createdAt.timeIntervalSince($0.createdAt) < Self.together
                         } ?? false
-                        let writable = conversation?.joined == true && conversation?.archived == false
+                        let writable = conversation?.canReach == true
                         let open = { chat.path.append(.thread(conversation: id, parent: message.threadId)) }
                         if message.isCallLine {
                             Label("\(people[message.author]?.name ?? "Somebody") started a call · \(message.createdAt.formatted(date: .omitted, time: .shortened))", systemImage: "video")
@@ -180,7 +191,7 @@ struct ChatConversationScreen: View {
                                            together: together, canReact: writable && !message.deleted, onThread: open) { frame in
                                 chat.hold(ChatModel.Held(message: message, frame: frame, together: together, people: people, me: me,
                                                            canReact: writable && !message.deleted,
-                                                           canChange: message.author == me && writable && !message.deleted,
+                                                           canChange: message.author == me && conversation?.canChangeOwn == true && !message.deleted,
                                                            onReply: writable || message.replies != nil ? open : nil,
                                                            onEdit: { editing = message }))
                             }
@@ -255,6 +266,8 @@ struct ChatMessageRow: View {
         HStack(alignment: .top, spacing: 10) {
             if together {
                 Color.clear.frame(width: 36, height: 1)
+            } else if let author, onHold != nil {
+                ChatPersonMenu(person: author, conversation: message.conversation) { ChatAvatar(person: author, size: 36) }
             } else {
                 ChatAvatar(person: author, size: 36)
             }
@@ -627,6 +640,8 @@ struct ChatComposer: View {
             let draft = chat.drafts[draftKey] ?? ChatModel.Draft()
             text = draft.text
             chosen = draft.chosen
+            // Shown only to edit, where nothing new can be written: once it's on screen, as when it was there already.
+            if let editing { Task { startEditing(editing, keepingDraft: false) } }
         }
         .onDisappear {
             if editing == nil { chat.drafts[draftKey] = ChatModel.Draft(text: text, chosen: chosen) }
@@ -887,12 +902,13 @@ struct ChatDetailsSheet: View {
             : current.people.map { people[$0] ?? ChatPerson(id: $0, name: "Somebody who’s gone", active: false) }
         let changeable = current.isChannel && current.joined && !current.archived
         // A host from before tags says nothing of them, and #general, which has no guests, can't have any.
-        let taggable = changeable && !current.everyone && current.tags != nil
+        // Nor can a channel in a space, which takes their place.
+        let taggable = changeable && !current.everyone && current.tags != nil && current.space == nil
         let channels = ((chat.overview?.conversations ?? []) + (chat.overview?.channels ?? [])).filter { $0.isChannel && $0.id != current.id }
-        let wanted = tags.adding(typing)
+        let wanted = taggable ? tags.adding(typing) : ChatTagChoice(current.tags ?? [])
         let added = current.isPrivate ? [] : wanted.added
-        // Save waits for the answer.
-        let checking = asked != added
+        // Save waits for the answer when editing tags.
+        let checking = taggable && asked != added
         let addable = chat.others.filter { !current.people.contains($0.id) }
         NavigationStack {
             Form {
@@ -995,10 +1011,18 @@ struct ChatDetailsSheet: View {
                             confirmingLeave = true
                         }
                     }
-                    if !current.isChannel {
+                    if let other = current.other(than: me).flatMap({ people[$0] }), chat.overview?.canBlock(other) == true {
+                        let blocked = chat.overview?.hasBlocked(other) == true
+                        Button(blocked ? "Unblock" : "Block", systemImage: blocked ? "hand.raised.slash" : "hand.raised",
+                               role: blocked ? nil : .destructive) {
+                            dismiss()
+                            Task { await chat.block(other, !blocked) }
+                        }
+                    }
+                    if !current.isChannel && current.state != ChatDirectState.request {
                         Button("Close", systemImage: "xmark") {
                             Task {
-                                if await chat.act("Closed. It’ll come back when someone writes in it.", { try await $0.closeDirect(current.id) }) != nil {
+                                if await chat.act(current.closedNotice, { try await $0.closeDirect(current.id) }) != nil {
                                     dismiss()
                                 }
                             }
@@ -1008,7 +1032,7 @@ struct ChatDetailsSheet: View {
                         Button("Delete Channel", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     }
                 } footer: {
-                    if !current.isChannel { Text("Closing hides it from your list until someone writes in it again.") }
+                    if !current.isChannel && current.canWrite { Text("Closing hides it from your list until someone writes in it again.") }
                 }
             }
             .navigationTitle(current.isChannel ? "#\(current.title(me: me, people: people))" : current.title(me: me, people: people))
