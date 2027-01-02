@@ -85,7 +85,8 @@ final class ChatModel {
     private(set) var followedFailure: String?
     /// Who's waiting to be let into each space, for an administrator, once Requests has been opened.
     private(set) var requests: [String: [ChatRequest]] = [:]
-    private(set) var requestsFailure: String?
+    /// Why a space's couldn't be read the last time, until they are.
+    private(set) var requestsFailures: [String: String] = [:]
     /// The newest-reply id a further page of followed threads was asked from, while that page is on its way.
     @ObservationIgnored private var loadingFollowedBefore: Int64?
     /// Where the Chat tab is: a conversation, a thread in one, or the threads followed.
@@ -722,11 +723,11 @@ final class ChatModel {
             do {
                 let waiting = try await ask { try await $0.chatRequests(for: space.id) }
                 requests[space.id] = waiting
-                requestsFailure = nil
+                requestsFailures[space.id] = nil
             } catch is CancellationError {
                 return
             } catch {
-                requestsFailure = Self.words(error)
+                requestsFailures[space.id] = Self.words(error)
             }
         }
     }

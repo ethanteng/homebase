@@ -109,15 +109,24 @@ struct ChatRequestsScreen: View {
     var body: some View {
         let spaces = chat.overview?.spacesAsked ?? []
         let read = spaces.filter { chat.requests[$0.id] != nil }
+        // One that couldn't be read says so among those that could, or its requests would only seem not to be there.
+        let shown = spaces.filter { chat.requests[$0.id] != nil || chat.requestsFailures[$0.id] != nil }
         Group {
             if spaces.isEmpty {
                 ContentUnavailableView("Nobody’s Waiting", systemImage: "person.2")
             } else if !read.isEmpty {
                 List {
-                    ForEach(read) { space in
+                    ForEach(shown) { space in
                         Section {
                             ForEach(chat.requests[space.id] ?? []) { request in
                                 row(request, in: space)
+                            }
+                            if let failure = chat.requestsFailures[space.id] {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(failure).foregroundStyle(.secondary)
+                                    Button("Try Again") { Task { await chat.loadRequests() } }
+                                        .buttonStyle(.bordered)
+                                }
                             }
                         } header: {
                             header(space, named: spaces.count > 1)
@@ -129,7 +138,7 @@ struct ChatRequestsScreen: View {
                     await chat.load()
                     await chat.loadRequests()
                 }
-            } else if let failure = chat.requestsFailure {
+            } else if let failure = shown.first.flatMap({ chat.requestsFailures[$0.id] }) {
                 ContentUnavailableView {
                     Label("Can’t Show Requests", systemImage: "person.2")
                 } description: {
