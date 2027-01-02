@@ -147,3 +147,25 @@ test('the help guide and thank-you page link the iPhone app and show the same QR
     assert.ok(html.includes(`<img src="${new URL(APP_STORE_QR).pathname}"`), `${name} lacks the QR code`);
   }
 });
+
+test('every help page has the chat, which knows the guide and FAQ as they are now', async () => {
+  const { HELP_PAGES, guide, guideJson } = await import('./help-pages.mjs');
+  const { QUESTIONS } = await import('./faq-questions.mjs');
+  assert.equal(read('help-guide.json'), guideJson(), 'help-guide.json is stale: run node landing/help-pages.mjs');
+  for (const name of ['help', ...HELP_PAGES]) assert.match(read(`${name}.html`), /<script type="module" src="\.\.?\/help-chat\.js"><\/script>/, `${name} lacks the chat`);
+  const { guide: text, faq, titles } = guide();
+  for (const words of [text, faq]) assert.doesNotMatch(words, /<\/?[a-z]+[ >]|&[a-z]+;|undefined/, 'the chat reads HTML');
+  for (const { q } of QUESTIONS) assert.ok(faq.includes(`### ${q} [/faq]`), `the chat doesn't know "${q}"`);
+  // Each place an answer can lead to is there.
+  for (const place of Object.keys(titles)) {
+    const [page, id] = place.slice(1).split('#');
+    assert.ok(!id || read(`${page}.html`).includes(` id="${id}"`), `${place} isn't there`);
+    assert.ok(titles[place], `${place} has no name`);
+  }
+});
+
+test('the privacy policy says who answers questions on the help pages', () => {
+  const privacy = read('privacy.html');
+  assert.match(privacy, /<strong>Questions on our help pages\.<\/strong>.*Anthropic/);
+  assert.match(privacy, /service providers named in this policy.*Anthropic/);
+});

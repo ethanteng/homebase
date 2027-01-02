@@ -109,6 +109,7 @@ The download links in the email are the same `mac-latest` release files the help
 | `GA4_PURCHASE_API_SECRET` | checkout, webhook | Production-only sensitive variable. A Measurement Protocol API secret for the Uncloud website stream. See [purchase measurement](measurement.md#stripe-purchases). |
 | `MAILTRAP_TOKEN` | webhook | Already set for the partner form. `uncloud.life` must be a verified sending domain. |
 | `MAILERLITE_API_KEY` | webhook, install code, email signup | A MailerLite API token (Integrations → API), marked **Sensitive**, for **Production** only. Until it's set, buyers get their email but aren't added to the customers group, which is logged. |
+| `ANTHROPIC_API_KEY` | help chat | A Claude API key of its own, from a [Claude Console](https://platform.claude.com) workspace with a monthly spending limit, marked **Sensitive**, for **Production** only. Until it’s set, the help pages’ chat says it didn’t work and gives the email address. |
 | `ORDER_EMAIL_FROM` | webhook | Optional. The sender, default `hello@uncloud.life`. Replies go to hello@uncloud.life. |
 | `MAILTRAP_INBOX_ID` | webhook | Optional. Captures the email in Mailtrap's sandbox instead of sending it, for trying a Preview with test keys. |
 | `MAC_DOWNLOAD_ARM64_URL`, `MAC_DOWNLOAD_X64_URL` | webhook | Optional. Where the email's download links go, if the DMGs move off GitHub. Anything but an https address is ignored. |
@@ -273,6 +274,16 @@ node landing/help-pages.mjs
 - **To link to another part of the guide** from `help-topics`, write `href="#name"`, with the name of the page or of the heading, whichever page it's on. The generator finds it, and stops if it isn't there.
 - **Names stay.** The guide was one page until January 2027, and emails, the Mac app and bookmarks link to `/help#name`. A script on `/help` sends those on to the right page, so a heading that's renamed or moved keeps its `id`. New links go straight to `/help/<subject>#name`.
 - **A new subject** also goes in `public/sitemap.xml`.
+
+### The chat on the help pages
+
+Every help page has an “Ask a question” button, which opens a panel ([`help-chat.js`](help-chat.js), styles at the end of `help.css`). [`api/help-chat.js`](../api/help-chat.js) answers, by giving Claude Sonnet 5.6 the whole guide and the FAQ with each question. It answers from those alone. When they don't have the answer, the panel shows “Email us this question”, which starts an email with what was asked.
+
+- **What it knows is `help-guide.json`**, which `node landing/help-pages.mjs` writes from `help-topics/` and `faq-questions.mjs`. Run that after changing either. `help.test.cjs` fails when it's stale. To fix a wrong answer, fix the guide.
+- **It costs** about 7.5 cents for a question that comes alone, and under a cent for one within five minutes of another, because the guide is cached for that long. Three things limit it: 20 questions in ten minutes from one address on one server, in the function; the firewall rule below; and the spending limit on the key's workspace.
+- **The firewall rule** is in Vercel → homebase → Firewall: for the path `/api/help-chat`, rate limit by IP address, 20 requests in 10 minutes, then deny.
+- **Nothing that's asked is kept or logged.** The privacy policy says so, and that Anthropic gets it: keep the two in step.
+- `dev:landing` and `preview:landing` don't run the function, so the panel says it didn't work there.
 
 The screenshots are WebP files in `help/`, taken from a throwaway Uncloud with a made-up household (Sam, Jordan and Riley Taylor) at 1280 × 800 and twice the pixels, then cropped. Retake one when the screen it shows changes, keep the same file name, and update the image's `width` and `height` (half its pixel size) where it's shown. `help.test.cjs` fails if a page is stale, a screenshot is missing, a link into the guide or one of its old names leads nowhere, a page drops out of the build or the sitemap, or a footer lacks the link.
 
