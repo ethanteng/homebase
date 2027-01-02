@@ -10,6 +10,11 @@
       "source": "/linux.sh",
       "destination": "https://github.com/ethanteng/homebase/releases/download/linux-latest/install.sh",
       "permanent": false
+    },
+    {
+      "source": "/help/connected-apps",
+      "destination": "/help/settings#connected-apps",
+      "permanent": true
     }
   ],
   "rewrites": [

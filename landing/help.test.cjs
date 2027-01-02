@@ -111,6 +111,16 @@ test('links from when the guide was one page still lead to what they named', asy
   for (const hash of ['', '#', '#main', '#constructor']) assert.equal(open(hash), null);
 });
 
+test('the AI apps page that became part of Settings still leads there, and both say no AI runs by default', () => {
+  const { redirects } = JSON.parse(fs.readFileSync(`${__dirname}/../vercel.json`, 'utf8'));
+  const moved = redirects.find((one) => one.source === '/help/connected-apps');
+  assert.equal(moved?.destination, '/help/settings#connected-apps');
+  const settings = read('help/settings.html');
+  const section = settings.slice(settings.indexOf('<h2 id="connected-apps">'));
+  assert.match(section, /^<h2 id="connected-apps">Connecting your LLM<\/h2>\s*<p class="note"><strong>By default, there is NO AI looking at your data/);
+  assert.match(read('help/openclaw.html'), /By default, there is NO AI running on your data/);
+});
+
 test('no page header links to GitHub, and the help guide keeps its Mac downloads', async () => {
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
   const header = (html) => html.slice(html.indexOf('<header class="site-header">'), html.indexOf('</header>'));

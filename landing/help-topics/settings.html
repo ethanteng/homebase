@@ -1,11 +1,9 @@
-<p><strong>Settings</strong> is for admins, and applies to everyone who uses your Uncloud. Pick a section from its menu.</p>
+<p id="settings-sections"><strong>Settings</strong> is for admins, and applies to everyone who uses your Uncloud. Pick a section from its menu.</p>
 
-<h2 id="settings-sections">What’s in Settings</h2>
-
-<h3 id="overview-settings">Overview</h3>
+<h2 id="overview-settings">Overview</h2>
 <p>Settings opens here. It lists anything that needs attention, like a backup that didn’t work or a Mac that could go to sleep, each with a button to where you fix it. Below that is a line for each section saying how it stands.</p>
 
-<h3 id="storage-settings">Storage</h3>
+<h2 id="storage-settings">Storage</h2>
 <ul>
   <li><strong>Files folder</strong> is where everyone’s files are kept. Each person has a private folder inside it. Changing it doesn’t move files already there.</li>
   <li><strong>Space</strong> shows how much Uncloud uses and how much the drive has free. To stop Uncloud filling the drive, click <strong>Change limit</strong> and choose <strong>Up to</strong> an amount (say, 500 GB). When the limit is reached, nothing is deleted, but nobody can add more and computers wait to sync until there’s room.</li>
@@ -13,51 +11,40 @@
   <li>The sidebar shows the space left on every page.</li>
 </ul>
 
-<h3 id="backup-settings">Backup</h3>
+<h2 id="backup-settings">Backup</h2>
 <p>Turns on the nightly offsite backup, then shows your plan, the last backup, the last check that it can be restored, and your recovery kit. See <a href="#offsite-backup">Uncloud Backup with IDrive</a>.</p>
 
-<h3 id="access-settings">Access from anywhere</h3>
+<h2 id="access-settings">Access from anywhere</h2>
 <p>Turns your address on and off, and shows it once it’s on. Computers syncing, shared links, booking links, Passwords, Chat guest invitations, video calls and apps like Claude all need it. See <a href="#access-anywhere">step 5 of setup</a>.</p>
 
-<h3 id="passwords-settings">Passwords</h3>
+<h2 id="passwords-settings">Passwords</h2>
 <p>Turns the password vault on and off and shows its server address. You choose who can use it in <strong>People</strong>. Vaults that no longer belong to anyone are listed here, to keep or delete. See <a href="#passwords">Passwords</a>.</p>
 
-<h3 id="chat-settings">Chat</h3>
+<h2 id="chat-settings">Chat</h2>
 <p>Whether people can invite guests from outside the household, with the guests there now and invite links still open. Also whether people can send GIFs, and the highest rating allowed. See <a href="#chats-invite">Invite family and friends</a>.</p>
 
-<h3 id="calls-settings">Calls</h3>
+<h2 id="calls-settings">Calls</h2>
 <p>Whether there are <a href="#calls">video calls</a> here. Turning them off ends any call that’s on, and links to calls stop working until they’re on again.</p>
 
-<h3 id="mail-settings">Mail</h3>
+<h2 id="mail-settings">Mail</h2>
 <p>People add their own mail accounts in Mail. Only Proton Mail needs anything here: click <strong>Set up</strong> to connect Proton Mail Bridge on the Uncloud computer.</p>
 
-<h3 id="apps-settings">Connected apps</h3>
-<p>Whether people can let Claude, ChatGPT or another AI app use their own mail, notes and files. It’s off until you turn it on. You see who uses it, not which apps or what they read. See <a href="#connected-apps">Let an AI app use Uncloud</a>.</p>
-
-<h2 id="host-menu">The menu bar on the Uncloud computer</h2>
-<p>Click the Uncloud icon in the Uncloud computer’s menu bar. It says whether Uncloud is running and warns if the Mac could sleep. It also has:</p>
-<ul>
-  <li><strong>Keep This Mac Awake</strong>: on by default. Leave it on.</li>
-  <li><strong>Access From Anywhere…</strong>: opens the same setting as in Settings.</li>
-  <li><strong>Use Another Folder…</strong>: keeps everyone’s files somewhere else, such as a new drive. Uncloud asks for an administrator password and then tells you what to choose under <strong>Settings</strong> → <strong>Storage</strong>.</li>
-  <li><strong>Add a Drive…</strong>: adds room without moving anything. See <a href="#add-drive">Add a drive</a>.</li>
-  <li><strong>Update Uncloud…</strong>: appears after you update the app. Uncloud asks for an administrator password to finish.</li>
-  <li><strong>Turn Off Uncloud on This Mac…</strong>: stops Uncloud. Everyone’s files and accounts are kept, and pick up where they left off if you turn it back on.</li>
-  <li><strong>Open at Login</strong>: leave it checked.</li>
-</ul>
-
-<h2 id="add-drive">Add a drive</h2>
-<p>Connect a drive to the Uncloud computer, then choose <strong>Add a Drive…</strong> from the Uncloud icon in its menu bar. Uncloud asks for the Mac’s administrator password in Terminal. Everyone then gets a folder named after the drive in <strong>My files</strong>, private to each of them.</p>
-<ul>
-  <li>What’s in that folder isn’t synced to computers. Open it in the browser or the iPhone app.</li>
-  <li>Keep the drive connected. What’s on it can’t be opened without it.</li>
-  <li>You can add one drive, formatted for Mac (APFS or Mac OS Extended).</li>
-</ul>
-
-<h2 id="update">Update Uncloud</h2>
-<p>When there’s a new version, Uncloud tells you and offers the download. If you click <strong>Not Now</strong>, the menu bar says <strong>Uncloud 0.… Is Available…</strong> until you update. You can also download the app again from <a href="#get-the-app">Get the app</a>.</p>
+<h2 id="connected-apps">Connecting your LLM</h2>
+<p class="note"><strong>By default, there is NO AI looking at your data in Uncloud.</strong> Uncloud has no AI built in, so there’s nothing to turn off. Nothing in it uses AI to read, summarize or learn from your files, photos, notes, mail, calendars, chats or passwords, and Uncloud doesn’t send them to an AI.</p>
+<p>If you already use an LLM, like Claude or ChatGPT, you can let it look things up in your mail, notes and files. That’s off until an admin allows it, and then each person decides for themselves.</p>
 <ol>
-  <li>Choose <strong>Quit Uncloud</strong> from the menu bar. On the Uncloud computer it’s <strong>Quit Uncloud Menu</strong>, which leaves Uncloud running for everyone.</li>
-  <li>Open the download and drag Uncloud onto Applications, replacing the old one.</li>
-  <li>Open Uncloud again. On the Uncloud computer, enter an administrator password to finish, or choose <strong>Update Uncloud…</strong> from the menu bar.</li>
+  <li>An admin turns on <strong>Connecting apps</strong> in <strong>Settings</strong> → <strong>Connected apps</strong>. Claude and ChatGPT also need <a href="#access-anywhere">Access from anywhere</a>.</li>
+  <li>Click your initial in the top-right corner, then <strong>My account</strong>. Under <strong>Connected apps</strong>, click <strong>Connect an app</strong>.</li>
+  <li>Copy the address, and follow the steps shown for <strong>Claude</strong> or <strong>ChatGPT</strong>. ChatGPT needs a Business, Enterprise or Edu plan.</li>
+  <li>The app sends you back to Uncloud. Choose what it can use, and click <strong>Allow</strong>.</li>
 </ol>
+<p>It can use only what you choose.</p>
+<ul>
+  <li><strong>Mail</strong>: it can search and read the accounts you choose. It can’t send, move or delete anything.</li>
+  <li><strong>Notes</strong>: it can read them, or read and change them.</li>
+  <li><strong>Files</strong>: it can search their names, or what’s in them too. It can’t open, change or add files. You can leave folders out.</li>
+  <li>What the app finds and reads leaves your Uncloud and goes to the company that makes it.</li>
+  <li>Uncloud tries to hold back emails with sign-in codes and password resets, but can miss some.</li>
+</ul>
+<p>Click an app under <strong>Connected apps</strong> to see what it has looked for, read and changed, to change what it can use, or to <strong>Disconnect</strong> it. <strong>Undo</strong> puts back a change it made to your notes, for 30 days.</p>
+<p id="apps-settings">In <strong>Settings</strong> → <strong>Connected apps</strong>, admins see who uses it, not which apps or what they read.</p>
