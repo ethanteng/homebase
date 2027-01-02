@@ -234,8 +234,15 @@ public sealed class DesktopController(
                 _logger.LogInformation("Uncloud {Version} is available to download", found.Version);
             AvailableUpdate = found;
             _updateCheckFailed = false;
+            // A confirmed withdrawal clears the CLI's cached offer, while the notice still counts.
+            if (found is null && Settings.AnnouncedUpdate is not null)
+                Save(Settings with
+                {
+                    AnnouncedUpdate = null,
+                    UpdateNoticeShownFor = ToldOfUpdate ? updates.CurrentVersion : Settings.UpdateNoticeShownFor
+                });
             // Told already, of an earlier one: this takes its place without another announcement.
-            if (found is not null && ToldOfUpdate && (Settings.AnnouncedUpdate != found.Version || Settings.UpdateNoticeShownFor is null))
+            else if (found is not null && ToldOfUpdate && (Settings.AnnouncedUpdate != found.Version || Settings.UpdateNoticeShownFor is null))
                 AnnouncedUpdate();
         }
         // Nothing the app does waits on this, so nothing it does stops for it either. Said in the log

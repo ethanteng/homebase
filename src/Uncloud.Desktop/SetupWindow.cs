@@ -51,7 +51,8 @@ public sealed class SetupWindow : Window
     // Whatever the window is doing in the background — looking for Uncloud, or waiting for somebody
     // to approve — stopped when it moves on to something else or is closed.
     private CancellationTokenSource? _work;
-    // The newer version the window is offering, while that's what it shows.
+    // Whether the window is showing the result of the update check, and which version it offers.
+    private bool _showingUpdateOffer;
     private AvailableUpdate? _offered;
 
     public SetupWindow(DesktopController controller, string? link, SetupStart start = SetupStart.Next)
@@ -83,6 +84,7 @@ public sealed class SetupWindow : Window
     {
         _work?.Cancel();
         _work = null;
+        _showingUpdateOffer = false;
         _offered = null;
         _body.Children.Clear();
         _problem.IsVisible = false;
@@ -930,10 +932,12 @@ public sealed class SetupWindow : Window
         {
             later.Content = "Close";
             Reset("Uncloud is up to date", VersionLabel ?? "");
+            _showingUpdateOffer = true;
             _body.Children.Add(Buttons(later));
             return;
         }
         Reset($"Uncloud {update.Version} is available", VersionNumber is { } mine ? $"This Mac has {mine}." : "");
+        _showingUpdateOffer = true;
         _offered = update;
         // Named as the menu names it. On a host in an account of its own, that quits only the menu,
         // which is all Finder needs: Uncloud itself carries on from its own copy meanwhile.
@@ -959,10 +963,10 @@ public sealed class SetupWindow : Window
             _controller.AnnouncedUpdate();
     }
 
-    /// <summary>Has a window left open on one newer version offer the latest, when another has come out since.</summary>
+    /// <summary>Refreshes a window left open when the available update changes.</summary>
     internal void RefreshNewVersion()
     {
-        if (_offered is not null && _controller.AvailableUpdate is { } latest && latest != _offered) ShowNewVersion();
+        if (_showingUpdateOffer && _controller.AvailableUpdate != _offered) ShowNewVersion();
     }
 
     /// <summary>

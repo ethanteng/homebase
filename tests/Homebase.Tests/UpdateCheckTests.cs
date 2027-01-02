@@ -67,9 +67,8 @@ public sealed class UpdateCheckTests : IDisposable
         // The release part way through being replaced, before it has a version file again.
         await Assert.ThrowsAsync<HttpRequestException>(() => check(new Release("Not Found", HttpStatusCode.NotFound)));
         await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => check(new Release("<html>")));
-        // A version file that doesn't name a version offers nothing.
-        Assert.Null(await check(new Release("""{"build": "abc1234"}""")));
-        Assert.Null(await check(new Release("""{"version": "soon"}""")));
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => check(new Release("""{"build": "abc1234"}""")));
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => check(new Release("""{"version": "soon"}""")));
     }
 
     [Fact]
@@ -146,6 +145,23 @@ public sealed class UpdateCheckTests : IDisposable
         await using var updated = Controller(release, "0.512");
         await updated.CheckForUpdateAsync(CancellationToken.None);
         Assert.True(updated.ShouldAnnounceUpdate);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_update_is_cleared_without_showing_another_notice()
+    {
+        new DesktopSettings { AnnouncedUpdate = "1.110" }.Save(_paths);
+        await using (var controller = Controller(new Release("""{"version": "1.100"}"""), "1.100"))
+        {
+            await controller.CheckForUpdateAsync(CancellationToken.None);
+            Assert.Null(controller.AvailableUpdate);
+            Assert.Null(DesktopSettings.Load(_paths).AnnouncedUpdate);
+        }
+
+        await using var reopened = Controller(new Release("""{"version": "1.120"}"""), "1.100");
+        await reopened.CheckForUpdateAsync(CancellationToken.None);
+        Assert.Equal("1.120", reopened.AvailableUpdate?.Version);
+        Assert.False(reopened.ShouldAnnounceUpdate);
     }
 
     [Fact]

@@ -58,14 +58,13 @@ public sealed class UpdateCheck(HttpClient http, string? current, Uri feed, Uri 
     /// </summary>
     public async Task<AvailableUpdate?> CheckAsync(CancellationToken cancellationToken)
     {
-        if (!CanCheck) return null;
+        if (Parse(current) is not { } installed) return null;
         using var answer = await http.GetAsync(feed, cancellationToken);
         answer.EnsureSuccessStatusCode();
-        var latest = await answer.Content.ReadFromJsonAsync<Latest>(cancellationToken)
-            ?? throw new JsonException("The version file was empty.");
-        return latest.Version is { } version && IsNewer(version, current)
-            ? new AvailableUpdate(version, Download)
-            : null;
+        var latest = await answer.Content.ReadFromJsonAsync<Latest>(cancellationToken);
+        if (latest?.Version is not { } version || Parse(version) is not { } published)
+            throw new JsonException("The release file did not contain a valid version.");
+        return published > installed ? new AvailableUpdate(version, Download) : null;
     }
 
     /// <summary>Whether a version is newer than this copy, so that it's still waiting to be installed.</summary>
