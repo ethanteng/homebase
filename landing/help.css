@@ -1,4 +1,4 @@
-/* The /help page. It shares styles.css with the homepage; these are its own pieces. */
+/* The help guide, and the guides laid out as it once was (download-icloud-photos). It shares styles.css with the homepage. */
 
 /* Title above the page; the contents list beside both on wide screens, between them on narrow ones. */
 .help-layout {
@@ -181,4 +181,86 @@
   .help section { margin-top: 36px; padding-top: 32px; }
   .shot-pair { grid-template-columns: minmax(0, 1fr); }
   .shot img { border-radius: 10px; }
+}
+
+/* /help: every subject, in groups. */
+.help-hub { max-width: 1060px; margin: 0 auto; padding: clamp(32px, 4vw, 64px) 0 clamp(56px, 7vw, 96px); }
+.help-hub h1, .help-topic h1 { font-size: clamp(2.1rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -.045em; }
+.help-group { margin-top: 40px; }
+.help-group h2 { font-size: 1.2rem; letter-spacing: -.02em; }
+.help-group ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.help-group a {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  height: 100%;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.help-group a:hover { border-color: var(--blue); }
+.help-group strong { font-weight: 650; }
+.help-group span { color: var(--muted); font-size: .92rem; line-height: 1.45; }
+.help-stuck, .help .help-stuck { margin-top: 48px; color: var(--muted); }
+.help-stuck a { color: var(--blue-strong); text-decoration: underline; text-underline-offset: 2px; }
+
+/* A subject's page, with the other subjects beside it where there's room. */
+.help-page {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 760px);
+  column-gap: clamp(32px, 5vw, 72px);
+  justify-content: center;
+  padding: clamp(28px, 3.5vw, 52px) 0 clamp(56px, 7vw, 96px);
+}
+.help-topics {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  font-size: .92rem;
+}
+.help-topics strong { display: block; margin: 20px 10px 4px; font-weight: 650; }
+.help-topics strong:first-child { margin-top: 0; }
+.help-topics ul { margin: 0; padding: 0; list-style: none; }
+.help-topics a { display: block; padding: 5px 10px; border-radius: 8px; color: var(--muted); line-height: 1.35; }
+.help-topics a:hover { color: var(--ink); background: var(--wash); }
+.help-topics a[aria-current] { color: var(--blue-strong); background: #e8f1fd; font-weight: 600; }
+
+.help-topic { grid-area: auto; max-width: none; }
+.help .help-crumb { margin: 0 0 10px; color: var(--muted); font-size: .92rem; }
+.help-topic > h1 + p { margin-top: 18px; }
+.help-topic > .help-parts + p { margin-top: 24px; }
+.help-topic h2 { margin-top: 48px; font-size: clamp(1.35rem, 2.2vw, 1.6rem); }
+.help-topic h2 + h3 { margin-top: 18px; }
+.help-topic > h1 + h2 { margin-top: 32px; }
+
+.help-parts { margin-top: 20px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.help .help-parts ul { max-width: none; margin: 0; padding: 0; columns: 2; column-gap: 24px; list-style: none; }
+.help .help-parts li { margin: 0; break-inside: avoid; }
+.help .help-parts a { display: block; padding: 4px 0; line-height: 1.35; text-decoration: none; }
+.help .help-parts a:hover { text-decoration: underline; }
+
+.help-next { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+.help .help-next a { display: grid; gap: 2px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); text-decoration: none; }
+.help .help-next a:hover { border-color: var(--blue); }
+.help-next span { color: var(--muted); font-size: .85rem; }
+.help-following { grid-column: 2; text-align: right; }
+
+@media (max-width: 900px) {
+  .help-page { grid-template-columns: minmax(0, 760px); }
+  .help-topics { display: none; }
+}
+
+@media (max-width: 560px) {
+  .help .help-parts ul { columns: 1; }
+  .help-group { margin-top: 32px; }
 }

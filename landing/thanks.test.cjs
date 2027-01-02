@@ -14,7 +14,7 @@ test('the page Stripe returns buyers to is built, kept out of search, and points
   assert.ok(!read('public/sitemap.xml').includes('/thanks'), 'the sitemap lists /thanks');
   assert.match(html, /Check your email/);
   assert.match(html, /mailto:hello@uncloud\.life/);
-  assert.match(html, /href="\/help#set-up"/);
+  assert.match(html, /href="\/help\/set-up"/);
 });
 
 test('robots.txt keeps crawlers from starting checkouts', () => {

@@ -35,7 +35,7 @@ test('the Linux install address leads to the installer the release carries', () 
   assert.match(installer.destination, /\/releases\/download\/linux-latest\/install\.sh$/);
   // An address in people's notes and in the command itself, so it can't be cached for good.
   assert.equal(installer.permanent, false);
-  for (const file of ['help.html', '../src/Uncloud.Cli/Commands.cs', '../src/homebase-web/src/SyncPanel.tsx'])
+  for (const file of ['help/computers.html', '../src/Uncloud.Cli/Commands.cs', '../src/homebase-web/src/SyncPanel.tsx'])
     assert.ok(read(file).includes('curl -fsSL https://www.uncloud.life/linux.sh | sh'), file);
 });
 

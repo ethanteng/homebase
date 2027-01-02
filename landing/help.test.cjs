@@ -26,16 +26,92 @@ test('every page with the full footer links to the help page', async () => {
     assert.match(footer(html), /<a class="partners-link" href="\/help">Help<\/a>/, `${name} footer lacks /help`);
 });
 
-test('every screenshot the help page shows exists, and every section in its contents is there', () => {
-  const html = read('help.html');
-  const images = [...html.matchAll(/<img src="\.\/(help\/[^"]+)"/g)].map((match) => match[1]);
-  assert.ok(images.length > 0, 'help page shows no screenshots');
-  for (const image of images) assert.ok(fs.existsSync(`${__dirname}/${image}`), `${image} is missing`);
-  for (const [, id] of html.matchAll(/<a href="#([^"]+)">/g))
-    assert.ok(html.includes(`id="${id}"`), `#${id} is linked but nothing has that id`);
+// Every name the guide had when it was one page. Emails, the Mac app and people's bookmarks still use them.
+const BEFORE = `
+  how-it-works set-up what-you-need get-the-app set-up-host create-account stay-on access-anywhere next-steps
+  people add-person manage-people sign-in iphone photo-backup home files organize trash notes to-dos add-files
+  from-device from-host from-dropbox from-icloud from-google exports-good-to-know from-evernote from-notion
+  from-others sync connect-mac what-syncs menu-bar sync-good-to-know linux windows-linux share-here
+  shared-with-me share-here-good-to-know share make-link manage-links comments links-good-to-know passwords
+  passwords-on passwords-account passwords-forgotten passwords-import passwords-household passwords-people
+  emails emails-on emails-connect emails-everyday emails-clear calendar calendar-on calendar-events
+  calendar-connect booking chats chats-start chats-replies chats-invite chats-tags chats-spaces chats-close
+  chats-admins calls calls-on calls-start calls-rooms calls-events calls-guests connected-apps settings
+  overview-settings storage-settings backup-settings access-settings passwords-settings chat-settings
+  calls-settings mail-settings apps-settings host-menu add-drive update backup offsite-backup privacy
+  troubleshooting install-code
+`.trim().split(/\s+/);
+
+test('every help page is generated, canonical, built and in the sitemap, and fits in search results', async () => {
+  const { HELP_PAGES, rendered } = await import('./help-pages.mjs');
+  const vite = fs.readFileSync(`${__dirname}/../src/homebase-web/vite.landing.config.ts`, 'utf8');
+  const sitemap = read('public/sitemap.xml');
+  const hub = read('help.html');
+  assert.ok(vite.includes('...HELP_PAGES'), "vite.landing.config.ts doesn't build the help pages");
+  for (const [name, html] of Object.entries(rendered())) assert.equal(read(`${name}.html`), html, `${name}.html is stale: run node landing/help-pages.mjs`);
+  const titles = new Set();
+  for (const name of HELP_PAGES) {
+    const html = read(`${name}.html`);
+    assert.ok(html.includes(`<link rel="canonical" href="https://www.uncloud.life/${name}" />`), `${name} isn't canonical`);
+    assert.ok(sitemap.includes(`<loc>https://www.uncloud.life/${name}</loc>`), `sitemap lacks ${name}`);
+    assert.ok(hub.includes(`<a href="/${name}">`), `/help doesn't list ${name}`);
+    const title = html.match(/<title>(.*?)<\/title>/)[1];
+    titles.add(title);
+    assert.ok(title.length <= 60, `${name} title is too long`);
+    assert.ok(html.match(/<meta name="description" content="(.+?)" \/>/)[1].length <= 155, `${name} description is missing or too long`);
+    assert.equal(html.match(/<h1>/g).length, 1, `${name} has more than one title`);
+  }
+  assert.equal(titles.size, HELP_PAGES.length, 'two help pages have the same title');
+  // A page left behind by a subject that was renamed would still be built by nothing and read by nobody.
+  const kept = fs.readdirSync(`${__dirname}/help`).filter((name) => name.endsWith('.html')).map((name) => `help/${name.slice(0, -5)}`);
+  assert.deepEqual(kept.sort(), [...HELP_PAGES].sort());
+  const topics = fs.readdirSync(`${__dirname}/help-topics`).map((name) => `help/${name.slice(0, -5)}`);
+  assert.deepEqual(topics.sort(), [...HELP_PAGES].sort());
 });
 
-test('no page header links to GitHub, and the help page keeps its Mac downloads', async () => {
+test('every screenshot the help pages show exists, and every link into them leads somewhere', async () => {
+  const { HELP_PAGES } = await import('./help-pages.mjs');
+  let images = 0;
+  for (const name of HELP_PAGES) {
+    const html = read(`${name}.html`);
+    for (const [, image] of html.matchAll(/<img src="\.\/([^"]+)"/g)) {
+      images += 1;
+      assert.ok(fs.existsSync(`${__dirname}/help/${image}`), `${image} is missing`);
+    }
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    assert.equal(new Set(ids).size, ids.length, `${name} has two things with one id`);
+  }
+  assert.ok(images > 0, 'the help pages show no screenshots');
+  const every = ['', 'help/'].flatMap((folder) => fs.readdirSync(`${__dirname}/${folder}`).filter((name) => name.endsWith('.html')).map((name) => folder + name));
+  for (const from of every)
+    for (const [, to, id] of read(from).matchAll(/href="(?:(\/help(?:\/[a-z-]+)?))?(?:#([^"]+))?"/g)) {
+      if (!to && !from.startsWith('help')) continue;
+      const target = to ? `${to.slice(1)}.html` : from;
+      assert.ok(fs.existsSync(`${__dirname}/${target}`), `${from} links to ${to}, which isn't there`);
+      if (id) assert.ok(read(target).includes(` id="${id}"`), `${from} links to ${to ?? ''}#${id}, which isn't there`);
+    }
+});
+
+test('links from when the guide was one page still lead to what they named', async () => {
+  const { places } = await import('./help-pages.mjs');
+  const hub = read('help.html');
+  const forward = hub.match(/<script>\s*(\(function \(\) \{\s*var places[\s\S]*?)<\/script>/)[1];
+  // It goes before the measurement, so somebody on their way through isn't counted as having read /help.
+  assert.ok(hub.indexOf('var places') < hub.indexOf('googletagmanager'));
+  const open = (hash, search = '') => {
+    let went = null;
+    new Function('location', 'addEventListener', forward)({ hash, search, replace: (to) => { went = to; } }, () => {});
+    return went;
+  };
+  for (const id of BEFORE) {
+    assert.ok(places()[id], `/help#${id} leads nowhere`);
+    assert.equal(open(`#${id}`), places()[id]);
+  }
+  assert.equal(open('#offsite-backup', '?utm_source=email'), '/help/backup?utm_source=email#offsite-backup');
+  for (const hash of ['', '#', '#main', '#constructor']) assert.equal(open(hash), null);
+});
+
+test('no page header links to GitHub, and the help guide keeps its Mac downloads', async () => {
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
   const header = (html) => html.slice(html.indexOf('<header class="site-header">'), html.indexOf('</header>'));
   const pages = {};
@@ -45,7 +121,7 @@ test('no page header links to GitHub, and the help page keeps its Mac downloads'
     assert.ok(html.includes('<header class="site-header">'), `${name} has no site header`);
     assert.ok(!header(html).includes('github.com'), `${name} header links to GitHub`);
   }
-  const help = read('help.html');
+  const help = read('help/set-up.html');
   for (const dmg of ['Uncloud-osx-arm64.dmg', 'Uncloud-osx-x64.dmg'])
     assert.ok(help.includes(`https://github.com/ethanteng/homebase/releases/download/mac-latest/${dmg}`), `help page lacks ${dmg}`);
   // The purchase email (api/stripe-webhook.js) sends the same files.
@@ -53,9 +129,9 @@ test('no page header links to GitHub, and the help page keeps its Mac downloads'
   for (const link of Object.values(DOWNLOADS)) assert.ok(help.includes(`href="${link}"`), `help page and purchase email disagree on ${link}`);
 });
 
-test('the help and thank-you pages link the iPhone app and show the same QR code as the purchase email', () => {
+test('the help guide and thank-you page link the iPhone app and show the same QR code as the purchase email', () => {
   const { APP_STORE_URL, APP_STORE_QR } = require('../api/stripe-webhook.js');
-  for (const name of ['help', 'thanks']) {
+  for (const name of ['help/iphone', 'thanks']) {
     const html = read(`${name}.html`);
     assert.ok(html.includes(`href="${APP_STORE_URL}"`), `${name} lacks the App Store link`);
     assert.ok(html.includes(`<img src="${new URL(APP_STORE_QR).pathname}"`), `${name} lacks the QR code`);

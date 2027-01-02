@@ -42,7 +42,7 @@ test('the price list is built, canonical and in the sitemap, and its links lead 
 
 test('"Add backup" sends a size and how to pay to the checkout, and works without JavaScript', () => {
   const dialog = page.match(/<dialog class="add-backup"[\s\S]*?<\/dialog>/)[0];
-  assert.match(page, /<a class="home-button" id="add-backup" href="\/help#offsite-backup">Add backup<\/a>/);
+  assert.match(page, /<a class="home-button" id="add-backup" href="\/help\/backup#offsite-backup">Add backup<\/a>/);
   assert.match(dialog, /<form action="\/backup-checkout" method="post">/);
   assert.match(dialog, /name="tb" value="1"/);
   assert.match(dialog, /name="billed" value="month"/);
