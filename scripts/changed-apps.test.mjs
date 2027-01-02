@@ -71,6 +71,12 @@ test("the Linux command is built for what a computer syncs with, and not for the
   assert.equal(reached({ "src/Homebase.Core/Mail/MailEngine.cs": "new", "src/Homebase.Core/LibraryService.Bin.cs": "new" }), "mac");
 });
 
+test("the relay runs on a server, so only what the tunnel shares with it is in the Mac app", () => {
+  const go = "tools/uncloud-tunnel/";
+  assert.equal(reached({ [`${go}relay/relay.go`]: "package relay", [`${go}cmd/uncloud-relay/main.go`]: "package main" }), "");
+  assert.equal(reached({ [`${go}record/record.go`]: "package record" }), "mac");
+});
+
 test("a folder nobody has named yet counts towards the Mac app", () => {
   assert.equal(reached({ "src/Something.New/a.cs": "new" }), "mac");
 });

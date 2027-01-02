@@ -3468,6 +3468,48 @@ tbody tr.drop-target,
 .setting-detail .path-input {
   max-width: 560px;
 }
+/* An address of the household's own, and the record that leads it here. */
+.own-address {
+  padding-top: 18px;
+}
+.own-address label {
+  font-weight: 700;
+}
+.own-address .path-input {
+  width: 100%;
+  max-width: 440px;
+}
+.own-address p {
+  margin: 0;
+}
+.own-record {
+  width: 520px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.own-record > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 6px 0 16px;
+}
+.own-record > div + div {
+  border-top: 1px solid var(--line);
+}
+.own-record dt {
+  flex: 0 0 60px;
+  color: var(--muted);
+}
+.own-record dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
 .status-line {
   display: flex;
   flex-wrap: wrap;
