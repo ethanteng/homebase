@@ -478,13 +478,18 @@ struct NewDirectSheet: View {
     @State private var busy = false
 
     var body: some View {
+        let people = chat.overview?.writable ?? []
+        let available = Set(people.map(\.id))
         NavigationStack {
             List {
                 Section {
-                    ChoosePeople(people: chat.overview?.writable ?? [], chosen: $chosen)
+                    ChoosePeople(people: people, chosen: $chosen)
                 } footer: {
                     Text("Up to \(ChatLimits.mostInDirect - 1) people. Only the people in it can see it.")
                 }
+            }
+            .onChange(of: available) { _, available in
+                chosen.formIntersection(available)
             }
             .navigationTitle("New Message")
             .navigationBarTitleDisplayMode(.inline)
@@ -492,6 +497,8 @@ struct NewDirectSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") {
+                        let current = Set((chat.overview?.writable ?? []).map(\.id))
+                        guard !busy, !chosen.isEmpty, chosen.isSubset(of: current) else { return }
                         busy = true
                         let people = Array(chosen)
                         Task {
@@ -502,7 +509,7 @@ struct NewDirectSheet: View {
                             busy = false
                         }
                     }
-                    .disabled(chosen.isEmpty || chosen.count > ChatLimits.mostInDirect - 1 || busy)
+                    .disabled(chosen.isEmpty || !chosen.isSubset(of: available) || chosen.count > ChatLimits.mostInDirect - 1 || busy)
                 }
             }
         }
