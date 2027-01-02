@@ -87,6 +87,7 @@ final class ChatModel {
     private(set) var requests: [String: [ChatRequest]] = [:]
     /// Why a space's couldn't be read the last time, until they are.
     private(set) var requestsFailures: [String: String] = [:]
+    @ObservationIgnored private var requestsLoad: UUID?
     /// The newest-reply id a further page of followed threads was asked from, while that page is on its way.
     @ObservationIgnored private var loadingFollowedBefore: Int64?
     /// Where the Chat tab is: a conversation, a thread in one, or the threads followed.
@@ -719,14 +720,19 @@ final class ChatModel {
 
     /// Who's waiting, in every space somebody is.
     func loadRequests() async {
+        guard !Task.isCancelled else { return }
+        let load = UUID()
+        requestsLoad = load
         for space in overview?.spacesAsked ?? [] {
             do {
                 let waiting = try await ask { try await $0.chatRequests(for: space.id) }
+                guard requestsLoad == load, !Task.isCancelled else { return }
                 requests[space.id] = waiting
                 requestsFailures[space.id] = nil
             } catch is CancellationError {
                 return
             } catch {
+                guard requestsLoad == load, !Task.isCancelled else { return }
                 requestsFailures[space.id] = Self.words(error)
             }
         }
@@ -738,8 +744,9 @@ final class ChatModel {
             requests[space]?.removeAll { $0.id == request.id }
         } else {
             await load()
-            await loadRequests()
         }
+        // Supersede any fetch that may have read the request before it was answered.
+        await loadRequests()
     }
 
     // MARK: Attachments
