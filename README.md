@@ -126,8 +126,8 @@ Macs in sync with it.
 
 The app is about 100 MB to download because everything it needs is inside it: there is nothing
 else to install. These links always give you the latest build, and the app says when there's a
-newer one: a window offers the download once, and after that the menu says **Uncloud 0.… Is
-Available…** until you install it. Choose **Quit Uncloud** from its menu there (**Quit Uncloud Menu** on
+newer one: a window offers the download once, and after that its icon has a dot, and
+the menu says **Uncloud 1.… Is Available…**, until you install it. Choose **Quit Uncloud** from its menu there (**Quit Uncloud Menu** on
 the host, which leaves Uncloud running for everyone), then drag the new one onto Applications,
 replacing the old one. If it ever won't open, what went wrong is in
 `~/Library/Application Support/Uncloud/uncloud.log`. On the host, Uncloud's own log is in

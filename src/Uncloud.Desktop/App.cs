@@ -32,6 +32,9 @@ public sealed class App : Application
     private ILoggerFactory _loggers = null!;
     private ILogger _logger = null!;
     private TrayIcon _tray = null!;
+    private WindowIcon _plainIcon = null!;
+    // The same cloud with a dot on it: there's an update, and the menu says which.
+    private WindowIcon _updateIcon = null!;
     private string? _shownMenu;
     private SetupWindow? _setup;
     private string _status = "Starting…";
@@ -60,9 +63,11 @@ public sealed class App : Application
         _controller = new DesktopController(Paths, ServerDirectory, _loggers, _http,
             updates: new UpdateCheck(_http, SetupWindow.VersionNumber, RuntimeInformation.OSArchitecture));
 
+        _plainIcon = Asset("tray.png");
+        _updateIcon = Asset("tray-update.png");
         _tray = new TrayIcon
         {
-            Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Uncloud/Assets/tray.png"))),
+            Icon = _plainIcon,
             ToolTipText = "Uncloud",
             IsVisible = true,
             Menu = _menu
@@ -163,8 +168,15 @@ public sealed class App : Application
         RebuildMenu();
     }
 
+    private static WindowIcon Asset(string name) => new(AssetLoader.Open(new Uri($"avares://Uncloud/Assets/{name}")));
+
     private void RebuildMenu()
     {
+        // A newer Uncloud to download, or one downloaded that Uncloud itself still waits for a password to follow.
+        var icon = _controller.AvailableUpdate is not null || _controller.RunsInOwnAccount && _controller.NeedsUpdate
+            ? _updateIcon : _plainIcon;
+        if (_tray.Icon != icon) _tray.Icon = icon;
+
         var menu = new List<NativeMenuItemBase>();
         menu.Add(new NativeMenuItem(_status) { IsEnabled = false });
         // Whatever could stop the host staying on for everybody, said where the person looking after

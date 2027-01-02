@@ -10,8 +10,8 @@ public sealed record AvailableUpdate(string Version, Uri Download);
 /// <summary>
 /// Whether there is a newer Uncloud to download. For the Mac app, every build of main that passes CI replaces
 /// the disk images in the <c>mac-latest</c> release, with a small <c>version.json</c> beside them
-/// saying which version they are — the same <c>0.N</c> this app was stamped with, which only goes
-/// up. That file is uploaded after the disk images, so it never names a version that isn't there
+/// saying which version they are — the same <c>1.N</c> this app was stamped with (<c>0.N</c> until
+/// January 2027), which only goes up. That file is uploaded after the disk images, so it never names a version that isn't there
 /// to download yet.
 /// </summary>
 /// <param name="current">

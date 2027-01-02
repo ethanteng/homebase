@@ -40,6 +40,7 @@ public sealed class UpdateCheckTests : IDisposable
     [InlineData("0.512", "0.512")]
     [InlineData("0.1000", "0.999")]
     [InlineData("0.1000", "0.512")]
+    [InlineData("1.1842", "0.1900")]
     public async Task The_same_version_or_an_older_one_is_not_offered(string mine, string published)
     {
         var release = new Release($$"""{"version": "{{published}}", "build": "abc1234"}""");
@@ -69,6 +70,16 @@ public sealed class UpdateCheckTests : IDisposable
         // A version file that doesn't name a version offers nothing.
         Assert.Null(await check(new Release("""{"build": "abc1234"}""")));
         Assert.Null(await check(new Release("""{"version": "soon"}""")));
+    }
+
+    [Fact]
+    public async Task A_copy_from_when_versions_began_with_0_is_offered_one_that_begins_with_1()
+    {
+        var release = new Release("""{"version": "1.1842", "build": "abc1234"}""");
+
+        var update = await new UpdateCheck(new HttpClient(release), "0.1835", Architecture.Arm64).CheckAsync(CancellationToken.None);
+
+        Assert.Equal("1.1842", update?.Version);
     }
 
     [Fact]
