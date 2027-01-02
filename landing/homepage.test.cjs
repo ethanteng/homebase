@@ -40,6 +40,16 @@ test('homepage photos and product captures are local and have intrinsic dimensio
   }
 });
 
+test('the hero shows everything Uncloud keeps, each linked to its section', () => {
+  const dock = home.slice(home.indexOf('class="hero-dock"'), home.indexOf('</ul>', home.indexOf('class="hero-dock"')));
+  const links = [...dock.matchAll(/<a href="#([^"]+)"><img src="\.\/(icons\/dock\/[^"]+\.svg)" alt="" width="56" height="56" \/>([^<]+)<\/a>/g)];
+  assert.deepEqual(links.map(([, , , name]) => name), ['Files', 'Photos', 'Passwords', 'Email', 'Calendar', 'Booking links', 'Notes &amp; To-do lists', 'Chat', 'Video calls']);
+  for (const [, id, icon] of links) {
+    assert.equal(home.split(`id="${id}"`).length, 2, id);
+    assert.ok(fs.existsSync(`${__dirname}/${icon}`), icon);
+  }
+});
+
 test('homepage links point to local supporting routes and existing checkout anchors', () => {
   for (const [, path] of home.matchAll(/<a [^>]*href="\/([a-z-]+)"/g)) {
     if (path === 'buy') continue;

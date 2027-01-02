@@ -128,28 +128,31 @@
           <div class="hero-copy">
             <p class="hero-kicker">A Mac app for your household</p>
             <h1 id="hero-heading">Stop paying for <em>cloud storage.</em></h1>
-            <p class="hero-intro">Uncloud turns your own Mac into a private cloud for your family’s files, photos, notes, passwords, and more.</p>
+            <p class="hero-intro">Uncloud turns your own Mac into a private cloud for your whole family.</p>
             <div class="hero-actions">
               <a class="home-button" id="buy-hero" href="/buy" rel="nofollow" data-buy>Get Uncloud</a>
               <a class="story-link" href="#storage">See why
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m-7-7 7 7 7-7"/></svg>
               </a>
             </div>
-            <p class="hand story-jumps-label" id="story-jumps-label">sound familiar?</p>
-            <ul class="story-jumps" aria-labelledby="story-jumps-label">
-              <li><a href="#storage">“Storage full.” Again.</a></li>
-              <li><a href="#passwords">Another breach?</a></li>
-              <li><a href="#email">Who reads my email?</a></li>
-            </ul>
           </div>
           <div class="hero-art">
             <img class="hero-photo print-photo" src="./screens/home-album/hero.webp" alt="A father and daughter laughing over a family photo album" width="1152" height="1440" fetchpriority="high" decoding="async" />
             <p class="price-sticker" data-price-motion="static"><strong>$99</strong> <span>once</span> <small>No subscription costs</small></p>
-            <figure class="hero-app">
-              <img class="app-capture" src="./screens/home-album/photos-window.webp" alt="Uncloud Photos on a Mac, showing a photo of a lakeside cabin" width="2025" height="1106" decoding="async" />
-              <figcaption class="hand">your photo library in Uncloud</figcaption>
-            </figure>
           </div>
+        </div>
+        <div class="home-wrap">
+          <ul class="hero-dock" aria-label="What Uncloud keeps on your Mac">
+            <li><a href="#storage"><img src="./icons/dock/files.svg" alt="" width="56" height="56" />Files</a></li>
+            <li><a href="#storage"><img src="./icons/dock/photos.svg" alt="" width="56" height="56" />Photos</a></li>
+            <li><a href="#passwords"><img src="./icons/dock/passwords.svg" alt="" width="56" height="56" />Passwords</a></li>
+            <li><a href="#email"><img src="./icons/dock/email.svg" alt="" width="56" height="56" />Email</a></li>
+            <li><a href="#calendar"><img src="./icons/dock/calendar.svg" alt="" width="56" height="56" />Calendar</a></li>
+            <li><a href="#booking"><img src="./icons/dock/booking.svg" alt="" width="56" height="56" />Booking links</a></li>
+            <li><a href="#notes"><img src="./icons/dock/notes.svg" alt="" width="56" height="56" />Notes &amp; To-do lists</a></li>
+            <li><a href="#chat"><img src="./icons/dock/chat.svg" alt="" width="56" height="56" />Chat</a></li>
+            <li><a href="#video-calls"><img src="./icons/dock/video-calls.svg" alt="" width="56" height="56" />Video calls</a></li>
+          </ul>
         </div>
       </section>
 
@@ -298,7 +301,7 @@
         <div class="home-wrap">
           <h2 id="extras-heading">Your $99 also covers <em>calendars, notes, chat and video calls.</em></h2>
           <div class="extras-list">
-            <article class="extra-story extra-calendar">
+            <article class="extra-story extra-calendar" id="calendar">
               <div class="extra-title navy-band">
                 <p class="story-topic">calendar</p>
                 <h3>See your week in one place.</h3>
@@ -327,7 +330,7 @@
                 <img class="app-capture" src="./screens/booking-phone.webp" alt="An Uncloud booking link on a phone with available dates for a 30-minute call" width="592" height="1132" loading="lazy" decoding="async" />
               </div>
             </article>
-            <article class="extra-story extra-notes">
+            <article class="extra-story extra-notes" id="notes">
               <div class="extra-title navy-band">
                 <p class="story-topic">notes and to-dos</p>
                 <h3>Keep a list everyone can update.</h3>
@@ -345,7 +348,7 @@
                 <img class="app-capture" src="./screens/home-album/notes-window.webp" alt="A shared packing list with a gear checklist in Uncloud Notes" width="2025" height="1106" loading="lazy" decoding="async" />
               </div>
             </article>
-            <article class="extra-story extra-chat">
+            <article class="extra-story extra-chat" id="chat">
               <div class="extra-title navy-band">
                 <p class="story-topic">chat</p>
                 <h3>Chat with family and friends.</h3>
@@ -364,7 +367,7 @@
               </div>
             </article>
 
-            <article class="extra-story extra-calls">
+            <article class="extra-story extra-calls" id="video-calls">
               <div class="extra-title navy-band">
                 <p class="story-topic">video calls</p>
                 <h3>Catch up face to face.</h3>
