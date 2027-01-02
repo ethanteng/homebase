@@ -139,7 +139,8 @@ button { font: inherit; color: inherit; }
 .site-nav-items .header-buy { margin-inline-start: 0.75rem; padding-inline: 1.25rem; }
 
 .home-hero, .home-band, .story-band, .extras-band { overflow-x: clip; }
-.hero-layout { align-items: center; gap: 2.25rem; padding-block: 1.25rem 5rem; }
+.home-hero { padding-bottom: 3.5rem; }
+.hero-layout { align-items: center; gap: 4rem; padding-block: 1.25rem 0; }
 .hero-kicker {
   display: flex;
   align-items: center;
@@ -164,37 +165,12 @@ button { font: inherit; color: inherit; }
   font-size: 1.125rem;
 }
 .story-link { display: inline-flex; align-items: center; gap: 0.5rem; padding-block: 0.6rem; }
-.story-jumps-label { margin-top: 2.25rem; color: var(--muted); }
-.story-jumps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 0.875rem;
-  padding: 0;
-  list-style: none;
-}
-.story-jumps a {
-  display: block;
-  padding: 0.625rem 1rem;
-  border-radius: 4px;
-  background: var(--paper);
-  box-shadow: var(--print-shadow);
-  font: italic 1.125rem/1.25 var(--display);
-  text-decoration: none;
-  rotate: -2deg;
-  transition: translate 180ms ease;
-}
-.story-jumps li:nth-child(2) a { rotate: 1deg; }
-.story-jumps a:hover { translate: 0 -2px; }
 .hero-art {
   position: relative;
   justify-self: end;
   width: 86%;
-  padding-bottom: 19%;
 }
 .hero-photo { aspect-ratio: 4 / 5; rotate: 1.5deg; border-radius: 1.75rem; }
-.hero-app { position: absolute; bottom: 0; left: -16%; width: 92%; rotate: -3deg; }
-.hero-app figcaption { position: absolute; top: 100%; left: 0.75rem; color: var(--muted); }
 .price-sticker {
   position: absolute;
   top: -3rem;
@@ -229,6 +205,63 @@ button { font: inherit; color: inherit; }
 @keyframes price-pop { 0%, 100% { scale: 1; } 50% { scale: 1.14; } }
 .price-sticker small { max-width: 8.5em; margin-top: 0.6em; font-size: clamp(0.6875rem, 1.5vw, 0.85rem); font-weight: 600; line-height: 1.2; text-align: center; }
 .price-sticker span { font-size: clamp(0.7rem, 1.6vw, 0.85rem); font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+
+/* Everything Uncloud keeps, in a strip along the foot of the hero that acts like the Mac's Dock:
+   icons grow as the pointer nears them (--near, 0 to 1, from homepage-story.js) and hop when chosen. */
+.hero-dock {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin: -5.25rem 0 0;
+  padding: 1rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--paper);
+  box-shadow: 0 1px 2px #152b4e1f, 0 30px 60px -24px #152b4e66;
+  list-style: none;
+}
+.hero-dock a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  height: 100%;
+  padding: 0.625rem 0.25rem;
+  border-radius: 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  text-wrap: balance;
+}
+.hero-dock a:hover { color: var(--blue); }
+.hero-dock a:focus-visible { --near: 0.5; outline-offset: -2px; }
+.hero-dock img {
+  width: 2.875rem;
+  height: 2.875rem;
+  scale: calc(1 + 0.72 * var(--near, 0));
+  translate: 0 calc(-0.5rem * var(--near, 0));
+  transform-origin: 50% 100%;
+  transition: scale 280ms ease-out, translate 280ms ease-out;
+}
+.hero-dock.is-tracking img { transition-duration: 110ms; }
+[data-dock-motion="playing"] img { animation: dock-hop 800ms var(--hop-delay) cubic-bezier(0.35, 0, 0.35, 1) backwards; }
+.hero-dock li { --hop-delay: calc(var(--hop-start, 200ms) + 90ms * var(--i, 0)); }
+.hero-dock li:nth-child(2) { --i: 1; }
+.hero-dock li:nth-child(3) { --i: 2; }
+.hero-dock li:nth-child(4) { --i: 3; }
+.hero-dock li:nth-child(5) { --i: 4; }
+.hero-dock li:nth-child(6) { --i: 5; }
+.hero-dock li:nth-child(7) { --i: 6; }
+.hero-dock li:nth-child(8) { --i: 7; }
+.hero-dock li:nth-child(9) { --i: 8; }
+@keyframes dock-hop {
+  0%, 46%, 82%, 100% { transform: translateY(0); }
+  22% { transform: translateY(-1.5rem); }
+  64% { transform: translateY(-0.5rem); }
+}
 
 .home-band { padding-block: clamp(5rem, 9vw, 8rem); }
 .navy-band { --accent: var(--ice); background: var(--navy); color: var(--paper); }
@@ -598,11 +631,6 @@ button { font: inherit; color: inherit; }
   .is-nav-ready .header-buy { margin: 0.75rem 0 0; }
 }
 
-@media (max-width: 639px) {
-  .story-jumps { gap: 0.625rem; }
-  .story-jumps a { padding-inline: 0.7rem; font-size: 1rem; }
-}
-
 /* Stacked, the photo closes the page so the list stays under the buy button. */
 @media (max-width: 1023px) {
   .pricing-art { order: 1; }
@@ -612,8 +640,8 @@ button { font: inherit; color: inherit; }
   .story-problem, .story-solution, .extra-title, .extra-body { padding-inline: 2.5rem; }
   .story-arrow { left: 2.5rem; }
   .extra-body { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); }
-  .hero-art { width: 78%; padding-bottom: 16%; }
-  .hero-app { left: -22%; }
+  .hero-art { width: 78%; }
+  .hero-dock { margin-top: -6rem; }
   .hero-intro { font-size: 1.35rem; }
 }
 
@@ -621,11 +649,21 @@ button { font: inherit; color: inherit; }
   .pricing-foot { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
   .home-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2rem; }
   .header-line { min-height: 5rem; }
-  .hero-layout { gap: 1.5rem; padding-block: 2.5rem 7rem; }
-  .hero-copy { grid-column: span 6; padding-bottom: 2.5rem; }
+  .home-hero { padding-bottom: 4.5rem; }
+  .hero-layout { gap: 1.5rem; padding-block: 2.5rem 0; }
+  /* Centers the words on the part of the photo the dock leaves in view. */
+  .hero-copy { grid-column: span 6; padding-bottom: 6.5rem; }
   .hero-copy h1 { margin-right: -5rem; }
   .hero-art { grid-column: span 6; width: 88%; }
-  .hero-app { left: -30%; }
+  /* Runs a little past the text on both sides when the window has room. The hop follows the price's sweep. */
+  .hero-dock {
+    --hop-start: 1200ms;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    gap: 0;
+    margin: -4.75rem clamp(-1.5rem, (78rem - 100vw) / 6, 0rem) 0;
+    padding: 1.25rem 1rem;
+  }
+  .hero-dock img { width: 3.5rem; height: 3.5rem; }
   /* Hangs past the photo only as far as the window has room for. */
   .price-sticker { top: -2.25rem; right: max(-2.5rem, min(-0.5rem, (80rem - 100vw) / 2 - 1rem)); width: clamp(9rem, 13.5vw, 11.5rem); }
   .price-sticker strong { font-size: clamp(2.75rem, 4.2vw, 3.75rem); }

@@ -160,7 +160,7 @@ async function assertHelpChatNavigation(page, origin) {
           if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
           const heroAction = await page.locator("#buy-hero").boundingBox();
           assert.ok(heroAction && heroAction.height >= 56, "Primary purchase remains prominent");
-          await page.locator('.story-jumps a[href="#email"]').click();
+          await page.locator('.hero-dock a[href="#email"]').click();
           assert.equal(new URL(page.url()).hash, '#email');
 
           assert.ok(await page.locator('.pricing-foot li').first().isVisible());
