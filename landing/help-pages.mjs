@@ -38,11 +38,11 @@ export const GROUPS = [
   { title: "Passwords", topics: [
     { slug: "passwords", top: "passwords", title: "Passwords", blurb: "Make a vault, import into it, and share logins." },
   ] },
-  { title: "Take care of Uncloud", topics: [
-    { slug: "settings", top: "settings", title: "Settings and the menu bar", blurb: "What each setting does, adding a drive, and updating." },
+  { title: "Settings", topics: [
+    { slug: "settings", top: "settings", title: "Settings", blurb: "What each one does, and connecting your LLM. Uncloud runs no AI on your data." },
+    { slug: "menu-bar", top: "host-menu", title: "The menu bar", blurb: "On the Uncloud computer, with adding a drive and updating." },
     { slug: "backup", top: "backup", title: "Keep a backup", blurb: "Set one up, get files back, and rebuild a lost Mac." },
     { slug: "privacy", top: "privacy", title: "Who can see what", blurb: "What admins, guests and other companies can see." },
-    { slug: "connected-apps", top: "connected-apps", title: "Let an AI app use Uncloud", blurb: "Off unless you choose it. For Claude, ChatGPT and others." },
     { slug: "troubleshooting", top: "troubleshooting", title: "If something goes wrong", blurb: "Connecting, installing, drives and forgotten passwords." },
   ] },
 ];
@@ -67,8 +67,8 @@ const DESCRIPTIONS = {
   "chat": "Use channels and direct messages in Uncloud, invite family and friends as guests, and open a space for a club.",
   "calls": "Start a video call in Uncloud, invite anyone with a link, make a room of your own, and call from a chat or event.",
   "passwords": "Turn on Uncloud’s password vault, use it with Bitwarden’s free apps, import your passwords and share household logins.",
-  "connected-apps": "Let Claude, ChatGPT or another AI app look things up in your Uncloud mail, notes and files, and choose what it can use.",
-  "settings": "What each Uncloud setting does, the menu bar on the Uncloud computer, adding a drive, and updating Uncloud.",
+  "settings": "What each Uncloud setting does, and how to connect Claude or ChatGPT. By default, no AI looks at your data.",
+  "menu-bar": "What’s in the Uncloud menu on the Uncloud computer, how to add a drive, and how to update Uncloud.",
   "backup": "Back up Uncloud with IDrive or Time Machine, get back files you’ve lost, and rebuild a lost Uncloud computer.",
   "privacy": "Who can see your files, mail, calendars, chats, calls and passwords in Uncloud, including admins and guests.",
   "troubleshooting": "Fix common Uncloud problems: can’t connect, not syncing, a missing install code, drives and forgotten passwords.",
