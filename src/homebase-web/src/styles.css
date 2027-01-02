@@ -8725,11 +8725,11 @@ a.chat-guest-other {
   padding-block: 10px;
   resize: vertical;
 }
-.chat-space-other {
+.chat-guest-aside {
   margin: 0;
   text-align: center;
 }
-.chat-space-other .chat-guest-other {
+.chat-guest-aside .chat-guest-other {
   padding-inline: 4px;
 }
 @media (max-width: 820px) {

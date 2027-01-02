@@ -4,7 +4,7 @@ import { api, ProblemError, SignedOutError } from "./api";
 import type { ChatJoined, ChatJoinInfo, ChatMe } from "./chatApi";
 import Chat from "./Chat";
 import { CopyLink } from "./ChatInvite";
-import { ARRIVING, arrive, Card, ComeBack, Frame, Loading, navigation, SaveLink } from "./ChatGuestParts";
+import { ARRIVING, arrive, Before, Card, ComeBack, EMAIL_WHY, Frame, Loading, navigation, SaveLink } from "./ChatGuestParts";
 import ChatSpacePage from "./ChatSpacePage";
 import { StatusLine } from "./Settings";
 import type { GuestRoute } from "./chatGuestRoute";
@@ -90,9 +90,7 @@ function Join({ token }: { token: string }) {
       <Frame>
         <Card icon={<Link2Off size={36} />} title="This invitation doesn’t work">
           <p>{failure}</p>
-          <button type="button" className="chat-guest-other" onClick={() => setBefore(true)}>
-            I’ve been here before
-          </button>
+          <Before onUse={() => setBefore(true)} />
         </Card>
       </Frame>
     );
@@ -174,15 +172,12 @@ function Join({ token }: { token: string }) {
               onChange={(event) => setEmail(event.target.value)}
             />
             <p id="chat-guest-email-why" className="muted">
-              Use it to come back on any device. Anyone who knows this email address can sign in as you.
-              Uncloud won’t email you. Only a host administrator can turn off email sign-in later.
+              {EMAIL_WHY}
             </p>
             <button type="submit" className="button primary" disabled={busy || name.trim() === ""}>
               Join {channel}
             </button>
-            <button type="button" className="chat-guest-other" disabled={busy} onClick={() => setBefore(true)}>
-              I’ve been here before
-            </button>
+            <Before disabled={busy} onUse={() => setBefore(true)} />
           </form>
         )}
         {problem && (

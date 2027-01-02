@@ -133,11 +133,11 @@ describe("Joining by invitation", () => {
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
     fireEvent.change(await screen.findByLabelText("What should people call you?"), { target: { value: "Robin" } });
     const email = screen.getByLabelText("Email (optional)");
-    expect(email).toHaveAccessibleDescription(/Anyone who knows this email address can sign in as you/);
+    expect(email).toHaveAccessibleDescription("Only to make coming back easier. We won’t email you.");
     fireEvent.change(email, { target: { value: "robin@example.com" } });
     const submit = screen.getByRole("button", { name: "Join #trip" });
     fireEvent.click(submit);
-    expect(screen.getByRole("button", { name: "I’ve been here before" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Use your email" })).toBeDisabled();
     fireEvent.submit(submit.closest("form")!);
     expect(sent).toHaveLength(1);
     finishJoin(json({ conversation: TRIP, guest: true, link, reachable: true }));
@@ -165,7 +165,7 @@ describe("Joining by invitation", () => {
           : json({ detail: "Nobody here uses that email." }, 404);
     };
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use your email" }));
     const email = screen.getByLabelText("Your email");
     fireEvent.change(email, { target: { value: "robyn@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Open #trip" }));
@@ -190,7 +190,7 @@ describe("Joining by invitation", () => {
       }
     };
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use your email" }));
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "robin@example.com" } });
     const submit = screen.getByRole("button", { name: "Open #trip" });
     fireEvent.click(submit);
@@ -209,7 +209,7 @@ describe("Joining by invitation", () => {
   it("goes back to joining as someone new", async () => {
     answer = (path) => (path === `/chat/join/${TOKEN}` ? json(invitation) : undefined);
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use your email" }));
     fireEvent.click(screen.getByRole("button", { name: "Join as someone new" }));
     expect(screen.getByLabelText("What should people call you?")).toBeInTheDocument();
   });
@@ -220,7 +220,7 @@ describe("Joining by invitation", () => {
       if (path === "/chat/back") return json({ name: "Robin", account: null });
     };
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "I’ve been here before" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use your email" }));
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "robin@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Open Chat" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));

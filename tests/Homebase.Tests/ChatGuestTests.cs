@@ -299,7 +299,8 @@ public sealed class ChatGuestTests : IDisposable
         var kai = app.Anonymous();
         var refused = await kai.PostAsJsonAsync($"/api/chat/join/{token}", new { name = "Kai", email = "ROBIN@example.com" });
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Contains("already uses that email", await refused.Content.ReadAsStringAsync());
+        Assert.Contains("already uses that email. If that’s you, choose “Use your email.”",
+            (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(kai.GetAsync("/api/chat")));
         Assert.Equal(HttpStatusCode.BadRequest,
             await StatusAsync(kai.PostAsJsonAsync($"/api/chat/join/{token}", new { name = "Kai", email = "not an address" })));
