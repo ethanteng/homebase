@@ -14,7 +14,7 @@ namespace Homebase.Tests.Mail;
 /// they are; sent and gone; and what one answers found again by its Message-ID once the index has numbered everything
 /// afresh. Each test runs against its own small IMAP and SMTP server on loopback.
 /// </summary>
-public sealed class MailDraftsTests : IAsyncDisposable
+public sealed class MailDraftsTests : ICleansUp
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
 

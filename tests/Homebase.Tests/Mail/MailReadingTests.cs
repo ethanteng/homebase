@@ -14,7 +14,7 @@ namespace Homebase.Tests.Mail;
 /// Reading the copy: messages put into conversations, mailboxes for every account together and each on its own, pages
 /// of conversations newest first, a conversation's messages, search, and what changed since the apps last asked.
 /// </summary>
-public sealed class MailReadingTests : IAsyncDisposable
+public sealed class MailReadingTests : ICleansUp
 {
     private const string Account = "0123456789abcdef0123456789abcdef";
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);

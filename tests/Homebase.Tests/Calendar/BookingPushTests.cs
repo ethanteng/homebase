@@ -9,7 +9,7 @@ namespace Homebase.Tests.Calendar;
 /// Telling the person's phones of a booking (docs/calendar.md, The iPhone app). Today, rather than the day the other
 /// booking tests are on, since a phone is told for as long as its sign-in is good.
 /// </summary>
-public sealed class BookingPushTests : IAsyncDisposable
+public sealed class BookingPushTests : ICleansUp
 {
     private static readonly string Phone = new('a', 64), Other = new('b', 64);
 

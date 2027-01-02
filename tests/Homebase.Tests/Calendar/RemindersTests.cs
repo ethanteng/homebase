@@ -10,7 +10,7 @@ namespace Homebase.Tests.Calendar;
 /// Being reminded of events of the person's own calendar, through the API. It starts on the first of March 2027, a Monday,
 /// at four in the morning in Los Angeles, where the clocks go forward on the 14th.
 /// </summary>
-public sealed class RemindersTests : IAsyncDisposable
+public sealed class RemindersTests : ICleansUp
 {
     private const string Here = "America/Los_Angeles";
 

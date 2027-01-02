@@ -14,7 +14,7 @@ namespace Homebase.Tests.Mail;
 /// first, then the messages whole, newest first, several to a request, into the person's own folder, within Gmail's
 /// daily allowance. Each test runs against its own small IMAP server on loopback.
 /// </summary>
-public sealed class MailCopyTests : IAsyncDisposable
+public sealed class MailCopyTests : ICleansUp
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
 

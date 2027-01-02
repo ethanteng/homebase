@@ -13,7 +13,7 @@ namespace Homebase.Tests.Calendar;
 /// The time of what's booked, blocked out on the person's other calendars (docs/calendar.md, Blocking out the time). As in
 /// <see cref="BookingTests"/>, it's four in the morning in Los Angeles on Monday the first of March 2027.
 /// </summary>
-public sealed class BookingBlocksTests : IAsyncDisposable
+public sealed class BookingBlocksTests : ICleansUp
 {
     private const string Nine = "2027-03-01T17:00:00Z", Ten = "2027-03-01T18:00:00Z", Eleven = "2027-03-01T19:00:00Z";
 

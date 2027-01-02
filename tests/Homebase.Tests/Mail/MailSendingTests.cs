@@ -14,7 +14,7 @@ namespace Homebase.Tests.Mail;
 /// Sending: through the account's own server, as its own address; replies joining their conversation; forwards with
 /// what was attached; uploads attached; and a copy in Sent only where the provider doesn't keep one itself.
 /// </summary>
-public sealed class MailSendingTests : IAsyncDisposable
+public sealed class MailSendingTests : ICleansUp
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
 

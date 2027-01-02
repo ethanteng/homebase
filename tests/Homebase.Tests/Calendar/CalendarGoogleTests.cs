@@ -12,7 +12,7 @@ namespace Homebase.Tests.Calendar;
 /// finishes a sign-in but whoever started it, each token is refreshed as the app it was given to, and one Google ends
 /// says so and can be connected again.
 /// </summary>
-public sealed class CalendarGoogleTests : IAsyncDisposable
+public sealed class CalendarGoogleTests : ICleansUp
 {
     private readonly CalendarHousehold _home = new();
 

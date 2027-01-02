@@ -13,7 +13,7 @@ namespace Homebase.Tests.Mail;
 /// Other addresses an account may send as (docs/mail.md, Sending as an alias): kept per account, and each checked by
 /// sending the account a message from it, which is read for its From and then deleted for good, there and here.
 /// </summary>
-public sealed class MailAliasesTests : IAsyncDisposable
+public sealed class MailAliasesTests : ICleansUp
 {
     private const string Alias = "hello@alias.test";
 

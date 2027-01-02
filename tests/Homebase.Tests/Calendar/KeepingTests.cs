@@ -13,7 +13,7 @@ namespace Homebase.Tests.Calendar;
 /// once they've gone from their provider, and which past ones Uncloud deletes from it, and never does. It's the first of
 /// March 2027 here, a Monday, at noon in UTC.
 /// </summary>
-public sealed class KeepingTests : IAsyncDisposable
+public sealed class KeepingTests : ICleansUp
 {
     private static readonly DateTimeOffset Today = new(2027, 3, 1, 12, 0, 0, TimeSpan.Zero);
 

@@ -14,7 +14,7 @@ namespace Homebase.Tests.Mail;
 /// attachments, from the copy; and pictures from the internet only when asked for, fetched by the host, and only from
 /// the internet.
 /// </summary>
-public sealed class MailShowingTests : IAsyncDisposable
+public sealed class MailShowingTests : ICleansUp
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
     private static readonly byte[] Logo = [0x89, (byte)'P', (byte)'N', (byte)'G', 1, 2, 3];

@@ -15,7 +15,7 @@ namespace Homebase.Tests.Calendar;
 /// Connecting calendars by CalDAV and by link: found before anything is kept, a refusal said in words somebody can act
 /// on, what unlocks them sealed for one person and one account, and nobody seeing anybody else's.
 /// </summary>
-public sealed class CalendarAccountTests : IAsyncDisposable
+public sealed class CalendarAccountTests : ICleansUp
 {
     private readonly CalendarHousehold _home = new();
 

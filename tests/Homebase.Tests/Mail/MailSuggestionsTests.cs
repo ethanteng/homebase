@@ -11,7 +11,7 @@ namespace Homebase.Tests.Mail;
 /// Addresses offered while To, Cc or Bcc is typed (docs/mail.md, Addresses to write to): drawn from the person's own
 /// mail, best first, and never their own addresses, their aliases, or whoever only ever wrote from Junk.
 /// </summary>
-public sealed class MailSuggestionsTests : IAsyncDisposable
+public sealed class MailSuggestionsTests : ICleansUp
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
 

@@ -15,7 +15,7 @@ namespace Homebase.Tests.Mail;
 /// somebody can act on, the password is sealed for one person and one account, and nobody sees anybody else's.
 /// Each test runs against its own small IMAP and SMTP server on loopback.
 /// </summary>
-public sealed class MailAccountTests : IAsyncDisposable
+public sealed class MailAccountTests : ICleansUp
 {
     private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-mail-").FullName;
     private readonly TestMailServer _server = new();

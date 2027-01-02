@@ -22,7 +22,7 @@ namespace Homebase.Tests.Apps;
 /// What the tests of connected apps share: a host with somebody on it who has two mail accounts, served by mail servers;
 /// the sites apps are described on; and the app's side of connecting. The app itself is the protocol's own client.
 /// </summary>
-public abstract class AppTestBase : IAsyncDisposable
+public abstract class AppTestBase : ICleansUp
 {
     protected const string Claude = "https://claude.ai/oauth/mcp-oauth-client-metadata";
     protected const string ClaudeReturn = "https://claude.ai/api/mcp/auth_callback";

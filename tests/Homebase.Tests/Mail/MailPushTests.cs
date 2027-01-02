@@ -14,7 +14,7 @@ namespace Homebase.Tests.Mail;
 /// else. Mail coming together is one notification, a phone Apple says is gone is forgotten, and signing out, or
 /// turning notifications off, stops them.
 /// </summary>
-public sealed class MailPushTests : IAsyncDisposable
+public sealed class MailPushTests : ICleansUp
 {
     private static readonly string Phone = new('a', 64);
     private static readonly string OtherPhone = new('b', 64);

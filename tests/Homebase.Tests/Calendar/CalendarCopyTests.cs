@@ -12,7 +12,7 @@ namespace Homebase.Tests.Calendar;
 /// Keeping a copy current: what changed at the provider, however it says so, and nothing more asked for than that. A
 /// provider that won't say what changed has its calendar copied whole again, which changes nothing that hasn't.
 /// </summary>
-public sealed class CalendarCopyTests : IAsyncDisposable
+public sealed class CalendarCopyTests : ICleansUp
 {
     private const string Link = "https://calendar.proton.me/api/calendar/v1/url/abc/calendar.ics?CacheKey=k";
 
