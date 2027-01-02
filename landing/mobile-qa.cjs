@@ -81,6 +81,44 @@ async function assertHomepageImages(page) {
   }
 }
 
+async function assertHelpChatNavigation(page, origin) {
+  const requests = [];
+  await page.route(`${origin}/api/help-chat`, async (route) => {
+    requests.push(route.request().postDataJSON().messages);
+    if (requests.length === 1) await route.fulfill({ status: 502, json: { error: "claude" } });
+    else await route.fulfill({ json: { answer: "Open Trash.", sources: [], email: false } });
+  });
+  await page.goto(`${origin}/help`);
+  await page.getByRole("button", { name: "Ask a question" }).click();
+  const input = page.getByRole("textbox", { name: "Your question" });
+  const question = "Where are my deleted files?";
+  await input.fill(question);
+  await input.press("Enter");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await retry.waitFor();
+
+  await page.goto(`${origin}/help/files`);
+  await page.getByText("This question is still unanswered.").waitFor();
+  assert.equal(requests.length, 1, "Opening another help page does not resend a question");
+  await retry.click();
+  await page.getByText("Open Trash.", { exact: true }).waitFor();
+  assert.deepEqual(requests[1], [{ from: "you", text: question }]);
+
+  // Simulate a cached document being restored after another page updated this tab's conversation.
+  await page.evaluate(() => {
+    const key = "uncloud-help-chat";
+    const kept = JSON.parse(sessionStorage.getItem(key));
+    kept.messages.push({ from: "you", text: "Can I restore a file?" }, { from: "help", text: "Choose Restore." });
+    sessionStorage.setItem(key, JSON.stringify(kept));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await page.getByText("Choose Restore.", { exact: true }).waitFor();
+  await input.fill("What about a folder?");
+  await input.press("Enter");
+  await page.locator(".help-chat-answer").nth(2).waitFor();
+  assert.deepEqual(requests[2].slice(-3).map(({ text }) => text), ["Can I restore a file?", "Choose Restore.", "What about a folder?"]);
+}
+
 (async()=>{
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
@@ -177,6 +215,7 @@ async function assertHomepageImages(page) {
         await desktopPage.locator("main :is(.scan-faq,.scan-acq-faq,.move-faq,.faq-questions)").screenshot({path:path.join(output,slug+"-faq-desktop.png"),animations:"disabled"});
       }
     }
+    await assertHelpChatNavigation(desktopPage, origin);
     await desktop.close();
     console.log("DESKTOP FAQ AND CTA CHECKS: "+desktopChecks);
     fs.writeFileSync(path.join(output,"layout-report.json"),JSON.stringify({routes,widths,findings,errors,interactions},null,2));

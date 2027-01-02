@@ -1,7 +1,10 @@
 // The help guide: /help, which lists its subjects, and a page for each at /help/<slug>. What each page says is in
 // help-topics/<slug>.html; everything around it is here. After changing either, run: node landing/help-pages.mjs
+// That also writes help-guide.json, the guide and FAQ as the chat on these pages reads them (api/help-chat.js), so run it
+// after changing faq-questions.mjs too.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { QUESTIONS } from "./faq-questions.mjs";
 import { FOOTER, TRACKING } from "./feature-pages.mjs";
 import { footerNavigation, headerActions } from "./site-navigation.mjs";
 
@@ -147,6 +150,7 @@ ${head}    ${TRACKING}
     <link rel="stylesheet" href="${base}personal-cloud.css" />
     <script type="module" src="${base}main.js"></script>
     <script type="module" src="${base}navigation.js"></script>
+    <script type="module" src="${base}help-chat.js"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -251,6 +255,39 @@ ${indent([
   });
 }
 
+const decode = (s) => s.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&nbsp;", " ").replaceAll("&amp;", "&");
+
+/** HTML as plain text, with each section's address beside its heading and each link's after its words. */
+function plain(html, slug, all) {
+  return decode(html
+    .replace(/<img[^>]*>/g, "")
+    .replace(/<h([23]) id="([^"]+)"[^>]*>([\s\S]*?)<\/h\1>/g, (_, level, id, title) => `\n${"#".repeat(Number(level) + 1)} ${title} [/help/${slug}#${id}]\n`)
+    .replace(/<a href="#([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, (_, id, words) => `${words} (${all[id]})`)
+    .replace(/<a href="mailto:[^"]+"[^>]*>([\s\S]*?)<\/a>/g, "$1")
+    .replace(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, "$2 ($1)")
+    .replace(/<br\s*\/?>/g, "\n")
+    .replace(/<ul>([\s\S]*?)<\/ul>/g, (list) => list.replace(/<li>/g, "- "))
+    .replace(/<ol>([\s\S]*?)<\/ol>/g, (list) => { let n = 0; return list.replace(/<li>/g, () => `${++n}. `); })
+    .replace(/<[^>]+>/g, "")).replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** What the chat knows: the whole guide and FAQ, and the name of every place an answer can send people. */
+export function guide() {
+  const all = places();
+  const titles = { "/faq": "FAQ" };
+  for (const { slug, title } of TOPICS) {
+    titles[`/help/${slug}`] = title;
+    for (const [, id, name] of source(slug).matchAll(/<h[23] id="([^"]+)"[^>]*>([\s\S]*?)<\/h[23]>/g)) titles[`/help/${slug}#${id}`] = plain(name, slug, all);
+  }
+  return {
+    guide: TOPICS.map(({ slug, title }) => `## ${title} [/help/${slug}]\n\n${plain(source(slug), slug, all)}`).join("\n\n"),
+    faq: QUESTIONS.map(({ q, a }) => `### ${q} [/faq]\n${a.map((words) => plain(words, "", all)).join("\n")}`).join("\n\n"),
+    titles,
+  };
+}
+export const guideFile = fileURLToPath(new URL("./help-guide.json", import.meta.url));
+export const guideJson = () => JSON.stringify(guide(), null, 1) + "\n";
+
 export const file = (name) => fileURLToPath(new URL(`./${name}.html`, import.meta.url));
 /** Every page there is to write, by its name without .html. */
 export const rendered = () => ({ help: renderHub(), ...Object.fromEntries(TOPICS.map(({ slug }) => [`help/${slug}`, renderTopic(slug)])) });
@@ -258,5 +295,6 @@ export const rendered = () => ({ help: renderHub(), ...Object.fromEntries(TOPICS
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pages = rendered();
   for (const [name, html] of Object.entries(pages)) writeFileSync(file(name), html);
-  console.log("Wrote " + Object.keys(pages).join(", "));
+  writeFileSync(guideFile, guideJson());
+  console.log("Wrote " + Object.keys(pages).join(", ") + " and help-guide.json");
 }
