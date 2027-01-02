@@ -20,8 +20,10 @@ const server = http.createServer((req,res)=>{
   let name = path.resolve(root,"."+decodeURIComponent(url.pathname));
   if(name===root)name=path.join(root,"index.html");
   if(!name.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
-  if(!fs.existsSync(name)&&fs.existsSync(name+".html"))name+=".html";
-  if(!fs.existsSync(name)||!fs.statSync(name).isFile()){res.writeHead(404);return res.end();}
+  const isFile=x=>fs.existsSync(x)&&fs.statSync(x).isFile();
+  // /help is help.html, with the folder its subjects are in beside it.
+  if(!isFile(name)&&isFile(name+".html"))name+=".html";
+  if(!isFile(name)){res.writeHead(404);return res.end();}
   res.writeHead(200,{"Content-Type":types[path.extname(name)]||"application/octet-stream"});
   fs.createReadStream(name).pipe(res);
 });
