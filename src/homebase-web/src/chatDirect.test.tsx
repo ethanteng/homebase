@@ -70,7 +70,7 @@ let overview: ChatOverview;
 let messages: Record<string, ChatMessage[]>;
 let sent: { method: string; path: string; body?: unknown }[];
 let asked: string[];
-let onSend: (path: string, body: unknown) => Response | undefined;
+let onSend: (path: string, body: unknown) => Response | Promise<Response> | undefined;
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -220,6 +220,27 @@ describe("Writing to somebody new", () => {
     expect(sent[0]).toEqual({ method: "POST", path: "/chat/conversations", body: { kind: "direct", people: [WALT] } });
     expect(tabs().getByRole("button", { name: /^Messages/ })).toHaveAttribute("aria-current", "true");
     expect(screen.queryByRole("link", { name: "Start a call" })).toBeNull();
+  });
+
+  it("keeps the current conversation when an earlier Message action finishes", async () => {
+    window.localStorage.setItem("uncloud.chat.open", TRIP);
+    const started = direct(WITH_WALT, WALT, "new");
+    let finish!: (response: Response) => void;
+    onSend = (path) => path === "/chat/conversations" ? new Promise((resolve) => { finish = resolve; }) : undefined;
+    await chat();
+
+    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Walt" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Walt" })).getByRole("button", { name: "Message" }));
+    fireEvent.click(list().getByRole("button", { name: /general/ }));
+    fireEvent.change(await screen.findByLabelText("Message #general"), { target: { value: "A draft" } });
+
+    await act(async () => {
+      overview = { ...overview, conversations: [...overview.conversations, started] };
+      finish(json(started));
+    });
+
+    expect(list().getByRole("button", { name: /general/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByLabelText("Message #general")).toHaveValue("A draft");
   });
 
   it("finds somebody by name, one guest or several accounts", async () => {

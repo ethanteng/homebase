@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Archive, ArchiveRestore, Ban, Hash, Link2, LoaderCircle, Lock, LogOut, MailQuestion, MessagesSquare, Orbit, Plus, Search, SlidersHorizontal, SquarePen, Tag, Trash2, UserPlus, Video, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
@@ -211,6 +211,11 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
   const space = overview?.spaces?.find((one) => one.id === place) ?? null;
   const displayedId = useRef(open?.id);
   displayedId.current = open?.id;
+  // A pending Message action can only open its DM while the person is still on the same view.
+  const messageIntent = useRef(0);
+  useLayoutEffect(() => {
+    messageIntent.current++;
+  }, [open?.id, place, pane, thread, reading, dialog, shaping]);
 
   useEffect(() => {
     if (!open) return;
@@ -286,15 +291,16 @@ export default function Chat({ onSignedOut, onAttention, guest = false, opening 
 
   /** Opens the direct messages with somebody, making them the first time. */
   async function message(person: ChatPerson) {
+    const intent = ++messageIntent.current;
     try {
       const started = await api<ChatConversation>("/chat/conversations", {
         method: "POST",
         body: JSON.stringify({ kind: "direct", people: [person.id] }),
       });
       await load();
-      show(started.id);
+      if (messageIntent.current === intent) show(started.id);
     } catch (failure) {
-      failed(failure);
+      if (messageIntent.current === intent || failure instanceof SignedOutError) failed(failure);
     }
   }
 
