@@ -151,14 +151,14 @@ function label() {
   input.placeholder = messages.length ? "Ask another question" : "Ask a question";
 }
 
-function showRetry(message) {
+function showRetry(...message) {
   const again = make("button", { type: "button" }, "Try again");
   again.addEventListener("click", () => {
     input.focus();
     ask();
   });
   add(make("div", { class: "help-chat-failed" },
-    make("p", {}, message, " You can also email ", make("a", { href: `mailto:${EMAIL}` }, EMAIL), "."), again));
+    make("p", {}, ...message), again));
 }
 
 function showConversation() {
@@ -203,7 +203,7 @@ async function ask() {
     add(show(answer, messages.length - 1));
     return;
   }
-  showRetry("That didn’t work. You can try again later.");
+  showRetry("That didn’t work. Try again in a minute, or email ", make("a", { href: `mailto:${EMAIL}` }, EMAIL), ".");
 }
 
 function open() {
