@@ -215,6 +215,52 @@ public sealed class ChatGuestDirectTests : IDisposable
     }
 
     [Fact]
+    public async Task Both_opening_it_before_anything_is_written_accepts_nothing()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var (walt, waltId) = await GuestAsync(app, owner, trip, "Walt");
+        var (june, juneId) = await GuestAsync(app, owner, trip, "June");
+        var direct = Id(await OkAsync(StartAsync(walt, juneId)));
+        await OkAsync(StartAsync(june, waltId));
+
+        // Walt still has it open, with nothing in it to accept.
+        Assert.Equal("new", State(Assert.Single(await DirectsAsync(walt))));
+        Assert.Equal("new", State(await OkAsync(AnswerAsync(walt, direct, true))));
+        var first = (await OkAsync(SendAsync(walt, direct, "Hi June"))).GetProperty("id").GetInt64();
+        Assert.Equal("waiting", State(Assert.Single(await DirectsAsync(walt))));
+        Assert.Equal("request", State(Assert.Single(await DirectsAsync(june))));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(SendAsync(walt, direct, "Hello?")));
+        Assert.False(app.Services.GetRequiredService<ChatService>().CanCall(waltId, direct));
+
+        // Taken back, it's nobody's request again, and the next to write is the one asking.
+        await OkAsync(walt.DeleteAsync($"/api/chat/messages/{first}"));
+        Assert.Empty(await DirectsAsync(june));
+        await OkAsync(SendAsync(june, direct, "Hi Walt"));
+        Assert.Equal("request", State(Assert.Single(await DirectsAsync(walt))));
+        Assert.Equal("waiting", State(Assert.Single(await DirectsAsync(june))));
+    }
+
+    [Fact]
+    public async Task A_request_reaches_somebody_who_had_opened_the_conversation_and_closed_it_empty()
+    {
+        var (app, owner) = await StartAsync();
+        using var host = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var (walt, waltId) = await GuestAsync(app, owner, trip, "Walt");
+        var (june, juneId) = await GuestAsync(app, owner, trip, "June");
+        var direct = Id(await OkAsync(StartAsync(walt, juneId)));
+        await OkAsync(walt.PostAsync($"/api/chat/conversations/{direct}/close", null));
+        await OkAsync(StartAsync(june, waltId));
+        Assert.True(Assert.Single(await DirectsAsync(walt)).GetProperty("closed").GetBoolean());
+        await OkAsync(SendAsync(june, direct, "Hi Walt"));
+        var request = Assert.Single(await DirectsAsync(walt));
+        Assert.Equal("request", State(request));
+        Assert.False(request.GetProperty("closed").GetBoolean());
+    }
+
+    [Fact]
     public async Task Blocking_stops_messages_both_ways_and_says_nothing_to_whoever_is_blocked()
     {
         var (app, owner) = await StartAsync();

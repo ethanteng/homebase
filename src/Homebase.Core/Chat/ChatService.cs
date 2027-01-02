@@ -129,8 +129,10 @@ public sealed partial class ChatService(
         // Who they could write to where one of the two is a guest, and how they stand with each they have messages with.
         var writable = Writable(connection, null, caller.Id, directory);
         var states = mine.ToDictionary(row => row.Row.Id, row => StateOf(connection, null, caller.Id, row.Row, directory, writable), StringComparer.Ordinal);
-        // Somebody who opened a message to them and wrote nothing isn't anything to show them.
-        mine.RemoveAll(row => states[row.Row.Id] is not null && row.Pending && !said.ContainsKey(row.Row.Id));
+        // Somebody who opened a message to them and wrote nothing isn't anything to show them, nor to take away what they
+        // had opened themselves.
+        mine.RemoveAll(row => states[row.Row.Id] is not null && row.Pending && !said.ContainsKey(row.Row.Id)
+            && row.Row.CreatedBy != caller.Id);
 
         var conversations = mine.Select(row => View(caller, row.Row, joined: true, people.GetValueOrDefault(row.Row.Id) ?? [],
             row.ReadTo, row.Unread, row.Mentions, row.Closed, said.GetValueOrDefault(row.Row.Id),
@@ -491,8 +493,9 @@ public sealed partial class ChatService(
             if (row.Archived) throw Archived();
             var state = StateOf(connection, transaction, caller.Id, row, directory);
             RequireWritable(state);
+            if (state is DirectNew) Ask(connection, transaction, caller.Id, row.Id);
             // Answering is accepting, from an app that doesn't ask as much as from one that does.
-            if (state is DirectRequest)
+            else if (state is DirectRequest)
             {
                 Sql.Run(connection, transaction, "UPDATE people SET pending = 0 WHERE conversation = $id AND person = $me",
                     ("$id", row.Id), ("$me", caller.Id));

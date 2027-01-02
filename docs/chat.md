@@ -128,7 +128,8 @@ Accounts can all write to each other. Where one of the two is a guest, or both a
   count. A tag doesn't either: a guest sees who's in a channel it opens to them, and writes to them once they've joined.
 - **The first message is a request.** It waits, alone, until the person it's to answers, and they can **Accept**,
   **Delete** or **Block**. Answering it accepts it. Until then whoever wrote can change or delete it, and not write
-  another. Deleting a request tells nobody, and it stays deleted.
+  another. Deleting a request tells nobody, and it stays deleted. Opening the conversation asks nothing: whoever writes
+  first is the one asking, even when both have it open.
 - **Blocking** works both ways and is offered wherever one of the two is a guest. Neither can write, and both still see
   each other in the channels they share. Whoever is blocked is told only that they can't write, as they would be for
   any other reason.

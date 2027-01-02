@@ -73,8 +73,9 @@ public sealed partial class ChatService
         var pending = Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND pending = 1",
             reader => reader.GetString(0), ("$id", row.Id));
         if (pending.Count == 0) return DirectOpen;
-        var said = HasMessages(connection, transaction, row.Id);
-        return pending.Contains(me, StringComparer.Ordinal) ? DirectRequest : said ? DirectWaiting : DirectNew;
+        // Nobody is asking until something is written, whichever of them the conversation waits for.
+        if (!HasMessages(connection, transaction, row.Id)) return DirectNew;
+        return pending.Contains(me, StringComparer.Ordinal) ? DirectRequest : DirectWaiting;
     }
 
     private static bool HasMessages(SqliteConnection connection, SqliteTransaction? transaction, string id) =>
@@ -97,6 +98,17 @@ public sealed partial class ChatService
         if (state is not DirectWaiting) RequireWritable(state);
     }
 
+    /// <summary>
+    /// Makes the person the one asking, as they write the first message, whoever opened the conversation last. The other
+    /// sees it even if they had closed it empty, unless they've turned the person down, who had written to them by then.
+    /// </summary>
+    private static void Ask(SqliteConnection connection, SqliteTransaction transaction, string me, string id) =>
+        Sql.Run(connection, transaction, """
+            UPDATE people SET pending = CASE WHEN person = $me THEN 0 ELSE 1 END,
+                closed = CASE WHEN EXISTS (SELECT 1 FROM messages WHERE conversation = $id AND author = $me) THEN closed ELSE 0 END
+            WHERE conversation = $id
+            """, ("$id", id), ("$me", me));
+
     private static LibraryException CantWrite() => new("You can’t message them any more.", "forbidden");
 
     /// <summary>
@@ -117,7 +129,7 @@ public sealed partial class ChatService
             if (existing is not null)
             {
                 id = existing;
-                // Nothing in it, whoever opened it first: it's whoever writes first that asks.
+                // Nothing in it: theirs to write in now, whoever opened it first. Writing decides who asks.
                 if (!HasMessages(connection, transaction, id)
                     && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM people WHERE conversation = $id AND person = $me AND pending = 1",
                         ("$id", id), ("$me", caller.Id)) > 0)
@@ -159,10 +171,11 @@ public sealed partial class ChatService
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var (row, _) = Reach(connection, transaction, caller, id);
-            // Accepted or turned down already, on another device: there's nothing left to do.
+            // Accepted or turned down already, on another device: there's nothing left to do. Nor is there while nothing
+            // is written, which is nobody's request.
             if (accept)
             {
-                if (Sql.Run(connection, transaction, "UPDATE people SET pending = 0 WHERE conversation = $id AND person = $me AND pending = 1",
+                if (HasMessages(connection, transaction, row.Id) && Sql.Run(connection, transaction, "UPDATE people SET pending = 0 WHERE conversation = $id AND person = $me AND pending = 1",
                         ("$id", row.Id), ("$me", caller.Id)) > 0)
                     Change(connection, transaction, row.Id, null, "conversation");
             }
