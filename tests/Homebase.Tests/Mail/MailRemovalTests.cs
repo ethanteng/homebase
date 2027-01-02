@@ -14,7 +14,7 @@ namespace Homebase.Tests.Mail;
 /// only after a backup that started once the message was copied and listed, and once the setting was chosen; never
 /// Drafts; kept in Uncloud whatever the server says after, with what's done to it done here alone.
 /// </summary>
-public sealed class MailRemovalTests : IAsyncDisposable
+public sealed class MailRemovalTests : ICleansUp
 {
     private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-mail-").FullName;
     private readonly string _host;

@@ -15,7 +15,7 @@ namespace Homebase.Tests.Calendar;
 /// iCloud stood in for. It's always the first of March 2027 here, a Monday, at noon in UTC: four in the morning in
 /// Los Angeles, where the person is.
 /// </summary>
-public sealed class BookingTests : IAsyncDisposable
+public sealed class BookingTests : ICleansUp
 {
     private const string Nine = "2027-03-01T17:00:00Z", Ten = "2027-03-01T18:00:00Z", Eleven = "2027-03-01T19:00:00Z";
 

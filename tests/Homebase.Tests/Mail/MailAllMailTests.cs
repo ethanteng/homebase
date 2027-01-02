@@ -16,7 +16,7 @@ namespace Homebase.Tests.Mail;
 /// provider, for each account and for all of them together; read newest first a page at a time without grouping every
 /// message there is, which a large copy is checked for.
 /// </summary>
-public sealed class MailAllMailTests(ITestOutputHelper output) : IAsyncDisposable
+public sealed class MailAllMailTests(ITestOutputHelper output) : ICleansUp
 {
     private const string Account = "0123456789abcdef0123456789abcdef";
     private const string Gmail = "fedcba9876543210fedcba9876543210";

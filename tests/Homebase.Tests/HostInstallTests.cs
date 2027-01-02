@@ -13,7 +13,7 @@ namespace Homebase.Tests;
 /// doesn't — run itself once the service is there. The script itself needs an administrator, so
 /// it is run for real in CI rather than here.
 /// </summary>
-public sealed class HostInstallTests : IAsyncDisposable
+public sealed class HostInstallTests : ICleansUp
 {
     private readonly string _temporary = Path.Combine(Path.GetTempPath(), "homebase-tests", Guid.NewGuid().ToString("N"));
     private readonly DesktopPaths _paths;

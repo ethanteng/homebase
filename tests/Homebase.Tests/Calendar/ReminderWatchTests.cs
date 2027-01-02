@@ -11,7 +11,7 @@ namespace Homebase.Tests.Calendar;
 /// Waking phones that remind people themselves (docs/calendar.md, Reminders): when something still to come has changed, with
 /// nothing said of what, and not otherwise, since Apple lets few through. And the number on the app's icon.
 /// </summary>
-public sealed class ReminderWatchTests : IAsyncDisposable
+public sealed class ReminderWatchTests : ICleansUp
 {
     private static readonly string Phone = new('a', 64);
 

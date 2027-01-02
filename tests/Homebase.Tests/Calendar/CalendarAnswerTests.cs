@@ -7,7 +7,7 @@ using static Homebase.Tests.Calendar.CalendarHousehold;
 namespace Homebase.Tests.Calendar;
 
 /// <summary>Answering invitations: the person's own answer, at its provider, and nothing else about the event.</summary>
-public sealed class CalendarAnswerTests : IAsyncDisposable
+public sealed class CalendarAnswerTests : ICleansUp
 {
     private readonly CalendarHousehold _home = new();
 

@@ -13,7 +13,7 @@ namespace Homebase.Tests.Calendar;
 /// it): only while the person it was added for is signing in, only on 127.0.0.1, only to send it on to the host, where
 /// the sign-in is finished in the session of whoever started it or not at all.
 /// </summary>
-public sealed class SignInCatcherTests : IAsyncDisposable
+public sealed class SignInCatcherTests : ICleansUp
 {
     private readonly CalendarHousehold _home = new();
     private readonly int _port = FreePort();

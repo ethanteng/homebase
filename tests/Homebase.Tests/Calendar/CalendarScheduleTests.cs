@@ -8,7 +8,7 @@ using static Homebase.Tests.Calendar.CalendarHousehold;
 namespace Homebase.Tests.Calendar;
 
 /// <summary>The schedule, as the apps ask for it: every shown calendar together, in order, and what changed since.</summary>
-public sealed class CalendarScheduleTests : IAsyncDisposable
+public sealed class CalendarScheduleTests : ICleansUp
 {
     private readonly CalendarHousehold _home = new();
 

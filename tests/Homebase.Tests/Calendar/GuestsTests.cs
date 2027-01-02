@@ -15,7 +15,7 @@ namespace Homebase.Tests.Calendar;
 /// from in it, or, at home, with the event in their own calendar. It's the first of March 2027, at four in the morning in
 /// Los Angeles.
 /// </summary>
-public sealed class GuestsTests : IAsyncDisposable
+public sealed class GuestsTests : ICleansUp
 {
     private const string Here = "America/Los_Angeles";
 

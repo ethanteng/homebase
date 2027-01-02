@@ -13,7 +13,7 @@ namespace Homebase.Tests.Mail;
 /// (docs/mail.md, Proton). The test mail server stands in for Bridge: on this computer, with a certificate nothing
 /// vouches for, starting TLS after STARTTLS as Bridge does.
 /// </summary>
-public sealed class MailBridgeTests : IAsyncDisposable
+public sealed class MailBridgeTests : ICleansUp
 {
     private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-bridge-").FullName;
     private readonly TestMailServer _bridge = new() { Address = "someone@proton.me", Password = "a bridge password" };

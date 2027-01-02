@@ -9,7 +9,7 @@ using static Homebase.Tests.Calendar.CalendarHousehold;
 namespace Homebase.Tests.Calendar;
 
 /// <summary>What becomes of somebody's calendars and booking links when they're turned off or deleted (docs/calendar.md, Everybody's own).</summary>
-public sealed class CalendarPeopleTests : IAsyncDisposable
+public sealed class CalendarPeopleTests : ICleansUp
 {
     private const string Ten = "2027-03-01T18:00:00Z", Eleven = "2027-03-01T19:00:00Z";
     private readonly CalendarHousehold _home = new();

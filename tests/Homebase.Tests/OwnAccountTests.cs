@@ -15,7 +15,7 @@ namespace Homebase.Tests;
 /// asked for one, it says why a folder it can't reach won't do, and the Mac's folders reach it
 /// through the Uncloud app of whoever is signed in there.
 /// </summary>
-public sealed class OwnAccountTests : IAsyncDisposable
+public sealed class OwnAccountTests : ICleansUp
 {
     private readonly string _temporary = Path.Combine(Path.GetTempPath(), "homebase-tests", Guid.NewGuid().ToString("N"));
     // A Unix socket's path has to fit in about a hundred bytes, which a test folder nested as deep

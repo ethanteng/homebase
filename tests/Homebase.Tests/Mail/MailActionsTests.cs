@@ -12,7 +12,7 @@ namespace Homebase.Tests.Mail;
 /// What people do in Uncloud: shown done at once, done at the provider at the copy's next look, and undone in the copy
 /// when the provider refuses.
 /// </summary>
-public sealed class MailActionsTests : IAsyncDisposable
+public sealed class MailActionsTests : ICleansUp
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
 

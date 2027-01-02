@@ -12,7 +12,7 @@ namespace Homebase.Tests.Calendar;
 /// Everybody's own Uncloud calendar, through the API: its events made, changed and deleted, kept through whatever becomes
 /// of the rest, and booked into. It's the first of March 2027 here, a Monday, four in the morning in Los Angeles.
 /// </summary>
-public sealed class OwnCalendarTests : IAsyncDisposable
+public sealed class OwnCalendarTests : ICleansUp
 {
     private const string Here = "America/Los_Angeles";
 

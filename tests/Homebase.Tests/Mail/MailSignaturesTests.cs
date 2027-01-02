@@ -13,7 +13,7 @@ namespace Homebase.Tests.Mail;
 /// Signatures (docs/mail.md, Signatures): one for each address, cleaned down to what a signature can hold, with pictures
 /// of the person's own that go inside each message rather than as links to the host.
 /// </summary>
-public sealed class MailSignaturesTests : IAsyncDisposable
+public sealed class MailSignaturesTests : ICleansUp
 {
     private const string Picture = "0123456789abcdef0123456789abcdef";
     private const string Other = "fedcba9876543210fedcba9876543210";

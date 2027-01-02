@@ -13,7 +13,7 @@ namespace Homebase.Tests.Mail;
 /// or without it, deletions learned by comparing UIDs (an expunge and an arrival together included), a folder numbered
 /// afresh read again, and deleted mail following the provider into Uncloud's own Trash for 30 days.
 /// </summary>
-public sealed class MailCurrentTests : IAsyncDisposable
+public sealed class MailCurrentTests : ICleansUp
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
 
