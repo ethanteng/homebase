@@ -1,0 +1,35 @@
+<p class="note"><strong>By default, there is NO AI running on your data in Uncloud.</strong> Uncloud has no AI built in, so there’s nothing to turn off. Nothing in it uses AI to read, summarize or learn from your files, photos, notes, mail, calendars, chats or passwords, and Uncloud doesn’t send them to an AI.</p>
+<p><a href="https://openclaw.ai">OpenClaw</a> is an AI assistant that some people run on a computer of their own. It isn’t part of Uncloud, and it doesn’t come with it. If you already run one, this widget lets you chat with it from Home.</p>
+
+<h2 id="openclaw-sees">What it can see</h2>
+<ul>
+  <li><strong>Nothing, until you connect it.</strong> The widget isn’t on Home unless you add it, and it does nothing until you click <strong>Connect</strong> and run the commands it shows.</li>
+  <li><strong>Then, only what you write to it, and your name.</strong> Connecting it doesn’t let it into your files, notes, mail or anything else in Uncloud.</li>
+  <li>It can use what’s on its own computer. If you <a href="#sync">sync</a> a folder there, that includes the files in it.</li>
+  <li>OpenClaw may send what you write to the company whose AI model it uses. That depends on how you set it up.</li>
+  <li>It’s only for you. Nobody else here can see the conversation, not even admins, and connecting yours doesn’t connect anyone else’s.</li>
+</ul>
+<p>Letting an app like Claude or ChatGPT look things up in your Uncloud is something else. That’s off too, until an admin allows it and you choose what the app can use. See <a href="#connected-apps">Let an AI app use Uncloud</a>.</p>
+
+<h2 id="openclaw-connect">Connect it</h2>
+<p>Open Uncloud at its <a href="#access-anywhere">Access from anywhere</a> address first.</p>
+<ol>
+  <li>On Home, click <strong>Edit</strong>, open <strong>OpenClaw</strong> under <strong>Widgets</strong>, and add <strong>Chat</strong>. Then click <strong>Done</strong>.</li>
+  <li>Click <strong>Connect</strong> on the widget, then <strong>Copy</strong>.</li>
+  <li>On the computer OpenClaw is on, paste the commands into a terminal and run them. The code in them works once, for 10 minutes.</li>
+</ol>
+<p>The widget turns into a chat once OpenClaw is connected. As it installs, OpenClaw may say the plug-in has a “suspicious code pattern”. That’s because the plug-in reads its own key and uses it to reach your Uncloud.</p>
+
+<h2 id="openclaw-chat">Chat with it</h2>
+<ul>
+  <li><strong>L</strong> shows the conversation, and <strong>M</strong> shows the last message. The arrows open all of it at the side.</li>
+  <li><strong>Stop</strong> ends an answer partway through.</li>
+  <li>If OpenClaw’s computer is off, your message waits for up to an hour. <strong>Cancel message</strong> takes it back.</li>
+</ul>
+
+<h2 id="openclaw-commands">What it can do</h2>
+<p>OpenClaw can do things on its computer, not just talk. <strong>Anyone signed in to Uncloud as you can ask it to do anything it’s able to do there.</strong></p>
+<p>To have it ask before it runs a command, run <code>openclaw config set tools.exec.ask always</code> on its computer. The widget then shows each command, with <strong>Allow once</strong> and <strong>Don’t allow</strong>. This doesn’t cover AI models that run commands by themselves, such as Claude Code.</p>
+
+<h2 id="openclaw-disconnect">Disconnect it</h2>
+<p>Open the conversation at the side, click <strong>⋯</strong>, then <strong>Disconnect</strong>. OpenClaw stops what it’s doing for you, and its key stops working. The conversation stays in case you connect it again.</p>
